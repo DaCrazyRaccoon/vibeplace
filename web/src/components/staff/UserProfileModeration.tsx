@@ -30,7 +30,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
 import { cn } from "@/lib/utils";
 import { PROFILE_BAN_REASONS } from "@/lib/moderation";
-import { roleSatisfies } from "@/lib/roles";
+import { isAdminRole, mayActOn } from "@/lib/roles";
 import { useLatestRequest } from "@/lib/use-latest-request";
 import { useAuthStore } from "@/stores/auth";
 import { useT } from "@/i18n";
@@ -115,14 +115,19 @@ export function UserProfileModeration({
   if (profile === null) return <LoadingState className="min-h-80" />;
 
   // Mirrors the server (audit B-68): a staff account needs an admin viewer
-  // for every action; an administrator is never timed out or banned.
-  const staffLocked = roleSatisfies(profile.role, "moderator") && viewerRole !== "admin";
-  const adminTarget = profile.role === "admin";
-  const punishLockedTitle = adminTarget
-    ? t("staffProfile.adminProtected")
-    : staffLocked
-      ? t("staffProfile.staffProtected")
-      : undefined;
+  // for every action; the owner needs the owner; an administrator or the
+  // owner is never timed out or banned.
+  const staffLocked = !mayActOn(viewerRole, profile.role);
+  const adminTarget = isAdminRole(profile.role);
+  const lockedNote =
+    staffLocked && profile.role === "owner"
+      ? t("staffProfile.ownerProtected")
+      : adminTarget
+        ? t("staffProfile.adminProtected")
+        : staffLocked
+          ? t("staffProfile.staffProtected")
+          : undefined;
+  const punishLockedTitle = lockedNote;
 
   const confirmCopy: Record<PanelAction["type"], { title: string; body: string }> = {
     "pfp-delete": { title: t("staffProfile.pfpDelete.title"), body: t("staffProfile.pfpDelete.body") },
@@ -191,11 +196,7 @@ export function UserProfileModeration({
           {t("moderation.resolve.ban")}
         </Button>
       </div>
-      {adminTarget ? (
-        <p className="text-xs text-text-muted">{t("staffProfile.adminProtected")}</p>
-      ) : staffLocked ? (
-        <p className="text-xs text-text-muted">{t("staffProfile.staffProtected")}</p>
-      ) : null}
+      {lockedNote ? <p className="text-sm text-text-muted">{lockedNote}</p> : null}
 
       <div>
         <p className="mb-2 text-xs font-medium text-text-muted">

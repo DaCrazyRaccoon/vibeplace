@@ -17,7 +17,7 @@ export const SENTINEL_USER_IDS = [-1, -2] as const;
 export const RENAME_NOTIFICATION_TITLE = "Your login name changed";
 
 /** Backslash-escapes every ASCII punctuation character, so a name shows as typed in the Markdown message. */
-function escapeMarkdown(text: string): string {
+export function escapeMarkdown(text: string): string {
 	return text.replaceAll(/[!-/:-@[-`{-~]/g, String.raw`\$&`);
 }
 
@@ -27,6 +27,14 @@ export function renameNotificationMessage(oldName: string, newName: string): str
 	return `Login names are unique now, and another account also used the name **${before}**. `
 		+ `Your login name is now **${after}**. Sign in with **${after}** from now on. `
 		+ "Your pixels, droplets, alliance and history did not change.";
+}
+
+/** The notice a player gets when staff change the login name (routes/admin.ts set-login-name). */
+export function staffRenameNotificationMessage(oldName: string, newName: string): string {
+	const before = escapeMarkdown(oldName);
+	const after = escapeMarkdown(newName);
+	return `Staff changed your login name from **${before}** to **${after}**. `
+		+ `Sign in with **${after}** from now on. Your password did not change.`;
 }
 
 /**

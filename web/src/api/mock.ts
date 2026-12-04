@@ -12,6 +12,7 @@
  *   "demo"      — normal player (droplets, paid colors, flags, Owls alliance)
  *   "moderator" — moderation workspace access
  *   "admin"     — admin area access
+ *   "owner"     — admin rights; only the owner changes the owner
  *   "griefer"   — banned (can log in and appeal, like the real server; paint → 451)
  *   "timeout"   — active 2-day timeout (can log in; paint → 451)
  * Any password is accepted for seeded users (mock only, obviously).
@@ -551,6 +552,7 @@ function seedDB(): MockDB {
     seedUser({ id: 8, username: "botfarm1", nickname: "Bot Farm 1", country: "US", pixelsPainted: 30_000, droplets: 10 }),
     seedUser({ id: 9, username: "botfarm2", nickname: "Bot Farm 2", country: "US", pixelsPainted: 28_500, droplets: 10 }),
     seedUser({ id: 10, username: "newbie", nickname: "Newbie", country: "IN", pixelsPainted: 5, droplets: 1_000 }),
+    seedUser({ id: 11, username: "owner", nickname: "Site Owner", role: "owner", verified: true, country: "CA", pixelsPainted: 7_000, droplets: 50_000 }),
   ];
 
   const alliances: MockAlliance[] = [
@@ -743,7 +745,7 @@ function seedDB(): MockDB {
     notes: [
       { id: 1, authorId: 1, reportedUserId: 4, note: "Repeat offender — watch alts.", createdAt: iso(0, 2) },
     ],
-    nextIds: { appeal: 2, audit: 4, banWave: 3, user: 11, favorite: 3, picture: 1, note: 2, notification: 3 },
+    nextIds: { appeal: 2, audit: 4, banWave: 3, user: 12, favorite: 3, picture: 1, note: 2, notification: 3 },
   };
 }
 
@@ -875,15 +877,31 @@ function currentUser(): MockUser {
 
 /** The staff roles (server utils/roles.ts STAFF_ROLES). */
 function isStaffRole(role: string): boolean {
-  return role === "moderator" || role === "global_moderator" || role === "admin";
+  return role === "moderator" || role === "global_moderator" || role === "admin" || role === "owner";
+}
+
+/** Admin rights: admins and the owner (server utils/roles.ts isAdminRole). */
+function isAdminRole(role: string): boolean {
+  return role === "admin" || role === "owner";
+}
+
+/** Server utils/roles.ts OWNER_PROTECTED. */
+const OWNER_PROTECTED = "The owner cannot be changed by other staff";
+
+/** The owner rule of the admin routes: 403 unless the actor may act on the target. */
+function refuseOwnerTarget(actor: MockUser, target: MockUser): void {
+  if (target.role === "owner" && actor.role !== "owner") {
+    throw new ApiError(403, OWNER_PROTECTED, { error: OWNER_PROTECTED, status: 403 });
+  }
 }
 
 /**
  * The server's staff-target rule (utils/roles.ts mayActOn): moderators act
- * on players; a staff target needs an admin.
+ * on players; a staff target needs an admin; the owner needs the owner.
  */
 function mayActOn(actor: MockUser, target: MockUser): boolean {
-  return actor.role === "admin" || !isStaffRole(target.role);
+  if (target.role === "owner") return actor.role === "owner";
+  return isAdminRole(actor.role) || !isStaffRole(target.role);
 }
 
 /**
@@ -940,7 +958,7 @@ function sweepEvents(): void {
 }
 
 function requireAdmin(): MockUser {
-  return requireRole((role) => role === "admin");
+  return requireRole(isAdminRole);
 }
 
 /** Server services/pixel-moderation.ts MAX_CLEAR_AREA and MAX_CLEAR_TILE_SPAN (audit P-40, owner decision Q8t). */
@@ -969,14 +987,14 @@ function refuseOversizedArea(x0: number, y0: number, x1: number, y1: number): vo
 
 /** Server services/user.ts ban(): administrators are never banned (silent no-op). */
 function applyBan(target: MockUser, reason: BanReason) {
-  if (target.role === "admin") return;
+  if (isAdminRole(target.role)) return;
   target.banned = true;
   target.suspensionReason = reason;
 }
 
 /** Server services/user.ts timeout(): 3 days; administrators are never timed out. */
 function applyTimeout(target: MockUser, reason?: BanReason) {
-  if (target.role === "admin") return;
+  if (isAdminRole(target.role)) return;
   target.timeoutUntil = new Date(Date.now() + 3 * 86_400_000).toISOString();
   if (reason) target.suspensionReason = reason;
 }
@@ -1333,9 +1351,10 @@ export function createMockClient(): OpenplaceApi {
 
     verifyRecoveryCode: async (userId, code) => {
       await delay();
-      requireAdmin();
+      const admin = requireAdmin();
       const user = db.users.find((u) => u.id === userId);
       if (!user) throw new ApiError(404, "User not found", { error: "User not found" });
+      refuseOwnerTarget(admin, user);
       const normalize = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "");
       const hasCode = !!user.recoveryCode;
       return { hasCode, match: hasCode && normalize(user.recoveryCode!) === normalize(code) };
@@ -1605,7 +1624,7 @@ export function createMockClient(): OpenplaceApi {
 
       // Colour clash (server pixel.ts): inside its area a player paints only
       // their team colour, owned or not. Admins are not bound.
-      const clashRule = user.role === "admin" ? null : mockClashRule(db.gameEvents ?? [], user.id, tileX, tileY);
+      const clashRule = isAdminRole(user.role) ? null : mockClashRule(db.gameEvents ?? [], user.id, tileX, tileY);
       if (clashRule) {
         const text =
           clashRule.colorId === null
@@ -1631,7 +1650,7 @@ export function createMockClient(): OpenplaceApi {
       }
 
       // Admin eraser: all-zero colors → delete without charge/reward accounting.
-      const isAdminEraser = user.role === "admin" && colors.every((c) => c === TRANSPARENT_INDEX);
+      const isAdminEraser = isAdminRole(user.role) && colors.every((c) => c === TRANSPARENT_INDEX);
       if (isAdminEraser) {
         let removed = 0;
         const tileKey = `${tileX},${tileY}`;
@@ -1708,7 +1727,7 @@ export function createMockClient(): OpenplaceApi {
 
       // Typed events: treasure spots, then progress and payouts.
       if (db.gameEvents?.length) {
-        mockTreasurePaint(eventWorld(), db.gameEvents, user.id, user.role === "admin", tileX, tileY, ops);
+        mockTreasurePaint(eventWorld(), db.gameEvents, user.id, isAdminRole(user.role), tileX, tileY, ops);
         sweepEvents();
       }
 
@@ -2360,7 +2379,7 @@ export function createMockClient(): OpenplaceApi {
         throw new ApiError(409, "Ticket already resolved", { error: "Ticket already resolved", status: 409 });
       }
       const target = db.users.find((u) => u.id === ticket.reportedUserId);
-      if (status !== "ignore" && target?.role === "admin") {
+      if (status !== "ignore" && target && isAdminRole(target.role)) {
         throw new ApiError(403, "Administrators cannot be banned or timed out", {
           error: "Administrators cannot be banned or timed out",
           status: 403,
@@ -2499,6 +2518,7 @@ export function createMockClient(): OpenplaceApi {
       const admin = requireAdmin();
       const user = db.users.find((u) => u.id === userId);
       if (!user) throw new ApiError(404, "User not found", { error: "User not found", status: 404 });
+      refuseOwnerTarget(admin, user);
       user.droplets += droplets; // delta semantics (may be negative)
       addAudit(admin, "user.set-droplets", "user", userId, `${droplets >= 0 ? "+" : ""}${droplets}`);
       saveDB();
@@ -2508,10 +2528,16 @@ export function createMockClient(): OpenplaceApi {
     setAdminUserRole: async (userId, role) => {
       await delay();
       const admin = requireAdmin();
+      // Server routes/admin.ts set-role: nobody grants the owner role.
+      if ((role as string) === "owner") {
+        const error = "The owner role is set on the server, not on the site";
+        throw new ApiError(403, error, { error, status: 403 });
+      }
       if (userId === admin.id)
         throw new ApiError(400, "You cannot change your own role", { error: "You cannot change your own role", status: 400 });
       const user = db.users.find((u) => u.id === userId);
       if (!user) throw new ApiError(404, "User not found", { error: "User not found", status: 404 });
+      refuseOwnerTarget(admin, user);
       user.role = role;
       addAudit(admin, "user.set-role", "user", userId, role);
       saveDB();
@@ -2526,10 +2552,46 @@ export function createMockClient(): OpenplaceApi {
         throw new ApiError(400, "Name must be 3-32 characters", { error: "Name must be 3-32 characters", status: 400 });
       const user = db.users.find((u) => u.id === userId);
       if (!user) throw new ApiError(404, "User not found", { error: "User not found", status: 404 });
+      refuseOwnerTarget(admin, user);
       user.nickname = trimmed;
       addAudit(admin, "user.set-name", "user", userId, trimmed);
       saveDB();
       return { success: true, name: trimmed };
+    },
+
+    // Server routes/admin.ts set-login-name: the sign-up name rules, a unique name.
+    setAdminUserLoginName: async (userId, name) => {
+      await delay();
+      const admin = requireAdmin();
+      const fail = (status: number, error: string): never => {
+        throw new ApiError(status, error, { error, status });
+      };
+      if (typeof name !== "string" || !/^[\w-]{3,16}$/.test(name))
+        fail(400, "Username must be between 3 and 16 characters and cannot contain special characters.");
+      const user = db.users.find((u) => u.id === userId);
+      if (!user) return fail(404, "User not found");
+      refuseOwnerTarget(admin, user);
+      if (user.role === "deleted") fail(400, "This account is closed");
+      if (user.username === name) fail(400, "That is already the login name");
+      if (db.users.some((u) => u.id !== userId && u.username.toLowerCase() === name.toLowerCase()))
+        fail(409, "Username already exists");
+      const before = user.username;
+      user.username = name;
+      db.notifications.push({
+        id: db.nextIds.notification++,
+        userId,
+        read: false,
+        createdAt: new Date().toISOString(),
+        type: "report_feedback",
+        icon: "info",
+        title: "Your login name changed",
+        message: `<p>Staff changed your login name from <strong>${escapeHtml(before)}</strong> to <strong>${escapeHtml(name)}</strong>. Sign in with <strong>${escapeHtml(name)}</strong> from now on. Your password did not change.</p>`,
+        sendingUser: { id: admin.id, name: displayName(admin) },
+        isSystem: false,
+      });
+      addAudit(admin, "user.set-login-name", "user", userId, `${before} > ${name}`);
+      saveDB();
+      return { success: true, loginName: name };
     },
 
     renameAlliance: async (allianceId, name) => {
@@ -3523,6 +3585,7 @@ export function createMockClient(): OpenplaceApi {
       const admin = requireAdmin();
       const target = db.users.find((u) => u.id === userId);
       if (!target) throw new ApiError(404, "User not found", { error: "User not found", status: 404 });
+      refuseOwnerTarget(admin, target);
       const trimmed = email.trim().toLowerCase();
       target.email = trimmed === "" ? null : trimmed;
       target.emailVerified = false;
@@ -3533,9 +3596,10 @@ export function createMockClient(): OpenplaceApi {
     },
     adminSendPasswordReset: async (userId) => {
       await delay();
-      requireAdmin();
+      const admin = requireAdmin();
       const target = db.users.find((u) => u.id === userId);
       if (!target) throw new ApiError(404, "User not found", { error: "User not found", status: 404 });
+      refuseOwnerTarget(admin, target);
       return { delivery: "manual" as const, url: `https://openplace.live/login/set-password?token=mock-${userId}` };
     },
 
@@ -3611,8 +3675,8 @@ export function createMockClient(): OpenplaceApi {
       }
       const target = db.users.find((u) => u.id === userId);
       if (!target) throw new ApiError(404, "User not found", { error: "User not found", status: 404 });
-      // Administrators are never banned or timed out, by anyone.
-      if (target.role === "admin") {
+      // Administrators and the owner are never banned or timed out, by anyone.
+      if (isAdminRole(target.role)) {
         throw new ApiError(403, "Administrators cannot be banned or timed out", {
           error: "Administrators cannot be banned or timed out",
           status: 403,
@@ -4029,6 +4093,7 @@ function toAdminUserDetail(user: MockUser): AdminUserDetail {
     userId: user.id,
     id: user.id,
     name: user.nickname || user.username,
+    login_name: user.username,
     droplets: user.droplets,
     picture: user.picture,
     role: user.role,

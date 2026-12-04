@@ -45,7 +45,7 @@ you see **vibeplace is running**, open the address it shows, normally <http://lo
 1. On the site, choose **Sign in > Create account**.
 2. Open a terminal in the vibeplace folder: in File Explorer, click the address bar, type `cmd`
    and press Enter.
-3. Run `vibeplace.cmd promote YOUR_NAME admin` with the name you just created.
+3. Run `vibeplace.cmd promote YOUR_NAME owner` with the name you just created.
 4. Reload the site. Your avatar menu now has **Administration** and **Moderation**.
 
 ## Day to day

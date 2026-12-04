@@ -2,7 +2,8 @@ import { PrismaClient } from "@prisma/client";
 import { envNumber } from "../config/env.js";
 import { calculateChargeRecharge } from "../utils/charges.js";
 import { englishDataset, englishRecommendedTransformers, RegExpMatcher } from "obscenity";
-import { BanReason, UserRole } from "../types/index.js";
+import { BanReason } from "../types/index.js";
+import { isAdminRole } from "../utils/roles.js";
 import { AuthService } from "./auth.js";
 import { ValidationError } from "../utils/error.js";
 import { escapeHtmlAndTrim } from "../utils/html.js";
@@ -385,7 +386,7 @@ export class UserService {
 			throw new ValidationError("A ban needs a reason");
 		}
 
-		if (state && target?.role === UserRole.Admin) {
+		if (state && isAdminRole(target?.role)) {
 			console.log(`[Ban] Refusing to ban user ${userId}: administrators cannot be banned`);
 			return;
 		}
@@ -453,7 +454,7 @@ export class UserService {
 				select: { role: true, banned: true, timeoutUntil: true }
 			});
 			// Administrators cannot be timed out either (same rule as bans).
-			if (target?.role === UserRole.Admin) {
+			if (isAdminRole(target?.role)) {
 				console.log(`[Timeout] Refusing to time out user ${userId}: administrators cannot be suspended`);
 				return;
 			}

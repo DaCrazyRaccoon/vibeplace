@@ -266,7 +266,8 @@ describe("AdminUsersPage detail card", () => {
       }),
     );
     expect(screen.getByText("#42")).toBeInTheDocument();
-    expect(screen.getByText("user")).toBeInTheDocument();
+    // The role badge and the role list both name the role.
+    expect(screen.getAllByText("Player")).toHaveLength(2);
     expect(screen.getByText("Active")).toBeInTheDocument();
     expect(factValue("Droplets")).toBe((1234).toLocaleString());
     expect(factValue("Pixels painted")).toBe((56789).toLocaleString());
@@ -637,6 +638,85 @@ describe("AdminUsersPage role select (audit B-72)", () => {
   });
 });
 
+describe("AdminUsersPage login name", () => {
+  it("shows the current login name, asks first, sends the name and reloads", async () => {
+    await openUser(makeAdminUser({ login_name: "alice_login" }));
+    mockApi.setAdminUserLoginName.mockResolvedValue({ success: true, loginName: "alice_new" });
+    const input = screen.getByLabelText("Change login name");
+    expect(input).toHaveAttribute("placeholder", "alice_login");
+    const button = screen.getByRole("button", { name: "Set login name" });
+    expect(button).toBeDisabled();
+    // The sign-up rule: 3 to 16 letters, digits, _ or -.
+    for (const bad of ["ab", "has space", "semi;colon"]) {
+      fireEvent.change(input, { target: { value: bad } });
+      expect(button, bad).toBeDisabled();
+    }
+    fireEvent.change(input, { target: { value: " alice_new " } });
+    fireEvent.click(button);
+    expect(mockApi.setAdminUserLoginName).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Change login name to alice_new?");
+    expect(dialog).toHaveTextContent("The player signs in with the new name and gets a notice.");
+    // The rename, its toast and the reload settle inside act.
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+    });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Login name changed to alice_new."));
+    expect(mockApi.setAdminUserLoginName).toHaveBeenCalledWith(42, "alice_new");
+    await waitFor(() => expect(mockApi.getAdminUser).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(mockApi.getPixelDeletions).toHaveBeenCalledTimes(2));
+    expect(await screen.findByLabelText("Change login name")).toHaveValue("");
+    await flush();
+  });
+
+  it("cancelling sends nothing; a taken name shows the server's message", async () => {
+    await openUser();
+    fireEvent.change(screen.getByLabelText("Change login name"), { target: { value: "taken_name" } });
+    fireEvent.click(screen.getByRole("button", { name: "Set login name" }));
+    await confirmDialog("Cancel");
+    expect(mockApi.setAdminUserLoginName).not.toHaveBeenCalled();
+    mockApi.setAdminUserLoginName.mockRejectedValue(new ApiError(409, "Username already exists"));
+    fireEvent.click(screen.getByRole("button", { name: "Set login name" }));
+    await confirmDialog("Confirm");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Username already exists"));
+    expect(mockApi.getAdminUser).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("AdminUsersPage owner", () => {
+  const OWNER_NOTE = "Only the owner can edit this account.";
+
+  it("an admin sees the Owner badge and a note instead of the account controls", async () => {
+    await openUser(makeAdminUser({ role: "owner" }));
+    expect(screen.getByText("Owner")).toBeInTheDocument();
+    expect(screen.getByText(OWNER_NOTE)).toBeInTheDocument();
+    for (const label of ["Adjust droplets", "Change display name", "Change login name", "Change email", "Recovery code", "Role"]) {
+      expect(screen.queryByLabelText(label), label).toBeNull();
+    }
+    for (const name of ["Send password reset", "Ban", "Timeout (3 days)", "Wipe pixels"]) {
+      expect(screen.queryByRole("button", { name }), name).toBeNull();
+    }
+    // Notes stay: an admin may still leave one.
+    expect(screen.getByPlaceholderText("Write a note for other staff…")).toBeInTheDocument();
+  });
+
+  it("the role list never offers Owner", async () => {
+    await openUser(makeAdminUser({ role: "moderator" }));
+    fireEvent.pointerDown(screen.getByRole("combobox", { name: "Role" }), { button: 0, ctrlKey: false, pointerType: "mouse" });
+    await screen.findByRole("option", { name: "Admin" });
+    expect(screen.queryByRole("option", { name: "Owner" })).toBeNull();
+  });
+
+  it("the owner keeps every control on other accounts, and has no role list on an owner", async () => {
+    useAuthStore.setState({ user: makeMe({ id: 1, role: "owner" }), status: "authenticated" });
+    await openUser(makeAdminUser({ role: "admin" }));
+    expect(screen.getByLabelText("Adjust droplets")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Role" })).toBeInTheDocument();
+    expect(screen.queryByText(OWNER_NOTE)).toBeNull();
+  });
+});
+
 describe("AdminUsersPage suspensions", () => {
   it("removes a ban with a tracked restore op, toasts, reloads and refetches the bin when the restore finishes (Batch 4, F5-A-4)", async () => {
     await openUser(makeAdminUser({ ban_reason: "griefing" }));
@@ -778,7 +858,7 @@ describe("AdminUsersPage name, email and recovery code", () => {
   it("keeps Set name disabled under three characters and sends the trimmed name", async () => {
     await openUser();
     mockApi.setAdminUserName.mockResolvedValue({ success: true, name: "Bob" });
-    const input = screen.getByLabelText("Change name");
+    const input = screen.getByLabelText("Change display name");
     const button = screen.getByRole("button", { name: "Set name" });
     expect(input).toHaveAttribute("placeholder", "Alice");
     expect(button).toBeDisabled();
@@ -791,13 +871,13 @@ describe("AdminUsersPage name, email and recovery code", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Name changed to Bob."));
     await waitFor(() => expect(mockApi.getAdminUser).toHaveBeenCalledTimes(2));
     await screen.findByText("Alice");
-    expect(screen.getByLabelText("Change name")).toHaveValue("");
+    expect(screen.getByLabelText("Change display name")).toHaveValue("");
   });
 
   it("toasts a name error", async () => {
     await openUser();
     mockApi.setAdminUserName.mockRejectedValue(new ApiError(409, "taken"));
-    fireEvent.change(screen.getByLabelText("Change name"), { target: { value: "Bob" } });
+    fireEvent.change(screen.getByLabelText("Change display name"), { target: { value: "Bob" } });
     fireEvent.click(screen.getByRole("button", { name: "Set name" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("taken"));
   });

@@ -4,7 +4,7 @@ $ErrorActionPreference = "Continue"
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
-$Roles = @("user", "moderator", "global_moderator", "admin")
+$Roles = @("user", "moderator", "global_moderator", "admin", "owner")
 $NodeImage = "node:22-alpine"
 $DbShell = 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot vibeplace -N -B'
 
@@ -289,9 +289,9 @@ function Do-Install($extra) {
 	$script:Steps = 0
 	Show-Box "vibeplace is running" (Site-Url)
 	Write-Host ""
-	Write-Host "Open the address and create your account. Then make yourself an admin:"
+	Write-Host "Open the address and create your account. Then make yourself the owner:"
 	Write-Host ""
-	Write-Host "    vibeplace.cmd promote YOUR_NAME admin" -ForegroundColor Yellow
+	Write-Host "    vibeplace.cmd promote YOUR_NAME owner" -ForegroundColor Yellow
 	Write-Host ""
 	Write-Host "More: README.md and the docs folder."
 }
@@ -341,6 +341,11 @@ function Do-Promote($name, $role) {
 	$match = "id > 0 AND CAST(name AS BINARY) = FROM_BASE64('$encoded')"
 	$found = Run-Sql "SELECT COUNT(*) FROM User WHERE $match;"
 	if ("$found".Trim() -ne "1") { Fail "No player is named `"$name`". Names are case-sensitive; check the name on the site." }
+	# One owner at a time: the role is given here only, never on the site.
+	if ($role -eq "owner") {
+		$current = "$(Run-Sql "SELECT name FROM User WHERE role='owner' AND NOT ($match) LIMIT 1;")".Trim()
+		if ($current) { Fail "$current is the owner, and there is one owner at a time. First: vibeplace.cmd promote $current admin" }
+	}
 	Run-Sql "UPDATE User SET role='$role' WHERE $match;" | Out-Null
 	Write-Host "$name is now: $role"
 }
@@ -400,8 +405,8 @@ Usage: vibeplace.cmd <command>      (no command, or a double-click: a menu)
   update                     new version: backup, build, database upgrade, restart
   backup                     save database, archive, share codes and settings to the backups folder
   restore <folder>           put a backup back
-  promote <name> <role>      roles: user, moderator, global_moderator, admin
-  staff                      list moderators and admins
+  promote <name> <role>      roles: user, moderator, global_moderator, admin, owner
+  staff                      list the owner, admins and moderators
   regions                    download city names for the regional leaderboards
   run <command...>           run a command in the server image (operator scripts)
   uninstall                  delete the site and its data
@@ -434,7 +439,7 @@ switch ($command) {
 	"backup" { Do-Backup }
 	"restore" { Do-Restore $rest[0] }
 	"promote" { Do-Promote $rest[0] $rest[1] }
-	"staff" { Need-Settings; Run-Sql "SELECT CONCAT(role, '  ', name) FROM User WHERE role IN ('moderator','global_moderator','admin') ORDER BY role, name;" }
+	"staff" { Need-Settings; Run-Sql "SELECT CONCAT(role, '  ', name) FROM User WHERE role IN ('moderator','global_moderator','admin','owner') ORDER BY FIELD(role,'owner','admin','global_moderator','moderator'), name;" }
 	"regions" { Need-Settings; docker compose up -d db; docker compose run --rm tools npx tsx scripts/setup.ts }
 	"run" { Need-Settings; docker compose run --rm tools @rest }
 	"uninstall" { Do-Uninstall }

@@ -28,6 +28,8 @@ export interface BitMap {
 export enum UserRole {
 	User = "user",
 	Admin = "admin",
+	/** The protected top role: set only by the operator command, never through the API. */
+	Owner = "owner",
 	Moderator = "moderator",
 	GlobalModerator = "global_moderator",
 	Deleted = "deleted",

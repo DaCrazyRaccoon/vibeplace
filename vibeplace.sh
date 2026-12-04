@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ROLES="user moderator global_moderator admin"
+ROLES="user moderator global_moderator admin owner"
 NODE_IMAGE=node:22-alpine
 
 # Colours only on a terminal; NO_COLOR turns them off.
@@ -306,8 +306,8 @@ cmd_install() {
 	start_stack
 	STEPS=0
 	box "vibeplace is running" "$(site_url)"
-	printf '\nOpen the address and create your account. Then make yourself an admin:\n\n    '
-	paint 33 './vibeplace.sh promote YOUR_NAME admin'
+	printf '\nOpen the address and create your account. Then make yourself the owner:\n\n    '
+	paint 33 './vibeplace.sh promote YOUR_NAME owner'
 	printf '\n\nMore: README.md and the docs folder.\n'
 }
 
@@ -373,11 +373,17 @@ cmd_promote() {
 	match="id > 0 AND CAST(name AS BINARY) = FROM_BASE64('$encoded')"
 	found=$(db_sql "SELECT COUNT(*) FROM User WHERE $match;")
 	[ "$found" = 1 ] || fail "No player is named \"$name\". Names are case-sensitive; check the name on the site."
+	# One owner at a time: the role is given here only, never on the site.
+	if [ "$role" = owner ]; then
+		local current
+		current=$(db_sql "SELECT name FROM User WHERE role='owner' AND NOT ($match) LIMIT 1;")
+		[ -z "$current" ] || fail "$current is the owner, and there is one owner at a time. First: ./vibeplace.sh promote $current admin"
+	fi
 	db_sql "UPDATE User SET role='$role' WHERE $match;"
 	echo "$name is now: $role"
 }
 
-cmd_staff() { need_settings; db_sql "SELECT CONCAT(role, '  ', name) FROM User WHERE role IN ('moderator','global_moderator','admin') ORDER BY role, name;"; }
+cmd_staff() { need_settings; db_sql "SELECT CONCAT(role, '  ', name) FROM User WHERE role IN ('moderator','global_moderator','admin','owner') ORDER BY FIELD(role,'owner','admin','global_moderator','moderator'), name;"; }
 
 cmd_uninstall() {
 	printf 'This DELETES the site: database, archive and settings. Backups in ./backups stay.\nType DELETE to continue: '
@@ -426,8 +432,8 @@ Usage: ./vibeplace.sh <command>      (no command: a menu)
   update                     new version: backup, build, database upgrade, restart
   backup                     save database, archive, share codes and settings to ./backups
   restore <folder>           put a backup back
-  promote <name> <role>      roles: user, moderator, global_moderator, admin
-  staff                      list moderators and admins
+  promote <name> <role>      roles: user, moderator, global_moderator, admin, owner
+  staff                      list the owner, admins and moderators
   regions                    download city names for the regional leaderboards
   run <command...>           run a command in the server image (operator scripts)
   uninstall                  delete the site and its data

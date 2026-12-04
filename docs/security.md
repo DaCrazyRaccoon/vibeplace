@@ -14,7 +14,7 @@ Before you invite players to a public site:
 - [ ] **Backups exist, off the machine, and one was restored as a test** ([backups](backups.md)).
 - [ ] **The settings files are private.** `.env`, `app.env` and the backup folders hold
       passwords and keys. Do not commit them, do not paste them into chats.
-- [ ] **Few admins.** An admin can change any role and any balance.
+- [ ] **Few admins.** An admin can change any role and any balance, except the owner's.
 - [ ] **The human check is on** for a public site ([bot protection](anti-bot.md)).
 - [ ] **Email is set up**, so players can recover accounts without staff ([email](email.md)).
 - [ ] **The machine updates itself.** On Ubuntu: `sudo apt install unattended-upgrades`.

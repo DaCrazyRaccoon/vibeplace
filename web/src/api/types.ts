@@ -14,7 +14,7 @@ import { translate } from "@/i18n";
 /* Enums & shared primitives                                          */
 /* ------------------------------------------------------------------ */
 
-export type UserRole = "user" | "admin" | "moderator" | "global_moderator" | "deleted";
+export type UserRole = "user" | "admin" | "owner" | "moderator" | "global_moderator" | "deleted";
 
 export type BanReason =
   | "inappropriate-content"
@@ -524,7 +524,10 @@ export interface SetTicketStatusRequest {
 export interface AdminUserDetail {
   userId: number;
   id: number;
+  /** Display name (nickname, else the login name). */
   name: string;
+  /** The name the player signs in with. */
+  login_name?: string;
   droplets: number;
   picture: string | null;
   role: UserRole;

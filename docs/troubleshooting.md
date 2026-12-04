@@ -97,7 +97,9 @@ your own proxy, send every path to the site's port ([template sharing](template-
 
 **I forgot my admin password.** Promote a second account to admin from the terminal
 (`./vibeplace.sh promote OTHER_NAME admin`) and reset the first one under
-**Administration > Users**.
+**Administration > Users**. For the owner account, admins cannot start the reset: use
+**Forgot password** with your verified email, or make yourself an admin for a moment
+(`./vibeplace.sh promote YOUR_NAME admin`), reset, then `promote YOUR_NAME owner` again.
 
 ## The database
 

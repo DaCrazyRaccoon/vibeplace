@@ -14,6 +14,9 @@ import { UserService } from "../services/user.js";
 import * as security from "../services/account-security.js";
 import { setCanonicalEmail } from "../services/antibot.js";
 import { normalizeRecoveryCode } from "../utils/recovery-code.js";
+import { isAdminRole, isOwnerRole, mayActOn, OWNER_PROTECTED } from "../utils/roles.js";
+import { RENAME_NOTIFICATION_TITLE, staffRenameNotificationMessage } from "../services/boot-checks.js";
+import { emitToUser } from "../services/live.js";
 import { assignNewTickets, openTicketsCount, severeOpenTicketsCount, ticketListReport, ticketListUser } from "./staff-tickets.js";
 
 const REPORT_REASONS = [
@@ -25,7 +28,24 @@ const REPORT_REASONS = [
 	{ key: "griefing", label: "Griefing" }
 ];
 
-export const adminMiddleware = requireRole(role => role === UserRole.Admin);
+export const adminMiddleware = requireRole(isAdminRole);
+
+/**
+ * The owner rule for the admin tools: answers 403 and returns true when the
+ * target is the owner and the actor is not. Every route that changes an
+ * account calls it before the change.
+ */
+function refuseOwnerTarget(req: AuthenticatedRequest, res: Response, targetRole: string | null | undefined): boolean {
+	if (mayActOn(req.user!.role, targetRole)) return false;
+	res.status(403)
+		.json({ error: OWNER_PROTECTED, status: 403 });
+	return true;
+}
+
+/** True when the owner leads the alliance: its name and leadership are the owner's. */
+async function ownerLeadsAlliance(allianceId: number): Promise<boolean> {
+	return (await prisma.user.count({ where: { allianceId, allianceRole: "admin", role: UserRole.Owner } })) > 0;
+}
 
 const userService = new UserService(prisma);
 const notificationService = new NotificationService(prisma);
@@ -164,6 +184,7 @@ export default function (app: App) {
 					name: user.nickname || user.name,
 					droplets: user.droplets,
 					picture: user.picture,
+					login_name: user.name,
 					role: user.role,
 					timeout_until: user.timeoutUntil,
 
@@ -370,6 +391,7 @@ export default function (app: App) {
 				return res.status(404)
 					.json({ error: "User not found", status: 404 });
 			}
+			if (refuseOwnerTarget(req, res, user.role)) return;
 
 			// Atomic delta (audit D34): a read-modify-write lost concurrent changes.
 			// updateMany skips Prisma's read-check-write, which trips on
@@ -411,10 +433,16 @@ export default function (app: App) {
 	// Admin-only role management: promote/demote between user, moderator and
 	// admin. Moderators cannot reach this route (adminMiddleware), and admins
 	// cannot change their own role (prevents locking yourself out).
+	// The owner role is out of reach here: nobody grants it and nobody but
+	// the operator command changes the owner's role.
 	app.post("/admin/users/set-role", authMiddleware, adminMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const { role } = req.body ?? {};
 			const userId = parsePositiveInt(req.body?.userId);
+			if (role === UserRole.Owner) {
+				return res.status(403)
+					.json({ error: "The owner role is set on the server, not on the site", status: 403 });
+			}
 			const assignable = ["user", "moderator", "admin"];
 			if (userId === null || typeof role !== "string" || !assignable.includes(role)) {
 				return res.status(400)
@@ -431,6 +459,7 @@ export default function (app: App) {
 				return res.status(404)
 					.json({ error: "User not found", status: 404 });
 			}
+			if (refuseOwnerTarget(req, res, user.role)) return;
 			await prisma.user.update({
 				where: { id: userId },
 				data: { role }
@@ -482,12 +511,13 @@ export default function (app: App) {
 			}
 			const user = await prisma.user.findUnique({
 				where: { id: userId },
-				select: { id: true, name: true, nickname: true }
+				select: { id: true, name: true, nickname: true, role: true }
 			});
 			if (!user) {
 				return res.status(404)
 					.json({ error: "User not found", status: 404 });
 			}
+			if (refuseOwnerTarget(req, res, user.role)) return;
 			await prisma.user.update({ where: { id: userId }, data: { nickname: trimmed } });
 			void logModAction(prisma, {
 				actorId: req.user!.id,
@@ -498,6 +528,94 @@ export default function (app: App) {
 			return res.json({ success: true, name: trimmed });
 		} catch (error) {
 			console.error("Error setting user name:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
+
+	/**
+	 * Set a user's LOGIN name (User.name, what they type to sign in). The
+	 * sign-up rules apply: 3-16 letters, digits, _ or -, the word filter, and
+	 * a name no other account has. The display name stays as it is. The
+	 * player gets one notification with the new name; sessions are keyed on
+	 * the user id and stay valid. UserNameChange is the undo record of the
+	 * dedupe migration and is not written here; a pending row of it is
+	 * marked as notified, because this notice replaces it.
+	 */
+	app.post("/admin/users/set-login-name", authMiddleware, adminMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const { name } = req.body ?? {};
+			const userId = parsePositiveInt(req.body?.userId);
+			if (userId === null) {
+				return res.status(400)
+					.json({ error: "Bad Request", status: 400 });
+			}
+			if (typeof name !== "string" || !UserService.isValidUsername(name)) {
+				return res.status(400)
+					.json({ error: "Username must be between 3 and 16 characters and cannot contain special characters.", status: 400 });
+			}
+			if (!UserService.isAcceptableUsername(name)) {
+				return res.status(400)
+					.json({ error: "Username contains offensive words", status: 400 });
+			}
+			const user = await prisma.user.findUnique({
+				where: { id: userId },
+				select: { id: true, name: true, role: true }
+			});
+			if (!user) {
+				return res.status(404)
+					.json({ error: "User not found", status: 404 });
+			}
+			if (refuseOwnerTarget(req, res, user.role)) return;
+			if (user.role === UserRole.Deleted || user.role === UserRole.Disabled) {
+				return res.status(400)
+					.json({ error: "This account is closed", status: 400 });
+			}
+			if (user.name === name) {
+				return res.status(400)
+					.json({ error: "That is already the login name", status: 400 });
+			}
+			// The same lookup as sign-up, so the same letter-case rule: the
+			// unique index decides. Another spelling of the own name is fine.
+			const taken = await prisma.user.findUnique({ where: { name }, select: { id: true } });
+			if (taken && taken.id !== userId) {
+				return res.status(409)
+					.json({ error: "Username already exists", status: 409 });
+			}
+			try {
+				await prisma.$transaction(async (tx) => {
+					await tx.user.update({ where: { id: userId }, data: { name } });
+					await tx.userNameChange.updateMany({ where: { userId, notifiedAt: null }, data: { notifiedAt: new Date() } });
+					await tx.notification.create({
+						data: {
+							userId,
+							sendingUserId: req.user!.id,
+							icon: "info",
+							title: RENAME_NOTIFICATION_TITLE,
+							message: staffRenameNotificationMessage(user.name, name)
+						}
+					});
+				});
+			} catch (error) {
+				// Taken between the check and the write (unique index).
+				if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+					return res.status(409)
+						.json({ error: "Username already exists", status: 409 });
+				}
+				throw error;
+			}
+			emitToUser(userId, "notification");
+			console.log(`[${new Date()
+				.toISOString()}] [${req.ip}] admin #${req.user!.id} changed the login name of #${userId} from ${user.name} to ${name}`);
+			void logModAction(prisma, {
+				actorId: req.user!.id,
+				action: "login-name-set",
+				targetUserId: userId,
+				details: { from: user.name, to: name }
+			});
+			return res.json({ success: true, loginName: name });
+		} catch (error) {
+			console.error("Error setting user login name:", error);
 			return res.status(500)
 				.json({ error: "Internal Server Error", status: 500 });
 		}
@@ -516,11 +634,13 @@ export default function (app: App) {
 				return res.status(400)
 					.json({ error: "Bad Request", status: 400 });
 			}
+			const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
+			// The owner rule answers first, whatever the email setup is.
+			if (user && refuseOwnerTarget(req, res, user.role)) return;
 			if (!security.emailCryptoConfigured()) {
 				return res.status(503)
 					.json({ error: "Email linking is not configured on this server (EMAIL_ENCRYPTION_KEY missing)", status: 503 });
 			}
-			const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
 			if (!user) {
 				return res.status(404)
 					.json({ error: "User not found", status: 404 });
@@ -614,12 +734,13 @@ export default function (app: App) {
 			}
 			const user = await prisma.user.findUnique({
 				where: { id: userId },
-				select: { id: true, recoveryCodeHash: true }
+				select: { id: true, recoveryCodeHash: true, role: true }
 			});
 			if (!user) {
 				return res.status(404)
 					.json({ error: "User not found", status: 404 });
 			}
+			if (refuseOwnerTarget(req, res, user.role)) return;
 			const hasCode = Boolean(user.recoveryCodeHash);
 			const match = hasCode
 				? await bcrypt.compare(normalizeRecoveryCode(code), user.recoveryCodeHash!)
@@ -702,12 +823,14 @@ export default function (app: App) {
 		try {
 			const userId = Number.parseInt(req.body?.userId ?? "") || 0;
 			const user = userId > 0
-				? await prisma.user.findUnique({ where: { id: userId }, select: { id: true } })
+				? await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true } })
 				: null;
 			if (!user) {
 				return res.status(404)
 					.json({ error: "User not found", status: 404 });
 			}
+			// The reset link can come back to the admin: never for the owner.
+			if (refuseOwnerTarget(req, res, user.role)) return;
 			const result = await security.sendPasswordReset(prisma, userId, req.user!.id);
 			return res.json(result);
 		} catch (error) {
@@ -1069,6 +1192,10 @@ export default function (app: App) {
 				return res.status(404)
 					.json({ error: "Alliance not found", status: 404 });
 			}
+			if (!isOwnerRole(req.user!.role) && await ownerLeadsAlliance(allianceId)) {
+				return res.status(403)
+					.json({ error: OWNER_PROTECTED, status: 403 });
+			}
 			const clash = await prisma.alliance.findUnique({ where: { name: trimmed }, select: { id: true } });
 			if (clash && clash.id !== allianceId) {
 				return res.status(409)
@@ -1165,6 +1292,10 @@ export default function (app: App) {
 			if (!member || member.allianceId !== allianceId) {
 				return res.status(400)
 					.json({ error: "That user is not a member of this alliance", status: 400 });
+			}
+			if (!isOwnerRole(req.user!.role) && await ownerLeadsAlliance(allianceId)) {
+				return res.status(403)
+					.json({ error: OWNER_PROTECTED, status: 403 });
 			}
 			await prisma.$transaction([
 				prisma.user.updateMany({ where: { allianceId }, data: { allianceRole: "member" } }),

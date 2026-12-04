@@ -41,6 +41,7 @@ export type ModerationAction =
 	| "pfp-reset"
 	| "name-reset"
 	| "name-set"
+	| "login-name-set"
 	| "email-set"
 	| "alliance-rename"
 	| "alliance-ban-all"

@@ -5,6 +5,7 @@ import { AuthenticatedRequest, BanReason, TicketResolution } from "../types/inde
 import { authMiddleware } from "../middleware/auth.js";
 import { singleUpload } from "../middleware/errorHandler.js";
 import { adminMiddleware } from "./admin.js";
+import { isOwnerRole, OWNER_PROTECTED } from "../utils/roles.js";
 import { Prisma, Ticket } from "@prisma/client";
 import multer from "multer";
 
@@ -40,7 +41,7 @@ async function refuseBanned(req: AuthenticatedRequest, res: Response, next?: Nex
 	}
 }
 
-async function makeTicket(req: AuthenticatedRequest, res: Response, options: { playerLimits?: boolean } = {}): Promise<Ticket | undefined> {
+async function makeTicket(req: AuthenticatedRequest, res: Response, options: { playerLimits?: boolean; sanction?: boolean } = {}): Promise<Ticket | undefined> {
 	// A request that is not multipart has no parsed body (audit B-19).
 	const body = req.body ?? {};
 	const reportedUserId = Number.parseInt(body.reportedUserId ?? "");
@@ -93,10 +94,16 @@ async function makeTicket(req: AuthenticatedRequest, res: Response, options: { p
 	// User.id is a signed 32-bit INT: a bigger id is no account either.
 	const reported = reportedUserId <= MAX_USER_ID && await prisma.user.findUnique({
 		where: { id: reportedUserId },
-		select: { id: true }
+		select: { id: true, role: true }
 	});
 	if (!reported) {
 		answerUnknownUser(res);
+		return;
+	}
+	// A direct ban or timeout of the owner is refused before a ticket exists.
+	if (options.sanction && isOwnerRole(reported.role)) {
+		res.status(403)
+			.json({ error: OWNER_PROTECTED, status: 403 });
 		return;
 	}
 
@@ -163,7 +170,7 @@ export default function (app: App) {
 
 	app.post("/admin/ban-user", authMiddleware, adminMiddleware, reportImage, async (req: AuthenticatedRequest, res) => {
 		try {
-			const ticket = await makeTicket(req, res);
+			const ticket = await makeTicket(req, res, { sanction: true });
 			if (!ticket) {
 				return;
 			}
@@ -181,7 +188,7 @@ export default function (app: App) {
 
 	app.post("/moderator/timeout-user", authMiddleware, adminMiddleware, reportImage, async (req: AuthenticatedRequest, res) => {
 		try {
-			const ticket = await makeTicket(req, res);
+			const ticket = await makeTicket(req, res, { sanction: true });
 			if (!ticket) {
 				return;
 			}

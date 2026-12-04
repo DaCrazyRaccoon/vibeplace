@@ -11,7 +11,7 @@ import { calculateChargeRecharge } from "../utils/charges.js";
 import { Region, RegionService } from "./region.js";
 import { LEVEL_BASE_PIXEL, LEVEL_EXPONENT, LEVEL_UP_DROPLETS_REWARD, LEVEL_UP_MAX_CHARGES_REWARD, MAX_PIXELS_PER_REQUEST, PAINTED_DROPLETS_REWARD, TILE_SIZE } from "../config/pixel.js";
 import { AuthService } from "./auth.js";
-import { UserRole } from "../types/index.js";
+import { isAdminRole } from "../utils/roles.js";
 import { UserService } from "./user.js";
 import { WplaceBitMap } from "../utils/bitmap.js";
 import { prisma as sharedPrisma } from "../config/database.js";
@@ -742,7 +742,7 @@ export class PixelService {
 		// Every pixel costs at least 0.9 charges, so a request the player can
 		// never afford is refused before the per-pixel region lookups (D22).
 		const chargeCeiling = Math.max(user.maxCharges, user.currentCharges) / 0.9;
-		if (user.role !== UserRole.Admin && validPixels.length > chargeCeiling + 1) {
+		if (!isAdminRole(user.role) && validPixels.length > chargeCeiling + 1) {
 			throw new Error("attempted to paint more pixels than there was charges.");
 		}
 
@@ -769,7 +769,7 @@ export class PixelService {
 
 		// Colour clash (services/game-event.ts): inside its area a player paints
 		// only their team colour, owned or not. Admins are not bound (clean-up).
-		const clashRule = user.role === UserRole.Admin ? null : await clashRuleFor(this.prisma, userId, tileX, tileY);
+		const clashRule = isAdminRole(user.role) ? null : await clashRuleFor(this.prisma, userId, tileX, tileY);
 		if (clashRule) {
 			if (clashRule.colorId === null) {
 				throw new ValidationError("Join the colour clash to paint in its area.");
@@ -786,7 +786,7 @@ export class PixelService {
 			}
 		}
 
-		const isClearingPixels = user.role === UserRole.Admin && colors.every(id => id === 0);
+		const isClearingPixels = isAdminRole(user.role) && colors.every(id => id === 0);
 
 		// One region lookup per coordinate (KD-tree): the index is awaited
 		// once, then a synchronous loop (audit P-43).
@@ -956,7 +956,7 @@ export class PixelService {
 
 		// Typed events: template scans and treasure spots (never fails the paint).
 		if (season === 0) {
-			await onPaintCommitted(this.prisma, userId, user.role === UserRole.Admin, tileX, tileY, validPixels);
+			await onPaintCommitted(this.prisma, userId, isAdminRole(user.role), tileX, tileY, validPixels);
 		}
 
 		return { painted };

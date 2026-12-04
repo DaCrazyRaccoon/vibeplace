@@ -292,7 +292,7 @@ describe("AdminModerationLogsPage filters", () => {
     openSelect(trigger);
     const options = await screen.findAllByRole("option");
     // Every backend action (Batch 4, BUG-44/F5-12; Batch 7, B-69: the appeal decisions).
-    expect(options).toHaveLength(34);
+    expect(options).toHaveLength(35);
     expect(options[0]).toHaveTextContent("All actions");
     expect(options.slice(1).map((option) => option.textContent)).toEqual([
       "wipe-user",
@@ -322,6 +322,7 @@ describe("AdminModerationLogsPage filters", () => {
       "pfp-reset",
       "name-reset",
       "name-set",
+      "login-name-set",
       "email-set",
       "password-reset",
       "recovery-code-check",

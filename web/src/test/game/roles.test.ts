@@ -1,18 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { roleSatisfies } from "@/lib/roles";
+import { isAdminRole, mayActOn, roleSatisfies } from "@/lib/roles";
 import type { UserRole } from "@/api/types";
 
 const ALL_ROLES: readonly UserRole[] = [
   "user",
   "admin",
+  "owner",
   "moderator",
   "global_moderator",
   "deleted",
 ];
 
 describe("roleSatisfies(required = 'admin')", () => {
-  it("accepts only the exact 'admin' role", () => {
+  it("accepts 'admin' and 'owner'", () => {
     expect(roleSatisfies("admin", "admin")).toBe(true);
+    expect(roleSatisfies("owner", "admin")).toBe(true);
   });
 
   it("rejects moderators, global moderators, users and deleted accounts", () => {
@@ -61,6 +63,7 @@ describe("roleSatisfies hierarchy", () => {
     const table: Record<UserRole, [moderator: boolean, admin: boolean]> = {
       user: [false, false],
       admin: [true, true],
+      owner: [true, true],
       moderator: [true, false],
       global_moderator: [true, false],
       deleted: [false, false],
@@ -70,5 +73,30 @@ describe("roleSatisfies hierarchy", () => {
         table[role],
       );
     }
+  });
+});
+
+describe("the owner rule (server utils/roles.ts mayActOn)", () => {
+  it("only the owner acts on the owner", () => {
+    for (const actor of ["user", "moderator", "global_moderator", "admin", "superadmin", null, undefined]) {
+      expect(mayActOn(actor, "owner"), String(actor)).toBe(false);
+    }
+    expect(mayActOn("owner", "owner")).toBe(true);
+  });
+
+  it("admins and the owner act on staff; moderators act on players only", () => {
+    expect(mayActOn("owner", "admin")).toBe(true);
+    expect(mayActOn("admin", "admin")).toBe(true);
+    expect(mayActOn("admin", "moderator")).toBe(true);
+    expect(mayActOn("moderator", "moderator")).toBe(false);
+    expect(mayActOn("moderator", "admin")).toBe(false);
+    expect(mayActOn("moderator", "user")).toBe(true);
+  });
+
+  it("isAdminRole is admin or owner", () => {
+    expect(isAdminRole("admin")).toBe(true);
+    expect(isAdminRole("owner")).toBe(true);
+    expect(isAdminRole("moderator")).toBe(false);
+    expect(isAdminRole(undefined)).toBe(false);
   });
 });

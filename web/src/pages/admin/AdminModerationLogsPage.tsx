@@ -57,6 +57,7 @@ const ACTIONS = [
   "pfp-reset",
   "name-reset",
   "name-set",
+  "login-name-set",
   "email-set",
   "password-reset",
   "recovery-code-check",

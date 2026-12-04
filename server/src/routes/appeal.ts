@@ -1,7 +1,7 @@
 import { App } from "@tinyhttp/app";
 import { authMiddleware, requireRole } from "../middleware/auth.js";
-import { AuthenticatedRequest, UserRole } from "../types/index.js";
-import { isStaffRole, mayActOn } from "../utils/roles.js";
+import { AuthenticatedRequest } from "../types/index.js";
+import { isAdminRole, isStaffRole, mayActOn } from "../utils/roles.js";
 import { prisma } from "../config/database.js";
 import { UserService } from "../services/user.js";
 import { NotificationService } from "../services/notification.js";
@@ -160,7 +160,7 @@ async function banIssuedByAdmin(userId: number): Promise<boolean> {
 	});
 	if (!log || log.actorId <= 0) return false;
 	const actor = await prisma.user.findUnique({ where: { id: log.actorId }, select: { role: true } });
-	return actor?.role === UserRole.Admin;
+	return isAdminRole(actor?.role);
 }
 
 /**
@@ -171,7 +171,7 @@ async function banIssuedByAdmin(userId: number): Promise<boolean> {
  */
 async function resolveRefusal(actor: { id: number; role?: string }, appellantId: number): Promise<string | null> {
 	if (actor.id === appellantId) return "You cannot resolve your own appeal";
-	if (actor.role === UserRole.Admin) return null;
+	if (isAdminRole(actor.role)) return null;
 	const appellant = await prisma.user.findUnique({
 		where: { id: appellantId },
 		select: { role: true, banned: true, bannedViaUserId: true }

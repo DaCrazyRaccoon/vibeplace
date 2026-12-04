@@ -383,6 +383,7 @@ export function createRealClient(): OpenplaceApi {
       post("/admin/users/set-user-droplets", { userId, droplets }),
     setAdminUserRole: (userId, role) => post("/admin/users/set-role", { userId, role }),
     setAdminUserName: (userId, name) => post("/admin/users/set-name", { userId, name }),
+    setAdminUserLoginName: (userId, name) => post("/admin/users/set-login-name", { userId, name }),
     renameAlliance: (allianceId, name) => post("/admin/alliances/rename", { allianceId, name }),
     banAllianceMembers: (allianceId, reason) =>
       post("/admin/alliances/ban-all", { allianceId, ...(reason ? { reason } : {}) }),

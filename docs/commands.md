@@ -18,8 +18,8 @@ menu: start, stop, restart, status, backup, update.
 | `./vibeplace.sh update` | Download the new version (Git copies), back up, build, upgrade the database, restart. |
 | `./vibeplace.sh backup` | Save database, canvas archive, share codes and settings to `backups/<date>`. |
 | `./vibeplace.sh restore backups/<date>` | Replace the current data with a backup. Asks first. |
-| `./vibeplace.sh promote <name> <role>` | Give a player a role: `user`, `moderator`, `global_moderator` or `admin`. |
-| `./vibeplace.sh staff` | List moderators and admins. |
+| `./vibeplace.sh promote <name> <role>` | Give a player a role: `user`, `moderator`, `global_moderator`, `admin` or `owner`. The owner role can only be given here ([staff and roles](staff-and-roles.md)). |
+| `./vibeplace.sh staff` | List the owner, admins and moderators. |
 | `./vibeplace.sh regions` | Download city names (GeoNames) for the regional leaderboards and the region shown under the map. |
 | `./vibeplace.sh run <command>` | Run a command inside the server image, for the operator scripts. |
 | `./vibeplace.sh uninstall` | Delete the site, its database and settings. Asks first. Backups stay. |

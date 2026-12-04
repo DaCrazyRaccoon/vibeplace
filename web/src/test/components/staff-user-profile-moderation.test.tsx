@@ -260,6 +260,22 @@ describe("UserProfileModeration staff rules (audit B-68)", () => {
     expect(screen.queryByText("Only admins can moderate staff accounts.")).toBeNull();
   });
 
+  it("an admin viewer cannot act on the owner: every action is disabled with the owner note", async () => {
+    useAuthStore.setState({ user: makeUser({ role: "admin" }), status: "authenticated" });
+    await renderLoaded(makeStaffProfile({ role: "owner" }));
+    for (const name of ["Timeout (3 days)", "Ban", "Reset name", "Reset picture", "Delete", "Restore"]) {
+      expect(screen.getByRole("button", { name }), name).toBeDisabled();
+    }
+    expect(screen.getByText("Only the owner can edit this account.")).toBeInTheDocument();
+  });
+
+  it("the owner viewer may act on an admin's profile, but nobody bans an admin", async () => {
+    useAuthStore.setState({ user: makeUser({ role: "owner" }), status: "authenticated" });
+    await renderLoaded(makeStaffProfile({ role: "admin" }));
+    expect(screen.getByRole("button", { name: "Reset name" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Ban" })).toBeDisabled();
+  });
+
   it("a moderator viewer still acts on players", async () => {
     useAuthStore.setState({ user: makeUser({ role: "moderator" }), status: "authenticated" });
     await renderLoaded(makeStaffProfile({ role: "user" }));

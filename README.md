@@ -52,11 +52,11 @@ Full guide: [docs/install-linux.md](docs/install-linux.md).
 | Daily canvas snapshot | Yes, unless disk space is very tight. |
 | Email | Optional. Needed for password resets by email. |
 
-When it finishes, open the address it prints, create your account, then make yourself an admin:
+When it finishes, open the address it prints, create your account, then make yourself the owner:
 
 ```sh
-./vibeplace.sh promote YOUR_NAME admin      # Linux, macOS
-vibeplace.cmd promote YOUR_NAME admin       # Windows
+./vibeplace.sh promote YOUR_NAME owner      # Linux, macOS
+vibeplace.cmd promote YOUR_NAME owner       # Windows
 ```
 
 ## Going public

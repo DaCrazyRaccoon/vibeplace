@@ -3,7 +3,7 @@ import { prisma } from "../config/database.js";
 import { authMiddleware, requireRole } from "../middleware/auth.js";
 import { parsePositiveInt } from "../validators/common.js";
 import { AuthenticatedRequest, BanReason, TicketResolution, UserRole } from "../types/index.js";
-import { isStaffRole, mayActOn } from "../utils/roles.js";
+import { actRefusal, isAdminRole, isOwnerRole, isStaffRole, mayActOn } from "../utils/roles.js";
 import { validatePixelInfo } from "../validators/pixel.js";
 import { createErrorResponse, HTTP_STATUS } from "../utils/response.js";
 import { pixelService } from "../services/pixel.js";
@@ -492,7 +492,7 @@ export default function (app: App) {
 			}
 			// A ban/timeout resolution against an administrator would silently
 			// no-op in the service guard — tell the moderator up front instead.
-			if (resolution !== TicketResolution.Ignore && ticket.reportedUser?.role === UserRole.Admin) {
+			if (resolution !== TicketResolution.Ignore && isAdminRole(ticket.reportedUser?.role)) {
 				return res.status(403)
 					.json({ error: "Administrators cannot be banned or timed out", status: 403 });
 			}
@@ -620,20 +620,22 @@ export default function (app: App) {
 
 			// Moderators act on players only (audit X-12): a staff account in
 			// userIds needs an admin, and a moderator's area wipe keeps the
-			// pixels staff painted there. The staff filter is part of the move
+			// pixels staff painted there. The owner's pixels are kept from
+			// admins the same way. The staff filter is part of the move
 			// itself (excludeUserIds, Batch 4), so a painter cannot slip between
 			// a painter list and the wipe.
 			let excludeUserIds: number[] | undefined;
-			if (req.user!.role !== UserRole.Admin) {
+			if (!isOwnerRole(req.user!.role)) {
 				if (userIds) {
 					const targets = await prisma.user.findMany({ where: { id: { in: userIds } }, select: { role: true } });
-					if (targets.some(target => !mayActOn(req.user!.role, target.role))) {
+					const refused = targets.find(target => !mayActOn(req.user!.role, target.role));
+					if (refused) {
 						return res.status(403)
-							.json({ error: "Only admins can wipe staff pixels", status: 403 });
+							.json({ error: actRefusal(refused.role, "Only admins can wipe staff pixels"), status: 403 });
 					}
 				} else {
 					const staff = await prisma.user.findMany({
-						where: { role: { in: [UserRole.Moderator, UserRole.GlobalModerator, UserRole.Admin] } },
+						where: { role: { in: isAdminRole(req.user!.role) ? [UserRole.Owner] : [UserRole.Moderator, UserRole.GlobalModerator, UserRole.Admin, UserRole.Owner] } },
 						select: { id: true, role: true }
 					});
 					excludeUserIds = staff.filter(account => !mayActOn(req.user!.role, account.role))
@@ -699,7 +701,7 @@ export default function (app: App) {
 			// Moderators can only wipe regular players; staff targets need an admin.
 			if (!mayActOn(req.user!.role, target.role)) {
 				return res.status(403)
-					.json({ error: "Only admins can wipe staff pixels", status: 403 });
+					.json({ error: actRefusal(target.role, "Only admins can wipe staff pixels"), status: 403 });
 			}
 
 			const opId = parseOpId(req.body?.opId);
@@ -875,7 +877,7 @@ export default function (app: App) {
 			// A staff member's pictures need an admin (audit X-12).
 			if (owner && !mayActOn(req.user!.role, owner.role)) {
 				return res.status(403)
-					.json({ error: "Only admins can moderate staff profiles", status: 403 });
+					.json({ error: actRefusal(owner.role, "Only admins can moderate staff profiles"), status: 403 });
 			}
 			await prisma.profilePicture.update({
 				where: { id: pictureId },
@@ -912,7 +914,7 @@ export default function (app: App) {
 			const owner = await prisma.user.findUnique({ where: { id: picture.userId }, select: { role: true } });
 			if (owner && !mayActOn(req.user!.role, owner.role)) {
 				return res.status(403)
-					.json({ error: "Only admins can moderate staff profiles", status: 403 });
+					.json({ error: actRefusal(owner.role, "Only admins can moderate staff profiles"), status: 403 });
 			}
 			await prisma.profilePicture.update({
 				where: { id: pictureId },
@@ -945,7 +947,7 @@ export default function (app: App) {
 			}
 			if (!mayActOn(req.user!.role, user.role)) {
 				return res.status(403)
-					.json({ error: "Only admins can moderate staff profiles", status: 403 });
+					.json({ error: actRefusal(user.role, "Only admins can moderate staff profiles"), status: 403 });
 			}
 			await prisma.user.update({ where: { id: userId }, data: { picture: null } });
 			void logModAction(prisma, { actorId: req.user!.id, action: "pfp-reset", targetUserId: userId, details: {} });
@@ -970,7 +972,7 @@ export default function (app: App) {
 			}
 			if (!mayActOn(req.user!.role, user.role)) {
 				return res.status(403)
-					.json({ error: "Only admins can moderate staff profiles", status: 403 });
+					.json({ error: actRefusal(user.role, "Only admins can moderate staff profiles"), status: 403 });
 			}
 			const defaultName = `user${userId}`;
 			await prisma.user.update({ where: { id: userId }, data: { nickname: defaultName } });
@@ -1010,7 +1012,7 @@ export default function (app: App) {
 			}
 			// Administrators can never be banned or timed out — by anyone.
 			// Moderators can, but only an admin may do it.
-			if (target.role === UserRole.Admin) {
+			if (isAdminRole(target.role)) {
 				return res.status(403)
 					.json({ error: "Administrators cannot be banned or timed out", status: 403 });
 			}
@@ -1083,7 +1085,7 @@ export default function (app: App) {
 				return res.status(400)
 					.json({ error: "Bad Request", status: 400 });
 			}
-			if (req.user!.role !== UserRole.Admin) {
+			if (!isAdminRole(req.user!.role)) {
 				const refusal = await restoreRefusal(batchId);
 				if (refusal) {
 					return res.status(403)
@@ -1121,7 +1123,7 @@ export default function (app: App) {
 			}
 			// Same rules as a single batch (audit X-12): a staff member's pixels,
 			// and the ban batches of a player who is still banned, need an admin.
-			if (req.user!.role !== UserRole.Admin) {
+			if (!isAdminRole(req.user!.role)) {
 				const target = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, banned: true } });
 				if (target && !mayActOn(req.user!.role, target.role)) {
 					return res.status(403)

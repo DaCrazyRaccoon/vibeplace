@@ -52,7 +52,7 @@ To install without questions (a test site on <http://localhost:8080>): `./instal
 Create your account on the site, then:
 
 ```sh
-./vibeplace.sh promote YOUR_NAME admin
+./vibeplace.sh promote YOUR_NAME owner
 ```
 
 ## Day to day

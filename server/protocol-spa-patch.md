@@ -9,8 +9,13 @@ whose answers the patch changed ("Changed upstream routes" below). Everything el
 Conventions used here:
 
 - **Auth** — `public` (no session), `session` (`j` cookie), `staff` (session + role `moderator`,
-  `global_moderator` or `admin`; a banned or timed-out staff account gets `403`), `admin`
-  (session + role `admin`, not suspended).
+  `global_moderator`, `admin` or `owner`; a banned or timed-out staff account gets `403`), `admin`
+  (session + role `admin` or `owner`, not suspended).
+- **Owner** `owner` has every admin right and is set by the operator only, never through the API.
+  A route that changes an account (role, name, email, droplets, pictures, pixels, recovery code,
+  password reset, ban, timeout, or the name and leader of an alliance the owner leads) answers
+  `403` `The owner cannot be changed by other staff` when the target is the owner and the caller
+  is not. Lookups, staff notes and notifications stay open to admins.
 - Errors follow the shape in `protocol.md` (`{ "error": …, "status": … }`); `400` for a malformed
   body, `401` without a session, `403` for the wrong role, `404` for an unknown id. Older routes
   keep their own shapes (for example `{ "err", "suspension" }` for a refused paint and `{}` or
@@ -121,8 +126,9 @@ the pixels that staff painted there (`keptStaffPixels` in the answer).
 | `POST /moderator/users/punish` | staff | `{ userId, action, reason?, opId? }` | `timeout` (3 days) or `ban`; a ban wipes the pixels in the background. Admins cannot be punished; staff accounts need an admin. |
 | `POST /moderator/users/pfp/delete`, `/pfp/restore` | staff | `{ pictureId }` | Hide or restore one saved profile picture (a hidden picture in use is also removed from the profile). |
 | `POST /moderator/users/reset-pfp`, `/reset-name` | staff | `{ userId }` | Reset the picture, or set the nickname to `user<id>`. |
-| `POST /admin/users/set-role` | admin | `{ userId, role }` | `user`, `moderator`, `admin`. Not on the own account. |
+| `POST /admin/users/set-role` | admin | `{ userId, role }` | `user`, `moderator`, `admin`. Not on the own account. `owner` answers `403` for everyone; so does any change of the owner's role. |
 | `POST /admin/users/set-name` | admin | `{ userId, name }` | Set the player's nickname (the display name; not unique). The player nickname rules apply (1–16 characters, no angle brackets or script text) plus the word filter. The login name does not change. |
+| `POST /admin/users/set-login-name` | admin | `{ userId, name }` | Set the name the player signs in with. The sign-up rules apply (3–16 characters, letters, digits, `_` and `-`) plus the word filter. `409` when another account has the name, `400` for a closed account or an unchanged name, `403` for the owner unless the owner asks. The player gets a notice with the old and the new name; sessions stay valid. Logged as `login-name-set` with both names. `GET /admin/users` carries the current one as `login_name`. |
 | `POST /admin/users/set-email` | admin | `{ userId, email }` | Set a player's address; a new address gets a verification link and counts only after the player clicks it. An empty `email` clears it. `503` without `EMAIL_ENCRYPTION_KEY`, and in production without SMTP; `409` when another account has the address. |
 | `POST /admin/users/verify-recovery-code` | admin | `{ userId, code }` | Check the recovery code a player supplied in a ticket: `{ match, hasCode }`. |
 | `POST /admin/users/send-password-reset` | admin | `{ userId }` | Issue a reset. Delivery: the verified email when SMTP works, else a Discord DM, else (development and tests only) an in-app notification; the answer's `delivery` is `email`, `discord`, `notification` or `manual`, and a `manual` answer carries the `url` for the admin to pass on. |

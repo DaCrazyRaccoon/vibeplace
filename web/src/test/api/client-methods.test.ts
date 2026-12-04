@@ -134,6 +134,7 @@ const rows: Row[] = [
   { name: "getAdminUserPurchases", call: (a) => a.getAdminUserPurchases(3), method: "GET", path: "/admin/users/purchases?userId=3" },
   { name: "setAdminUserDroplets (delta may be negative)", call: (a) => a.setAdminUserDroplets(3, -50), method: "POST", path: "/admin/users/set-user-droplets", body: { userId: 3, droplets: -50 } },
   { name: "setAdminUserRole", call: (a) => a.setAdminUserRole(3, "moderator"), method: "POST", path: "/admin/users/set-role", body: { userId: 3, role: "moderator" } },
+  { name: "setAdminUserLoginName", call: (a) => a.setAdminUserLoginName(3, "neo_1"), method: "POST", path: "/admin/users/set-login-name", body: { userId: 3, name: "neo_1" } },
   { name: "setAdminUserName", call: (a) => a.setAdminUserName(3, "Neo"), method: "POST", path: "/admin/users/set-name", body: { userId: 3, name: "Neo" } },
   { name: "renameAlliance", call: (a) => a.renameAlliance(2, "Cats"), method: "POST", path: "/admin/alliances/rename", body: { allianceId: 2, name: "Cats" } },
   { name: "banAllianceMembers without reason", call: (a) => a.banAllianceMembers(2), method: "POST", path: "/admin/alliances/ban-all", body: { allianceId: 2 } },

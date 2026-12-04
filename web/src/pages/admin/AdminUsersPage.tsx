@@ -35,6 +35,7 @@ import {
 } from "@/api/types";
 import { UserChip } from "@/components/staff/UserChip";
 import { UserProfileModeration } from "@/components/staff/UserProfileModeration";
+import { mayActOn } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -43,7 +44,7 @@ import { Label } from "@/components/ui/label";
 import { StatusBadge, AccountStandingBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
-import { useT } from "@/i18n";
+import { useT, type TranslationKey } from "@/i18n";
 import { writeClipboard } from "@/lib/clipboard";
 import { BAN_REASONS } from "@/lib/moderation";
 import { parsePositiveId, parseWholeNumber } from "@/lib/parse";
@@ -60,6 +61,18 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
     </div>
   );
 }
+
+/** The sign-up rule for a login name (server services/user.ts usernameRegex). */
+const LOGIN_NAME_PATTERN = /^[\w-]{3,16}$/;
+
+/** Role names for the badge; an unknown stored role shows as it is. */
+const ROLE_LABELS: Partial<Record<string, TranslationKey>> = {
+  user: "admin.users.role.user",
+  moderator: "admin.users.role.moderator",
+  global_moderator: "admin.users.role.global_moderator",
+  admin: "admin.users.role.admin",
+  owner: "admin.users.role.owner",
+};
 
 export default function AdminUsersPage() {
   const t = useT();
@@ -78,6 +91,8 @@ export default function AdminUsersPage() {
   const [dropletDelta, setDropletDelta] = useState("");
   const [nameDraft, setNameDraft] = useState("");
   const [emailDraft, setEmailDraft] = useState("");
+  const [loginDraft, setLoginDraft] = useState("");
+  const [loginConfirm, setLoginConfirm] = useState(false);
   const [punish, setPunish] = useState<"timeout" | "ban" | null>(null);
   const [punishReason, setPunishReason] = useState<BanReason>("inappropriate-content");
   const [confirm, setConfirm] = useState<"ban" | "timeout" | null>(null);
@@ -260,6 +275,16 @@ export default function AdminUsersPage() {
     });
   };
 
+  const applyLoginName = () => {
+    if (!userId || !LOGIN_NAME_PATTERN.test(loginDraft.trim())) return;
+    run(api.setAdminUserLoginName(userId, loginDraft.trim()), ({ loginName }) => {
+      toast.success(t("admin.users.setLoginName.success", { name: loginName }));
+      setLoginDraft("");
+      setLoginConfirm(false);
+      load(userId);
+    });
+  };
+
   const checkRecoveryCode = () => {
     if (!userId || recoveryDraft.trim().length === 0) return;
     setRecoveryResult(null);
@@ -340,6 +365,9 @@ export default function AdminUsersPage() {
     }
   };
 
+  // Mirrors the server: only the owner changes the owner.
+  const ownerLocked = !!user && !mayActOn(me?.role, user.role);
+  const roleLabel = user ? ROLE_LABELS[user.role] : undefined;
   const banned = !!user?.ban_reason;
   // eslint-disable-next-line react-hooks/purity -- "now" is intrinsic to a standing check
   const timedOut = !!user?.timeout_until && new Date(user.timeout_until).getTime() > Date.now();
@@ -379,7 +407,7 @@ export default function AdminUsersPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <UserChip user={{ id: userId, name: user.name, picture: user.picture }} />
                 <div className="flex flex-wrap items-center gap-2">
-                  <StatusBadge kind="info">{user.role}</StatusBadge>
+                  <StatusBadge kind="info">{roleLabel ? t(roleLabel) : user.role}</StatusBadge>
                   <AccountStandingBadge banned={banned} timeoutUntil={user.timeout_until} />
                   {banned && user.ban_reason ? (
                     <StatusBadge kind="danger">
@@ -401,6 +429,9 @@ export default function AdminUsersPage() {
                 <Fact label={t("admin.users.phone")} value={user.phone_validated ? "✓" : "-"} />
               </div>
 
+              {ownerLocked ? (
+                <p className="border-t border-border pt-4 text-sm text-text-muted">{t("staffProfile.ownerProtected")}</p>
+              ) : (
               <div className="flex flex-wrap items-end gap-3 border-t border-border pt-4">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="droplet-delta">{t("admin.users.adjustDroplets")}</Label>
@@ -489,6 +520,29 @@ export default function AdminUsersPage() {
                     </Button>
                   </div>
                 </div>
+                {/* The name the player signs in with (sign-up rules, unique). */}
+                <div className="flex w-full flex-col gap-1.5 sm:w-auto">
+                  <Label htmlFor="user-login-name">{t("admin.users.setLoginName")}</Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="user-login-name"
+                      className="min-w-0 flex-1 sm:w-44 sm:flex-none"
+                      maxLength={16}
+                      placeholder={user.login_name ?? ""}
+                      value={loginDraft}
+                      onChange={(e) => setLoginDraft(e.target.value)}
+                      disabled={busy}
+                    />
+                    <Button
+                      variant="outline"
+                      disabled={busy || !LOGIN_NAME_PATTERN.test(loginDraft.trim())}
+                      onClick={() => setLoginConfirm(true)}
+                      className="shrink-0"
+                    >
+                      {t("admin.users.setLoginName.apply")}
+                    </Button>
+                  </div>
+                </div>
                 {/* Email management — players choose their email ONCE; all
                     changes after that go through this control. Setting a new
                     address restarts click-link verification. */}
@@ -561,7 +615,7 @@ export default function AdminUsersPage() {
                 </div>
                 {/* Role management — admins only reach this page; the server
                     additionally rejects changing your own role. */}
-                {me && userId !== me.id ? (
+                {me && userId !== me.id && user.role !== "owner" ? (
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="user-role">{t("admin.users.role")}</Label>
                     <Select
@@ -587,6 +641,7 @@ export default function AdminUsersPage() {
                   </div>
                 ) : null}
               </div>
+              )}
             </CardContent>
           </Card>
 
@@ -691,15 +746,17 @@ export default function AdminUsersPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <CardTitle className="text-base">{t("pixelbin.title")}</CardTitle>
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => setBinAction({ type: "wipe" })}
-                  >
-                    <Eraser className="mr-2 size-4" aria-hidden />
-                    {t("moderation.wipe")}
-                  </Button>
+                  {ownerLocked ? null : (
+                    <Button
+                      variant="destructive"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => setBinAction({ type: "wipe" })}
+                    >
+                      <Eraser className="mr-2 size-4" aria-hidden />
+                      {t("moderation.wipe")}
+                    </Button>
+                  )}
                   {bin && bin.batches.length > 0 ? (
                     <Button
                       variant="outline"
@@ -865,6 +922,15 @@ export default function AdminUsersPage() {
         }
         confirmLabel={binAction?.type === "wipe" ? t("moderation.wipe") : t("pixelbin.restore")}
         onConfirm={runBinAction}
+      />
+
+      <ConfirmDialog
+        open={loginConfirm}
+        onOpenChange={(open) => !open && setLoginConfirm(false)}
+        busy={busy}
+        title={t("admin.users.setLoginName.confirm.title", { name: loginDraft.trim() })}
+        description={t("admin.users.setLoginName.confirm.body")}
+        onConfirm={applyLoginName}
       />
 
       <ConfirmDialog

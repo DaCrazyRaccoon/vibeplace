@@ -14,6 +14,7 @@
 import { create } from "zustand";
 import { api, ApiError, SEASON, type PaintResponse } from "@/api";
 import { useAuthStore } from "@/stores/auth";
+import { isAdminRole } from "@/lib/roles";
 import { getAvailableCharges, spendCharges } from "@/components/paint/use-charges";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { TILE_SIZE, WORLD_PIXELS } from "@/game/coords";
@@ -120,7 +121,7 @@ function emit(event: PaintEvent, detail: PaintEventDetail) {
  * per-pixel costs, except an admin's pure-eraser batch, which is free.
  */
 function batchCost(pixels: QueuedPixel[]): number {
-  const admin = useAuthStore.getState().user?.role === "admin";
+  const admin = isAdminRole(useAuthStore.getState().user?.role);
   if (admin && pixels.every((p) => p.colorIndex === TRANSPARENT_INDEX)) return 0;
   return pixels.reduce((sum, p) => sum + p.cost, 0);
 }
@@ -175,7 +176,7 @@ function enqueueInto(slice: QueueSlice, pixels: QueuedPixelInput[]): QueueSlice 
   const index = queueIndex(slice.queue);
   const user = useAuthStore.getState().user;
   const capExempt =
-    user?.role === "admin" &&
+    isAdminRole(user?.role) &&
     pixels.every((p) => p.colorIndex === TRANSPARENT_INDEX) &&
     slice.queue.every((p) => p.colorIndex === TRANSPARENT_INDEX);
   const cap = capExempt ? Infinity : (getAvailableCharges() ?? Infinity);

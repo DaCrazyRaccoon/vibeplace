@@ -242,6 +242,8 @@ export interface OpenplaceApi {
   setAdminUserRole(userId: number, role: "user" | "moderator" | "admin"): Promise<SuccessResponse>;
   /** Admin: set a user's display name to a chosen value (3-32 chars). */
   setAdminUserName(userId: number, name: string): Promise<{ success: true; name: string }>;
+  /** Changes the name the player signs in with (sign-up rules, unique); the player is notified. */
+  setAdminUserLoginName(userId: number, name: string): Promise<{ success: true; loginName: string }>;
   /** Admin: rename an alliance (unique, 1-32 chars). */
   renameAlliance(allianceId: number, name: string): Promise<{ success: true; name: string }>;
   /**

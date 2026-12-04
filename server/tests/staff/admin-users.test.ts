@@ -106,6 +106,7 @@ describe("routes/admin — users", () => {
 				userId: user.id,
 				id: user.id,
 				name: "Card",
+				login_name: "au_card",
 				droplets: 12,
 				picture: "https://x.test/c.png",
 				role: "user",

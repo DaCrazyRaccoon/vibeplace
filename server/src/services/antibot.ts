@@ -5,6 +5,7 @@ import type { Request, Response } from "@tinyhttp/app";
 import { JWT_SECRET } from "../config/auth.js";
 import { envNumber } from "../config/env.js";
 import { rateLimitKey } from "./rate-limiter.js";
+import { isStaffRole } from "../utils/roles.js";
 
 /**
  * Anti-bot layer (vibeplace). Everything here is OFF unless its setting is
@@ -268,7 +269,7 @@ export function forgetFlagCache(userId: number): void {
  */
 export async function requiresChallenge(prisma: PrismaClient, user: { id: number; role: string; createdAt: Date }, now = Date.now()): Promise<boolean> {
 	if (!stepUpEnabled()) return false;
-	if (user.role === "admin" || user.role === "moderator") return false;
+	if (isStaffRole(user.role)) return false;
 	if (isVerified(user.id, now)) return false;
 	if (now - user.createdAt.getTime() < newAccountMs()) return true;
 	try {
@@ -545,7 +546,7 @@ export async function recordPaint(prisma: PrismaClient, record: PaintRecord, now
 				commitId: record.commitId
 			}
 		});
-		if (record.role === "admin" || record.role === "moderator") return;
+		if (isStaffRole(record.role)) return;
 		for (const detection of liveDetector.observe(record.userId, now, record.pixels, record.commitId)) {
 			await raiseFlag(prisma, record.userId, detection.kind, detection.details, now);
 		}
@@ -632,7 +633,7 @@ export function findBursts(rows: { userId: number; key: string; at: number }[], 
 async function flaggableUsers(prisma: PrismaClient, ids: number[]): Promise<Set<number>> {
 	if (ids.length === 0) return new Set();
 	const rows = await prisma.user.findMany({
-		where: { id: { in: ids }, role: { notIn: ["admin", "moderator"] } },
+		where: { id: { in: ids }, role: { notIn: ["admin", "moderator", "global_moderator", "owner"] } },
 		select: { id: true }
 	});
 	return new Set(rows.filter(row => row.id > 0)
