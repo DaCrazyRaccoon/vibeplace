@@ -8,7 +8,27 @@ $Roles = @("user", "moderator", "global_moderator", "admin")
 $NodeImage = "node:22-alpine"
 $DbShell = 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot vibeplace -N -B'
 
-function Say($text) { Write-Host ""; Write-Host $text -ForegroundColor Cyan }
+# A step header. During install the steps are numbered ([2/4] ...).
+$script:Steps = 0
+$script:Step = 0
+function Say($text) {
+	if ($script:Steps -gt 0) { $script:Step++; $text = "[$($script:Step)/$($script:Steps)] $text" }
+	Write-Host ""
+	Write-Host "==> " -ForegroundColor Cyan -NoNewline
+	Write-Host $text -ForegroundColor White
+}
+function Ok($text) { Write-Host "ok " -ForegroundColor Green -NoNewline; Write-Host $text }
+
+# A green frame around a title and the site address.
+function Show-Box($title, $url) {
+	$width = [Math]::Max($title.Length, $url.Length)
+	$bar = "+" + ("-" * ($width + 4)) + "+"
+	Write-Host ""
+	Write-Host $bar -ForegroundColor Green
+	Write-Host "|  " -ForegroundColor Green -NoNewline; Write-Host $title.PadRight($width) -ForegroundColor White -NoNewline; Write-Host "  |" -ForegroundColor Green
+	Write-Host "|  " -ForegroundColor Green -NoNewline; Write-Host $url.PadRight($width) -ForegroundColor Cyan -NoNewline; Write-Host "  |" -ForegroundColor Green
+	Write-Host $bar -ForegroundColor Green
+}
 function Fail($text) { Write-Host $text -ForegroundColor Red; exit 1 }
 function Check($what) { if ($LASTEXITCODE -ne 0) { Fail "$what failed. Nothing else was done." } }
 
@@ -44,31 +64,49 @@ function Site-Url { Read-Setting "app.env" "EXTERNAL_URL" }
 
 function Run-Wizard($extra) {
 	$mount = "${Root}:/work"
+	# The wizard prints colours when its output ends on this console.
+	$env:FORCE_COLOR = if ([Console]::IsOutputRedirected) { "0" } else { "1" }
 	if ($extra -contains "--defaults" -or $env:VIBEPLACE_ANSWERS) {
-		docker run --rm -e VIBEPLACE_ANSWERS -v $mount -w /work $NodeImage node installer/wizard.mjs @extra
+		docker run --rm -e VIBEPLACE_ANSWERS -e VIBEPLACE_STEP -e NO_COLOR -e FORCE_COLOR -v $mount -w /work $NodeImage node installer/wizard.mjs @extra
 	} elseif ([Console]::IsInputRedirected) {
 		# Answers from a pipe or a file.
-		docker run --rm -i -v $mount -w /work $NodeImage node installer/wizard.mjs @extra
+		docker run --rm -i -e VIBEPLACE_STEP -e NO_COLOR -e FORCE_COLOR -v $mount -w /work $NodeImage node installer/wizard.mjs @extra
 	} else {
-		docker run --rm -it -v $mount -w /work $NodeImage node installer/wizard.mjs @extra
+		docker run --rm -it -e VIBEPLACE_STEP -e NO_COLOR -e FORCE_COLOR -v $mount -w /work $NodeImage node installer/wizard.mjs @extra
 	}
 	Check "Setup"
 }
 
 function Run-Sql($sql) { $sql | docker compose exec -T db sh -c $DbShell }
 
+function Test-Healthy {
+	$id = docker compose ps -q app
+	if (-not $id) { return $false }
+	return (docker inspect -f "{{.State.Health.Status}}" $id 2>$null) -eq "healthy"
+}
+
 function Wait-Healthy {
-	Write-Host "Waiting for the site to start" -NoNewline
-	for ($i = 0; $i -lt 60; $i++) {
-		$id = docker compose ps -q app
-		if ($id) {
-			$state = docker inspect -f "{{.State.Health.Status}}" $id 2>$null
-			if ($state -eq "healthy") { Write-Host " ready."; return }
+	if ([Console]::IsOutputRedirected) {
+		Write-Host "Waiting for the site to start" -NoNewline
+		for ($i = 0; $i -lt 60; $i++) {
+			if (Test-Healthy) { Write-Host " ready."; return }
+			Write-Host "." -NoNewline
+			Start-Sleep -Seconds 3
 		}
-		Write-Host "." -NoNewline
-		Start-Sleep -Seconds 3
+		Write-Host ""
+	} else {
+		# A spinner that walks through the logo colours; the site is checked every 3 seconds.
+		$frames = "|", "/", "-", "\"
+		$colors = "Magenta", "DarkMagenta", "Blue", "DarkCyan", "Cyan", "Green"
+		$blank = "`r" + (" " * 40) + "`r"
+		for ($i = 0; $i -lt 720; $i++) {
+			if (($i % 12) -eq 0 -and (Test-Healthy)) { Write-Host $blank -NoNewline; Ok "The site is ready."; return }
+			Write-Host "`r$($frames[$i % 4])" -ForegroundColor $colors[[Math]::Floor($i / 2) % 6] -NoNewline
+			Write-Host " Waiting for the site to start" -NoNewline
+			Start-Sleep -Milliseconds 250
+		}
+		Write-Host $blank -NoNewline
 	}
-	Write-Host ""
 	Fail "The site did not start. Run: vibeplace.cmd logs"
 }
 
@@ -80,17 +118,25 @@ function Do-Migrate {
 	docker compose run --rm tools node dist/scripts/setup.js --yes; Check "Preparing the database"
 }
 
-function Do-Start { Need-Settings; docker compose up -d; Check "Starting"; Wait-Healthy; Write-Host "Open $(Site-Url)" }
+function Do-Start { Need-Settings; docker compose up -d; Check "Starting"; Wait-Healthy; Write-Host "Open " -NoNewline; Write-Host (Site-Url) -ForegroundColor Cyan }
 
 function Do-Install($extra) {
+	$env:VIBEPLACE_STEP = "1/4"
 	Run-Wizard $extra
+	$env:VIBEPLACE_STEP = $null
+	$script:Steps = 4
+	$script:Step = 1
 	Do-Build
 	Do-Migrate
-	Do-Start
-	Say "vibeplace is running"
-	Write-Host "Open $(Site-Url) and create your account. Then make yourself an admin:"
+	Say "Starting the site"
+	docker compose up -d; Check "Starting"
+	Wait-Healthy
+	$script:Steps = 0
+	Show-Box "vibeplace is running" (Site-Url)
 	Write-Host ""
-	Write-Host "    vibeplace.cmd promote YOUR_NAME admin"
+	Write-Host "Open the address and create your account. Then make yourself an admin:"
+	Write-Host ""
+	Write-Host "    vibeplace.cmd promote YOUR_NAME admin" -ForegroundColor Yellow
 	Write-Host ""
 	Write-Host "More: README.md and the docs folder."
 }

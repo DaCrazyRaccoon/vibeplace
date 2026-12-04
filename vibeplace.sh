@@ -6,8 +6,36 @@ cd "$(dirname "$0")"
 ROLES="user moderator global_moderator admin"
 NODE_IMAGE=node:22-alpine
 
-say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
-fail() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+# Colours only on a terminal; NO_COLOR turns them off.
+COLOR=0
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then COLOR=1; fi
+paint() { if [ "$COLOR" = 1 ]; then printf '\033[%sm%s\033[0m' "$1" "$2"; else printf '%s' "$2"; fi; }
+
+# A step header. During install the steps are numbered ([2/4] ...).
+STEPS=0
+STEP=0
+say() {
+	local label="$*"
+	if [ "$STEPS" -gt 0 ]; then
+		STEP=$((STEP + 1))
+		label="[$STEP/$STEPS] $label"
+	fi
+	printf '\n'; paint '1;36' '==>'; printf ' '; paint 1 "$label"; printf '\n'
+}
+ok() { paint 32 'ok'; printf ' %s\n' "$*"; }
+fail() { paint 31 "$*" >&2; printf '\n' >&2; exit 1; }
+
+# A green frame around a title and the site address.
+box() {
+	local title="$1" url="$2" width=${#1} bar
+	[ ${#2} -gt "$width" ] && width=${#2}
+	bar=$(printf '%*s' $((width + 4)) '' | tr ' ' '-')
+	printf '\n'
+	paint 32 "+$bar+"; printf '\n'
+	paint 32 '|'; printf '  '; paint '1;32' "$title"; printf '%*s  ' $((width - ${#title})) ''; paint 32 '|'; printf '\n'
+	paint 32 '|'; printf '  '; paint 36 "$url"; printf '%*s  ' $((width - ${#url})) ''; paint 32 '|'; printf '\n'
+	paint 32 "+$bar+"; printf '\n'
+}
 
 need_docker() {
 	command -v docker >/dev/null 2>&1 || fail "Docker is not installed. See docs/install-linux.md."
@@ -24,7 +52,10 @@ setting() { sed -n "s/^$1=//p" .env | tail -n 1 | sed 's/^"//; s/"$//'; }
 wizard() {
 	local tty=(-i)
 	[ -t 0 ] && tty=(-it)
-	docker run --rm "${tty[@]}" -u "$(id -u):$(id -g)" -e VIBEPLACE_ANSWERS -v "$PWD":/work -w /work \
+	local force=0
+	[ "$COLOR" = 1 ] && force=1
+	docker run --rm "${tty[@]}" -u "$(id -u):$(id -g)" -e VIBEPLACE_ANSWERS -e VIBEPLACE_STEP -e NO_COLOR -e FORCE_COLOR="$force" \
+		-v "$PWD":/work -w /work \
 		"$NODE_IMAGE" node installer/wizard.mjs "$@"
 }
 
@@ -34,17 +65,36 @@ db_sql() {
 
 site_url() { sed -n 's/^EXTERNAL_URL=//p' app.env | tail -n 1 | sed 's/^"//; s/"$//'; }
 
+site_healthy() {
+	[ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q app)" 2>/dev/null)" = healthy ]
+}
+
 wait_healthy() {
-	printf 'Waiting for the site to start'
-	for _ in $(seq 1 60); do
-		if [ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q app)" 2>/dev/null)" = healthy ]; then
-			printf ' ready.\n'
-			return 0
-		fi
-		printf '.'
-		sleep 3
-	done
-	printf '\n'
+	local i
+	if [ "$COLOR" = 1 ]; then
+		# A spinner that walks through the logo colours; the site is checked every 3 seconds.
+		local frames='|/-\' colors=(95 35 94 34 96 36)
+		for i in $(seq 0 719); do
+			if [ $((i % 12)) -eq 0 ] && site_healthy; then
+				printf '\r\033[K'; ok "The site is ready."
+				return 0
+			fi
+			printf '\r\033[%sm%s\033[0m Waiting for the site to start' "${colors[$((i / 2 % 6))]}" "${frames:$((i % 4)):1}"
+			sleep 0.25
+		done
+		printf '\r\033[K'
+	else
+		printf 'Waiting for the site to start'
+		for i in $(seq 1 60); do
+			if site_healthy; then
+				printf ' ready.\n'
+				return 0
+			fi
+			printf '.'
+			sleep 3
+		done
+		printf '\n'
+	fi
 	fail "The site did not start. Run ./vibeplace.sh logs to see why."
 }
 
@@ -56,21 +106,22 @@ cmd_migrate() {
 	docker compose run --rm tools node dist/scripts/setup.js --yes
 }
 
-cmd_start() { need_settings; docker compose up -d; wait_healthy; echo "Open $(site_url)"; }
+cmd_start() { need_settings; docker compose up -d; wait_healthy; printf 'Open '; paint 36 "$(site_url)"; printf '\n'; }
 
 cmd_install() {
-	wizard "$@"
+	VIBEPLACE_STEP=1/4 wizard "$@"
+	STEPS=4
+	STEP=1
 	cmd_build
 	cmd_migrate
-	cmd_start
-	say "vibeplace is running"
-	cat <<EOF
-Open $(site_url) and create your account. Then make yourself an admin:
-
-    ./vibeplace.sh promote YOUR_NAME admin
-
-More: README.md and the docs folder.
-EOF
+	say "Starting the site"
+	docker compose up -d
+	wait_healthy
+	STEPS=0
+	box "vibeplace is running" "$(site_url)"
+	printf '\nOpen the address and create your account. Then make yourself an admin:\n\n    '
+	paint 33 './vibeplace.sh promote YOUR_NAME admin'
+	printf '\n\nMore: README.md and the docs folder.\n'
 }
 
 cmd_update() {

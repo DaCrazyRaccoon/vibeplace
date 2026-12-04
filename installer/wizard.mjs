@@ -19,11 +19,70 @@ const useDefaults = process.argv.includes("--defaults");
 const preset = process.env.VIBEPLACE_ANSWERS ? JSON.parse(process.env.VIBEPLACE_ANSWERS) : null;
 const interactive = !useDefaults && preset === null;
 
-const color = (code, text) => (process.stdout.isTTY ? `\u001B[${code}m${text}\u001B[0m` : text);
+// Colours: on a terminal, or when the caller says the output ends on one (FORCE_COLOR=1).
+// NO_COLOR turns them off. Only plain ASCII is printed, so every console shows it right.
+const colorOn = !process.env.NO_COLOR && (process.stdout.isTTY || process.env.FORCE_COLOR === "1");
+const color = (code, text) => (colorOn ? `\u001B[${code}m${text}\u001B[0m` : text);
 const bold = text => color("1", text);
 const dim = text => color("2", text);
 const green = text => color("32", text);
 const yellow = text => color("33", text);
+const cyan = text => color("36", text);
+const red = text => color("31", text);
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+const BANNER = [
+	String.raw`       _ _                _`,
+	String.raw`__   _(_) |__   ___ _ __ | | __ _  ___ ___`,
+	"\\ \\ / / | '_ \\ / _ \\ '_ \\| |/ _` |/ __/ _ \\",
+	String.raw` \ V /| | |_) |  __/ |_) | | (_| | (_|  __/`,
+	String.raw`  \_/ |_|_.__/ \___| .__/|_|\__,_|\___\___|`,
+	String.raw`                   |_|`
+];
+// The colours of the logo, from pink to teal.
+const STOPS = [[255, 92, 170], [170, 100, 255], [80, 150, 255], [60, 215, 200]];
+
+/** The banner with a colour band across it; `phase` (0 to 1) slides the band. */
+function paintBanner(phase) {
+	const width = Math.max(...BANNER.map(line => line.length));
+	return BANNER.map(line => {
+		let out = "";
+		for (let x = 0; x < line.length; x++) {
+			if (line[x] === " ") {
+				out += " ";
+				continue;
+			}
+			const t = ((x / width + phase) % 1 + 1) % 1;
+			const along = (1 - Math.abs(2 * t - 1)) * (STOPS.length - 1);
+			const from = STOPS[Math.min(Math.floor(along), STOPS.length - 2)];
+			const to = STOPS[Math.min(Math.floor(along), STOPS.length - 2) + 1];
+			const mix = along - Math.min(Math.floor(along), STOPS.length - 2);
+			const [r, g, b] = from.map((value, i) => Math.round(value + (to[i] - value) * mix));
+			out += `\u001B[38;2;${r};${g};${b}m${line[x]}`;
+		}
+		return `  ${out}\u001B[0m`;
+	}).join("\n");
+}
+
+/** The name in colour; on a terminal the colours slide into place for a moment. */
+async function showBanner() {
+	if (!colorOn) {
+		console.log(`\n${BANNER.map(line => `  ${line}`).join("\n")}`);
+		return;
+	}
+	console.log("");
+	const frames = interactive ? 16 : 1;
+	process.stdout.write("\u001B[?25l");
+	try {
+		for (let frame = 0; frame < frames; frame++) {
+			if (frame > 0) process.stdout.write(`\u001B[${BANNER.length}A`);
+			console.log(paintBanner((frames - 1 - frame) / frames * 0.9));
+			if (frame < frames - 1) await sleep(55);
+		}
+	} finally {
+		process.stdout.write("\u001B[?25h");
+	}
+}
 
 /** KEY=value lines of a settings file; missing file = empty. */
 function readSettings(file) {
@@ -49,11 +108,23 @@ const rl = interactive ? createInterface({ input: process.stdin }) : null;
 const lines = rl ? rl[Symbol.asyncIterator]() : null;
 let inputEnded = false;
 
-async function ask(question, fallback = "", hidden = false) {
+async function ask(question, fallback = "", hidden = false, mark = "?") {
 	if (!lines) return fallback;
 	// A saved secret is never printed, neither as the default nor as an echoed answer.
 	const hint = fallback === "" ? "" : dim(hidden ? " [keep the saved one]" : ` [${fallback}]`);
-	process.stdout.write(`${question}${hint}: `);
+	const gap = /^\n*/.exec(question)[0];
+	process.stdout.write(`${gap}${cyan(mark)} ${bold(question.slice(gap.length))}${hint}: `);
+	// What is typed shows in cyan.
+	const typed = colorOn && process.stdin.isTTY;
+	if (typed) process.stdout.write("\u001B[36m");
+	try {
+		return await readAnswer(fallback, hidden);
+	} finally {
+		if (typed) process.stdout.write("\u001B[0m");
+	}
+}
+
+async function readAnswer(fallback, hidden) {
 	if (inputEnded) {
 		console.log("");
 		return fallback;
@@ -66,7 +137,7 @@ async function ask(question, fallback = "", hidden = false) {
 	}
 	const answer = String(next.value).trim();
 	// Typed answers are shown by the terminal; answers from a pipe or a file are shown here.
-	if (!process.stdin.isTTY) console.log(hidden && answer !== "" ? "(hidden)" : answer);
+	if (!process.stdin.isTTY) console.log(cyan(hidden && answer !== "" ? "(hidden)" : answer));
 	return answer === "" ? fallback : answer;
 }
 
@@ -81,11 +152,11 @@ async function askYesNo(question, fallback) {
 }
 
 async function askChoice(question, choices, fallback) {
-	console.log(`\n${bold(question)}`);
-	choices.forEach((choice, index) => console.log(`  ${index + 1}. ${choice.label}`));
+	console.log(`\n${cyan("?")} ${bold(question)}`);
+	choices.forEach((choice, index) => console.log(`  ${cyan(`${index + 1}.`)} ${choice.label}`));
 	const fallbackNumber = String(choices.findIndex(choice => choice.value === fallback) + 1);
 	for (;;) {
-		const answer = await ask("Type a number", fallbackNumber);
+		const answer = await ask("Type a number", fallbackNumber, false, ">");
 		const picked = choices[Number(answer) - 1];
 		if (picked) return picked.value;
 		if (inputEnded) return fallback;
@@ -131,7 +202,10 @@ async function collect() {
 		return a[key];
 	};
 
-	console.log(bold("\nvibeplace setup"));
+	await showBanner();
+	console.log(dim("  Your own pixel canvas."));
+	const step = process.env.VIBEPLACE_STEP ? `[${process.env.VIBEPLACE_STEP}] ` : "";
+	console.log(`\n${cyan(bold("==>"))} ${bold(`${step}A few questions`)}`);
 	console.log(dim("Press Enter to accept the value in [brackets]. You can run this again at any time.\n"));
 
 	await pick("siteName", () => askMatching("Name of your site", oldStack.BRAND_NAME ?? "vibeplace", NAME,
@@ -279,13 +353,13 @@ try {
 	const { stack, app, url } = build(answers);
 	writeFileSync(STACK_FILE, stack, { mode: 0o600 });
 	writeFileSync(APP_FILE, app, { mode: 0o600 });
-	console.log(green("\nSettings saved to .env and app.env."));
-	console.log(`Site address: ${bold(url)}`);
+	console.log(`\n${green("ok")} Settings saved to .env and app.env.`);
+	console.log(`${green("ok")} Site address: ${cyan(url)}`);
 	if (answers.access === "tunnel" && !(answers.tunnelToken ?? oldStack.TUNNEL_TOKEN)) {
 		console.log(yellow("Add TUNNEL_TOKEN to .env before the site can be reached (docs/cloudflare-tunnel.md)."));
 	}
 } catch (error) {
-	console.error(`\nSetup stopped: ${error.message}`);
+	console.error(`\n${red("Setup stopped:")} ${error.message}`);
 	process.exitCode = 1;
 } finally {
 	rl?.close();
