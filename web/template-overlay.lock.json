@@ -1,0 +1,8 @@
+{
+  "version": "1.14.2",
+  "sha256": "a971455c52937a9692e092865a93d26a6073ef75794bf3b2ca8cc0ad7e022860",
+  "bytes": 337355,
+  "repo": "https://github.com/DaCrazyRaccoon/openplace-template-overlay.git",
+  "commit": "cc56c4e1ac6519aff9b4549567f1ce98d6465709",
+  "path": "openplace-Template-Overlay.user.js"
+}

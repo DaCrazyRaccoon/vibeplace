@@ -1,0 +1,349 @@
+/**
+ * Locks every method of the real client (src/api/client.ts) to the exact
+ * URL, HTTP method and JSON body it sends today. One table row per method,
+ * plus the optional-argument variants the code visibly handles.
+ */
+import { inflateSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createRealClient } from "@/api/client";
+import type { OpenplaceApi } from "@/api/interface";
+import type { ReportUserRequest } from "@/api/types";
+
+type Method = "GET" | "POST" | "DELETE";
+
+interface Row {
+  name: string;
+  call: (api: OpenplaceApi) => Promise<unknown>;
+  method: Method;
+  path: string;
+  /** Parsed JSON body; absent = no body must be sent. */
+  body?: unknown;
+}
+
+const rows: Row[] = [
+  /* Auth */
+  { name: "login", call: (a) => a.login({ username: "u", password: "p" }), method: "POST", path: "/login", body: { username: "u", password: "p" } },
+  { name: "register", call: (a) => a.register({ username: "u", password: "p", email: "e@x.test", rulesAccepted: true }), method: "POST", path: "/register", body: { username: "u", password: "p", email: "e@x.test", rulesAccepted: true } },
+  { name: "login with a human-check token", call: (a) => a.login({ username: "u", password: "p", turnstileToken: "tok" }), method: "POST", path: "/login", body: { username: "u", password: "p", turnstileToken: "tok" } },
+
+  /* Anti-bot */
+  { name: "getAntibotConfig", call: (a) => a.getAntibotConfig(), method: "GET", path: "/antibot/config" },
+  { name: "getPaintTicket", call: (a) => a.getPaintTicket(), method: "GET", path: "/antibot/ticket" },
+  { name: "verifyHuman", call: (a) => a.verifyHuman("tok"), method: "POST", path: "/antibot/verify", body: { token: "tok" } },
+  { name: "getBotFlags", call: (a) => a.getBotFlags("open"), method: "GET", path: "/moderator/bot-flags?status=open" },
+  { name: "getBotFlags with page", call: (a) => a.getBotFlags("all", 2), method: "GET", path: "/moderator/bot-flags?status=all&page=2" },
+  { name: "getBotFlagCount", call: (a) => a.getBotFlagCount(), method: "GET", path: "/moderator/bot-flags/count" },
+  { name: "resolveBotFlag with note", call: (a) => a.resolveBotFlag(7, "actioned", "bot"), method: "POST", path: "/moderator/bot-flags/7/resolve", body: { status: "actioned", note: "bot" } },
+  { name: "resolveBotFlag without note", call: (a) => a.resolveBotFlag(7, "cleared"), method: "POST", path: "/moderator/bot-flags/7/resolve", body: { status: "cleared" } },
+  { name: "verifyRecoveryCode", call: (a) => a.verifyRecoveryCode(7, "abcd"), method: "POST", path: "/admin/users/verify-recovery-code", body: { userId: 7, code: "abcd" } },
+  { name: "logout", call: (a) => a.logout(), method: "POST", path: "/auth/logout" },
+  { name: "requestPasswordReset", call: (a) => a.requestPasswordReset({ email: "e@x.test" }), method: "POST", path: "/auth/request-password-reset", body: { email: "e@x.test" } },
+  { name: "resetPassword", call: (a) => a.resetPassword({ token: "t", password: "p" }), method: "POST", path: "/auth/reset-password", body: { token: "t", password: "p" } },
+
+  /* /me */
+  { name: "getMe", call: (a) => a.getMe(), method: "GET", path: "/me" },
+  { name: "updateMe", call: (a) => a.updateMe({ name: "n", showLastPixel: false }), method: "POST", path: "/me/update", body: { name: "n", showLastPixel: false } },
+  { name: "getProfilePictures", call: (a) => a.getProfilePictures(), method: "GET", path: "/me/profile-pictures" },
+  { name: "changeProfilePicture(id)", call: (a) => a.changeProfilePicture(3), method: "POST", path: "/me/profile-picture/change", body: { pictureId: 3 } },
+  { name: "changeProfilePicture(null) sends {}", call: (a) => a.changeProfilePicture(null), method: "POST", path: "/me/profile-picture/change", body: {} },
+  { name: "changeProfilePicture(0) keeps the zero", call: (a) => a.changeProfilePicture(0), method: "POST", path: "/me/profile-picture/change", body: { pictureId: 0 } },
+  { name: "deleteAllSessions", call: (a) => a.deleteAllSessions(), method: "DELETE", path: "/me/sessions" },
+  { name: "setMyEmail", call: (a) => a.setMyEmail("e@x.test"), method: "POST", path: "/me/email", body: { email: "e@x.test" } },
+  { name: "unlinkMyEmail", call: (a) => a.unlinkMyEmail(), method: "POST", path: "/me/email/unlink" },
+  { name: "verifyEmail", call: (a) => a.verifyEmail("tok"), method: "POST", path: "/me/email/verify", body: { token: "tok" } },
+  { name: "resendEmailVerification", call: (a) => a.resendEmailVerification(), method: "POST", path: "/me/email/resend-verification" },
+  { name: "setAdminUserEmail", call: (a) => a.setAdminUserEmail(4, ""), method: "POST", path: "/admin/users/set-email", body: { userId: 4, email: "" } },
+  { name: "deleteMe", call: (a) => a.deleteMe("DELETE"), method: "DELETE", path: "/me", body: { confirmText: "DELETE" } },
+
+  /* Site events */
+  { name: "getActiveGameEvents", call: (a) => a.getActiveGameEvents(), method: "GET", path: "/event/active" },
+  { name: "getMyGameEvents", call: (a) => a.getMyGameEvents(), method: "GET", path: "/event/mine" },
+  { name: "joinGameEvent", call: (a) => a.joinGameEvent(7), method: "POST", path: "/event/7/join" },
+  { name: "getAdminGameEvents", call: (a) => a.getAdminGameEvents(), method: "GET", path: "/admin/game-events" },
+  { name: "createGameEvent", call: (a) => a.createGameEvent({ title: "t", tiles: [{ x: 1, y: 2 }], endsAt: "2026-01-01", rewardDroplets: 5, lowerCooldown: true }), method: "POST", path: "/admin/game-events", body: { title: "t", tiles: [{ x: 1, y: 2 }], endsAt: "2026-01-01", rewardDroplets: 5, lowerCooldown: true } },
+  { name: "editGameEvent", call: (a) => a.editGameEvent(9, { title: "New" }), method: "POST", path: "/admin/game-events/9/edit", body: { title: "New" } },
+  { name: "endGameEvent (no rewards)", call: (a) => a.endGameEvent(9, { rewards: false }), method: "POST", path: "/admin/game-events/9/end", body: { rewards: false } },
+  { name: "endGameEvent", call: (a) => a.endGameEvent(9), method: "POST", path: "/admin/game-events/9/end" },
+
+  /* Pixel / map */
+  { name: "getRandomTile", call: (a) => a.getRandomTile("s0"), method: "GET", path: "/s0/tile/random" },
+  { name: "getPixelInfo", call: (a) => a.getPixelInfo("s0", 1, 2, 3, 4), method: "GET", path: "/s0/pixel/1/2?x=3&y=4" },
+  { name: "getRegionAt", call: (a) => a.getRegionAt("s0", 1, 2, 3, 4), method: "GET", path: "/s0/region/1/2?x=3&y=4" },
+  { name: "paint", call: (a) => a.paint("s0", 1, 2, { colors: [5, 0], coords: [1, 1, 2, 2] }), method: "POST", path: "/s0/pixel/1/2", body: { colors: [5, 0], coords: [1, 1, 2, 2] } },
+
+  /* Store & flags */
+  { name: "purchase", call: (a) => a.purchase({ product: { id: 70, amount: 2 } }), method: "POST", path: "/purchase", body: { product: { id: 70, amount: 2 } } },
+  { name: "equipFlag", call: (a) => a.equipFlag(12), method: "POST", path: "/flag/equip/12" },
+  { name: "equipFlag(0) unequips", call: (a) => a.equipFlag(0), method: "POST", path: "/flag/equip/0" },
+  { name: "createCheckoutSession", call: (a) => a.createCheckoutSession(500), method: "POST", path: "/payment/create-checkout-session", body: { droplets: 500 } },
+  { name: "getMyPurchases", call: (a) => a.getMyPurchases(), method: "GET", path: "/me/purchases" },
+
+  /* Alliance */
+  { name: "getMyAlliance", call: (a) => a.getMyAlliance(), method: "GET", path: "/alliance" },
+  { name: "createAlliance", call: (a) => a.createAlliance("Owls"), method: "POST", path: "/alliance", body: { name: "Owls" } },
+  { name: "updateAllianceDescription", call: (a) => a.updateAllianceDescription("d"), method: "POST", path: "/alliance/update-description", body: { description: "d" } },
+  { name: "getAllianceInvites", call: (a) => a.getAllianceInvites(), method: "GET", path: "/alliance/invites" },
+  { name: "updateAllianceHeadquarters", call: (a) => a.updateAllianceHeadquarters(1.5, -2.5), method: "POST", path: "/alliance/update-headquarters", body: { latitude: 1.5, longitude: -2.5 } },
+  { name: "getAllianceMembers", call: (a) => a.getAllianceMembers(2), method: "GET", path: "/alliance/members/2" },
+  { name: "getAllianceBannedMembers", call: (a) => a.getAllianceBannedMembers(3), method: "GET", path: "/alliance/members/banned/3" },
+  { name: "leaveAlliance", call: (a) => a.leaveAlliance(), method: "POST", path: "/alliance/leave" },
+  { name: "giveAllianceAdmin", call: (a) => a.giveAllianceAdmin(9), method: "POST", path: "/alliance/give-admin", body: { promotedUserId: 9 } },
+  { name: "banAllianceMember", call: (a) => a.banAllianceMember(9), method: "POST", path: "/alliance/ban", body: { bannedUserId: 9 } },
+  { name: "unbanAllianceMember", call: (a) => a.unbanAllianceMember(9), method: "POST", path: "/alliance/unban", body: { unbannedUserId: 9 } },
+  { name: "getAllianceLeaderboard", call: (a) => a.getAllianceLeaderboard("week"), method: "GET", path: "/alliance/leaderboard/week" },
+
+  /* Favorites */
+  { name: "addFavoriteLocation", call: (a) => a.addFavoriteLocation({ latitude: 1, longitude: 2, name: "Home" }), method: "POST", path: "/favorite-location", body: { latitude: 1, longitude: 2, name: "Home" } },
+  { name: "deleteFavoriteLocation", call: (a) => a.deleteFavoriteLocation(4), method: "POST", path: "/favorite-location/delete", body: { id: 4 } },
+  { name: "renameFavoriteLocation", call: (a) => a.renameFavoriteLocation(4, "Work"), method: "POST", path: "/favorite-location/rename", body: { id: 4, name: "Work" } },
+
+  /* Leaderboards */
+  { name: "getRegionLeaderboard defaults country 0 / limit 50", call: (a) => a.getRegionLeaderboard("today"), method: "GET", path: "/leaderboard/region/today/0?limit=50" },
+  { name: "getRegionLeaderboard with country and limit", call: (a) => a.getRegionLeaderboard("all-time", 5, 10), method: "GET", path: "/leaderboard/region/all-time/5?limit=10" },
+  { name: "getCountryLeaderboard", call: (a) => a.getCountryLeaderboard("month"), method: "GET", path: "/leaderboard/country/month" },
+  { name: "getPlayerLeaderboard", call: (a) => a.getPlayerLeaderboard("all-time"), method: "GET", path: "/leaderboard/player/all-time" },
+  { name: "getAllianceLeaderboardTop", call: (a) => a.getAllianceLeaderboardTop("week"), method: "GET", path: "/leaderboard/alliance/week" },
+  { name: "getRegionPlayersLeaderboard", call: (a) => a.getRegionPlayersLeaderboard(7, "today"), method: "GET", path: "/leaderboard/region/players/7/today" },
+  { name: "getRegionAlliancesLeaderboard", call: (a) => a.getRegionAlliancesLeaderboard(7, "today"), method: "GET", path: "/leaderboard/region/alliances/7/today" },
+  { name: "getRegionPoints", call: (a) => a.getRegionPoints(), method: "GET", path: "/region/points" },
+  { name: "getArchiveSnapshots", call: (a) => a.getArchiveSnapshots(), method: "GET", path: "/archive/snapshots" },
+
+  /* Notifications */
+  { name: "getNotificationCount", call: (a) => a.getNotificationCount(), method: "GET", path: "/notification/count" },
+  { name: "getNotificationPage", call: (a) => a.getNotificationPage(), method: "GET", path: "/notification/page" },
+  { name: "markNotificationsRead", call: (a) => a.markNotificationsRead([1, 2]), method: "POST", path: "/notification/mark-read", body: { notificationIds: [1, 2] } },
+  { name: "markAllNotificationsRead", call: (a) => a.markAllNotificationsRead(), method: "POST", path: "/notification/mark-read/all" },
+  { name: "deleteNotifications", call: (a) => a.deleteNotifications([-1]), method: "POST", path: "/notification/delete", body: { notificationIds: [-1] } },
+
+  /* Moderator */
+  { name: "getModeratorTickets defaults page 1 / limit 20", call: (a) => a.getModeratorTickets(), method: "GET", path: "/moderator/tickets?page=1&limit=20" },
+  { name: "getModeratorTickets with page and limit", call: (a) => a.getModeratorTickets(3, 5), method: "GET", path: "/moderator/tickets?page=3&limit=5" },
+  { name: "getModeratorUsers", call: (a) => a.getModeratorUsers([1, 2]), method: "POST", path: "/moderator/users", body: { userIds: [1, 2] } },
+  { name: "getModeratorUserTickets", call: (a) => a.getModeratorUserTickets(4), method: "GET", path: "/moderator/users/tickets?userId=4" },
+  { name: "getModeratorOpenTicketsCount", call: (a) => a.getModeratorOpenTicketsCount(), method: "GET", path: "/moderator/open-tickets-count" },
+  { name: "getModeratorSevereOpenTicketsCount is a POST", call: (a) => a.getModeratorSevereOpenTicketsCount(), method: "POST", path: "/moderator/severe-open-tickets-count" },
+  { name: "assignNewModeratorTickets", call: (a) => a.assignNewModeratorTickets(), method: "POST", path: "/moderator/assign-new-tickets" },
+  { name: "setTicketStatus", call: (a) => a.setTicketStatus({ ticketId: "t1", status: "ban", assignedReason: "bot", opId: "op" }), method: "POST", path: "/moderator/set-ticket-status", body: { ticketId: "t1", status: "ban", assignedReason: "bot", opId: "op" } },
+  { name: "countMyModeratorTickets", call: (a) => a.countMyModeratorTickets(), method: "GET", path: "/moderator/count-my-tickets" },
+
+  /* Admin */
+  { name: "getAdminUser", call: (a) => a.getAdminUser(3), method: "GET", path: "/admin/users?id=3" },
+  { name: "getAdminUserNotes", call: (a) => a.getAdminUserNotes(3), method: "GET", path: "/admin/users/notes?userId=3" },
+  { name: "addAdminUserNote", call: (a) => a.addAdminUserNote(3, "note"), method: "POST", path: "/admin/users/notes", body: { userId: 3, note: "note" } },
+  { name: "getAdminUserTickets", call: (a) => a.getAdminUserTickets(3), method: "GET", path: "/admin/users/tickets?id=3" },
+  { name: "getAdminUserPurchases", call: (a) => a.getAdminUserPurchases(3), method: "GET", path: "/admin/users/purchases?userId=3" },
+  { name: "setAdminUserDroplets (delta may be negative)", call: (a) => a.setAdminUserDroplets(3, -50), method: "POST", path: "/admin/users/set-user-droplets", body: { userId: 3, droplets: -50 } },
+  { name: "setAdminUserRole", call: (a) => a.setAdminUserRole(3, "moderator"), method: "POST", path: "/admin/users/set-role", body: { userId: 3, role: "moderator" } },
+  { name: "setAdminUserName", call: (a) => a.setAdminUserName(3, "Neo"), method: "POST", path: "/admin/users/set-name", body: { userId: 3, name: "Neo" } },
+  { name: "renameAlliance", call: (a) => a.renameAlliance(2, "Cats"), method: "POST", path: "/admin/alliances/rename", body: { allianceId: 2, name: "Cats" } },
+  { name: "banAllianceMembers without reason", call: (a) => a.banAllianceMembers(2), method: "POST", path: "/admin/alliances/ban-all", body: { allianceId: 2 } },
+  { name: "banAllianceMembers with reason", call: (a) => a.banAllianceMembers(2, "bot"), method: "POST", path: "/admin/alliances/ban-all", body: { allianceId: 2, reason: "bot" } },
+  { name: "banAllianceMembers drops an empty reason", call: (a) => a.banAllianceMembers(2, ""), method: "POST", path: "/admin/alliances/ban-all", body: { allianceId: 2 } },
+  { name: "setAllianceOwner", call: (a) => a.setAllianceOwner(2, 3), method: "POST", path: "/admin/alliances/set-owner", body: { allianceId: 2, userId: 3 } },
+  { name: "getAdminTickets", call: (a) => a.getAdminTickets(), method: "GET", path: "/admin/tickets" },
+  { name: "getAdminClosedTickets without range", call: (a) => a.getAdminClosedTickets(), method: "GET", path: "/admin/closed-tickets" },
+  { name: "getAdminClosedTickets with range", call: (a) => a.getAdminClosedTickets({ start: "2026-01-01", end: "2026-02-01" }), method: "GET", path: "/admin/closed-tickets?start=2026-01-01&end=2026-02-01" },
+  { name: "getAdminClosedReports without range", call: (a) => a.getAdminClosedReports(), method: "GET", path: "/admin/closed-reports" },
+  { name: "getAdminClosedReports with range", call: (a) => a.getAdminClosedReports({ start: "a", end: "b" }), method: "GET", path: "/admin/closed-reports?start=a&end=b" },
+  { name: "getAdminClosedReports encodes the range (audit S-16)", call: (a) => a.getAdminClosedReports({ start: "2026-01-01T00:00:00Z", end: "a&b" }), method: "GET", path: "/admin/closed-reports?start=2026-01-01T00%3A00%3A00Z&end=a%26b" },
+  { name: "getAdminOpenTicketsCount", call: (a) => a.getAdminOpenTicketsCount(), method: "GET", path: "/admin/open-tickets-count" },
+  { name: "getAdminSevereOpenTicketsCount is a POST", call: (a) => a.getAdminSevereOpenTicketsCount(), method: "POST", path: "/admin/severe-open-tickets-count" },
+  { name: "assignNewAdminTickets", call: (a) => a.assignNewAdminTickets(), method: "POST", path: "/admin/assign-new-tickets" },
+  { name: "countAllTickets", call: (a) => a.countAllTickets(), method: "GET", path: "/admin/count-all-tickets" },
+  { name: "countAllReports", call: (a) => a.countAllReports(), method: "GET", path: "/admin/count-all-reports" },
+  { name: "getAdminAlliance", call: (a) => a.getAdminAlliance(2), method: "GET", path: "/admin/alliances/2" },
+  { name: "getAdminAllianceFull", call: (a) => a.getAdminAllianceFull(2), method: "GET", path: "/admin/alliances/2/full" },
+  { name: "searchAdminAlliances encodes the query", call: (a) => a.searchAdminAlliances("a&b c"), method: "GET", path: "/admin/alliances/search?q=a%26b+c" },
+  { name: "removeBan without opId", call: (a) => a.removeBan(3), method: "POST", path: "/admin/remove-ban", body: { userId: 3 } },
+  { name: "removeBan with opId", call: (a) => a.removeBan(3, "op1"), method: "POST", path: "/admin/remove-ban", body: { userId: 3, opId: "op1" } },
+  { name: "removeTimeout", call: (a) => a.removeTimeout(3), method: "POST", path: "/admin/remove-timeout", body: { userId: 3 } },
+
+  /* Appeals */
+  { name: "getMyAppealEligibility", call: (a) => a.getMyAppealEligibility(), method: "GET", path: "/appeal/eligibility" },
+  { name: "submitAppeal", call: (a) => a.submitAppeal("please"), method: "POST", path: "/appeal", body: { message: "please" } },
+  { name: "getMyAppeals", call: (a) => a.getMyAppeals(), method: "GET", path: "/appeal/mine" },
+  { name: "getAppeals", call: (a) => a.getAppeals("pending"), method: "GET", path: "/appeal?status=pending" },
+  { name: "getAppeals(all)", call: (a) => a.getAppeals("all"), method: "GET", path: "/appeal?status=all" },
+  { name: "getPendingAppealCount", call: (a) => a.getPendingAppealCount(), method: "GET", path: "/appeal/pending-count" },
+  { name: "claimAppeals", call: (a) => a.claimAppeals(5), method: "POST", path: "/appeal/claim", body: { count: 5 } },
+  { name: "resolveAppeal with note", call: (a) => a.resolveAppeal("ap1", "approved", "ok"), method: "POST", path: "/appeal/ap1/resolve", body: { decision: "approved", reviewNote: "ok" } },
+  { name: "resolveAppeal without note omits reviewNote", call: (a) => a.resolveAppeal("ap1", "rejected"), method: "POST", path: "/appeal/ap1/resolve", body: { decision: "rejected" } },
+
+  /* Audit logs / ban waves */
+  { name: "getAuditLogs without filters", call: (a) => a.getAuditLogs(), method: "GET", path: "/admin/logs" },
+  { name: "getAuditLogs skips undefined and empty-string filters, keeps 0", call: (a) => a.getAuditLogs({ actorId: 1, action: "", targetType: undefined, page: 0, start: "2026-01-01" }), method: "GET", path: "/admin/logs?actorId=1&page=0&start=2026-01-01" },
+  { name: "getBanWaves", call: (a) => a.getBanWaves(), method: "GET", path: "/admin/ban-wave" },
+  { name: "createBanWave", call: (a) => a.createBanWave([1, 2], "bot"), method: "POST", path: "/admin/ban-wave", body: { userIds: [1, 2], reason: "bot" } },
+  { name: "executeBanWave", call: (a) => a.executeBanWave(3), method: "POST", path: "/admin/ban-wave/execute", body: { id: 3 } },
+
+  /* Discord */
+  { name: "getDiscordConfigured", call: (a) => a.getDiscordConfigured(), method: "GET", path: "/discord/configured" },
+  { name: "getDiscordAuthUrl is a POST", call: (a) => a.getDiscordAuthUrl(), method: "POST", path: "/discord/auth-url" },
+  { name: "unlinkDiscord", call: (a) => a.unlinkDiscord(), method: "POST", path: "/discord/unlink" },
+
+  /* Misc */
+  { name: "health", call: (a) => a.health(), method: "GET", path: "/health" },
+  { name: "autocomplete encodes the text", call: (a) => a.autocomplete("Par is/é"), method: "GET", path: "/v1/autocomplete?text=Par+is%2F%C3%A9" },
+  { name: "checkRobots", call: (a) => a.checkRobots(), method: "GET", path: "/checkrobots" },
+
+  /* Pixel moderation */
+  { name: "clearPixelArea without userIds", call: (a) => a.clearPixelArea("s0", 1, 2, 3, 4), method: "POST", path: "/moderator/pixels/clear-area", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4 } },
+  { name: "clearPixelArea with userIds", call: (a) => a.clearPixelArea("s0", 1, 2, 3, 4, [9]), method: "POST", path: "/moderator/pixels/clear-area", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, userIds: [9] } },
+  { name: "clearPixelArea keeps an empty userIds array", call: (a) => a.clearPixelArea("s0", 1, 2, 3, 4, []), method: "POST", path: "/moderator/pixels/clear-area", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, userIds: [] } },
+  { name: "getAreaPainters", call: (a) => a.getAreaPainters("s0", 1, 2, 3, 4), method: "POST", path: "/moderator/pixels/area-painters", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4 } },
+  { name: "browseTickets without filters", call: (a) => a.browseTickets(), method: "GET", path: "/moderator/tickets/browse" },
+  { name: "browseTickets with filters (skips empty strings)", call: (a) => a.browseTickets({ status: "open", reason: "", page: 2, limit: 10 }), method: "GET", path: "/moderator/tickets/browse?status=open&page=2&limit=10" },
+  { name: "wipeUserPixels without opId", call: (a) => a.wipeUserPixels(3), method: "POST", path: "/moderator/pixels/wipe-user", body: { userId: 3 } },
+  { name: "wipeUserPixels with opId", call: (a) => a.wipeUserPixels(3, "op"), method: "POST", path: "/moderator/pixels/wipe-user", body: { userId: 3, opId: "op" } },
+  { name: "getPixelDeletions without user", call: (a) => a.getPixelDeletions(), method: "GET", path: "/moderator/pixels/deletions" },
+  { name: "getPixelDeletions with user", call: (a) => a.getPixelDeletions(5), method: "GET", path: "/moderator/pixels/deletions?userId=5" },
+  { name: "getPixelDeletions(0) drops the falsy user id", call: (a) => a.getPixelDeletions(0), method: "GET", path: "/moderator/pixels/deletions" },
+  { name: "restorePixelBatch without opId", call: (a) => a.restorePixelBatch("b1"), method: "POST", path: "/moderator/pixels/restore", body: { batchId: "b1" } },
+  { name: "restorePixelBatch with opId", call: (a) => a.restorePixelBatch("b1", "op"), method: "POST", path: "/moderator/pixels/restore", body: { batchId: "b1", opId: "op" } },
+  { name: "getPixelOpProgress", call: (a) => a.getPixelOpProgress("op-1"), method: "GET", path: "/moderator/pixels/progress?opId=op-1" },
+  { name: "getModerationLogs without filters", call: (a) => a.getModerationLogs(), method: "GET", path: "/admin/moderation-logs" },
+  { name: "getModerationLogs with filters", call: (a) => a.getModerationLogs({ page: 1, limit: 50, action: "", actorId: 0, targetUserId: 9 }), method: "GET", path: "/admin/moderation-logs?page=1&limit=50&actorId=0&targetUserId=9" },
+  { name: "sendAdminNotification", call: (a) => a.sendAdminNotification({ target: "all", icon: "info", title: "t", message: "m" }), method: "POST", path: "/admin/notifications", body: { target: "all", icon: "info", title: "t", message: "m" } },
+  { name: "restoreUserPixels without opId", call: (a) => a.restoreUserPixels(3), method: "POST", path: "/moderator/pixels/restore-user", body: { userId: 3 } },
+  { name: "restoreUserPixels with opId", call: (a) => a.restoreUserPixels(3, "op"), method: "POST", path: "/moderator/pixels/restore-user", body: { userId: 3, opId: "op" } },
+  { name: "getStaffUserProfile", call: (a) => a.getStaffUserProfile(3), method: "GET", path: "/moderator/users/profile?userId=3" },
+  { name: "staffDeletePicture", call: (a) => a.staffDeletePicture(1), method: "POST", path: "/moderator/users/pfp/delete", body: { pictureId: 1 } },
+  { name: "staffRestorePicture", call: (a) => a.staffRestorePicture(1), method: "POST", path: "/moderator/users/pfp/restore", body: { pictureId: 1 } },
+  { name: "staffResetPicture", call: (a) => a.staffResetPicture(3), method: "POST", path: "/moderator/users/reset-pfp", body: { userId: 3 } },
+  { name: "staffResetName", call: (a) => a.staffResetName(3), method: "POST", path: "/moderator/users/reset-name", body: { userId: 3 } },
+  { name: "staffPunish minimal (reason omitted from JSON)", call: (a) => a.staffPunish(3, "ban"), method: "POST", path: "/moderator/users/punish", body: { userId: 3, action: "ban" } },
+  { name: "staffPunish with reason and opId", call: (a) => a.staffPunish(3, "timeout", "griefing", "op"), method: "POST", path: "/moderator/users/punish", body: { userId: 3, action: "timeout", reason: "griefing", opId: "op" } },
+  { name: "staffPunish drops an empty opId", call: (a) => a.staffPunish(3, "timeout", "r", ""), method: "POST", path: "/moderator/users/punish", body: { userId: 3, action: "timeout", reason: "r" } },
+  { name: "adminSendPasswordReset", call: (a) => a.adminSendPasswordReset(3), method: "POST", path: "/admin/users/send-password-reset", body: { userId: 3 } },
+];
+
+let fetchMock: ReturnType<typeof vi.fn>;
+let api: OpenplaceApi;
+
+function jsonOk(body: unknown = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status: 200,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+beforeEach(() => {
+  fetchMock = vi.fn(() => Promise.resolve(jsonOk()));
+  vi.stubGlobal("fetch", fetchMock);
+  api = createRealClient();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("event templates", () => {
+  it("uploadGameEventTarget POSTs the deflated grid as bytes", async () => {
+    const grid = new Uint8Array(1_000_000);
+    grid[5] = 7;
+    await api.uploadGameEventTarget("up-1", 2, 300, 301, grid);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/admin/game-events/targets?uploadId=up-1&stop=2&tileX=300&tileY=301");
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({ "content-type": "application/octet-stream" });
+    const sent = init.body as Uint8Array;
+    expect(sent.byteLength).toBeGreaterThan(0);
+    expect(sent.byteLength).toBeLessThan(10_000);
+    const inflated = new Uint8Array(inflateSync(sent));
+    expect(inflated).toHaveLength(1_000_000);
+    expect(inflated[5]).toBe(7);
+  });
+
+  it("getGameEventTemplateImage builds the image address without a request", async () => {
+    await expect(api.getGameEventTemplateImage(4, 1, 300, 301)).resolves.toBe("/event/4/template/1/300/301");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("JSON endpoints", () => {
+  it.each(rows)("$name", async (row) => {
+    await row.call(api);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(row.path);
+    expect(init.credentials).toBe("include");
+    if (row.method === "GET") {
+      expect(init.method).toBeUndefined();
+    } else {
+      expect(init.method).toBe(row.method);
+    }
+    if ("body" in row) {
+      expect(init.headers).toEqual({ "content-type": "application/json" });
+      expect(JSON.parse(String(init.body))).toEqual(row.body);
+    } else {
+      expect(init.body).toBeUndefined();
+      expect(init.headers).toEqual({});
+    }
+  });
+
+  it("covers every method of the real client except the special-cased ones", () => {
+    const special = new Set([
+      "uploadProfilePicture",
+      "joinAlliance",
+      "reportUser",
+      "adminBanUser",
+      "moderatorTimeoutUser",
+      "getPixelArea",
+      "getFavoriteLocations",
+      "getNotifications",
+      "moderationLogImageUrl",
+      // Sync URL builder (Batch 4, BUG-49) — no request to table.
+      "batchPreviewUrl",
+      // Binary upload and URL builder of event templates: covered below.
+      "uploadGameEventTarget",
+      "getGameEventTemplateImage",
+    ]);
+    const covered = new Set(rows.map((row) => row.name.split(" ")[0].replace(/\(.*$/, "")));
+    const missing = Object.keys(api).filter((key) => !special.has(key) && !covered.has(key));
+    expect(missing).toEqual([]);
+  });
+});
+
+describe("multipart report endpoints", () => {
+  const image = new Blob(["jpeg"], { type: "image/jpeg" });
+  const req: ReportUserRequest = {
+    reportedUserId: 7,
+    latitude: 1.5,
+    longitude: -2.25,
+    zoom: 12,
+    reason: "griefing",
+    notes: "five chars at least",
+    image,
+  };
+
+  it.each([
+    ["reportUser", (a: OpenplaceApi) => a.reportUser(req), "/report-user"],
+    ["adminBanUser", (a: OpenplaceApi) => a.adminBanUser(req), "/admin/ban-user"],
+    ["moderatorTimeoutUser", (a: OpenplaceApi) => a.moderatorTimeoutUser(req), "/moderator/timeout-user"],
+  ])("%s POSTs a FormData with stringified fields", async (_name, call, path) => {
+    await call(api);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(path);
+    expect(init.method).toBe("POST");
+    expect(init.credentials).toBe("include");
+    expect(init.headers).toEqual({});
+    expect(init.body).toBeInstanceOf(FormData);
+    const form = init.body as FormData;
+    expect(form.get("reportedUserId")).toBe("7");
+    expect(form.get("latitude")).toBe("1.5");
+    expect(form.get("longitude")).toBe("-2.25");
+    expect(form.get("zoom")).toBe("12");
+    expect(form.get("reason")).toBe("griefing");
+    expect(form.get("notes")).toBe("five chars at least");
+    expect(form.get("image")).toBeInstanceOf(Blob);
+    expect([...form.keys()]).toEqual([
+      "reportedUserId",
+      "latitude",
+      "longitude",
+      "zoom",
+      "reason",
+      "notes",
+      "image",
+    ]);
+  });
+});

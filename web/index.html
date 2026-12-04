@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <link rel="icon" type="image/png" href="__BRAND_LOGO__" />
+    <!-- Browser chrome colors: light #F9F4F0 / dark #38435C (design.md) -->
+    <meta name="theme-color" content="#F9F4F0" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#38435C" media="(prefers-color-scheme: dark)" />
+    <meta
+      name="description"
+      content="__BRAND_NAME__ - A massive real-time pixel art canvas on the world map!"
+    />
+    <title>__BRAND_NAME__</title>
+    <!-- Marks the single-page app: the template-overlay userscript stands down
+         here and leaves the page to the app's embedded copy (audit B-79). -->
+    <meta name="openplace-frontend" content="spa" />
+    <!--
+      Pre-paint theme application (no flash): reads the persisted mode
+      ("light" | "dark" | "system", localStorage key openplace:theme) and sets
+      data-theme on <html> before first render. src/lib/theme.tsx owns it after.
+    -->
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("openplace:theme");
+          var resolved = stored;
+          if (resolved !== "light" && resolved !== "dark") {
+            resolved =
+              window.matchMedia &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches
+                ? "dark"
+                : "light";
+          }
+          document.documentElement.dataset.theme = resolved;
+          document.documentElement.style.colorScheme = resolved;
+        } catch (e) {
+          document.documentElement.dataset.theme = "light";
+        }
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

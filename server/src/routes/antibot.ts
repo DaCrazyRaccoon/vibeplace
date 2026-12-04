@@ -1,0 +1,191 @@
+import { App } from "@tinyhttp/app";
+import { prisma } from "../config/database.js";
+import { authMiddleware, requireRole } from "../middleware/auth.js";
+import {
+	antibotEnabled,
+	flagListeners,
+	forgetFlagCache,
+	HUMAN_CHECK_FAILED,
+	issuePaintTicket,
+	markVerified,
+	paintTicketRequired,
+	stepUpEnabled,
+	turnstileSiteKey,
+	verifyTurnstile
+} from "../services/antibot.js";
+import { emitToStaff } from "../services/live.js";
+import { logModAction } from "../services/moderation-log.js";
+import { rateLimiter } from "../services/rate-limiter.js";
+import { AuthenticatedRequest } from "../types/index.js";
+import { isStaffRole } from "../utils/roles.js";
+
+const staffMiddleware = requireRole(isStaffRole);
+const FLAG_STATUSES = new Set(["open", "cleared", "actioned"]);
+
+// A new flag reaches the staff pages live (the review queue badge).
+flagListeners.push(({ userId, kind }) => {
+	void emitToStaff("botflag", { userId, kind });
+});
+
+function parseDetails(text: string | null): unknown {
+	if (!text) return null;
+	try {
+		return JSON.parse(text);
+	} catch {
+		return null;
+	}
+}
+
+export default function (app: App) {
+	/** What the SPA needs to show the human check (public; no secrets). */
+	app.get("/antibot/config", (_req, res) => {
+		res.setHeader("Cache-Control", "no-store");
+		return res.json({
+			turnstileSiteKey: turnstileSiteKey(),
+			stepUp: stepUpEnabled(),
+			paintTicket: paintTicketRequired()
+		});
+	});
+
+	/** A short-lived signed paint ticket for the signed-in session. */
+	app.get("/antibot/ticket", authMiddleware, (req: AuthenticatedRequest, res) => {
+		res.setHeader("Cache-Control", "no-store");
+		return res.json(issuePaintTicket(req.user!.id, req.user!.sessionId));
+	});
+
+	/**
+	 * The step-up human check: a valid Turnstile token lets this account
+	 * paint for ANTIBOT_VERIFY_MINUTES. Cloudflare not answering counts as a
+	 * pass (a Cloudflare outage must not freeze the canvas); it is logged.
+	 */
+	app.post("/antibot/verify", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		const limit = rateLimiter.checkRateLimit(req.ip!, 20, 60_000, "antibot-verify");
+		if (!limit.allowed) {
+			return res.status(429)
+				.json({ error: "Too many attempts. Please try again later." });
+		}
+		const result = await verifyTurnstile(req.body?.token, req.ip);
+		if (result === "invalid") {
+			return res.status(400)
+				.json({ error: HUMAN_CHECK_FAILED, code: "turnstile" });
+		}
+		if (result === "unavailable") {
+			console.warn(`[antibot] step-up for user ${req.user!.id} passed without Cloudflare (siteverify unavailable)`);
+		}
+		const until = markVerified(req.user!.id);
+		return res.json({ ok: true, verifiedUntil: until });
+	});
+
+	/** Staff review queue: newest first, 50 per page. */
+	app.get("/moderator/bot-flags", authMiddleware, staffMiddleware, async (req: AuthenticatedRequest, res) => {
+		const status = typeof req.query["status"] === "string" ? req.query["status"] : "open";
+		const page = Math.max(1, Number.parseInt(String(req.query["page"] ?? "1")) || 1);
+		const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query["limit"] ?? "50")) || 50));
+		if (status !== "all" && !FLAG_STATUSES.has(status)) {
+			return res.status(400)
+				.json({ error: "Bad Request" });
+		}
+		const where = status === "all" ? {} : { status };
+		const [rows, total] = await Promise.all([
+			prisma.botFlag.findMany({ where, orderBy: [{ updatedAt: "desc" }, { id: "desc" }], skip: (page - 1) * limit, take: limit }),
+			prisma.botFlag.count({ where })
+		]);
+		const ids = [...new Set(rows.flatMap(row => [row.userId, row.resolvedById ?? 0, ...partnerIds(row.details)])
+			.filter(id => id > 0))];
+		const users = ids.length > 0
+			? await prisma.user.findMany({
+				where: { id: { in: ids } },
+				select: { id: true, name: true, nickname: true, banned: true, timeoutUntil: true, pixelsPainted: true, createdAt: true, role: true }
+			})
+			: [];
+		const byId = new Map(users.map(user => [user.id, user]));
+		const brief = (id: number | null) => {
+			if (!id) return null;
+			const user = byId.get(id);
+			return user ? { id, name: user.nickname || user.name } : { id, name: `#${id}` };
+		};
+		return res.json({
+			total,
+			page,
+			limit,
+			flags: rows.map((row) => {
+				const user = byId.get(row.userId);
+				const details = parseDetails(row.details) as Record<string, unknown> | null;
+				return {
+					id: row.id,
+					kind: row.kind,
+					status: row.status,
+					hits: row.hits,
+					details,
+					partners: partnerIds(row.details)
+						.map(brief),
+					createdAt: row.createdAt,
+					updatedAt: row.updatedAt,
+					resolvedBy: brief(row.resolvedById),
+					resolvedAt: row.resolvedAt,
+					note: row.note,
+					user: user
+						? {
+								id: user.id,
+								name: user.nickname || user.name,
+								role: user.role,
+								banned: user.banned,
+								timedOut: user.timeoutUntil.getTime() > Date.now(),
+								pixelsPainted: user.pixelsPainted,
+								createdAt: user.createdAt
+							}
+						: { id: row.userId, name: `#${row.userId}` }
+				};
+			})
+		});
+	});
+
+	app.get("/moderator/bot-flags/count", authMiddleware, staffMiddleware, async (_req, res) => {
+		return res.json({ open: await prisma.botFlag.count({ where: { status: "open" } }), enabled: antibotEnabled() });
+	});
+
+	/**
+	 * Staff decision on a flag: "cleared" (not a bot; the step-up stops) or
+	 * "actioned" (staff punished with the usual tools). Never bans here.
+	 */
+	app.post("/moderator/bot-flags/:id/resolve", authMiddleware, staffMiddleware, async (req: AuthenticatedRequest, res) => {
+		const id = Number.parseInt(req.params["id"] as string);
+		const status = req.body?.status;
+		const note = typeof req.body?.note === "string"
+			? req.body.note.trim()
+				.slice(0, 500)
+			: "";
+		if (!Number.isInteger(id) || id <= 0 || (status !== "cleared" && status !== "actioned")) {
+			return res.status(400)
+				.json({ error: "Bad Request" });
+		}
+		const updated = await prisma.botFlag.updateMany({
+			where: { id, status: "open" },
+			data: { status, resolvedById: req.user!.id, resolvedAt: new Date(), note: note || null }
+		});
+		if (updated.count === 0) {
+			const exists = await prisma.botFlag.findUnique({ where: { id }, select: { id: true } });
+			return res.status(exists ? 409 : 404)
+				.json({ error: exists ? "This flag was already resolved" : "Not Found" });
+		}
+		const row = await prisma.botFlag.findUnique({ where: { id }, select: { userId: true, kind: true } });
+		if (row) {
+			forgetFlagCache(row.userId);
+			await logModAction(prisma, {
+				actorId: req.user!.id,
+				action: status === "cleared" ? "botflag-clear" : "botflag-action",
+				targetUserId: row.userId,
+				details: { flagId: id, kind: row.kind, ...(note ? { note } : {}) }
+			});
+		}
+		void emitToStaff("botflag", { id, status });
+		return res.json({ success: true });
+	});
+}
+
+/** The partner account ids that a ring or farm flag names. */
+function partnerIds(details: string | null): number[] {
+	const parsed = parseDetails(details) as { partners?: unknown; accounts?: unknown } | null;
+	const list = parsed?.partners ?? parsed?.accounts;
+	return Array.isArray(list) ? list.filter((id): id is number => Number.isInteger(id)) : [];
+}

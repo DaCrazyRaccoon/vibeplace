@@ -1,0 +1,1057 @@
+{
+	"source": {
+		"kind": "synthetic",
+		"generator": "tests/data/fixtures/build-preview-sample.ts",
+		"seed": 20260923,
+		"referenceTime": "2026-09-01T12:00:00.000Z"
+	},
+	"sample": {
+		"tiles": [
+			{
+				"x": 600,
+				"y": 1100
+			},
+			{
+				"x": 601,
+				"y": 1100
+			},
+			{
+				"x": 600,
+				"y": 1101
+			}
+		],
+		"pixelsWhere": "(tileX=600 AND tileY=1100) OR (tileX=601 AND tileY=1100) OR (tileX=600 AND tileY=1101)",
+		"pixelLimit": 5000,
+		"regionFiller": 60
+	},
+	"tables": {
+		"Alliance": 3,
+		"AllianceInvite": 1,
+		"User": 16,
+		"FavoriteLocation": 4,
+		"Tile": 5,
+		"UserRegionStats": 147,
+		"UserRegionStatsDaily": 115,
+		"LeaderboardView": 38,
+		"Region": 70,
+		"Pixel": 2691
+	},
+	"pixels": {
+		"count": 2691,
+		"crcSum": "5705956620469",
+		"minId": 5000058,
+		"maxId": 5031858
+	},
+	"pixelsPerTile": [
+		{
+			"tileX": 600,
+			"tileY": 1100,
+			"count": 812,
+			"cities": 4
+		},
+		{
+			"tileX": 600,
+			"tileY": 1101,
+			"count": 981,
+			"cities": 3
+		},
+		{
+			"tileX": 601,
+			"tileY": 1100,
+			"count": 898,
+			"cities": 4
+		}
+	],
+	"tiles": [
+		{
+			"id": 101,
+			"season": 0,
+			"x": 600,
+			"y": 1100,
+			"length": 2116,
+			"crc32": 1055870559,
+			"updatedAt": "2026-08-26T15:36:05.109Z"
+		},
+		{
+			"id": 115,
+			"season": 0,
+			"x": 600,
+			"y": 1101,
+			"length": 2017,
+			"crc32": 4079587161,
+			"updatedAt": "2026-08-29T07:35:43.526Z"
+		},
+		{
+			"id": 108,
+			"season": 0,
+			"x": 601,
+			"y": 1100,
+			"length": 2033,
+			"crc32": 1621762967,
+			"updatedAt": "2026-08-29T03:09:45.980Z"
+		},
+		{
+			"id": 122,
+			"season": 0,
+			"x": 602,
+			"y": 1100,
+			"length": 1880,
+			"crc32": 1065712290,
+			"updatedAt": "2026-08-11T12:30:42.270Z"
+		},
+		{
+			"id": 129,
+			"season": 0,
+			"x": 700,
+			"y": 900,
+			"length": 1416,
+			"crc32": 1472532114,
+			"updatedAt": "2026-08-01T21:16:13.793Z"
+		}
+	],
+	"users": [
+		{
+			"id": 1,
+			"name": "staffadmin",
+			"droplets": 5000,
+			"pixelsPainted": 120,
+			"level": 3.46228882668983,
+			"role": "admin"
+		},
+		{
+			"id": 2,
+			"name": "player1",
+			"droplets": 9120,
+			"pixelsPainted": 48210,
+			"level": 122.313831630377,
+			"role": "user"
+		},
+		{
+			"id": 3,
+			"name": "modtester",
+			"droplets": 300,
+			"pixelsPainted": 950,
+			"level": 10.4491235569296,
+			"role": "moderator"
+		},
+		{
+			"id": 4,
+			"name": "player2",
+			"droplets": 4410,
+			"pixelsPainted": 31877,
+			"level": 93.711054761593,
+			"role": "user"
+		},
+		{
+			"id": 5,
+			"name": "player3",
+			"droplets": 2980,
+			"pixelsPainted": 20544,
+			"level": 70.6813311511203,
+			"role": "user"
+		},
+		{
+			"id": 6,
+			"name": "player4",
+			"droplets": 1500,
+			"pixelsPainted": 15020,
+			"level": 57.8468809068418,
+			"role": "user"
+		},
+		{
+			"id": 7,
+			"name": "player5",
+			"droplets": 820,
+			"pixelsPainted": 9876,
+			"level": 44.2861427414284,
+			"role": "user"
+		},
+		{
+			"id": 8,
+			"name": "player6",
+			"droplets": 410,
+			"pixelsPainted": 4321,
+			"level": 26.2930357306043,
+			"role": "user"
+		},
+		{
+			"id": 9,
+			"name": "rechargeuser",
+			"droplets": 90,
+			"pixelsPainted": 2100,
+			"level": 16.8239071521885,
+			"role": "user"
+		},
+		{
+			"id": 10,
+			"name": "banneduser",
+			"droplets": 12,
+			"pixelsPainted": 3050,
+			"level": 21.1681508022445,
+			"role": "user"
+		},
+		{
+			"id": 11,
+			"name": "cascadeuser",
+			"droplets": 0,
+			"pixelsPainted": 12,
+			"level": 1.55123780455712,
+			"role": "user"
+		},
+		{
+			"id": 12,
+			"name": "timeoutuser",
+			"droplets": 60,
+			"pixelsPainted": 777,
+			"level": 9.29172417191285,
+			"role": "user"
+		},
+		{
+			"id": 13,
+			"name": "deleteduser",
+			"droplets": 0,
+			"pixelsPainted": 1500,
+			"level": 13.7154139391661,
+			"role": "deleted"
+		},
+		{
+			"id": 14,
+			"name": "recoveryuser",
+			"droplets": 1000,
+			"pixelsPainted": 55,
+			"level": 2.48288315779467,
+			"role": "user"
+		},
+		{
+			"id": 15,
+			"name": "newuser",
+			"droplets": 1000,
+			"pixelsPainted": 0,
+			"level": 1,
+			"role": "user"
+		},
+		{
+			"id": 16,
+			"name": "player7",
+			"droplets": 75,
+			"pixelsPainted": 640,
+			"level": 8.30950836631217,
+			"role": "user"
+		}
+	],
+	"userDetails": [
+		{
+			"id": 1,
+			"nickname": null,
+			"banned": false,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 12.5,
+			"maxCharges": 40,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 2,
+			"nickname": "Harbor Painter",
+			"banned": false,
+			"verified": true,
+			"allianceId": 1,
+			"allianceRole": "admin",
+			"favoriteLocations": 3,
+			"currentCharges": 17.25,
+			"maxCharges": 64,
+			"emailVerified": true,
+			"hasEmail": true,
+			"pictureLength": 274,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 5
+		},
+		{
+			"id": 3,
+			"nickname": "Mod Tester",
+			"banned": false,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 38,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 4,
+			"nickname": "Second Brush",
+			"banned": false,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 204,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 5,
+			"nickname": "Tide & Ink",
+			"banned": false,
+			"verified": true,
+			"allianceId": 1,
+			"allianceRole": "member",
+			"favoriteLocations": 1,
+			"currentCharges": 20,
+			"maxCharges": 158,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 286,
+			"equippedFlag": 12,
+			"discord": "player3.art",
+			"discordUserId": "700000000000000003",
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 6,
+			"nickname": null,
+			"banned": false,
+			"verified": false,
+			"allianceId": 2,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 132,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 7,
+			"nickname": "Meadow Lead",
+			"banned": false,
+			"verified": false,
+			"allianceId": 2,
+			"allianceRole": "admin",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 106,
+			"emailVerified": false,
+			"hasEmail": true,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 1
+		},
+		{
+			"id": 8,
+			"nickname": null,
+			"banned": false,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 70,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 9,
+			"nickname": null,
+			"banned": false,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 3.5,
+			"maxCharges": 25,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 10,
+			"nickname": null,
+			"banned": true,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 60,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 11,
+			"nickname": null,
+			"banned": true,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 20,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 12,
+			"nickname": null,
+			"banned": false,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 36,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 13,
+			"nickname": null,
+			"banned": false,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 44,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 14,
+			"nickname": null,
+			"banned": false,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 22,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 15,
+			"nickname": "newuser",
+			"banned": false,
+			"verified": false,
+			"allianceId": null,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 20,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		},
+		{
+			"id": 16,
+			"nickname": null,
+			"banned": false,
+			"verified": false,
+			"allianceId": 3,
+			"allianceRole": "member",
+			"favoriteLocations": 0,
+			"currentCharges": 20,
+			"maxCharges": 34,
+			"emailVerified": false,
+			"hasEmail": false,
+			"pictureLength": 0,
+			"equippedFlag": 0,
+			"discord": null,
+			"discordUserId": null,
+			"extraColorsBitmap": 0
+		}
+	],
+	"alliances": [
+		{
+			"id": 1,
+			"name": "Harbor Lights",
+			"pixelsPainted": 71650
+		},
+		{
+			"id": 2,
+			"name": "Quiet Meadow",
+			"pixelsPainted": 24896
+		},
+		{
+			"id": 3,
+			"name": "Empty Crew",
+			"pixelsPainted": 0
+		}
+	],
+	"leaderboardView": [
+		{
+			"id": 1,
+			"type": "player",
+			"mode": "today",
+			"entityId": 2,
+			"rank": 1,
+			"pixelsPainted": 120
+		},
+		{
+			"id": 2,
+			"type": "player",
+			"mode": "today",
+			"entityId": 4,
+			"rank": 2,
+			"pixelsPainted": 64
+		},
+		{
+			"id": 3,
+			"type": "player",
+			"mode": "today",
+			"entityId": 6,
+			"rank": 3,
+			"pixelsPainted": 20
+		},
+		{
+			"id": 4,
+			"type": "player",
+			"mode": "week",
+			"entityId": 2,
+			"rank": 1,
+			"pixelsPainted": 910
+		},
+		{
+			"id": 5,
+			"type": "player",
+			"mode": "week",
+			"entityId": 5,
+			"rank": 2,
+			"pixelsPainted": 400
+		},
+		{
+			"id": 6,
+			"type": "player",
+			"mode": "week",
+			"entityId": 7,
+			"rank": 3,
+			"pixelsPainted": 150
+		},
+		{
+			"id": 7,
+			"type": "player",
+			"mode": "month",
+			"entityId": 2,
+			"rank": 1,
+			"pixelsPainted": 3200
+		},
+		{
+			"id": 8,
+			"type": "player",
+			"mode": "month",
+			"entityId": 4,
+			"rank": 2,
+			"pixelsPainted": 2100
+		},
+		{
+			"id": 9,
+			"type": "player",
+			"mode": "month",
+			"entityId": 5,
+			"rank": 3,
+			"pixelsPainted": 900
+		},
+		{
+			"id": 10,
+			"type": "player",
+			"mode": "month",
+			"entityId": 8,
+			"rank": 4,
+			"pixelsPainted": 30
+		},
+		{
+			"id": 11,
+			"type": "alliance",
+			"mode": "today",
+			"entityId": 1,
+			"rank": 1,
+			"pixelsPainted": 140
+		},
+		{
+			"id": 12,
+			"type": "alliance",
+			"mode": "today",
+			"entityId": 2,
+			"rank": 2,
+			"pixelsPainted": 22
+		},
+		{
+			"id": 13,
+			"type": "alliance",
+			"mode": "week",
+			"entityId": 1,
+			"rank": 1,
+			"pixelsPainted": 1300
+		},
+		{
+			"id": 14,
+			"type": "alliance",
+			"mode": "week",
+			"entityId": 2,
+			"rank": 2,
+			"pixelsPainted": 160
+		},
+		{
+			"id": 15,
+			"type": "country",
+			"mode": "all-time",
+			"entityId": 301,
+			"rank": 1,
+			"pixelsPainted": 2428
+		},
+		{
+			"id": 16,
+			"type": "country",
+			"mode": "all-time",
+			"entityId": 302,
+			"rank": 2,
+			"pixelsPainted": 770
+		},
+		{
+			"id": 17,
+			"type": "country",
+			"mode": "all-time",
+			"entityId": 303,
+			"rank": 3,
+			"pixelsPainted": 318
+		},
+		{
+			"id": 18,
+			"type": "country",
+			"mode": "today",
+			"entityId": 301,
+			"rank": 1,
+			"pixelsPainted": 150
+		},
+		{
+			"id": 19,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 9100008,
+			"rank": 1,
+			"pixelsPainted": 570
+		},
+		{
+			"id": 20,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 9100006,
+			"rank": 2,
+			"pixelsPainted": 478
+		},
+		{
+			"id": 21,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 9100003,
+			"rank": 3,
+			"pixelsPainted": 432
+		},
+		{
+			"id": 22,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 9100005,
+			"rank": 4,
+			"pixelsPainted": 382
+		},
+		{
+			"id": 23,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 9100007,
+			"rank": 5,
+			"pixelsPainted": 362
+		},
+		{
+			"id": 24,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 9100004,
+			"rank": 6,
+			"pixelsPainted": 336
+		},
+		{
+			"id": 25,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 9100010,
+			"rank": 7,
+			"pixelsPainted": 318
+		},
+		{
+			"id": 26,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 9100001,
+			"rank": 8,
+			"pixelsPainted": 233
+		},
+		{
+			"id": 27,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 9100002,
+			"rank": 9,
+			"pixelsPainted": 205
+		},
+		{
+			"id": 28,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 9100009,
+			"rank": 10,
+			"pixelsPainted": 200
+		},
+		{
+			"id": 29,
+			"type": "region",
+			"mode": "all-time",
+			"entityId": 0,
+			"rank": 11,
+			"pixelsPainted": 142
+		},
+		{
+			"id": 30,
+			"type": "region",
+			"mode": "today",
+			"entityId": 9100001,
+			"rank": 1,
+			"pixelsPainted": 40
+		},
+		{
+			"id": 31,
+			"type": "region",
+			"mode": "today",
+			"entityId": 9100004,
+			"rank": 2,
+			"pixelsPainted": 12
+		},
+		{
+			"id": 32,
+			"type": "region",
+			"mode": "week",
+			"entityId": 9100002,
+			"rank": 1,
+			"pixelsPainted": 300
+		},
+		{
+			"id": 33,
+			"type": "region",
+			"mode": "week",
+			"entityId": 9100001,
+			"rank": 2,
+			"pixelsPainted": 250
+		},
+		{
+			"id": 34,
+			"type": "region",
+			"mode": "week",
+			"entityId": 9100006,
+			"rank": 3,
+			"pixelsPainted": 20
+		},
+		{
+			"id": 35,
+			"type": "region",
+			"mode": "month",
+			"entityId": 9100001,
+			"rank": 1,
+			"pixelsPainted": 1800
+		},
+		{
+			"id": 36,
+			"type": "region",
+			"mode": "month",
+			"entityId": 9100002,
+			"rank": 2,
+			"pixelsPainted": 950
+		},
+		{
+			"id": 37,
+			"type": "region",
+			"mode": "month",
+			"entityId": 9100007,
+			"rank": 3,
+			"pixelsPainted": 400
+		},
+		{
+			"id": 38,
+			"type": "region",
+			"mode": "month",
+			"entityId": 9100008,
+			"rank": 4,
+			"pixelsPainted": 35
+		}
+	],
+	"regions": [
+		{
+			"id": 61,
+			"cityId": 9100001,
+			"name": "Amberford",
+			"number": 1,
+			"countryId": 301
+		},
+		{
+			"id": 62,
+			"cityId": 9100002,
+			"name": "Birchmere",
+			"number": 1,
+			"countryId": 301
+		},
+		{
+			"id": 63,
+			"cityId": 9100003,
+			"name": "Cedarwick",
+			"number": 1,
+			"countryId": 301
+		},
+		{
+			"id": 64,
+			"cityId": 9100004,
+			"name": "Dunmore",
+			"number": 1,
+			"countryId": 301
+		},
+		{
+			"id": 65,
+			"cityId": 9100005,
+			"name": "Elderholt",
+			"number": 1,
+			"countryId": 301
+		},
+		{
+			"id": 66,
+			"cityId": 9100006,
+			"name": "Fernstead",
+			"number": 1,
+			"countryId": 301
+		},
+		{
+			"id": 67,
+			"cityId": 9100007,
+			"name": "Glenbrook",
+			"number": 1,
+			"countryId": 301
+		},
+		{
+			"id": 68,
+			"cityId": 9100008,
+			"name": "Hazelton",
+			"number": 1,
+			"countryId": 302
+		},
+		{
+			"id": 69,
+			"cityId": 9100009,
+			"name": "Ironfield",
+			"number": 1,
+			"countryId": 302
+		},
+		{
+			"id": 70,
+			"cityId": 9100010,
+			"name": "Lonecrest",
+			"number": 1,
+			"countryId": 303
+		}
+	],
+	"pixelRegionCityIds": [
+		9100001,
+		9100002,
+		9100003,
+		9100004,
+		9100005,
+		9100006,
+		9100007,
+		9100009
+	],
+	"samplePixels": [
+		{
+			"id": 5002837,
+			"season": 0,
+			"tileX": 600,
+			"tileY": 1100,
+			"x": 848,
+			"y": 575,
+			"colorId": 22,
+			"paintedBy": 2,
+			"regionCityId": 9100002,
+			"regionCountryId": 301,
+			"paintedAt": "2026-03-19T00:10:06.088Z",
+			"painterName": "player1",
+			"painterNickname": "Harbor Painter",
+			"painterBanned": false,
+			"painterVerified": true,
+			"painterEquippedFlag": 0,
+			"painterDiscord": null,
+			"painterDiscordUserId": null,
+			"painterHasPicture": true,
+			"painterAllianceId": 1,
+			"allianceName": "Harbor Lights",
+			"regionId": 62,
+			"regionName": "Birchmere",
+			"regionNumber": 1
+		},
+		{
+			"id": 5008887,
+			"season": 0,
+			"tileX": 601,
+			"tileY": 1100,
+			"x": 114,
+			"y": 559,
+			"colorId": 20,
+			"paintedBy": 5,
+			"regionCityId": 9100009,
+			"regionCountryId": 302,
+			"paintedAt": "2026-04-30T02:37:36.722Z",
+			"painterName": "player3",
+			"painterNickname": "Tide & Ink",
+			"painterBanned": false,
+			"painterVerified": true,
+			"painterEquippedFlag": 12,
+			"painterDiscord": "player3.art",
+			"painterDiscordUserId": "700000000000000003",
+			"painterHasPicture": true,
+			"painterAllianceId": 1,
+			"allianceName": "Harbor Lights",
+			"regionId": 69,
+			"regionName": "Ironfield",
+			"regionNumber": 1
+		},
+		{
+			"id": 5030860,
+			"season": 0,
+			"tileX": 600,
+			"tileY": 1101,
+			"x": 743,
+			"y": 417,
+			"colorId": 44,
+			"paintedBy": 4,
+			"regionCityId": 9100007,
+			"regionCountryId": 301,
+			"paintedAt": "2026-08-20T13:43:04.959Z",
+			"painterName": "player2",
+			"painterNickname": "Second Brush",
+			"painterBanned": false,
+			"painterVerified": false,
+			"painterEquippedFlag": 0,
+			"painterDiscord": null,
+			"painterDiscordUserId": null,
+			"painterHasPicture": false,
+			"painterAllianceId": null,
+			"allianceName": null,
+			"regionId": 67,
+			"regionName": "Glenbrook",
+			"regionNumber": 1
+		}
+	],
+	"stats": {
+		"userRegionStats": 147,
+		"userRegionStatsDaily": 115,
+		"orphanAllianceStatsRows": 15,
+		"zeroCityStatsRows": 6
+	},
+	"facts": {
+		"password": "synthetic-fixture-pass",
+		"emailKey": "synthetic-fixture-email-key-not-a-secret",
+		"emails": {
+			"player1": "player1@example.com",
+			"player5": "player5@example.org"
+		},
+		"rechargeUser": "rechargeuser",
+		"soloCity": {
+			"id": 70,
+			"cityId": 9100010,
+			"name": "Lonecrest",
+			"number": 1,
+			"countryId": 303
+		},
+		"busyCountryId": 301,
+		"emptyPixel": {
+			"tileX": 600,
+			"tileY": 1100,
+			"x": 0,
+			"y": 0,
+			"region": {
+				"id": 61,
+				"cityId": 9100001,
+				"name": "Amberford",
+				"number": 1,
+				"countryId": 301
+			}
+		},
+		"absentTile": {
+			"x": 5,
+			"y": 5
+		}
+	}
+}

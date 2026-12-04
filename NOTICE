@@ -1,0 +1,12 @@
+vibeplace
+Copyright 2026 the vibeplace contributors
+
+This product includes software developed by the openplace team
+(https://github.com/openplaceteam/openplace), licensed under the
+Apache License, Version 2.0. The server/ folder is that backend with
+changes; tools/SOURCE records the upstream commit it started from.
+
+Place names for the optional regional leaderboards come from GeoNames
+(https://www.geonames.org), licensed under CC BY 4.0. Base maps are
+served by OpenFreeMap (https://openfreemap.org) with data from
+OpenStreetMap contributors.

@@ -1,0 +1,4 @@
+# Prisma checksums every migration file byte for byte. Keep them LF on every
+# OS so a Windows checkout and the Linux server record the same checksums.
+prisma/migrations/** text eol=lf
+prisma/deferred/** text eol=lf

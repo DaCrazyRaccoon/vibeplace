@@ -1,0 +1,138 @@
+# vibeplace stack. The installer writes the two settings files:
+#   .env     site name, address, database passwords, human-check keys (read by Docker Compose)
+#   app.env  game server settings (read by the app)
+# Day-to-day commands: ./vibeplace.sh (Linux, macOS) or vibeplace.cmd (Windows).
+#
+#   visitor -> front (Caddy) -> app    the game and its API
+#                            -> share  template share codes (/v1/share, /v1/challenge)
+#                               app -> db
+name: ${COMPOSE_PROJECT_NAME:-vibeplace}
+
+x-app: &app
+  image: vibeplace-app:local
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+    args:
+      BRAND_NAME: ${BRAND_NAME:-vibeplace}
+      SHARE_SERVICE_ORIGIN: ${SHARE_SERVICE_ORIGIN:-}
+  env_file: ./app.env
+  environment: &app-env
+    NODE_ENV: ${APP_MODE:-production}
+    BRAND_NAME: ${BRAND_NAME:-vibeplace}
+    BACKEND_PORT: "3000"
+    DATABASE_URL: mysql://vibeplace:${DB_PASSWORD}@db:3306/vibeplace
+    ARCHIVE_DIR: /archive
+    TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+    TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+  depends_on:
+    db:
+      condition: service_healthy
+
+x-front: &front
+  image: caddy:2
+  restart: unless-stopped
+  environment:
+    SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    CLIENT_ADDRESS: ${CLIENT_ADDRESS:-direct}
+  volumes:
+    - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+    - caddy-data:/data
+    - caddy-config:/config
+  networks:
+    default:
+      aliases: [front]
+  depends_on: [app, share]
+
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: vibeplace
+      MARIADB_USER: vibeplace
+      MARIADB_PASSWORD: ${DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    volumes:
+      - db-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+    # No published port: only the app reaches the database.
+
+  app:
+    <<: *app
+    restart: unless-stopped
+    volumes:
+      - archive:/archive
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # No published port: visitors come in through the front proxy.
+
+  # Template share codes (docs/template-sharing.md).
+  share:
+    image: vibeplace-share:local
+    build:
+      context: .
+      dockerfile: docker/share.Dockerfile
+    restart: unless-stopped
+    environment:
+      SHARE_DIR: /data
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+    volumes:
+      - shares:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  # One-off commands (database migrations, operator scripts):
+  #   docker compose run --rm tools <command>
+  tools:
+    <<: *app
+    profiles: [tools]
+    environment:
+      <<: *app-env
+      HOME: /tmp
+    volumes:
+      - archive:/archive
+      - shares:/shares
+    tmpfs: [/tmp]
+
+  # The front door over plain http on one port: a test site, a Cloudflare Tunnel
+  # or your own reverse proxy in front.
+  front:
+    <<: *front
+    profiles: [http]
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-8080}:80"
+
+  # The front door with automatic HTTPS for your own domain (docs/custom-domain.md).
+  front-https:
+    <<: *front
+    profiles: [https]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+
+  # Own domain through a Cloudflare Tunnel, no open ports (docs/cloudflare-tunnel.md).
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: [tunnel]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+
+volumes:
+  db-data:
+  archive:
+  shares:
+  caddy-data:
+  caddy-config:

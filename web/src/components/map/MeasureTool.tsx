@@ -1,0 +1,380 @@
+/**
+ * Area measure tool: pick two map corners → tile/pixel dimensions
+ * and approximate metric + imperial area. Draws the measured rectangle on
+ * the map. Staff (moderator+) additionally get "Delete pixels in area" wired
+ * to POST /moderator/pixels/clear-area — deletions land in the moderation
+ * recycle bin and stay restorable for the appeal window.
+ */
+import { useEffect, useMemo, useRef, useState } from "react";
+import type * as maplibregl from "maplibre-gl";
+import { Trash2, X } from "lucide-react";
+import { toast } from "sonner";
+import { api, SEASON, type AreaPainter } from "@/api";
+import { useMap } from "@/map";
+import { removeStyleLayers, useStyleLayers } from "@/map/style-layers";
+import { useAuthStore } from "@/stores/auth";
+import { roleSatisfies } from "@/lib/roles";
+import {
+  TILE_SIZE,
+  WORLD_PIXELS,
+  globalPixelToLngLat,
+  lngLatToPixelIndex,
+  pixelRectPolygon,
+} from "@/game/coords";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useT } from "@/i18n";
+import { useMapUi } from "./map-ui-store";
+
+const SOURCE_ID = "openplace-measure";
+const FILL_LAYER_ID = "openplace-measure-fill";
+const LINE_LAYER_ID = "openplace-measure-line";
+
+/** Web-Mercator metres per global pixel at the equator (world = 2,048,000 px). */
+const EQUATOR_METRES_PER_PIXEL = 40075016.68557849 / 2048000;
+
+type Corner = { globalX: number; globalY: number };
+
+/**
+ * The measured rectangle between two corners, in pixels. X takes the shorter
+ * way round the world: corners on both sides of the antimeridian give a
+ * narrow rectangle across it, not a band around the whole world (audit
+ * B-61). x0 is the west edge; x0 + width may pass WORLD_PIXELS.
+ */
+function measureRect(a: Corner, b: Corner) {
+  const dx = Math.abs(b.globalX - a.globalX);
+  const wraps = dx > WORLD_PIXELS / 2;
+  return {
+    x0: wraps ? Math.max(a.globalX, b.globalX) : Math.min(a.globalX, b.globalX),
+    width: wraps ? WORLD_PIXELS - dx + 1 : dx + 1,
+    y0: Math.min(a.globalY, b.globalY),
+    height: Math.abs(b.globalY - a.globalY) + 1,
+  };
+}
+
+/** Inclusive server boxes [x0, y0, x1, y1] — two when the rectangle crosses the antimeridian. */
+function serverBoxes(a: Corner, b: Corner): Array<[number, number, number, number]> {
+  const { x0, width, y0, height } = measureRect(a, b);
+  const x1 = x0 + width - 1;
+  const y1 = y0 + height - 1;
+  if (x1 < WORLD_PIXELS) return [[x0, y0, x1, y1]];
+  return [
+    [x0, y0, WORLD_PIXELS - 1, y1],
+    [0, y0, x1 - WORLD_PIXELS, y1],
+  ];
+}
+
+/** Painter lists of several boxes as one list: a painter in both boxes is listed once, counts added. */
+function mergePainters(lists: AreaPainter[][]): AreaPainter[] {
+  if (lists.length === 1) return lists[0]!;
+  const byUser = new Map<number, AreaPainter>();
+  for (const painter of lists.flat()) {
+    const seen = byUser.get(painter.userId);
+    byUser.set(painter.userId, seen ? { ...seen, count: seen.count + painter.count } : painter);
+  }
+  return [...byUser.values()];
+}
+
+function rectangleFeature(a: Corner, b: Corner): GeoJSON.Feature {
+  // Edges are not wrapped: the east edge of the last column is +180°, and
+  // a rectangle across the antimeridian continues east of it.
+  const { x0, width, y0, height } = measureRect(a, b);
+  return {
+    type: "Feature",
+    properties: {},
+    geometry: pixelRectPolygon(x0, y0, x0 + width, y0 + height),
+  };
+}
+
+const EMPTY_RECTANGLE: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
+const EMPTY_SELECTION: ReadonlySet<number> = new Set<number>();
+
+export function MeasureTool() {
+  const t = useT();
+  const { map, refreshPixelTiles } = useMap();
+  const user = useAuthStore((s) => s.user);
+  const active = useMapUi((s) => s.measureActive);
+  const cornerA = useMapUi((s) => s.measureA);
+  const cornerB = useMapUi((s) => s.measureB);
+  const placeMeasureCorner = useMapUi((s) => s.placeMeasureCorner);
+  const setMeasureActive = useMapUi((s) => s.setMeasureActive);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const isStaff = !!user && roleSatisfies(user.role, "moderator");
+  /** Staff: painters inside the rectangle + which of them to delete. The
+   *  list is keyed by the rectangle it was fetched for, so a new rectangle
+   *  shows the loading text without a synchronous reset. */
+  const rectKey = active && cornerA && cornerB
+    ? `${cornerA.globalX},${cornerA.globalY}|${cornerB.globalX},${cornerB.globalY}`
+    : null;
+  const [fetched, setFetched] = useState<{ key: string; painters: AreaPainter[] } | null>(null);
+  const painters = rectKey !== null && fetched?.key === rectKey ? fetched.painters : null;
+  const [selectedRaw, setSelected] = useState<Set<number>>(new Set());
+  const selected = painters === null ? EMPTY_SELECTION : selectedRaw;
+
+  // Staff: fetch the painter list whenever the rectangle settles.
+  useEffect(() => {
+    if (!isStaff || !active || !cornerA || !cornerB || rectKey === null) return;
+    let stale = false;
+    Promise.all(
+      serverBoxes(cornerA, cornerB).map(([x0, y0, x1, y1]) => api.getAreaPainters(SEASON, x0, y0, x1, y1)),
+    )
+      .then((answers) => {
+        if (stale) return;
+        const list = mergePainters(answers.map((answer) => answer.painters));
+        setFetched({ key: rectKey, painters: list });
+        setSelected(new Set(list.map((p) => p.userId)));
+      })
+      .catch(() => {
+        if (!stale) setFetched({ key: rectKey, painters: [] });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [isStaff, active, cornerA, cornerB, rectKey]);
+
+  const stats = useMemo(() => {
+    if (!cornerA || !cornerB) return null;
+    const { x0, width, y0, height } = measureRect(cornerA, cornerB);
+    const center = globalPixelToLngLat(x0 + (width - 1) / 2, y0 + (height - 1) / 2);
+    const metresPerPixel = EQUATOR_METRES_PER_PIXEL * Math.cos((center.lat * Math.PI) / 180);
+    const areaKm2 = (width * metresPerPixel * height * metresPerPixel) / 1e6;
+    const tilesX = Math.floor((x0 + width - 1) / TILE_SIZE) - Math.floor(x0 / TILE_SIZE) + 1;
+    const tilesY = Math.floor((y0 + height - 1) / TILE_SIZE) - Math.floor(y0 / TILE_SIZE) + 1;
+    return { width, height, tilesX, tilesY, areaKm2, areaMi2: areaKm2 * 0.386102 };
+  }, [cornerA, cornerB]);
+
+  // Click → place corners (crosshair cursor while active).
+  useEffect(() => {
+    if (!map || !active) return;
+    const canvas = map.getCanvas();
+    canvas.style.cursor = "crosshair";
+    const onClick = (event: maplibregl.MapMouseEvent) => {
+      placeMeasureCorner(lngLatToPixelIndex(event.lngLat.lng, event.lngLat.lat));
+    };
+    map.on("click", onClick);
+    return () => {
+      map.off("click", onClick);
+      canvas.style.cursor = "";
+    };
+  }, [map, active, placeMeasureCorner]);
+
+  // Escape is handled by MapChrome's capture-phase listener (audit F3-10):
+  // it closes the tool before PaintLayer sees the key.
+
+  // The rectangle the source should hold right now; read by the style
+  // handler so a style switch re-pushes it (audit F3-9/BUG-46).
+  const rectangleRef = useRef<GeoJSON.Feature | GeoJSON.FeatureCollection>(EMPTY_RECTANGLE);
+  useEffect(() => {
+    rectangleRef.current = active && cornerA && cornerB ? rectangleFeature(cornerA, cornerB) : EMPTY_RECTANGLE;
+  }, [active, cornerA, cornerB]);
+
+  // Rectangle source/layers, re-added after style switches (audit S-20).
+  useStyleLayers(
+    map,
+    (m) => {
+      if (!m.getSource(SOURCE_ID)) {
+        m.addSource(SOURCE_ID, {
+          type: "geojson",
+          data: { type: "FeatureCollection", features: [] },
+        });
+      }
+      if (!m.getLayer(FILL_LAYER_ID)) {
+        m.addLayer({
+          id: FILL_LAYER_ID,
+          type: "fill",
+          source: SOURCE_ID,
+          paint: { "fill-color": "#4169E1", "fill-opacity": 0.12 },
+        });
+      }
+      if (!m.getLayer(LINE_LAYER_ID)) {
+        m.addLayer({
+          id: LINE_LAYER_ID,
+          type: "line",
+          source: SOURCE_ID,
+          paint: { "line-color": "#4169E1", "line-width": 2, "line-dasharray": [2, 1.5] },
+        });
+      }
+    },
+    (m) => (m.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined)?.setData(rectangleRef.current),
+  );
+  useEffect(() => {
+    if (!map) return;
+    // Skipped when MapView already destroyed the map (page navigation).
+    return () => removeStyleLayers(map, [FILL_LAYER_ID, LINE_LAYER_ID], [SOURCE_ID]);
+  }, [map]);
+
+  // Push the rectangle into the source whenever corners change.
+  useEffect(() => {
+    if (!map) return;
+    const source = map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource | undefined;
+    if (!source) return;
+    source.setData(active && cornerA && cornerB ? rectangleFeature(cornerA, cornerB) : EMPTY_RECTANGLE);
+  }, [map, active, cornerA, cornerB]);
+
+  if (!active) return null;
+
+  const allSelected = painters !== null && selected.size === painters.length;
+  /** Live pixels the current selection would delete. */
+  const selectedCount = painters?.reduce((sum, p) => sum + (selected.has(p.userId) ? p.count : 0), 0) ?? 0;
+
+  const clearArea = () => {
+    if (!cornerA || !cornerB) return;
+    setBusy(true);
+    // Omit the filter when everyone is selected — plain full-area clear.
+    const userIds = allSelected || painters === null ? undefined : [...selected];
+    let clearedSome = false;
+    // One request per box, in turn (two across the antimeridian).
+    serverBoxes(cornerA, cornerB)
+      .reduce<Promise<number>>(
+        (total, [x0, y0, x1, y1]) =>
+          total.then(async (sum) => {
+            const { cleared } = await api.clearPixelArea(SEASON, x0, y0, x1, y1, userIds);
+            clearedSome = true;
+            return sum + cleared;
+          }),
+        Promise.resolve(0),
+      )
+      .then((cleared) => {
+        toast.success(t("measure.admin.clear.success", { count: cleared }));
+        refreshPixelTiles();
+        setConfirmOpen(false);
+        setFetched(null);
+        setSelected(new Set());
+        useMapUi.getState().clearMeasure();
+      })
+      .catch(() => {
+        toast.error(t("measure.admin.clear.error"));
+        // The first box may have landed before the second failed.
+        if (clearedSome) refreshPixelTiles();
+      })
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-auto absolute bottom-4 left-1/2 z-20 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border border-border bg-surface-raised p-3 shadow-panel"
+    >
+      <div className="flex items-start justify-between gap-2">
+        <h2 className="text-sm font-semibold">{t("measure.title")}</h2>
+        <button
+          type="button"
+          onClick={() => setMeasureActive(false)}
+          aria-label={t("common.close")}
+          className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-surface-sunken hover:text-text"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      </div>
+
+      {!cornerA ? (
+        <p className="mt-1 text-sm text-text-muted">{t("measure.pickFirst")}</p>
+      ) : !cornerB ? (
+        <p className="mt-1 text-sm text-text-muted">{t("measure.pickSecond")}</p>
+      ) : stats ? (
+        <div className="mt-2 space-y-2">
+          <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-sm">
+            <span className="font-semibold tabular-nums">
+              {t("measure.dimensions", { width: stats.width, height: stats.height })}
+            </span>
+            <span className="text-text-muted">
+              {t("measure.tiles", { tilesX: stats.tilesX, tilesY: stats.tilesY })}
+            </span>
+            <span>{t("measure.area.metric", { value: stats.areaKm2.toLocaleString(undefined, { maximumFractionDigits: 2 }) })}</span>
+            <span className="text-text-muted">
+              {t("measure.area.imperial", { value: stats.areaMi2.toLocaleString(undefined, { maximumFractionDigits: 2 }) })}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" onClick={() => useMapUi.getState().clearMeasure()}>
+              {t("measure.clear")}
+            </Button>
+            <p className="w-full text-xs text-text-muted">{t("measure.repick")}</p>
+          </div>
+
+          {/* Staff: who painted here + selective deletion (recycle bin). */}
+          {isStaff ? (
+            <div className="space-y-2 border-t border-border pt-2">
+              <h3 className="text-xs font-semibold text-text-muted">{t("measure.painters.title")}</h3>
+              {painters === null ? (
+                <p className="text-xs text-text-muted">{t("measure.painters.loading")}</p>
+              ) : painters.length === 0 ? (
+                <p className="text-xs text-text-muted">{t("measure.painters.none")}</p>
+              ) : (
+                <ul className="max-h-36 space-y-1 overflow-y-auto pr-1">
+                  {painters.map((painter) => (
+                    <li key={painter.userId}>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-surface-sunken">
+                        <input
+                          type="checkbox"
+                          className="accent-primary"
+                          checked={selected.has(painter.userId)}
+                          onChange={(e) => {
+                            setSelected((prev) => {
+                              const next = new Set(prev);
+                              if (e.target.checked) next.add(painter.userId);
+                              else next.delete(painter.userId);
+                              return next;
+                            });
+                          }}
+                        />
+                        <span className="min-w-0 flex-1 truncate">
+                          {painter.name}
+                          <span className="text-xs text-text-muted"> #{painter.userId}</span>
+                          {painter.banned ? (
+                            <span className="ml-1 text-xs text-danger">{t("measure.painters.banned")}</span>
+                          ) : null}
+                        </span>
+                        <span className="tabular-nums text-xs text-text-muted">
+                          {t("common.pixelCount", { count: painter.count.toLocaleString() })}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Button
+                variant="destructive"
+                size="sm"
+                className="w-full"
+                disabled={painters === null || painters.length === 0 || selected.size === 0 || busy}
+                onClick={() => setConfirmOpen(true)}
+                title={t("measure.admin.clear")}
+              >
+                <Trash2 className="size-4" aria-hidden />
+                <span className="ml-1.5">
+                  {allSelected
+                    ? t("measure.admin.clear")
+                    : t("measure.admin.clear.selected", { users: selected.size })}
+                </span>
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        destructive
+        busy={busy}
+        title={t("measure.admin.clear.confirm.title", { count: selectedCount })}
+        description={
+          stats
+            ? allSelected
+              ? t("measure.admin.clear.confirm.body", { width: stats.width, height: stats.height })
+              : t("measure.admin.clear.confirm.selectedBody", {
+                  users: selected.size,
+                  count: selectedCount,
+                })
+            : undefined
+        }
+        confirmLabel={t("measure.admin.clear")}
+        cancelLabel={t("common.cancel")}
+        onConfirm={clearArea}
+      />
+    </div>
+  );
+}

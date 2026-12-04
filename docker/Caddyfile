@@ -1,0 +1,56 @@
+# The front door of the stack. SITE_ADDRESS is ":80" (plain http, something else
+# adds HTTPS or it is a test site) or your domain (Caddy then gets and renews a
+# certificate by itself).
+{
+	admin off
+	servers {
+		# Used only in "proxy" mode below: your own reverse proxy runs on a private
+		# address, and its X-Forwarded-For is read from the right, so a value that
+		# a visitor sent is never taken.
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+	}
+}
+
+# How the visitor's address is found (CLIENT_ADDRESS in .env, set by the installer).
+# The app and the share service get it in headers that only this proxy writes;
+# what a visitor sent in those headers is dropped.
+
+# Nothing in front: the address of the connection.
+(client-direct) {
+	header_up -CF-Connecting-IP
+	header_up X-Forwarded-For {remote_host}
+	header_up X-Real-IP {remote_host}
+}
+
+# Your own reverse proxy in front.
+(client-proxy) {
+	header_up -CF-Connecting-IP
+	header_up X-Forwarded-For {client_ip}
+	header_up X-Real-IP {client_ip}
+}
+
+# A Cloudflare Tunnel in front: Cloudflare writes CF-Connecting-IP itself.
+(client-cloudflare) {
+	header_up X-Forwarded-For {header.CF-Connecting-IP}
+	header_up X-Real-IP {header.CF-Connecting-IP}
+}
+
+{$SITE_ADDRESS::80} {
+	encode zstd gzip
+
+	@share path /v1/share /v1/share/* /v1/challenge
+	handle @share {
+		reverse_proxy share:8787 {
+			import client-{$CLIENT_ADDRESS:direct}
+		}
+	}
+
+	handle {
+		reverse_proxy app:3000 {
+			import client-{$CLIENT_ADDRESS:direct}
+			# /live is a long-lived event stream.
+			flush_interval -1
+		}
+	}
+}

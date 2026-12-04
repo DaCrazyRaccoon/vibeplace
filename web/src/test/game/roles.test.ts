@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { roleSatisfies } from "@/lib/roles";
+import type { UserRole } from "@/api/types";
+
+const ALL_ROLES: readonly UserRole[] = [
+  "user",
+  "admin",
+  "moderator",
+  "global_moderator",
+  "deleted",
+];
+
+describe("roleSatisfies(required = 'admin')", () => {
+  it("accepts only the exact 'admin' role", () => {
+    expect(roleSatisfies("admin", "admin")).toBe(true);
+  });
+
+  it("rejects moderators, global moderators, users and deleted accounts", () => {
+    expect(roleSatisfies("moderator", "admin")).toBe(false);
+    expect(roleSatisfies("global_moderator", "admin")).toBe(false);
+    expect(roleSatisfies("user", "admin")).toBe(false);
+    expect(roleSatisfies("deleted", "admin")).toBe(false);
+  });
+
+  it("rejects an unknown role string", () => {
+    expect(roleSatisfies("superadmin" as UserRole, "admin")).toBe(false);
+    expect(roleSatisfies("" as UserRole, "admin")).toBe(false);
+  });
+});
+
+describe("roleSatisfies(required = 'moderator')", () => {
+  it("accepts moderator, global_moderator and admin", () => {
+    expect(roleSatisfies("moderator", "moderator")).toBe(true);
+    expect(roleSatisfies("global_moderator", "moderator")).toBe(true);
+    expect(roleSatisfies("admin", "moderator")).toBe(true);
+  });
+
+  it("rejects plain users", () => {
+    expect(roleSatisfies("user", "moderator")).toBe(false);
+  });
+
+  it("rejects deleted accounts", () => {
+    expect(roleSatisfies("deleted", "moderator")).toBe(false);
+  });
+
+  it("rejects unknown and non-staff role strings: the gate is an allow-list (audit X-1)", () => {
+    expect(roleSatisfies("superadmin" as UserRole, "moderator")).toBe(false);
+    expect(roleSatisfies("disabled" as UserRole, "moderator")).toBe(false);
+    expect(roleSatisfies("" as UserRole, "moderator")).toBe(false);
+  });
+});
+
+describe("roleSatisfies hierarchy", () => {
+  it("admin access implies moderator access for every role", () => {
+    for (const role of ALL_ROLES) {
+      if (roleSatisfies(role, "admin")) expect(roleSatisfies(role, "moderator")).toBe(true);
+    }
+  });
+
+  it("matches the full truth table", () => {
+    const table: Record<UserRole, [moderator: boolean, admin: boolean]> = {
+      user: [false, false],
+      admin: [true, true],
+      moderator: [true, false],
+      global_moderator: [true, false],
+      deleted: [false, false],
+    };
+    for (const role of ALL_ROLES) {
+      expect([roleSatisfies(role, "moderator"), roleSatisfies(role, "admin")]).toEqual(
+        table[role],
+      );
+    }
+  });
+});

@@ -1,0 +1,350 @@
+/**
+ * EventChip: one chip per running event that has rules of its own (every
+ * type but classic). The chip shows the event's progress at a glance; a click
+ * opens its panel: progress and milestones, the open stop, the clash teams,
+ * or the treasure clues.
+ */
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router";
+import { toast } from "sonner";
+import { Check, Circle, MapPin } from "lucide-react";
+import { api } from "@/api";
+import type {
+  ActiveGameEvent,
+  ClashPlay,
+  MosaicPlay,
+  MyGameEvent,
+  StopsPlay,
+  TreasurePlay,
+} from "@/api/types";
+import { getColor } from "@/game/palette";
+import { NATIVE_ZOOM } from "@/game/coords";
+import { EVENTS_CHANGED } from "@/map/EventOutlineLayer";
+import { useEventGhost } from "@/map/event-ghost";
+import { useAuthStore } from "@/stores/auth";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useT } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { EVENT_TYPE_ICONS } from "./event-icons";
+
+const REFRESH_MS = 60_000;
+const CHIP =
+  "pointer-events-auto flex h-10 max-w-full shrink-0 items-center gap-1.5 rounded-xl border border-border bg-map-control-bg px-2.5 text-sm text-map-control-text shadow-panel";
+
+type TypedEvent = ActiveGameEvent & { type: Exclude<ActiveGameEvent["type"], undefined | "classic"> };
+
+function isTyped(event: ActiveGameEvent): event is TypedEvent {
+  return !!event.type && event.type !== "classic" && !!event.play;
+}
+
+const colorName = (colorId: number) => getColor(colorId)?.name ?? `#${colorId}`;
+
+/** The few words shown on the chip itself. */
+function useChipStatus() {
+  const t = useT();
+  return (event: TypedEvent): string => {
+    if (event.type === "mosaic") return `${(event.play as MosaicPlay).percent}%`;
+    if (event.type === "tour" || event.type === "tilebuild") {
+      const play = event.play as StopsPlay;
+      return play.stop >= play.stops
+        ? t("event.stops.done")
+        : `${play.stop + 1}/${play.stops}`;
+    }
+    if (event.type === "treasure") {
+      const spots = (event.play as TreasurePlay).spots;
+      return `${spots.filter((spot) => spot.found).length}/${spots.length}`;
+    }
+    return "";
+  };
+}
+
+function ProgressBar({ percent, marks, label }: { percent: number; marks: number[]; label: string }) {
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={percent}
+      className="relative h-2.5 w-full overflow-hidden rounded-full bg-muted"
+    >
+      <div className="h-full rounded-full bg-primary" style={{ width: `${Math.min(100, percent)}%` }} />
+      {marks.map((mark) => (
+        <span
+          key={mark}
+          aria-hidden
+          className="absolute top-0 h-full w-0.5 bg-foreground/50"
+          style={{ left: `calc(${Math.min(100, mark)}% - 1px)` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function MosaicBody({ play }: { play: MosaicPlay }) {
+  const t = useT();
+  return (
+    <>
+      <ProgressBar
+        percent={play.percent}
+        marks={play.milestones.map((m) => m.percent)}
+        label={t("event.progress")}
+      />
+      <p className="text-xs text-text-muted">
+        {t("event.pixels", { percent: play.percent, correct: play.correct.toLocaleString(), total: play.total.toLocaleString() })}
+      </p>
+      {play.milestones.length > 0 ? (
+        <ul className="flex flex-col gap-1 text-sm">
+          {play.milestones.map((milestone) => (
+            <li key={milestone.percent} className={cn("flex items-center gap-1.5", milestone.reached && "text-text-muted")}>
+              {milestone.reached ? (
+                <Check className="size-3.5 shrink-0 text-success" aria-hidden />
+              ) : (
+                <Circle className="size-3.5 shrink-0 text-text-muted" aria-hidden />
+              )}
+              {t(milestone.reached ? "event.mosaic.milestoneDone" : "event.mosaic.milestone", {
+                percent: milestone.percent,
+                droplets: milestone.droplets.toLocaleString(),
+              })}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <p className="text-xs text-text-muted">{t("event.qualify", { pixels: play.minPixels.toLocaleString() })}</p>
+    </>
+  );
+}
+
+function StopsBody({ event, play }: { event: TypedEvent; play: StopsPlay }) {
+  const t = useT();
+  if (play.stop >= play.stops) return <p className="text-sm">{t("event.stops.allDone")}</p>;
+  const position = { n: play.stop + 1, total: play.stops };
+  return (
+    <>
+      <p className="text-sm font-medium">
+        {t(event.type === "tour" ? "event.stops.tour" : "event.stops.tile", position)}
+        {play.stopTitle ? `: ${play.stopTitle}` : ""}
+      </p>
+      <ProgressBar percent={play.percent} marks={[play.completePercent]} label={t("event.progress")} />
+      <p className="text-xs text-text-muted">
+        {t("event.pixels", { percent: play.percent, correct: play.correct.toLocaleString(), total: play.total.toLocaleString() })}
+      </p>
+      <p className="text-xs text-text-muted">
+        {t("event.stops.rule", { percent: play.completePercent, droplets: play.stopReward.toLocaleString() })}
+      </p>
+    </>
+  );
+}
+
+function ClashBody({
+  event,
+  play,
+  mine,
+  onJoined,
+}: {
+  event: TypedEvent;
+  play: ClashPlay;
+  mine: MyGameEvent | undefined;
+  onJoined: () => void;
+}) {
+  const t = useT();
+  const signedIn = useAuthStore((state) => !!state.user);
+  const [busy, setBusy] = useState(false);
+  const join = () => {
+    setBusy(true);
+    api
+      .joinGameEvent(event.id)
+      .then((result) => {
+        toast.success(t("event.clash.joined", { name: colorName(result.teamColorId) }));
+        onJoined();
+      })
+      .catch(() => toast.error(t("event.clash.joinError")))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <>
+      <ul className="flex flex-col gap-1 text-sm">
+        {play.teams.map((team) => (
+          <li key={team.colorId} className="flex items-center gap-2">
+            <span
+              aria-hidden
+              className="size-4 shrink-0 rounded-sm border border-border"
+              style={{ background: getColor(team.colorId)?.hex }}
+            />
+            <span className={cn("min-w-0 flex-1 truncate", mine?.teamColorId === team.colorId && "font-semibold")}>
+              {mine?.teamColorId === team.colorId
+                ? t("event.clash.yours", { name: colorName(team.colorId) })
+                : colorName(team.colorId)}
+            </span>
+            <span className="shrink-0 text-xs text-text-muted tabular-nums">
+              {t("event.clash.score", { score: team.score.toLocaleString(), size: team.size.toLocaleString() })}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {mine?.teamColorId == null ? (
+        signedIn ? (
+          <Button size="sm" disabled={busy} onClick={join}>
+            {t("event.clash.join")}
+          </Button>
+        ) : (
+          <p className="text-xs text-text-muted">{t("event.clash.signIn")}</p>
+        )
+      ) : null}
+      <p className="text-xs text-text-muted">{t("event.clash.rule")}</p>
+      <p className="text-xs text-text-muted">
+        {t("event.clash.prize", {
+          prize: play.prize.toLocaleString(),
+          participation: play.participation.toLocaleString(),
+          pixels: play.minPixels.toLocaleString(),
+        })}
+      </p>
+    </>
+  );
+}
+
+function TreasureBody({ play, onOpen }: { play: TreasurePlay; onOpen: (lat: number, lng: number) => void }) {
+  const t = useT();
+  return (
+    <>
+      <ol className="flex flex-col gap-2 text-sm">
+        {play.spots.map((spot, index) => (
+          <li key={index} className="flex flex-col gap-0.5">
+            <span className="text-xs font-medium text-text-muted">{t("event.treasure.spot", { n: index + 1 })}</span>
+            <span className="break-words">{spot.clue}</span>
+            <span className="text-xs text-text-muted">
+              {spot.winnerNames.length > 0
+                ? t("event.treasure.found", { names: spot.winnerNames.join(", ") })
+                : t("event.treasure.prize", {
+                    winners: spot.winners.toLocaleString(),
+                    droplets: spot.droplets.toLocaleString(),
+                  })}
+            </span>
+            {spot.location ? (
+              <Button
+                variant="outline"
+                size="sm"
+                className="self-start"
+                onClick={() => onOpen(spot.location!.lat, spot.location!.lng)}
+              >
+                <MapPin className="size-3.5" aria-hidden />
+                {t("common.openLocation")}
+              </Button>
+            ) : null}
+          </li>
+        ))}
+      </ol>
+      <p className="text-xs text-text-muted">{t("event.treasure.hint")}</p>
+    </>
+  );
+}
+
+export function EventChips() {
+  const t = useT();
+  const navigate = useNavigate();
+  const signedIn = useAuthStore((state) => !!state.user);
+  const ghostShown = useEventGhost((state) => state.shown);
+  const setGhostShown = useEventGhost((state) => state.setShown);
+  const chipStatus = useChipStatus();
+  const [events, setEvents] = useState<TypedEvent[]>([]);
+  const [mine, setMine] = useState<MyGameEvent[]>([]);
+  const [openId, setOpenId] = useState<number | null>(null);
+
+  const refresh = useCallback(() => {
+    api
+      .getActiveGameEvents()
+      .then((result) => {
+        const typed = result.events.filter(isTyped);
+        setEvents(typed);
+        if (typed.length === 0 || !useAuthStore.getState().user) return setMine([]);
+        return api.getMyGameEvents().then((own) => setMine(own.events));
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "hidden") refresh();
+    }, REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [refresh, signedIn]);
+
+  // An open panel shows fresh numbers.
+  useEffect(() => {
+    if (openId !== null) refresh();
+  }, [openId, refresh]);
+
+  const openPlace = (lat: number, lng: number) => {
+    setOpenId(null);
+    navigate(`/?lat=${lat}&lng=${lng}&zoom=${NATIVE_ZOOM + 1}`);
+  };
+
+  if (events.length === 0) return null;
+  return (
+    <div className="pointer-events-auto flex max-w-full gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+      {events.map((event) => {
+        const Icon = EVENT_TYPE_ICONS[event.type];
+        const own = mine.find((entry) => entry.id === event.id);
+        const status = chipStatus(event);
+        const hasTemplate = (event.activeTiles?.length ?? 0) > 0;
+        const ghostId = `event-ghost-${event.id}`;
+        return (
+          <Popover key={event.id} open={openId === event.id} onOpenChange={(open) => setOpenId(open ? event.id : null)}>
+            <PopoverTrigger asChild>
+              <button type="button" className={CHIP} aria-label={t("event.chip", { title: event.title })}>
+                <Icon className="size-4 shrink-0 text-warning" aria-hidden />
+                <span className="min-w-0 truncate font-medium">{event.title}</span>
+                {status ? <span className="shrink-0 text-xs text-text-muted tabular-nums">{status}</span> : null}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" collisionPadding={12} className="flex max-h-[70dvh] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-2.5 overflow-y-auto">
+              <div className="flex flex-col gap-0.5">
+                <p className="font-semibold break-words">{event.title}</p>
+                <p className="text-xs text-text-muted">
+                  {t("event.header", { type: t(`event.type.${event.type}`), endsAt: new Date(event.endsAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) })}
+                </p>
+              </div>
+              {event.type === "mosaic" ? <MosaicBody play={event.play as MosaicPlay} /> : null}
+              {event.type === "tour" || event.type === "tilebuild" ? (
+                <StopsBody event={event} play={event.play as StopsPlay} />
+              ) : null}
+              {event.type === "clash" ? (
+                <ClashBody
+                  event={event}
+                  play={event.play as ClashPlay}
+                  mine={own}
+                  onJoined={() => {
+                    refresh();
+                    window.dispatchEvent(new Event(EVENTS_CHANGED));
+                  }}
+                />
+              ) : null}
+              {event.type === "treasure" ? <TreasureBody play={event.play as TreasurePlay} onOpen={openPlace} /> : null}
+              {own && own.droplets > 0 ? (
+                <p className="text-sm">{t("event.earned", { droplets: own.droplets.toLocaleString() })}</p>
+              ) : null}
+              {hasTemplate ? (
+                <div className="flex items-center gap-2">
+                  <Checkbox id={ghostId} checked={ghostShown} onCheckedChange={(checked) => setGhostShown(checked === true)} />
+                  <Label htmlFor={ghostId} className="text-sm font-normal">
+                    {t("event.showTemplate")}
+                  </Label>
+                </div>
+              ) : null}
+              {event.type !== "treasure" ? (
+                <Button variant="outline" size="sm" className="self-start" onClick={() => openPlace(event.locationLat, event.locationLng)}>
+                  <MapPin className="size-3.5" aria-hidden />
+                  {t("common.openLocation")}
+                </Button>
+              ) : null}
+            </PopoverContent>
+          </Popover>
+        );
+      })}
+    </div>
+  );
+}

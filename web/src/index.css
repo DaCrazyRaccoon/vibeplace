@@ -1,0 +1,231 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Openplace design tokens.
+ *
+ * Semantic tokens only. Themes switch via `data-theme="light"|"dark"` on <html>
+ * (set pre-paint by the inline script in index.html, then owned by src/lib/theme.tsx).
+ * All values are HSL channels so Tailwind can compose `<alpha-value>`.
+ * The shadcn/ui aliases (--background, --card, --ring, …) are mapped onto the
+ * semantic tokens so existing shadcn primitives keep working.
+ */
+@layer base {
+  :root[data-theme="light"] {
+    color-scheme: light;
+
+    /* Semantic tokens */
+    --surface: 27 43% 96%; /* #F9F4F0 — warm off-white app canvas */
+    --surface-raised: 0 0% 100%; /* #FFFFFF — panels, cards, sheets */
+    --surface-sunken: 30 35% 91%; /* #F0E8E0 — wells, table zebra */
+    --text: 30 17% 11%; /* #221D18 — near-black warm text */
+    --text-muted: 32 9% 39%; /* #6E655B */
+    --border: 33 27% 84%; /* #E2D8CC */
+    --primary: 225 73% 57%; /* #4169E1 — royal blue brand anchor */
+    --primary-foreground: 0 0% 100%;
+    --focus: 225 73% 57%; /* focus ring */
+    --success: 153 69% 28%; /* #16794C */
+    --success-bg: 144 49% 90%; /* #D9F2E3 */
+    --warning: 32 82% 33%; /* #97570F */
+    --warning-bg: 39 81% 90%; /* #FAEBD0 */
+    --danger: 357 67% 46%; /* #C22730 */
+    --danger-bg: 2 74% 93%; /* #FADFDE */
+    --info-bg: 220 75% 92%; /* #DCE6FA */
+    --overlay: 30 17% 11%; /* scrim — used with alpha */
+    --map-control-bg: 0 0% 100%;
+    --map-control-text: 30 17% 11%;
+    --table-row-hover: 32 35% 93%;
+
+    /* shadcn/ui aliases → semantic tokens */
+    --background: var(--surface);
+    --foreground: var(--text);
+    --card: var(--surface-raised);
+    --card-foreground: var(--text);
+    --popover: var(--surface-raised);
+    --popover-foreground: var(--text);
+    --secondary: var(--surface-sunken);
+    --secondary-foreground: var(--text);
+    --muted: var(--surface-sunken);
+    --muted-foreground: var(--text-muted);
+    --accent: var(--surface-sunken);
+    --accent-foreground: var(--text);
+    --destructive: var(--danger);
+    --destructive-foreground: 0 0% 100%;
+    --input: var(--border);
+    --ring: var(--focus);
+    --radius: 0.625rem;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+
+    /* Semantic tokens — deep blue/slate family, no pure black large surfaces */
+    --surface: 222 24% 29%; /* #38435C — dark app canvas */
+    --surface-raised: 222 24% 34%; /* #424E6B — panels, cards, sheets */
+    --surface-sunken: 224 27% 19%; /* #232A3D — wells, table zebra */
+    --text: 220 43% 96%; /* #F0F3F9 — near-white */
+    --text-muted: 221 21% 72%; /* #AAB3C7 */
+    --border: 223 20% 42%; /* #556180 — muted but legible */
+    --primary: 227 79% 66%; /* #6684ED — #4169E1 lightened for contrast */
+    --primary-foreground: 0 0% 100%;
+    --focus: 225 80% 75%; /* #8CA5F2 */
+    --success: 153 56% 52%; /* #3FC98A */
+    --success-bg: 163 44% 14%;
+    --warning: 35 71% 62%; /* #E3A857 */
+    --warning-bg: 39 43% 16%;
+    --danger: 357 84% 69%; /* #F26D74 */
+    --danger-bg: 350 33% 18%;
+    --info-bg: 221 40% 22%;
+    --overlay: 226 27% 10%; /* #12151F scrim — used with alpha */
+    --map-control-bg: 224 25% 23%; /* #2C344A */
+    --map-control-text: 220 43% 96%;
+    --table-row-hover: 222 24% 32%;
+
+    /* shadcn/ui aliases → semantic tokens */
+    --background: var(--surface);
+    --foreground: var(--text);
+    --card: var(--surface-raised);
+    --card-foreground: var(--text);
+    --popover: var(--surface-raised);
+    --popover-foreground: var(--text);
+    --secondary: var(--surface-sunken);
+    --secondary-foreground: var(--text);
+    --muted: var(--surface-sunken);
+    --muted-foreground: var(--text-muted);
+    --accent: var(--surface-sunken);
+    --accent-foreground: var(--text);
+    --destructive: var(--danger);
+    --destructive-foreground: 30 17% 11%;
+    --input: var(--border);
+    --ring: var(--focus);
+    --radius: 0.625rem;
+  }
+}
+
+/*
+ * Fallback faces with the web fonts' metrics (measured against Arial in the
+ * browser: advance width of real page text, and the font's ascent/descent).
+ * Until a web font arrives, text takes the same room it will take after.
+ */
+@font-face {
+  font-family: "Mona Sans Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Roboto");
+  size-adjust: 103.6%;
+  ascent-override: 105.2%;
+  descent-override: 30.9%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Pixelify Sans Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Roboto");
+  size-adjust: 104.2%;
+  ascent-override: 88.3%;
+  descent-override: 26.9%;
+  line-gap-override: 0%;
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html {
+    font-family: "Mona Sans Variable", "Mona Sans Fallback", ui-sans-serif, system-ui,
+      -apple-system, "Segoe UI", sans-serif;
+  }
+  body {
+    @apply bg-surface text-text;
+    font-feature-settings: "ss01", "cv05";
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Brand / pixel accent font — brand marks & pixel-coordinate readouts only */
+  .font-pixel {
+    font-family: var(--font-pixel);
+  }
+
+  /* Visible focus rings (WCAG 2.2 AA) */
+  :focus-visible {
+    outline: 2px solid hsl(var(--focus));
+    outline-offset: 2px;
+  }
+}
+
+@layer base {
+  :root {
+    /* Typography scale: 0.75 / 0.875 / 1 / 1.125 / 1.25 / 1.5 / 2 */
+    --font-pixel: "Pixelify Sans Variable", "Pixelify Sans Fallback", "Mona Sans Variable",
+      ui-sans-serif, sans-serif;
+  }
+}
+
+/* Map cursor: plain arrow instead of MapLibre's grab hand (product choice).
+   The extra .maplibregl-map ancestor outweighs maplibre-gl.css, which loads
+   later (MapView chunk). Paint/measure modes still win — they set an inline
+   crosshair on the canvas element itself. */
+.maplibregl-map .maplibregl-canvas-container.maplibregl-interactive,
+.maplibregl-map .maplibregl-canvas-container.maplibregl-interactive:active {
+  cursor: default;
+}
+
+/* Eyedropper armed: the template overlay's SVG must not swallow the pick
+   click (its fill polygons capture pointer events over template bodies). */
+body.op-color-picking .rtpl-map-svg {
+  pointer-events: none;
+}
+
+/* Motion: subtle panel/toast transitions only; disabled under reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Archive date slider: one look in every browser (the native one differs), thumb sized for touch. */
+.archive-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+.archive-slider::-webkit-slider-runnable-track {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: linear-gradient(to right, hsl(var(--primary)) var(--fill, 0%), hsl(var(--border)) var(--fill, 0%));
+}
+.archive-slider::-moz-range-track {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: hsl(var(--border));
+}
+.archive-slider::-moz-range-progress {
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+}
+.archive-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-top: -0.5625rem;
+  border: 2px solid hsl(var(--map-control-bg));
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+}
+.archive-slider::-moz-range-thumb {
+  width: 1.5rem;
+  height: 1.5rem;
+  border: 2px solid hsl(var(--map-control-bg));
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+}
+.archive-slider:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}

@@ -1,0 +1,720 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider          = "mysql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
+}
+
+model User {
+  id                     Int                    @id @default(autoincrement())
+  name                   String                 @unique
+  registrationIP         String?
+  lastIP                 String?
+  discord                String?
+  discordUserId          String?                @unique
+  nickname               String?
+  country                String
+  /** AES-256-GCM ciphertext (enc:v1:…) — never store plaintext. */
+  email                  String?                @db.Text
+  /** Deterministic HMAC of the address for lookups/uniqueness. */
+  emailHash              String?                @unique
+  /** True once the owner clicked the link sent to the address. */
+  emailVerified          Boolean                @default(false)
+  passwordHash           String
+  banned                 Boolean                @default(false)
+  verified               Boolean                @default(false)
+  suspensionReason       String?
+  /** bcrypt hash of the account-recovery secret code shown once at signup.
+   *  Admins verify a code the player supplies to prove account ownership. */
+  recoveryCodeHash       String?
+  /** AES-encrypted copy of the recovery code (EMAIL_ENCRYPTION_KEY) so a
+   *  copy can be emailed once the player verifies their address. */
+  recoveryCodeEnc        String?                @db.Text
+  /** When the CURRENT ban/timeout began — appeals are one per suspension,
+   *  so eligibility compares appeal timestamps against this marker. */
+  suspendedAt            DateTime?
+  /** Set when a same-IP cascade banned this user because of that user (audit BUG-13). */
+  bannedViaUserId        Int?
+  timeoutUntil           DateTime               @default(now())
+  needsPhoneVerification Boolean                @default(false)
+  isCustomer             Boolean                @default(false)
+  role                   String                 @default("user")
+  pixelsPainted          Int                    @default(0)
+  droplets               Int                    @default(0)
+  maxCharges             Float                  @default(20)
+  currentCharges         Float                  @default(20)
+  chargesCooldownMs      Int                    @default(30000)
+  chargesLastUpdatedAt   DateTime               @default(now())
+  extraColorsBitmap      Int                    @default(0)
+  flagsBitmap            Bytes?
+  equippedFlag           Int                    @default(0)
+  showLastPixel          Boolean                @default(true)
+  picture                String?                @db.MediumText
+  level                  Float                  @default(1)
+  allianceId             Int?
+  allianceRole           String                 @default("member")
+  allianceJoinedAt       DateTime?
+  alliance               Alliance?              @relation(fields: [allianceId], references: [id])
+  paintedPixels          Pixel[]
+  favoriteLocations      FavoriteLocation[]
+  bannedIPs              BannedIP[]
+  createdTickets         Ticket[]               @relation("TicketUser")
+  reportedTickets        Ticket[]               @relation("TicketReportedUser")
+  appeals                Appeal[]               @relation("AppealUser")
+  moderatedTickets       Ticket[]               @relation("TicketModeratorUser")
+  createdNotes           UserNote[]             @relation("UserNoteUser")
+  reportedNotes          UserNote[]             @relation("UserNoteReportedUser")
+  regionStats            UserRegionStats[]
+  regionStatsDaily       UserRegionStatsDaily[]
+  notifications          Notification[]         @relation("NotificationUser")
+  sentNotifications      Notification[]         @relation("NotificationSendingUser")
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+
+  @@index([banned])
+  @@index([bannedViaUserId])
+  @@index([registrationIP])
+  @@index([lastIP])
+  @@index([role, pixelsPainted])
+  @@index([pixelsPainted])
+}
+
+model Alliance {
+  id            Int              @id @default(autoincrement())
+  name          String           @unique
+  description   String?          @db.VarChar(500)
+  hqLatitude    Float?
+  hqLongitude   Float?
+  pixelsPainted Int              @default(0)
+  members       User[]
+  bannedUsers   BannedUser[]
+  invites       AllianceInvite[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([pixelsPainted])
+}
+
+model BannedUser {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  allianceId Int
+  alliance   Alliance @relation(fields: [allianceId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, allianceId])
+}
+
+model AllianceInvite {
+  id         String   @id @default(uuid())
+  allianceId Int
+  alliance   Alliance @relation(fields: [allianceId], references: [id])
+  createdAt  DateTime @default(now())
+}
+
+model FavoriteLocation {
+  id        Int    @id @default(autoincrement())
+  userId    Int
+  user      User   @relation(fields: [userId], references: [id])
+  name      String @default("")
+  latitude  Float
+  longitude Float
+}
+
+model BannedIP {
+  id               Int      @id @default(autoincrement())
+  cidr             String
+  ipv4Min          Int?     @db.UnsignedInt
+  ipv4Max          Int?     @db.UnsignedInt
+  ipv6Min          Bytes?   @db.Binary(16)
+  ipv6Max          Bytes?   @db.Binary(16)
+  suspensionReason String
+  userId           Int?
+  user             User?    @relation(fields: [userId], references: [id])
+  createdAt        DateTime @default(now())
+
+  @@index([cidr])
+  @@index([ipv4Min, ipv4Max])
+  @@index([ipv6Min, ipv6Max])
+}
+
+model Tile {
+  id        Int      @id @default(autoincrement())
+  season    Int      @default(0) @db.UnsignedSmallInt
+  x         Int      @db.UnsignedSmallInt
+  y         Int      @db.UnsignedSmallInt
+  imageData Bytes?
+  pixels    Pixel[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([season, x, y])
+}
+
+model Pixel {
+  id              Int      @id @default(autoincrement())
+  season          Int      @default(0) @db.UnsignedSmallInt
+  tileX           Int      @db.UnsignedSmallInt
+  tileY           Int      @db.UnsignedSmallInt
+  x               Int      @db.UnsignedSmallInt
+  y               Int      @db.UnsignedSmallInt
+  colorId         Int      @db.UnsignedSmallInt
+  paintedBy       Int
+  regionCityId    Int?
+  regionCountryId Int?
+  user            User     @relation(fields: [paintedBy], references: [id])
+  tile            Tile     @relation(fields: [season, tileX, tileY], references: [season, x, y])
+  paintedAt       DateTime @default(now())
+
+  @@unique([season, tileX, tileY, x, y])
+  @@index([paintedBy, paintedAt])
+}
+
+// Moderation recycle bin: pixels removed by staff tools (user wipe, area
+// clear, admin erase) or automatically on ban. Rows keep everything needed to
+// restore the pixel during the appeal window and are purged permanently once
+// expiresAt passes (see services/pixel-moderation.ts).
+model DeletedPixel {
+  id              Int      @id @default(autoincrement())
+  batchId         String
+  season          Int      @default(0) @db.UnsignedSmallInt
+  tileX           Int      @db.UnsignedSmallInt
+  tileY           Int      @db.UnsignedSmallInt
+  x               Int      @db.UnsignedSmallInt
+  y               Int      @db.UnsignedSmallInt
+  colorId         Int      @db.UnsignedSmallInt
+  paintedBy       Int
+  paintedAt       DateTime
+  regionCityId    Int?
+  regionCountryId Int?
+  /** Staff user who deleted; 0 = automatic (ban). */
+  deletedBy       Int
+  /** "user-wipe" | "area-wipe" | "ban" | "erase" */
+  cause           String
+  deletedAt       DateTime @default(now())
+  /** End of the appeal window — purged (unrecoverable) after this. */
+  expiresAt       DateTime
+
+  @@index([batchId])
+  @@index([paintedBy, deletedAt])
+  @@index([expiresAt])
+  // The ticket browser's oldest-bin-row lookup per painter (audit P-18).
+  @@index([paintedBy, expiresAt])
+  // The bin listing's per-batch owner counts (audit P-19).
+  @@index([batchId, paintedBy])
+}
+
+// Staff action audit trail (admin-visible): every moderation action with
+// actor, target, JSON details and — for pixel wipes/restores — a small PNG
+// preview of the affected pixels (services/moderation-log.ts).
+model ModerationLog {
+  id           Int      @id @default(autoincrement())
+  /** Staff user id; 0 = automatic/system. */
+  actorId      Int
+  action       String
+  targetUserId Int?
+  /** JSON blob: counts, coordinates, reasons, deltas, batch ids… MEDIUMTEXT: a big payout log exceeds 64 KB (audit B-2). */
+  details      String   @db.MediumText
+  /** Optional PNG preview (area/user wipes and restores). */
+  image        Bytes?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([actorId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([action, createdAt])
+}
+
+// Downsampled pixel-tile pyramid for zoomed-out rendering. Level k tiles
+// cover 2^k × 2^k native tiles at 1000×1000 px; an output pixel is painted
+// when ANY world pixel in its block is painted (MAX colorId), so lone pixels
+// stay visible at every zoom. Rebuilt lazily with a short TTL
+// (services/overview.ts).
+model OverviewTile {
+  id        Int      @id @default(autoincrement())
+  season    Int      @default(0) @db.UnsignedSmallInt
+  level     Int      @db.UnsignedTinyInt
+  x         Int      @db.UnsignedSmallInt
+  y         Int      @db.UnsignedSmallInt
+  imageData Bytes?
+  /** Bumped when a native tile under this overview tile changes (audit P6). */
+  version         Int      @default(0)
+  /** The version the stored image was rendered from; stale when < version. */
+  renderedVersion Int      @default(0)
+  updatedAt DateTime @updatedAt
+
+  @@unique([season, level, x, y])
+}
+
+model Region {
+  id         Int    @id @default(autoincrement())
+  cityId     Int    @unique
+  name       String
+  number     Int
+  countryId  Int
+  latitude   Float
+  longitude  Float
+  population Int    @default(0)
+
+  @@unique([latitude, longitude])
+  @@index([latitude])
+  @@index([longitude])
+  @@index([population])
+  @@fulltext([name])
+  @@index([name], map: "Region_name_btree_idx")
+}
+
+model ProfilePicture {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  url       String    @db.MediumText
+  /** Soft delete by moderation — hidden from the owner, restorable by staff. */
+  deletedAt DateTime?
+  deletedBy Int?
+
+  @@index([userId, deletedAt])
+}
+
+model Session {
+  id        String   @id @default(uuid())
+  userId    Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model GameEvent {
+  id             Int       @id @default(autoincrement())
+  title          String
+  message        String?   @db.Text
+  /** JSON array of {x,y} game-tile coordinates covered by the event. */
+  tiles          String    @db.Text
+  locationLat    Float
+  locationLng    Float
+  templateCode   String?
+  rewardDroplets Int       @default(0)
+  lowerCooldown  Boolean   @default(false)
+  startsAt       DateTime  @default(now())
+  endsAt         DateTime
+  /** Set once the payout ran; JSON payout summary lives in `payouts`. */
+  endedAt        DateTime?
+  /** MEDIUMTEXT: about 85 bytes per participant, so TEXT (64 KB) overflows near 750 (audit B-2). */
+  payouts        String?   @db.MediumText
+  createdBy      Int
+  createdAt      DateTime  @default(now())
+  /** classic | mosaic | tour | tilebuild | clash | treasure (services/game-event-types.ts). */
+  type           String    @default("classic") @db.VarChar(16)
+  /** Settings of the type, JSON. Treasure coordinates live here and never leave the server. */
+  config         String?   @db.MediumText
+  /** Progress of the type, JSON (percent, current stop, team scores, found spots). */
+  state          String?   @db.MediumText
+
+  @@index([endsAt])
+}
+
+/// Colour clash: the team a player was put in on joining.
+model GameEventMember {
+  eventId  Int
+  userId   Int
+  team     Int
+  joinedAt DateTime @default(now())
+
+  @@id([eventId, userId])
+  @@index([eventId, team])
+}
+
+/// Every droplet payout of a typed event. The unique key makes a payout impossible to repeat.
+model GameEventAward {
+  id        Int      @id @default(autoincrement())
+  eventId   Int
+  userId    Int
+  kind      String   @db.VarChar(16)
+  refKey    String   @db.VarChar(32)
+  droplets  Int
+  pixels    Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@unique([eventId, userId, kind, refKey])
+  @@index([eventId])
+}
+
+/// Template of one game tile of a mosaic, tour or tile build stop: 1000x1000 colour ids (0 = no target), deflated.
+model GameEventTarget {
+  id        Int      @id @default(autoincrement())
+  uploadId  String   @db.VarChar(36)
+  eventId   Int?
+  stop      Int
+  tileX     Int
+  tileY     Int
+  total     Int
+  data      Bytes    @db.MediumBlob
+  createdAt DateTime @default(now())
+
+  @@unique([uploadId, stop, tileX, tileY])
+  @@index([eventId, stop])
+}
+
+model EmailVerificationToken {
+  id        String   @id @default(uuid())
+  userId    Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model PasswordResetToken {
+  id        String   @id @default(uuid())
+  userId    Int
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Ticket {
+  id              String   @id @default(uuid())
+  userId          Int
+  user            User     @relation("TicketUser", fields: [userId], references: [id])
+  reportedUserId  Int
+  reportedUser    User     @relation("TicketReportedUser", fields: [reportedUserId], references: [id])
+  moderatorUserId Int?
+  moderatorUser   User?    @relation("TicketModeratorUser", fields: [moderatorUserId], references: [id])
+  latitude        Float
+  longitude       Float
+  zoom            Float
+  reason          String
+  notes           String   @db.Text
+  image           Bytes?
+  resolution      String?
+  severe          Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([resolution, createdAt])
+}
+
+// On-site suspension appeals (one pending at a time; 90-day cooldown after
+// a rejection). Approving lifts the ban/timeout and restores binned pixels.
+model Appeal {
+  id               String    @id @default(uuid())
+  userId           Int
+  user             User      @relation("AppealUser", fields: [userId], references: [id])
+  suspension       String // "ban" | "timeout" (snapshot at submit time)
+  suspensionReason String?
+  message          String    @db.Text
+  status           String    @default("pending") // pending | approved | rejected
+  createdAt        DateTime  @default(now())
+  claimedById      Int?
+  claimedAt        DateTime?
+  reviewedById     Int?
+  reviewedAt       DateTime?
+  reviewNote       String?   @db.Text
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}
+
+model UserNote {
+  id             Int      @id @default(autoincrement())
+  userId         Int
+  user           User     @relation("UserNoteUser", fields: [userId], references: [id])
+  reportedUserId Int
+  reportedUser   User     @relation("UserNoteReportedUser", fields: [reportedUserId], references: [id])
+  content        String   @db.Text
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model LeaderboardView {
+  id            Int      @id @default(autoincrement())
+  type          String
+  mode          String
+  entityId      Int
+  rank          Int
+  pixelsPainted Int
+  lastUpdated   DateTime @default(now()) @updatedAt
+
+  @@unique([type, mode, entityId])
+  @@index([type, mode, rank])
+  @@index([type, mode, pixelsPainted])
+}
+
+model UserRegionStats {
+  id              Int      @id @default(autoincrement())
+  userId          Int
+  user            User     @relation(fields: [userId], references: [id])
+  regionCityId    Int      @default(0)
+  regionCountryId Int      @default(0)
+  allianceId      Int      @default(0)
+  timePeriod      DateTime
+  pixelsPainted   Int      @default(0)
+  lastPaintedAt   DateTime @default(now()) @updatedAt
+
+  @@unique([userId, regionCityId, regionCountryId, allianceId, timePeriod])
+  @@index([timePeriod])
+  @@index([regionCityId, timePeriod])
+  @@index([regionCountryId])
+  @@index([allianceId])
+  @@index([regionCityId, userId])
+  @@index([regionCityId, allianceId])
+}
+
+model UserRegionStatsDaily {
+  id              Int      @id @default(autoincrement())
+  userId          Int
+  user            User     @relation(fields: [userId], references: [id])
+  regionCityId    Int?
+  regionCountryId Int?
+  allianceId      Int?
+  date            DateTime
+  pixelsPainted   Int      @default(0)
+  lastPaintedAt   DateTime @default(now()) @updatedAt
+
+  @@unique([userId, regionCityId, regionCountryId, allianceId, date])
+  @@index([regionCityId, date, pixelsPainted, userId])
+  @@index([regionCityId, date, pixelsPainted, allianceId])
+  @@index([regionCountryId, date, pixelsPainted])
+}
+
+model Notification {
+  id            Int      @id @default(autoincrement())
+  userId        Int
+  user          User     @relation("NotificationUser", fields: [userId], references: [id])
+  sendingUserId Int      @default(-1)
+  sendingUser   User     @relation("NotificationSendingUser", fields: [sendingUserId], references: [id])
+  read          Boolean  @default(false)
+  icon          String
+  title         String
+  message       String   @db.Text
+  createdAt     DateTime @default(now())
+
+  @@index([userId, read, createdAt])
+  @@index([userId, createdAt])
+}
+
+model SystemNotification {
+  id        Int                        @id @default(autoincrement())
+  icon      String
+  title     String
+  message   String                     @db.Text
+  createdAt DateTime                   @default(now())
+  // Sticky-event columns: no code uses them since site events moved to
+  // GameEvent (audit L-19). Kept, with their index, until the owner decides.
+  sticky       Boolean                 @default(false)
+  endsAt       DateTime?
+  endedAt      DateTime?
+  endedBy      Int?
+  // Optional event attachments: a map location and a template share code.
+  locationLat  Float?
+  locationLng  Float?
+  locationZoom Float?
+  templateCode String?
+  /** The game event this broadcast announces (its notice stays while the event runs). */
+  eventId      Int?
+  readBy    SystemNotificationRead[]
+  hiddenBy  SystemNotificationHidden[]
+
+  @@index([createdAt])
+  @@index([sticky, endedAt])
+}
+
+// Per-user dismissal of a broadcast (the row itself is shared, so "delete"
+// for one player is a hide, not a hard delete).
+model SystemNotificationHidden {
+  id                   Int                @id @default(autoincrement())
+  systemNotificationId Int
+  systemNotification   SystemNotification @relation(fields: [systemNotificationId], references: [id])
+  userId               Int
+  hiddenAt             DateTime           @default(now())
+
+  @@unique([systemNotificationId, userId])
+  @@index([userId])
+}
+
+model SystemNotificationRead {
+  id                   Int                @id @default(autoincrement())
+  systemNotificationId Int
+  systemNotification   SystemNotification @relation(fields: [systemNotificationId], references: [id])
+  userId               Int
+  readAt               DateTime           @default(now())
+
+  @@unique([systemNotificationId, userId])
+  @@index([userId])
+}
+
+/// Recycle-bin batch summary, written when pixels are moved to the bin
+/// (audit D11). The live pixel counts still come from DeletedPixel by batch
+/// id; this table only spares the listing a scan of the whole bin.
+model DeletionBatch {
+  id        String   @id
+  /** "user-wipe" | "area-wipe" | "ban" | "erase" */
+  cause     String
+  /** Staff user who deleted; 0 = automatic (ban). */
+  deletedBy Int
+  deletedAt DateTime
+  expiresAt DateTime
+  /** Pixels moved to the bin by this batch (before any restore). */
+  count     Int
+  minX      Int?
+  minY      Int?
+  maxX      Int?
+  maxY      Int?
+
+  @@index([deletedAt])
+  @@index([expiresAt])
+}
+
+/// A login name that the upgrade changed (migration 20260905000000, audit
+/// D-1, D-2, D-18): User.name is unique since the upgrade, so every account
+/// but one of a shared name took the suffix _<id>. The boot checks send each
+/// renamed player one notification and then set notifiedAt and
+/// notificationId. The migration's rollback.sql puts oldName back from this
+/// table and moves that notification to the archive (it names the new login).
+model UserNameChange {
+  id             Int       @id @default(autoincrement())
+  userId         Int       @unique
+  oldName        String
+  newName        String
+  createdAt      DateTime  @default(now())
+  notifiedAt     DateTime?
+  /// Notification.id of the one notification the boot checks sent.
+  notificationId Int?
+
+  @@index([notifiedAt])
+}
+
+/// The exact text of a legacy plaintext email (upstream stored the address
+/// as typed) when it differs from the normalised address that User.email now
+/// holds (audit D-4). The boot sweep writes it; scripts/return-to-upstream.ts
+/// puts it back byte for byte. Ciphertext like User.email (enc:v1:…).
+model LegacyEmailOriginal {
+  userId    Int      @id
+  email     String   @db.Text
+  createdAt DateTime @default(now())
+}
+
+/// Anti-bot paint log (services/antibot.ts): one row per accepted paint
+/// request, kept ANTIBOT_LOG_DAYS (30) days. No raw address: ipKey is a
+/// keyed hash of the client address (IPv6 per /64).
+model PaintEvent {
+  id        BigInt   @id @default(autoincrement())
+  userId    Int
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  tileX     Int
+  tileY     Int
+  pixels    Int
+  minX      Int
+  minY      Int
+  maxX      Int
+  maxY      Int
+  ipKey     String?  @db.Char(16)
+  deviceId  String?  @db.VarChar(32)
+  commitId  String?  @db.VarChar(40)
+
+  @@index([userId, createdAt])
+  @@index([tileX, tileY, createdAt])
+  @@index([createdAt])
+}
+
+/// An automatic bot suspicion for staff review (services/antibot.ts). One
+/// open row per user and kind; staff clear it or mark it actioned. Never
+/// bans by itself.
+model BotFlag {
+  id           Int       @id @default(autoincrement())
+  userId       Int
+  /// cadence | probe | ring | farm
+  kind         String    @db.VarChar(16)
+  /// open | cleared | actioned
+  status       String    @default("open") @db.VarChar(16)
+  hits         Int       @default(1)
+  /// JSON text: the evidence of the newest hit.
+  details      String?   @db.Text
+  createdAt    DateTime  @default(now()) @db.DateTime(3)
+  updatedAt    DateTime  @default(now()) @updatedAt @db.DateTime(3)
+  resolvedById Int?
+  resolvedAt   DateTime? @db.DateTime(3)
+  note         String?   @db.VarChar(500)
+
+  @@index([status, createdAt])
+  @@index([userId, kind, status])
+}
+
+/// Signup signals of an account (services/antibot.ts), written at
+/// registration when the anti-bot layer is on, and the canonical-email hash
+/// (Gmail dots and +tags folded) of every account with an email.
+model AccountSignal {
+  userId               Int      @id
+  emailCanonHash       String?  @db.Char(64)
+  registrationIpKey    String?  @db.Char(16)
+  registrationDeviceId String?  @db.VarChar(32)
+  createdAt            DateTime @default(now()) @db.DateTime(3)
+
+  @@index([emailCanonHash])
+  @@index([registrationIpKey, createdAt])
+  @@index([registrationDeviceId])
+}
+
+// Upgrade backups. The application never reads them (@@ignore); the
+// rollback.sql of the migration that made each one uses it to restore the
+// old data exactly. Keep them until the upgrade is final.
+
+/// Upstream's LeaderboardView table, kept as it was before the upgrade
+/// (migration 20260905000003, audit D-5). The new LeaderboardView starts empty
+/// and the warm-up refills it within a minute. The index names are the
+/// original ones: MariaDB keeps them when a table is renamed.
+model LeaderboardViewPrePatch {
+  id            Int      @id @default(autoincrement())
+  type          String
+  mode          String
+  entityId      Int?
+  regionId      Int?
+  rank          Int
+  pixelsPainted Int
+  lastUpdated   DateTime @default(now())
+
+  @@unique([type, mode, entityId, regionId], map: "LeaderboardView_type_mode_entityId_regionId_key")
+  @@index([type, mode, rank], map: "LeaderboardView_type_mode_rank_idx")
+  @@index([type, mode, pixelsPainted], map: "LeaderboardView_type_mode_pixelsPainted_idx")
+  @@index([type, mode, regionId], map: "LeaderboardView_type_mode_regionId_idx")
+  @@map("LeaderboardView_pre_patch")
+  @@ignore
+}
+
+/// The original values of every UserRegionStats row that migration
+/// 20260905000005 changed or deleted (a NULL or 0 in a key column, or a
+/// member of a merged race-duplicate group).
+model UserRegionStatsPrePatch {
+  id              Int      @id
+  userId          Int
+  regionCityId    Int?
+  regionCountryId Int?
+  allianceId      Int?
+  timePeriod      DateTime
+  pixelsPainted   Int
+  lastPaintedAt   DateTime
+  /// Set for a row the merge deleted: the id of the row that took its pixels.
+  mergedIntoId    Int?
+
+  @@index([mergedIntoId])
+  @@map("UserRegionStats_pre_patch")
+  @@ignore
+}
+
+/// The negative User.pixelsPainted values that migration
+/// 20260926000002 set to 0 (audit D-13).
+model UserPixelsPaintedPrePatch {
+  userId        Int      @id
+  pixelsPainted Int
+  createdAt     DateTime @default(now())
+
+  @@map("User_pixelsPainted_pre_patch")
+  @@ignore
+}

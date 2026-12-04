@@ -1,0 +1,22 @@
+{
+  "$comment": "SYNTHETIC fixture: the centre pixel of the native Paris tile. e2e/seed-preview.mjs paints it as the player account; e2e/baseline.spec.ts checks its region and painter. The region is public data from the standard region table.",
+  "tile": {
+    "x": 1037,
+    "y": 704
+  },
+  "pixel": {
+    "x": 500,
+    "y": 500
+  },
+  "region": {
+    "id": 24647,
+    "cityId": 12808659,
+    "name": "Folie Méricourt",
+    "number": 1,
+    "countryId": 75,
+    "flagId": 75
+  },
+  "paintedBy": {
+    "account": "player1"
+  }
+}

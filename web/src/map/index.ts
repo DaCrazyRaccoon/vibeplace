@@ -1,0 +1,33 @@
+/**
+ * Map module public surface — what feature agents consume.
+ *
+ *   import { MapProvider, MapView, useMap, PixelSelectionLayer, PaintLayer,
+ *            usePaintQueue } from "@/map";
+ */
+export { default as MapView } from "./MapView";
+export { MapProvider, useMap, type BasemapMode, type MapContextValue } from "./MapProvider";
+export { PixelSelectionLayer, type PixelSelection } from "./PixelSelectionLayer";
+export { PaintLayer } from "./PaintLayer";
+export { RegionLinesLayer } from "./RegionLinesLayer";
+export { EventOutlineLayer } from "./EventOutlineLayer";
+export { RegionModeToggle } from "./RegionModeToggle";
+export { PixelDimToggle } from "./PixelDimToggle";
+export {
+  usePaintQueue,
+  onPaintEvent,
+  toggleBrushTool,
+  toggleEraserTool,
+  toggleLineTool,
+  type QueuedPixel,
+  type CommitResult,
+} from "./paint-queue";
+export {
+  MAP_STYLE_LIGHT,
+  MAP_STYLE_DARK,
+  SATELLITE_SOURCE,
+  PIXEL_TILES,
+  MAP_ATTRIBUTION,
+  DEFAULT_VIEW,
+  nativeTileUrl,
+} from "./constants";
+export { registerPixelProtocol } from "./pixel-protocol";

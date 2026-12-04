@@ -1,0 +1,718 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { api, ApiError } from "@/api";
+import type { AdminGameEvent } from "@/api/types";
+import { lngLatToTilePixel } from "@/game/coords";
+import AdminEventsPage from "@/pages/admin/AdminEventsPage";
+import { type ApiMock, confirmDialog, deferred, makeEvent, pending, resetApiMock } from "./helpers";
+
+vi.mock("@/api", async () => {
+  const types = await vi.importActual<typeof import("@/api/types")>("@/api/types");
+  const { createApiMock } = await import("./helpers");
+  return { ...types, API_MODE: "real", api: createApiMock() };
+});
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() },
+}));
+
+const mockApi = api as unknown as ApiMock;
+const NOW = new Date("2026-09-04T12:00:00.000Z");
+
+function renderPage(events: AdminGameEvent[] | null = []) {
+  if (events) mockApi.getAdminGameEvents.mockResolvedValue({ events });
+  return render(
+    <MemoryRouter initialEntries={["/admin/events"]}>
+      <AdminEventsPage />
+    </MemoryRouter>,
+  );
+}
+
+/** Renders the page with no events and waits until the empty list has loaded. */
+async function renderLoadedPage() {
+  const view = renderPage();
+  await screen.findByText("No events yet.");
+  return view;
+}
+
+const tileTitles = () => screen.getAllByTitle(/^\[\d+, \d+\]$/).map((tile) => tile.getAttribute("title"));
+const firstTile = () => tileTitles()[0];
+const jumpTo = (text: string) => {
+  fireEvent.change(screen.getByLabelText("Jump to location"), { target: { value: text } });
+  fireEvent.click(screen.getByRole("button", { name: "Jump" }));
+};
+/** The pan buttons are labelled in words, not arrow glyphs (audit B-73). */
+const MOVE_LABELS = {
+  "←": "Move the grid left",
+  "→": "Move the grid right",
+  "↑": "Move the grid up",
+  "↓": "Move the grid down",
+} as const;
+const move = (label: keyof typeof MOVE_LABELS, times = 1) => {
+  for (let i = 0; i < times; i++) fireEvent.click(screen.getByRole("button", { name: MOVE_LABELS[label] }));
+};
+const selectedHint = () => screen.getByText(/selected\. Each tile/).textContent ?? "";
+
+beforeEach(() => {
+  resetApiMock(mockApi);
+  vi.clearAllMocks();
+  mockApi.getAntibotConfig.mockResolvedValue({ turnstileSiteKey: null, stepUp: true, paintTicket: true });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("AdminEventsPage list", () => {
+  it("loads the events once and shows the loading state meanwhile", async () => {
+    mockApi.getAdminGameEvents.mockReturnValue(pending());
+    render(
+      <MemoryRouter>
+        <AdminEventsPage />
+      </MemoryRouter>,
+    );
+    expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Loading…")).toHaveTextContent("Loading…");
+  });
+
+  it("shows the empty state", async () => {
+    renderPage([]);
+    expect(await screen.findByText("No events yet.")).toBeInTheDocument();
+  });
+
+  it("shows the error state and retries", async () => {
+    mockApi.getAdminGameEvents.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce({ events: [] });
+    render(
+      <MemoryRouter>
+        <AdminEventsPage />
+      </MemoryRouter>,
+    );
+    const alert = await screen.findByRole("alert");
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText("No events yet.")).toBeInTheDocument();
+  });
+
+  it("derives Active / Settling… / Ended from endedAt and endsAt", async () => {
+    renderPage([
+      makeEvent({ id: 1, title: "Future", endsAt: "2026-09-10T00:00:00.000Z" }),
+      makeEvent({ id: 2, title: "Overdue", endsAt: "2026-09-03T00:00:00.000Z" }),
+      makeEvent({ id: 3, title: "Done", endsAt: "2026-09-03T00:00:00.000Z", endedAt: "2026-09-03T00:00:01.000Z" }),
+    ]);
+    await screen.findByText("Future");
+    const cardOf = (title: string) => screen.getByText(title).closest("[data-slot=card]") as HTMLElement;
+    expect(within(cardOf("Future")).getByText("Active")).toBeInTheDocument();
+    expect(within(cardOf("Overdue")).getByText("Settling…")).toBeInTheDocument();
+    expect(within(cardOf("Done")).getByText("Ended")).toBeInTheDocument();
+    // End button on everything that is not ended — including overdue events.
+    expect(within(cardOf("Future")).getByRole("button", { name: "End event now" })).toBeInTheDocument();
+    expect(within(cardOf("Overdue")).getByRole("button", { name: "End event now" })).toBeInTheDocument();
+    expect(within(cardOf("Done")).queryByRole("button", { name: "End event now" })).toBeNull();
+  });
+
+  it("treats an event ending exactly now as settling", async () => {
+    renderPage([makeEvent({ id: 1, title: "Edge", endsAt: NOW.toISOString() })]);
+    await screen.findByText("Edge");
+    expect(screen.getByText("Settling…")).toBeInTheDocument();
+  });
+
+  it("tints the status badge green for active, amber for settling and blue for ended", async () => {
+    renderPage([
+      makeEvent({ id: 1, title: "Future", endsAt: "2026-09-10T00:00:00.000Z" }),
+      makeEvent({ id: 2, title: "Overdue", endsAt: "2026-09-03T00:00:00.000Z" }),
+      makeEvent({ id: 3, title: "Done", endsAt: "2026-09-03T00:00:00.000Z", endedAt: "2026-09-03T00:00:01.000Z" }),
+    ]);
+    await screen.findByText("Future");
+    const tint = (label: string) => (screen.getByText(label).parentElement as HTMLElement).className;
+    expect(tint("Active")).toContain("bg-success-bg");
+    expect(tint("Settling…")).toContain("bg-warning-bg");
+    expect(tint("Ended")).toContain("bg-info-bg");
+  });
+
+  it("shows the end time in the viewer's locale", async () => {
+    renderPage([makeEvent({ endsAt: "2026-09-10T00:00:00.000Z" })]);
+    await screen.findByText("Party");
+    expect(screen.getByText(new Date("2026-09-10T00:00:00.000Z").toLocaleString())).toBeInTheDocument();
+  });
+
+  it("renders the meta line: id, reward, cooldown, tiles, template and map link", async () => {
+    renderPage([
+      makeEvent({
+        id: 12,
+        title: "Party",
+        rewardDroplets: 100_000,
+        lowerCooldown: true,
+        tiles: [
+          { x: 1, y: 1 },
+          { x: 2, y: 1 },
+          { x: 3, y: 1 },
+        ],
+        templateCode: "ABC123XYZ0",
+        message: "Paint the thing",
+        locationLat: 10.5,
+        locationLng: -20.25,
+      }),
+    ]);
+    await screen.findByText("Party");
+    expect(screen.getByText("#12")).toBeInTheDocument();
+    expect(screen.getByText((100_000).toLocaleString())).toBeInTheDocument();
+    expect(screen.getByText("2s cooldown")).toBeInTheDocument();
+    expect(screen.getByText("3 tile(s) · template ABC123XYZ0")).toBeInTheDocument();
+    expect(screen.getByText("Paint the thing")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open location" })).toHaveAttribute(
+      "href",
+      "/?lat=10.5&lng=-20.25&zoom=12",
+    );
+  });
+
+  it("omits the cooldown tag, template and message when absent", async () => {
+    renderPage([makeEvent({ lowerCooldown: false, templateCode: null, message: null })]);
+    await screen.findByText("Party");
+    expect(screen.queryByText("2s cooldown")).toBeNull();
+    expect(screen.getByText("1 tile(s)")).toBeInTheDocument();
+  });
+
+  it("renders payouts with server percentages or a computed fallback", async () => {
+    renderPage([
+      makeEvent({
+        id: 3,
+        endedAt: "2026-09-03T00:00:01.000Z",
+        payouts: {
+          totalPixels: 1000,
+          participants: [
+            { userId: 1, name: "Alice", pixels: 600, percent: 60, droplets: 6000 },
+            { userId: 2, name: "Bob", pixels: 333, droplets: 3330 },
+          ],
+        },
+      }),
+    ]);
+    await screen.findByText("Party");
+    expect(screen.getByText("Payout: 1,000 pixel(s) by 2 participant(s)")).toBeInTheDocument();
+    expect(screen.getByText("600 px (60%) → 6,000 droplets")).toBeInTheDocument();
+    expect(screen.getByText("333 px (33.3%) → 3,330 droplets")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "End event now" })).toBeNull();
+  });
+
+  it("explains an empty payout", async () => {
+    renderPage([
+      makeEvent({ endedAt: "2026-09-03T00:00:01.000Z", payouts: { totalPixels: 0, participants: [] } }),
+    ]);
+    await screen.findByText("Party");
+    expect(screen.getByText("Payout: 0 pixel(s) by 0 participant(s)")).toBeInTheDocument();
+    expect(screen.getByText("Nobody painted in the event area. No droplets were paid out.")).toBeInTheDocument();
+  });
+
+  it("uses 0% when the total is zero and no percent is given", async () => {
+    renderPage([
+      makeEvent({
+        endedAt: "2026-09-03T00:00:01.000Z",
+        payouts: { totalPixels: 0, participants: [{ userId: 1, name: "A", pixels: 0, droplets: 0 }] },
+      }),
+    ]);
+    await screen.findByText("Party");
+    expect(screen.getByText("0 px (0%) → 0 droplets")).toBeInTheDocument();
+  });
+});
+
+describe("AdminEventsPage end now", () => {
+  it("ends without rewards when the box is ticked", async () => {
+    renderPage([makeEvent({ id: 6, title: "Oops" })]);
+    mockApi.endGameEvent.mockResolvedValue({ success: true });
+    fireEvent.click(await screen.findByRole("button", { name: "End event now" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("checkbox", { name: "End without rewards" }));
+    expect(within(dialog).getByText(/nothing is paid out/)).not.toHaveClass("invisible");
+    expect(within(dialog).getByText(/reward is split/)).toHaveClass("invisible");
+    fireEvent.click(within(dialog).getByRole("button", { name: "End event now" }));
+    expect(mockApi.endGameEvent).toHaveBeenCalledWith(6, { rewards: false });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Event ended. No rewards were paid."));
+  });
+  it("says so in the list when an event ended without rewards", async () => {
+    renderPage([
+      makeEvent({ id: 7, title: "Gone", endedAt: new Date().toISOString(), payouts: { totalPixels: 0, participants: [], noRewards: true } }),
+    ]);
+    expect(await screen.findByText("Ended without rewards")).toBeInTheDocument();
+    expect(screen.queryByText(/Nobody painted/)).not.toBeInTheDocument();
+  });
+  it("confirms, ends the event, toasts and reloads", async () => {
+    renderPage([makeEvent({ id: 5, title: "Party" })]);
+    mockApi.endGameEvent.mockResolvedValue({ success: true });
+    fireEvent.click(await screen.findByRole("button", { name: "End event now" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent('End "Party" now?');
+    expect(dialog).toHaveTextContent("The event closes immediately");
+    fireEvent.click(within(dialog).getByRole("button", { name: "End event now" }));
+    expect(mockApi.endGameEvent).toHaveBeenCalledWith(5);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Event ended and rewards paid out."));
+    await waitFor(() => expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("toasts the error and keeps the dialog when ending fails", async () => {
+    renderPage([makeEvent({ id: 5 })]);
+    mockApi.endGameEvent.mockRejectedValue(new ApiError(409, "already ended"));
+    fireEvent.click(await screen.findByRole("button", { name: "End event now" }));
+    await confirmDialog("End event now");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("already ended"));
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+    expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it("cancelling leaves the event alone", async () => {
+    renderPage([makeEvent({ id: 5 })]);
+    fireEvent.click(await screen.findByRole("button", { name: "End event now" }));
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(mockApi.endGameEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("TilePicker grid", () => {
+  it("shows a 7×5 grid centred on the world with real-mode tile previews", async () => {
+    await renderLoadedPage();
+    const titles = tileTitles();
+    expect(titles).toHaveLength(35);
+    expect(titles[0]).toBe("[1021, 1022]");
+    expect(titles[6]).toBe("[1027, 1022]");
+    expect(titles[34]).toBe("[1027, 1026]");
+    const tile = screen.getByTitle("[1021, 1022]");
+    const img = within(tile).getByRole("presentation", { hidden: true });
+    // One level-3 overview tile (8×8 native tiles) serves the 72 px preview (Batch 4, F5-6).
+    expect(img).toHaveAttribute("src", "/files/s0/overview/3/127/127.png");
+    expect(img).toHaveStyle({ width: "800%", height: "800%", left: "-500%", top: "-600%" });
+    expect(within(tile).getByText("1021,1022")).toBeInTheDocument();
+    expect(selectedHint()).toContain("0/100 selected");
+  });
+
+  it("hides a tile preview that fails to load", async () => {
+    await renderLoadedPage();
+    const img = within(screen.getByTitle("[1021, 1022]")).getByRole("presentation", { hidden: true });
+    fireEvent.error(img);
+    expect(img).toHaveStyle({ display: "none" });
+  });
+
+
+  it("moves two tiles per arrow press", async () => {
+    await renderLoadedPage();
+    move("←");
+    expect(firstTile()).toBe("[1019, 1022]");
+    move("↑");
+    expect(firstTile()).toBe("[1019, 1020]");
+    move("→", 2);
+    expect(firstTile()).toBe("[1023, 1020]");
+    move("↓", 3);
+    expect(firstTile()).toBe("[1023, 1026]");
+  });
+
+  it("wraps left and right like the world, and stops at the top and bottom", async () => {
+    await renderLoadedPage();
+    jumpTo("[0, 0] · 0, 0");
+    // Tile 0 sits in the middle column: the columns left of it are the world's last tiles.
+    expect(tileTitles().slice(0, 7)).toEqual([
+      "[2045, 0]", "[2046, 0]", "[2047, 0]", "[0, 0]", "[1, 0]", "[2, 0]", "[3, 0]",
+    ]);
+    move("←");
+    move("↑");
+    expect(firstTile()).toBe("[2043, 0]");
+    jumpTo("[2047, 2047] · 999, 999");
+    expect(firstTile()).toBe("[2044, 2043]");
+    move("→", 3);
+    move("↓");
+    expect(firstTile()).toBe("[2, 2043]");
+  });
+
+  it("jumps to a pasted pixel-info copy", async () => {
+    await renderLoadedPage();
+    jumpTo("[1463, 854] · 214, 55");
+    expect(firstTile()).toBe("[1460, 852]");
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("jumps to a 'tile X,Y pixel X,Y' phrase and bare number pairs", async () => {
+    await renderLoadedPage();
+    jumpTo("tile 5,6 pixel 1,2");
+    expect(firstTile()).toBe("[2, 4]");
+    jumpTo("100 200 3 4");
+    expect(firstTile()).toBe("[97, 198]");
+  });
+
+  it("rejects tile coordinates outside the world", async () => {
+    await renderLoadedPage();
+    jumpTo("[2048, 10] · 0, 0");
+    expect(toast.error).toHaveBeenCalledWith(
+      "Couldn't read that location. Paste a pixel copy, map link, or lat, lng.",
+    );
+    expect(firstTile()).toBe("[1021, 1022]");
+  });
+
+  it("jumps to a map link with lat/lng", async () => {
+    await renderLoadedPage();
+    const { tileX, tileY } = lngLatToTilePixel(-180, 0);
+    jumpTo("https://openplace.test/?lat=0&lng=-180&zoom=12");
+    expect(firstTile()).toBe(`[${(tileX - 3 + 2048) % 2048}, ${tileY - 2}]`);
+  });
+
+  it("jumps to a bare 'lat, lng' pair", async () => {
+    await renderLoadedPage();
+    const { tileX, tileY } = lngLatToTilePixel(30.25, 48.5);
+    jumpTo("48.5, 30.25");
+    expect(firstTile()).toBe(`[${tileX - 3}, ${tileY - 2}]`);
+  });
+
+  it("rejects latitudes beyond ±86, garbage and blank input", async () => {
+    await renderLoadedPage();
+    jumpTo("89, 0");
+    jumpTo("hello world");
+    jumpTo("   ");
+    expect(toast.error).toHaveBeenCalledTimes(3);
+    expect(firstTile()).toBe("[1021, 1022]");
+  });
+
+  it("T-7 (fixed in Batch 7): rejects a map link without lat/lng instead of jumping to 0,0", async () => {
+    await renderLoadedPage();
+    move("→", 5);
+    expect(firstTile()).toBe("[1031, 1022]");
+    jumpTo("https://openplace.test/");
+    jumpTo("https://openplace.test/?lat=&lng=5");
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    expect(toast.error).toHaveBeenCalledWith("Couldn't read that location. Paste a pixel copy, map link, or lat, lng.");
+    expect(firstTile()).toBe("[1031, 1022]");
+  });
+
+  it("reads a negative or bare number pair as lat, lng — so a tile pair without pixel coordinates is rejected", async () => {
+    await renderLoadedPage();
+    const { tileX, tileY } = lngLatToTilePixel(5, -1);
+    jumpTo("-1, 5 · 0, 0");
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(firstTile()).toBe(`[${tileX - 3}, ${tileY - 2}]`);
+    jumpTo("[1463, 854]");
+    jumpTo("1463, 854");
+    expect(toast.error).toHaveBeenCalledTimes(2);
+    expect(firstTile()).toBe(`[${tileX - 3}, ${tileY - 2}]`);
+  });
+
+  it("jumps on Enter without submitting anything", async () => {
+    await renderLoadedPage();
+    fireEvent.change(screen.getByLabelText("Jump to location"), { target: { value: "[10, 20] · 0, 0" } });
+    const notPrevented = fireEvent.keyDown(screen.getByLabelText("Jump to location"), { key: "Enter" });
+    expect(notPrevented).toBe(false);
+    expect(firstTile()).toBe("[7, 18]");
+  });
+});
+
+describe("TilePicker accessibility (audit B-73)", () => {
+  it("labels the grid as a group and marks selected tiles as pressed", async () => {
+    await renderLoadedPage();
+    const group = screen.getByRole("group", { name: "Event tiles" });
+    const tile = within(group).getByTitle("[1021, 1022]");
+    expect(tile).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(tile);
+    expect(tile).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("names the pan buttons in words", async () => {
+    await renderLoadedPage();
+    for (const name of Object.values(MOVE_LABELS)) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("button", { name: "←" })).toBeNull();
+  });
+});
+
+describe("TilePicker selection", () => {
+  it("toggles tiles and counts them in the hint", async () => {
+    await renderLoadedPage();
+    const tile = screen.getByTitle("[1021, 1022]");
+    fireEvent.click(tile);
+    expect(selectedHint()).toContain("1/100 selected");
+    expect(tile.className).toContain("ring-primary");
+    fireEvent.click(screen.getByTitle("[1022, 1022]"));
+    expect(selectedHint()).toContain("2/100 selected");
+    fireEvent.click(tile);
+    expect(selectedHint()).toContain("1/100 selected");
+    expect(tile.className).not.toContain("ring-2");
+  });
+
+  it("keeps selections while the grid moves and offers Clear selection", async () => {
+    await renderLoadedPage();
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    move("→", 5);
+    expect(screen.queryByTitle("[1021, 1022]")).toBeNull();
+    expect(selectedHint()).toContain("1/100 selected");
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(selectedHint()).toContain("0/100 selected");
+    expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
+  });
+
+  it("caps the selection at 100 tiles but still allows deselecting", async () => {
+    await renderLoadedPage();
+    jumpTo("[100, 100] · 0, 0");
+    for (const title of tileTitles()) fireEvent.click(screen.getByTitle(title!));
+    jumpTo("[300, 300] · 0, 0");
+    for (const title of tileTitles()) fireEvent.click(screen.getByTitle(title!));
+    jumpTo("[500, 500] · 0, 0");
+    const third = tileTitles();
+    for (const title of third.slice(0, 30)) fireEvent.click(screen.getByTitle(title!));
+    expect(selectedHint()).toContain("100/100 selected");
+    fireEvent.click(screen.getByTitle(third[30]!));
+    expect(selectedHint()).toContain("100/100 selected");
+    fireEvent.click(screen.getByTitle(third[0]!));
+    expect(selectedHint()).toContain("99/100 selected");
+  });
+});
+
+describe("AdminEventsPage event types", () => {
+  const pick = (name: RegExp) => fireEvent.click(screen.getByRole("radio", { name }));
+  const startButton = () => screen.getAllByRole("button", { name: "Start event", hidden: true })[0];
+  const basics = () => {
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Hunt" } });
+    fireEvent.change(screen.getByLabelText("Event ends"), { target: { value: "2026-09-10T12:00" } });
+  };
+
+  it("offers the six types, classic first and chosen", async () => {
+    await renderLoadedPage();
+    const radios = screen.getAllByRole("radio");
+    expect(radios.map((radio) => radio.textContent)).toEqual([
+      expect.stringContaining("Classic"),
+      expect.stringContaining("Community mosaic"),
+      expect.stringContaining("World tour"),
+      expect.stringContaining("Tile build"),
+      expect.stringContaining("Colour clash"),
+      expect.stringContaining("Treasure hunt"),
+    ]);
+    expect(radios[0]).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("shows each type its own fields", async () => {
+    await renderLoadedPage();
+    pick(/Treasure hunt/);
+    expect(screen.getByLabelText("Clue")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Reward pool (droplets)")).toBeNull();
+    expect(screen.queryByLabelText("Jump to location")).toBeNull();
+    pick(/Colour clash/);
+    expect(screen.getByLabelText("Prize per winner (droplets)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Jump to location")).toBeInTheDocument();
+    pick(/Community mosaic/);
+    expect(screen.getByLabelText("Final pool (droplets, optional)")).toBeInTheDocument();
+    expect(screen.getByText("Milestones")).toBeInTheDocument();
+    pick(/Tile build/);
+    expect(screen.getByLabelText("Extra for finishing everything (droplets, optional)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Droplets shared per tile")).toBeInTheDocument();
+    pick(/World tour/);
+    expect(screen.getByText("Stop 2")).toBeInTheDocument();
+  });
+
+  it("creates a treasure hunt from its spots", async () => {
+    mockApi.createGameEvent.mockResolvedValue({ success: true, id: 4 });
+    await renderLoadedPage();
+    pick(/Treasure hunt/);
+    basics();
+    fireEvent.click(startButton());
+    expect(toast.error).toHaveBeenLastCalledWith("Couldn't read a spot's position.");
+    fireEvent.change(screen.getByLabelText("Hidden pixel"), { target: { value: "[1463, 854] · 214, 55" } });
+    fireEvent.click(startButton());
+    expect(toast.error).toHaveBeenLastCalledWith("Each spot needs a clue.");
+    fireEvent.change(screen.getByLabelText("Clue"), { target: { value: " Under the bridge " } });
+    fireEvent.change(screen.getByLabelText("Prize each (droplets)"), { target: { value: "250" } });
+    fireEvent.click(startButton());
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Type: Treasure hunt.");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Start event" }));
+    });
+    expect(mockApi.uploadGameEventTarget).not.toHaveBeenCalled();
+    expect(mockApi.createGameEvent).toHaveBeenCalledWith({
+      type: "treasure",
+      title: "Hunt",
+      message: undefined,
+      config: {
+        spots: [{ tileX: 1463, tileY: 854, x: 214, y: 55, radius: 3, clue: "Under the bridge", winners: 3, droplets: 250 }],
+      },
+      endsAt: new Date("2026-09-10T12:00").toISOString(),
+      templateCode: undefined,
+      rewardDroplets: 0,
+      lowerCooldown: false,
+    });
+  });
+
+  it("warns about bots on clash and treasure when the server's checks are off", async () => {
+    mockApi.getAntibotConfig.mockResolvedValue({ turnstileSiteKey: null, stepUp: false, paintTicket: false });
+    await renderLoadedPage();
+    const warning = /anti-bot checks are off/;
+    expect(screen.queryByText(warning)).toBeNull();
+    pick(/Colour clash/);
+    expect(await screen.findByText(warning)).toBeInTheDocument();
+    pick(/Community mosaic/);
+    expect(screen.queryByText(warning)).toBeNull();
+  });
+});
+
+describe("AdminEventsPage create", () => {
+  function fillForm(overrides: Partial<Record<"title" | "endsAt" | "reward" | "template" | "message", string>> = {}) {
+    const values = { title: "  Party  ", endsAt: "2026-09-10T12:00", reward: "5000", template: "", message: "", ...overrides };
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: values.title } });
+    fireEvent.change(screen.getByLabelText("Event ends"), { target: { value: values.endsAt } });
+    fireEvent.change(screen.getByLabelText("Reward pool (droplets)"), { target: { value: values.reward } });
+    fireEvent.change(screen.getByLabelText("Template share code (optional)"), { target: { value: values.template } });
+    fireEvent.change(screen.getByLabelText("Description (optional)"), { target: { value: values.message } });
+  }
+  // The form's own button (the first "Start event"; the confirmation portals after it).
+  const startButton = () => screen.getAllByRole("button", { name: "Start event", hidden: true })[0];
+  const INCOMPLETE = "An event needs a title, at least one tile, an end date and a reward amount.";
+  /** Creating an event broadcasts to every player: it waits for this confirmation (audit B-46). */
+  async function confirmCreate() {
+    const dialog = await screen.findByRole("alertdialog");
+    // The click starts the request: an answer that is already there lands
+    // inside this act scope, not after the helper returns.
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Start event" }));
+    });
+    return dialog;
+  }
+
+  it("keeps Start event disabled until a tile is selected", async () => {
+    await renderLoadedPage();
+    fillForm();
+    expect(startButton()).toBeDisabled();
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    expect(startButton()).toBeEnabled();
+  });
+
+  it("refuses an incomplete form with a toast and no request", async () => {
+    await renderLoadedPage();
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    fillForm({ title: "   " });
+    fireEvent.click(startButton());
+    fillForm({ endsAt: "" });
+    fireEvent.click(startButton());
+    fillForm({ reward: "" });
+    fireEvent.click(startButton());
+    fillForm({ reward: "abc" });
+    fireEvent.click(startButton());
+    expect(toast.error).toHaveBeenCalledTimes(4);
+    expect(toast.error).toHaveBeenNthCalledWith(3, INCOMPLETE);
+    expect(toast.error).toHaveBeenLastCalledWith("The reward must be a whole number of droplets.");
+    expect(mockApi.createGameEvent).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("creates the event with trimmed fields, optional blanks dropped and the tiles", async () => {
+    renderPage();
+    mockApi.createGameEvent.mockResolvedValue({ success: true, id: 9 });
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    fireEvent.click(screen.getByTitle("[1023, 1024]"));
+    fillForm({ template: "  ABC123XYZ0 ", message: "  Go  " });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Lower cooldown/ }));
+    fireEvent.click(startButton());
+    // B-46: the broadcast waits for the confirmation, which names title, reward, tiles and end.
+    expect(mockApi.createGameEvent).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Start the event “Party”?");
+    expect(dialog).toHaveTextContent(`Reward pool: ${(5000).toLocaleString()} droplets for 2 tiles.`);
+    expect(dialog).toHaveTextContent(new Date("2026-09-10T12:00").toLocaleString());
+    await confirmCreate();
+    expect(mockApi.createGameEvent).toHaveBeenCalledWith({
+      type: "classic",
+      title: "Party",
+      message: "Go",
+      tiles: [
+        { x: 1021, y: 1022 },
+        { x: 1023, y: 1024 },
+      ],
+      endsAt: new Date("2026-09-10T12:00").toISOString(),
+      templateCode: "ABC123XYZ0",
+      rewardDroplets: 5000,
+      lowerCooldown: true,
+    });
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith("Event created. The outline is live on the map."),
+    );
+    expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Title")).toHaveValue("");
+    expect(screen.getByLabelText("Event ends")).toHaveValue("");
+    expect(screen.getByLabelText("Reward pool (droplets)")).toHaveValue("");
+    expect(screen.getByLabelText("Template share code (optional)")).toHaveValue("");
+    expect(screen.getByLabelText("Description (optional)")).toHaveValue("");
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(selectedHint()).toContain("0/100 selected");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  });
+
+  it("B-46: cancelling the confirmation creates nothing and keeps the draft", async () => {
+    renderPage();
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    fillForm();
+    fireEvent.click(startButton());
+    const dialog = await screen.findByRole("alertdialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(mockApi.createGameEvent).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Title")).toHaveValue("  Party  ");
+  });
+
+  it("sends undefined for a blank message and template code", async () => {
+    mockApi.createGameEvent.mockReturnValue(pending());
+    renderPage();
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    fillForm();
+    fireEvent.click(startButton());
+    await confirmCreate();
+    const payload = mockApi.createGameEvent.mock.calls[0]![0];
+    expect(payload.message).toBeUndefined();
+    expect(payload.templateCode).toBeUndefined();
+    expect(payload.lowerCooldown).toBe(false);
+  });
+
+  it.each(["12.9", "12abc"])("T-7 (fixed in Batch 7): refuses the reward %j instead of truncating it", async (reward) => {
+    mockApi.createGameEvent.mockReturnValue(pending());
+    await renderLoadedPage();
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    fillForm({ reward });
+    fireEvent.click(startButton());
+    expect(toast.error).toHaveBeenCalledWith("The reward must be a whole number of droplets.");
+    expect(mockApi.createGameEvent).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("shows the api error and keeps the draft", async () => {
+    renderPage();
+    mockApi.createGameEvent.mockRejectedValue(new ApiError(400, "bad tiles"));
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    fillForm();
+    fireEvent.click(startButton());
+    await confirmCreate();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("bad tiles"));
+    expect(screen.getByLabelText("Title")).toHaveValue("  Party  ");
+    expect(selectedHint()).toContain("1/100 selected");
+    expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the generic error for non-Api failures", async () => {
+    renderPage();
+    mockApi.createGameEvent.mockRejectedValue(new Error("net"));
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    fillForm();
+    fireEvent.click(startButton());
+    await confirmCreate();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Something went wrong"));
+  });
+
+  it("disables Start event and Clear selection while creating", async () => {
+    renderPage();
+    const pending = deferred<{ success: true; id: number }>();
+    mockApi.createGameEvent.mockReturnValue(pending.promise);
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    fillForm();
+    fireEvent.click(startButton());
+    await confirmCreate();
+    expect(startButton()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Clear selection", hidden: true })).toBeDisabled();
+    pending.resolve({ success: true, id: 1 });
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+});

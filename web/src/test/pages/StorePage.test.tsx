@@ -1,0 +1,304 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
+import { api, ApiError } from "@/api";
+import type { MeProfile } from "@/api/types";
+import { COUNTRIES } from "@/game/countries";
+import { encodeFlagsBitmap } from "@/game/flags";
+import { PALETTE } from "@/game/palette";
+import { translate as t } from "@/i18n";
+import { useAuthStore } from "@/stores/auth";
+import StorePage from "@/pages/StorePage";
+import { deferred, makeUser, renderAt, resetMockApi, type MockApi } from "./helpers";
+
+vi.mock("@/api", async () => {
+  const types = await vi.importActual<typeof import("@/api/types")>("@/api/types");
+  const { createMockApi } = await import("./helpers");
+  return { ...types, API_MODE: "real", api: createMockApi() };
+});
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(() => 1), info: vi.fn(), dismiss: vi.fn() },
+}));
+
+const mockApi = api as unknown as MockApi;
+const refreshMock = vi.fn();
+const PAID = PALETTE.filter((c) => c.access === "paid");
+const AUSTRALIA = COUNTRIES.find((c) => c.name === "Australia")!;
+const BELGIUM = COUNTRIES.find((c) => c.name === "Belgium")!;
+const fmt = (n: number) => n.toLocaleString();
+
+function withUser(overrides: Partial<MeProfile> = {}) {
+  const user = makeUser({ droplets: 50_000, ...overrides });
+  useAuthStore.setState({ user, status: "authenticated", refresh: refreshMock });
+  return user;
+}
+
+function cardFor(name: string) {
+  return within(screen.getByText(name).closest("[data-slot=card]") as HTMLElement);
+}
+
+function rowFor(label: string) {
+  return within(screen.getByText(label).closest("li") as HTMLElement);
+}
+
+describe("StorePage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetMockApi(mockApi);
+    useAuthStore.setState(useAuthStore.getInitialState(), true);
+    refreshMock.mockResolvedValue(makeUser());
+  });
+
+  it("shows the signed-out empty state without a user", () => {
+    useAuthStore.setState({ user: null, status: "unauthenticated" });
+    renderAt(<StorePage />, "/store");
+    expect(screen.getByText(t("store.signedOut"))).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+  });
+
+  describe("header and tabs", () => {
+    it("shows the balance and defaults to the upgrades tab", () => {
+      withUser({ droplets: 1234 });
+      renderAt(<StorePage />, "/store");
+      expect(screen.getByRole("heading", { name: t("store.title") })).toBeInTheDocument();
+      expect(screen.getByText(t("store.balance", { droplets: fmt(1234) }))).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: t("store.tabs.upgrades") })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByText(t("store.upgrades.maxCharges.name"))).toBeInTheDocument();
+      expect(screen.queryByText(t("store.flags.search"))).not.toBeInTheDocument();
+    });
+
+    it("selects the tab named in ?tab= and falls back to upgrades for unknown values", () => {
+      withUser();
+      const first = renderAt(<StorePage />, "/store?tab=flags");
+      expect(screen.getByRole("tab", { name: t("store.tabs.flags") })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByLabelText(t("store.flags.search"))).toBeInTheDocument();
+      first.unmount();
+      renderAt(<StorePage />, "/store?tab=bogus");
+      expect(screen.getByRole("tab", { name: t("store.tabs.upgrades") })).toHaveAttribute("aria-selected", "true");
+    });
+
+    it("treats an empty ?tab= as the upgrades tab", () => {
+      withUser();
+      renderAt(<StorePage />, "/store?tab=");
+      expect(screen.getByRole("tab", { name: t("store.tabs.upgrades") })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByText(t("store.upgrades.maxCharges.name"))).toBeInTheDocument();
+    });
+
+    it("clicking a tab rewrites ?tab= in place", async () => {
+      withUser();
+      renderAt(<StorePage />, "/store");
+      await userEvent.click(screen.getByRole("tab", { name: t("store.tabs.colours") }));
+      await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/store?tab=colours"));
+      expect(screen.getByText(t("store.colours.body", { price: fmt(2000) }))).toBeInTheDocument();
+    });
+  });
+
+  describe("upgrades", () => {
+    it("lists both upgrades at 500 droplets plus the profile-picture card", () => {
+      withUser();
+      renderAt(<StorePage />, "/store");
+      const max = cardFor(t("store.upgrades.maxCharges.name"));
+      expect(max.getByText(t("store.upgrades.maxCharges.body"))).toBeInTheDocument();
+      expect(max.getByRole("button", { name: t("store.buyFor", { price: fmt(500) }) })).toBeEnabled();
+      const paint = cardFor(t("store.upgrades.paintCharges.name"));
+      expect(paint.getByText(t("store.upgrades.paintCharges.body"))).toBeInTheDocument();
+      expect(paint.getByRole("button", { name: t("store.buyFor", { price: fmt(500) }) })).toBeEnabled();
+      const pfp = cardFor(t("store.pfp.title"));
+      expect(pfp.getByText(`${t("store.pfp.body")} (${fmt(20_000)} droplets)`)).toBeInTheDocument();
+      expect(pfp.getByRole("link", { name: t("store.pfp.open") })).toHaveAttribute("href", "/profile-picture");
+    });
+
+    it("disables the buy buttons when the balance is below the price", () => {
+      withUser({ droplets: 499 });
+      renderAt(<StorePage />, "/store");
+      expect(screen.getAllByRole("button", { name: t("store.buyFor", { price: fmt(500) }) })).toHaveLength(2);
+      for (const b of screen.getAllByRole("button", { name: t("store.buyFor", { price: fmt(500) }) })) {
+        expect(b).toBeDisabled();
+      }
+    });
+
+    it("buys +5 max charges with {product:{id:70}}, toasts and refreshes /me", async () => {
+      withUser();
+      mockApi.purchase.mockResolvedValue({ success: true });
+      renderAt(<StorePage />, "/store");
+      await userEvent.click(cardFor(t("store.upgrades.maxCharges.name")).getByRole("button"));
+      await waitFor(() => expect(mockApi.purchase).toHaveBeenCalledWith({ product: { id: 70 } }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("store.purchase.success")));
+      await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+    });
+
+    it("buys +30 paint charges with {product:{id:80}}", async () => {
+      withUser();
+      mockApi.purchase.mockResolvedValue({ success: true });
+      renderAt(<StorePage />, "/store");
+      await userEvent.click(cardFor(t("store.upgrades.paintCharges.name")).getByRole("button"));
+      await waitFor(() => expect(mockApi.purchase).toHaveBeenCalledWith({ product: { id: 80 } }));
+    });
+
+    it("maps a 403 to the not-enough toast, other ApiErrors to their message, and the rest to the generic purchase error", async () => {
+      withUser();
+      renderAt(<StorePage />, "/store");
+      const button = cardFor(t("store.upgrades.maxCharges.name")).getByRole("button");
+      mockApi.purchase.mockRejectedValueOnce(new ApiError(403, "Forbidden"));
+      await userEvent.click(button);
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t("store.notEnough")));
+      mockApi.purchase.mockRejectedValueOnce(new ApiError(400, "Bad product"));
+      await userEvent.click(button);
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Bad product"));
+      mockApi.purchase.mockRejectedValueOnce(new Error("boom"));
+      await userEvent.click(button);
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t("store.purchase.error")));
+      expect(refreshMock).not.toHaveBeenCalled();
+    });
+
+    it("disables every buy button while a purchase is pending", async () => {
+      withUser();
+      const pending = deferred<{ success: true }>();
+      mockApi.purchase.mockReturnValue(pending.promise);
+      renderAt(<StorePage />, "/store");
+      const buttons = screen.getAllByRole("button", { name: t("store.buyFor", { price: fmt(500) }) });
+      await userEvent.click(buttons[0]);
+      await waitFor(() => expect(buttons[1]).toBeDisabled());
+      pending.resolve({ success: true });
+      await waitFor(() => expect(buttons[1]).toBeEnabled());
+    });
+  });
+
+  describe("colours", () => {
+    it("lists the 32 paid colours with Owned / Buy depending on extraColorsBitmap", () => {
+      // bit 1 → colour 33 is owned
+      withUser({ extraColorsBitmap: 1 << 1 });
+      renderAt(<StorePage />, "/store?tab=colours");
+      expect(screen.getByText(t("store.colours.body", { price: fmt(2000) }))).toBeInTheDocument();
+      const rows = screen.getAllByRole("listitem");
+      expect(rows).toHaveLength(PAID.length);
+      expect(PAID).toHaveLength(32);
+      expect(rowFor(PAID[1].name).getByText(t("store.owned"))).toBeInTheDocument();
+      expect(rowFor(PAID[1].name).queryByRole("button")).toBeNull();
+      expect(rowFor(PAID[0].name).getByRole("button", { name: t("store.buy") })).toBeEnabled();
+      expect(screen.getAllByRole("button", { name: t("store.buy") })).toHaveLength(31);
+    });
+
+    it("buys a colour with {product:{id:100, variant:<index>}}", async () => {
+      withUser();
+      mockApi.purchase.mockResolvedValue({ success: true });
+      renderAt(<StorePage />, "/store?tab=colours");
+      await userEvent.click(rowFor(PAID[0].name).getByRole("button", { name: t("store.buy") }));
+      await waitFor(() =>
+        expect(mockApi.purchase).toHaveBeenCalledWith({ product: { id: 100, variant: PAID[0].index } }),
+      );
+      expect(PAID[0].index).toBe(32);
+    });
+
+    it("disables colour purchases below 2,000 droplets", () => {
+      withUser({ droplets: 1999 });
+      renderAt(<StorePage />, "/store?tab=colours");
+      for (const b of screen.getAllByRole("button", { name: t("store.buy") })) expect(b).toBeDisabled();
+    });
+  });
+
+  describe("flags", () => {
+    it("lists every country with a buy button at 20,000 droplets", () => {
+      withUser();
+      renderAt(<StorePage />, "/store?tab=flags");
+      expect(screen.getByText(t("store.flags.body", { price: fmt(20_000) }))).toBeInTheDocument();
+      expect(screen.getAllByRole("listitem")).toHaveLength(COUNTRIES.length);
+      expect(screen.getAllByRole("button", { name: t("store.buyFor", { price: fmt(20_000) }) })).toHaveLength(
+        COUNTRIES.length,
+      );
+      const group = screen.getByRole("group", { name: t("store.flags.filter") });
+      expect(within(group).getByRole("button", { name: t("store.flags.filter.all") })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("filters by name substring or exact code, case-insensitively, and shows an empty state for no match", () => {
+      withUser();
+      renderAt(<StorePage />, "/store?tab=flags");
+      const search = screen.getByLabelText(t("store.flags.search"));
+      fireEvent.change(search, { target: { value: "  BELG " } });
+      expect(screen.getAllByRole("listitem")).toHaveLength(1);
+      expect(screen.getByText("Belgium")).toBeInTheDocument();
+      fireEvent.change(search, { target: { value: "be" } });
+      const expected = COUNTRIES.filter((c) => c.name.toLowerCase().includes("be") || c.code.toLowerCase() === "be");
+      expect(screen.getAllByRole("listitem")).toHaveLength(expected.length);
+      fireEvent.change(search, { target: { value: "xqz" } });
+      expect(screen.getByText(t("store.flags.empty"))).toBeInTheDocument();
+      expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
+    });
+
+    it("B-73: the flag image is decorative, so the country name is read once", () => {
+      withUser();
+      renderAt(<StorePage />, "/store?tab=flags");
+      const search = screen.getByLabelText(t("store.flags.search"));
+      fireEvent.change(search, { target: { value: "belgium" } });
+      const row = screen.getByRole("listitem");
+      expect(row.querySelector("img")).toHaveAttribute("alt", "");
+      expect(within(row).queryByRole("img", { name: "Belgium" })).toBeNull();
+      expect(within(row).getByText("Belgium")).toBeInTheDocument();
+    });
+
+    it("filters owned / not-owned flags from flagsBitmap", async () => {
+      withUser({ flagsBitmap: encodeFlagsBitmap([AUSTRALIA.id, BELGIUM.id]) });
+      renderAt(<StorePage />, "/store?tab=flags");
+      await userEvent.click(screen.getByRole("button", { name: t("store.flags.filter.owned") }));
+      expect(screen.getAllByRole("listitem")).toHaveLength(2);
+      expect(screen.getByRole("button", { name: t("store.flags.filter.owned") })).toHaveAttribute("aria-pressed", "true");
+      await userEvent.click(screen.getByRole("button", { name: t("store.flags.filter.unowned") }));
+      expect(screen.getAllByRole("listitem")).toHaveLength(COUNTRIES.length - 2);
+      await userEvent.click(screen.getByRole("button", { name: t("store.flags.filter.all") }));
+      expect(screen.getAllByRole("listitem")).toHaveLength(COUNTRIES.length);
+    });
+
+    it("shows Equip for owned flags and Equipped + Unequip for the equipped one", () => {
+      withUser({ flagsBitmap: encodeFlagsBitmap([AUSTRALIA.id, BELGIUM.id]), equippedFlag: AUSTRALIA.id });
+      renderAt(<StorePage />, "/store?tab=flags");
+      const au = rowFor("Australia");
+      expect(au.getByText(t("store.equipped"))).toBeInTheDocument();
+      expect(au.getByRole("button", { name: t("store.unequip") })).toBeEnabled();
+      const be = rowFor("Belgium");
+      expect(be.getByRole("button", { name: t("store.equip") })).toBeEnabled();
+      expect(be.queryByText(t("store.equipped"))).toBeNull();
+    });
+
+    it("equips an owned flag with its id and unequips with 0, toasting and refreshing", async () => {
+      withUser({ flagsBitmap: encodeFlagsBitmap([AUSTRALIA.id, BELGIUM.id]), equippedFlag: AUSTRALIA.id });
+      mockApi.equipFlag.mockResolvedValue({ success: true });
+      renderAt(<StorePage />, "/store?tab=flags");
+      await userEvent.click(rowFor("Belgium").getByRole("button", { name: t("store.equip") }));
+      await waitFor(() => expect(mockApi.equipFlag).toHaveBeenCalledWith(BELGIUM.id));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("store.equip.success")));
+      await userEvent.click(rowFor("Australia").getByRole("button", { name: t("store.unequip") }));
+      await waitFor(() => expect(mockApi.equipFlag).toHaveBeenLastCalledWith(0));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("store.unequip.success")));
+      await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(2));
+    });
+
+    it("toasts the ApiError message or the generic title when equipping fails", async () => {
+      withUser({ flagsBitmap: encodeFlagsBitmap([BELGIUM.id]) });
+      renderAt(<StorePage />, "/store?tab=flags");
+      mockApi.equipFlag.mockRejectedValueOnce(new ApiError(400, "Not owned"));
+      await userEvent.click(rowFor("Belgium").getByRole("button", { name: t("store.equip") }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Not owned"));
+      mockApi.equipFlag.mockRejectedValueOnce(new Error("boom"));
+      await userEvent.click(rowFor("Belgium").getByRole("button", { name: t("store.equip") }));
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t("common.error.title")));
+      expect(refreshMock).not.toHaveBeenCalled();
+    });
+
+    it("buys an unowned flag with {product:{id:110, variant:<countryId>}}", async () => {
+      withUser();
+      mockApi.purchase.mockResolvedValue({ success: true });
+      renderAt(<StorePage />, "/store?tab=flags");
+      await userEvent.click(rowFor("Belgium").getByRole("button", { name: t("store.buyFor", { price: fmt(20_000) }) }));
+      await waitFor(() => expect(mockApi.purchase).toHaveBeenCalledWith({ product: { id: 110, variant: BELGIUM.id } }));
+    });
+
+    it("disables flag purchases below 20,000 droplets but still allows equipping", () => {
+      withUser({ droplets: 19_999, flagsBitmap: encodeFlagsBitmap([BELGIUM.id]) });
+      renderAt(<StorePage />, "/store?tab=flags");
+      expect(rowFor("Australia").getByRole("button")).toBeDisabled();
+      expect(rowFor("Belgium").getByRole("button", { name: t("store.equip") })).toBeEnabled();
+    });
+  });
+});

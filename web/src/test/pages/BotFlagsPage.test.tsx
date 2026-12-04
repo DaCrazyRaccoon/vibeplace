@@ -1,0 +1,152 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
+import { api, ApiError } from "@/api";
+import type { BotFlag, BotFlagList } from "@/api/types";
+import { translate as t } from "@/i18n";
+import BotFlagsPage from "@/pages/BotFlagsPage";
+import { emitLive, liveHandlerCount, pending, renderAt, resetLive, resetMockApi, type MockApi } from "./helpers";
+
+vi.mock("@/api", async () => {
+  const types = await vi.importActual<typeof import("@/api/types")>("@/api/types");
+  const { createMockApi } = await import("./helpers");
+  return { ...types, API_MODE: "real", api: createMockApi() };
+});
+
+vi.mock("@/lib/live", async () => {
+  const { onLiveMock } = await import("./helpers");
+  return { onLive: onLiveMock };
+});
+
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(() => 1), info: vi.fn(), dismiss: vi.fn() },
+}));
+
+const mockApi = api as unknown as MockApi;
+
+function flag(overrides: Partial<BotFlag> = {}): BotFlag {
+  return {
+    id: 11,
+    kind: "cadence",
+    status: "open",
+    hits: 3,
+    details: { requests: 90, windowSeconds: 120, medianGapMs: 1100, sameSizeShare: 0.95, commonSize: 20 },
+    partners: [],
+    createdAt: "2026-12-01T10:00:00Z",
+    updatedAt: "2026-12-01T10:05:00Z",
+    resolvedBy: null,
+    resolvedAt: null,
+    note: null,
+    user: { id: 42, name: "rowscanner", pixelsPainted: 5000, createdAt: "2026-11-30T09:00:00Z" },
+    ...overrides,
+  };
+}
+
+function list(flags: BotFlag[], total = flags.length): BotFlagList {
+  return { total, page: 1, limit: 20, flags };
+}
+
+describe("BotFlagsPage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetMockApi(mockApi);
+    mockApi.getBotFlags.mockReturnValue(pending());
+    mockApi.getBotFlagCount.mockResolvedValue({ open: 1, enabled: true });
+    resetLive();
+  });
+
+  it("loads the open flags and explains what each check saw", async () => {
+    mockApi.getBotFlags.mockResolvedValue(list([flag()]));
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    expect(mockApi.getBotFlags).toHaveBeenCalledWith("open", 1);
+    const card = await screen.findByTestId("bot-flag");
+    expect(within(card).getByText("rowscanner")).toBeInTheDocument();
+    expect(within(card).getByText(t("antibot.flags.kind.cadence"))).toBeInTheDocument();
+    expect(card).toHaveTextContent("90 paints in 120 s");
+    expect(card).toHaveTextContent("95% the same size (20 px)");
+    expect(screen.queryByText(t("antibot.flags.off"))).not.toBeInTheDocument();
+  });
+
+  it("lists the linked accounts of a ring flag", async () => {
+    mockApi.getBotFlags.mockResolvedValue(
+      list([flag({ kind: "ring", details: { handoffs: 12 }, partners: [{ id: 43, name: "alt1" }, null, { id: 44, name: "alt2" }] })]),
+    );
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    const card = await screen.findByTestId("bot-flag");
+    expect(card).toHaveTextContent("12 handoffs in 24 h");
+    expect(card).toHaveTextContent("alt1 (#43), alt2 (#44)");
+  });
+
+  it("says when the server has the checks turned off", async () => {
+    mockApi.getBotFlags.mockResolvedValue(list([]));
+    mockApi.getBotFlagCount.mockResolvedValue({ open: 0, enabled: false });
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    expect(await screen.findByText(t("antibot.flags.off"))).toBeInTheDocument();
+    expect(screen.getByText(t("antibot.flags.empty"))).toBeInTheDocument();
+  });
+
+  it("clears a flag with the typed note, then reloads the list", async () => {
+    mockApi.getBotFlags.mockResolvedValueOnce(list([flag()])).mockResolvedValueOnce(list([]));
+    mockApi.resolveBotFlag.mockResolvedValue({ success: true });
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    await screen.findByTestId("bot-flag");
+    await userEvent.type(screen.getByLabelText(t("antibot.flags.note")), "  school network  ");
+    await userEvent.click(screen.getByRole("button", { name: t("antibot.flags.clear") }));
+    await waitFor(() => expect(mockApi.resolveBotFlag).toHaveBeenCalledWith(11, "cleared", "school network"));
+    expect(await screen.findByText(t("antibot.flags.empty"))).toBeInTheDocument();
+    expect(toast.success).toHaveBeenCalledWith(t("antibot.flags.cleared"));
+  });
+
+  it("marks a flag handled without a note and shows the server's error when it fails", async () => {
+    mockApi.getBotFlags.mockResolvedValue(list([flag()]));
+    mockApi.resolveBotFlag.mockRejectedValue(new ApiError(409, "This flag is already resolved."));
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    await screen.findByTestId("bot-flag");
+    await userEvent.click(screen.getByRole("button", { name: t("antibot.flags.action") }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This flag is already resolved."));
+    expect(mockApi.resolveBotFlag).toHaveBeenCalledWith(11, "actioned", undefined);
+    expect(screen.getByRole("button", { name: t("antibot.flags.action") })).toBeEnabled();
+  });
+
+  it("shows who resolved a closed flag instead of the buttons", async () => {
+    mockApi.getBotFlags.mockResolvedValue(
+      list([flag({ status: "cleared", resolvedBy: { id: 1, name: "modbot" }, resolvedAt: "2026-12-01T11:00:00Z", note: "human" })]),
+    );
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    const card = await screen.findByTestId("bot-flag");
+    expect(card).toHaveTextContent("Cleared by modbot");
+    expect(card).toHaveTextContent("“human”");
+    expect(within(card).queryByRole("button", { name: t("antibot.flags.clear") })).not.toBeInTheDocument();
+  });
+
+  it("refetches when a new flag arrives on the live stream", async () => {
+    mockApi.getBotFlags.mockResolvedValue(list([]));
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    await screen.findByText(t("antibot.flags.empty"));
+    expect(liveHandlerCount("botflag")).toBe(1);
+    mockApi.getBotFlags.mockReturnValue(pending());
+    vi.useFakeTimers();
+    try {
+      // A burst of signals refetches once.
+      act(() => {
+        emitLive("botflag");
+        emitLive("botflag");
+      });
+      expect(mockApi.getBotFlags).toHaveBeenCalledTimes(1);
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      expect(mockApi.getBotFlags).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the error state with a retry when the list fails", async () => {
+    mockApi.getBotFlags.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce(list([]));
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    await userEvent.click(await screen.findByRole("button", { name: t("common.retry") }));
+    expect(await screen.findByText(t("antibot.flags.empty"))).toBeInTheDocument();
+  });
+});

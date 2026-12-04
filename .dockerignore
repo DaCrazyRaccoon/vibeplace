@@ -1,0 +1,11 @@
+.git
+.env
+app.env
+backups
+docs
+**/node_modules
+**/dist
+**/coverage
+**/test-results
+server/tests
+web/e2e

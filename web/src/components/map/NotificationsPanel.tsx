@@ -1,0 +1,491 @@
+/**
+ * Notifications: list + detail views, mark one/all read, sender
+ * metadata and relative time. Server messages are HTML — rendered as plain
+ * text (tag-stripped) so unsanitised markup never reaches the DOM.
+ */
+import { useEffect, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Bell,
+  CheckCheck,
+  Gift,
+  Info,
+  Loader2,
+  MapPin,
+  PartyPopper,
+  Puzzle,
+  Shield,
+  Trash2,
+  Wrench,
+} from "lucide-react";
+import { toast } from "sonner";
+import { api, type NotificationItem } from "@/api";
+import type { ActiveGameEvent, EventLocation } from "@/api/types";
+import { importTemplateCode } from "./template-tool";
+import { getTemplatePreview } from "@/lib/template-preview";
+import { formatDateTime, formatRelativeTime } from "@/lib/format-time";
+import { onLive } from "@/lib/live";
+import { Button } from "@/components/ui/button";
+import { CopyValue } from "@/components/ui/copy-value";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState, ErrorState } from "@/components/ui/state";
+import { cn } from "@/lib/utils";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useT } from "@/i18n";
+import { useMapUi } from "./map-ui-store";
+import { useStableNavigate } from "@/lib/use-stable-navigate";
+
+/**
+ * Strip markup from server-rendered notification HTML (no HTML injection).
+ * Parsed once per distinct message (audit F3-18): the panel re-renders on
+ * every live signal and used to run DOMParser for every row each time.
+ */
+const textCache = new Map<string, string>();
+const TEXT_CACHE_LIMIT = 500;
+function htmlToText(html: string): string {
+  const cached = textCache.get(html);
+  if (cached !== undefined) return cached;
+  let text: string;
+  try {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    // Paragraphs and line breaks end in a space, so sentences do not run together.
+    for (const block of doc.body.querySelectorAll("p, br, li, div")) block.after(" ");
+    text = (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
+  } catch {
+    text = html;
+  }
+  if (textCache.size >= TEXT_CACHE_LIMIT) {
+    const oldest = textCache.keys().next().value;
+    if (oldest !== undefined) textCache.delete(oldest);
+  }
+  textCache.set(html, text);
+  return text;
+}
+
+/**
+ * True while the game event a notification announced is still running. A
+ * notice of a newer server names its event; an older one carries only the
+ * event's location and template code, so those are what match then. Such a notice cannot be deleted: a player who clears
+ * it by accident has no other way back to the event's place and template.
+ */
+function announcesRunningEvent(
+  item: NotificationItem,
+  events: ActiveGameEvent[],
+): boolean {
+  const { location, templateCode } = item;
+  if (item.eventId != null) return events.some((event) => event.id === item.eventId);
+  if (!location && !templateCode) return false;
+  return events.some(
+    (event) =>
+      (!!templateCode && event.templateCode === templateCode) ||
+      (!!location &&
+        Math.abs(event.locationLat - location.lat) < 1e-6 &&
+        Math.abs(event.locationLng - location.lng) < 1e-6),
+  );
+}
+
+/** Icon-preset rendering (matches the admin composer's preset names). */
+function NotificationIcon({
+  icon,
+  className,
+}: {
+  icon: string;
+  className?: string;
+}) {
+  const cls = cn("size-4", className);
+  switch (icon) {
+    case "warning":
+      return <AlertTriangle className={cn(cls, "text-warning")} aria-hidden />;
+    case "event":
+      return <PartyPopper className={cn(cls, "text-primary")} aria-hidden />;
+    case "maintenance":
+      return <Wrench className={cn(cls, "text-text-muted")} aria-hidden />;
+    case "moderation":
+    case "report":
+      return <Shield className={cn(cls, "text-danger")} aria-hidden />;
+    case "gift":
+      return <Gift className={cn(cls, "text-success")} aria-hidden />;
+    case "info":
+      return <Info className={cn(cls, "text-primary")} aria-hidden />;
+    default:
+      return <Bell className={cn(cls, "text-text-muted")} aria-hidden />;
+  }
+}
+
+/** Small image of an attached template (share service; silent when absent). */
+function TemplatePreview({ code }: { code: string }) {
+  const t = useT();
+  // The loaded preview is keyed by its code, so a new code shows the
+  // skeleton without a synchronous reset in the effect.
+  const [loaded, setLoaded] = useState<{
+    code: string;
+    url: string | null;
+  } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void getTemplatePreview(code).then((url) => {
+      if (!alive) return;
+      setLoaded({ code, url });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [code]);
+  const pending = loaded?.code !== code;
+  const src = pending ? null : (loaded?.url ?? null);
+  if (pending) return <Skeleton className="h-20 w-28 rounded-md" />;
+  if (!src) return null;
+  return (
+    <img
+      src={src}
+      alt={t("notif.event.templatePreview")}
+      title={t("notif.event.templatePreview")}
+      className="h-24 max-w-full self-start rounded-md border border-border bg-surface-sunken object-contain p-1 [image-rendering:pixelated]"
+    />
+  );
+}
+
+function RelativeTime({ iso, className }: { iso: string; className?: string }) {
+  const date = new Date(iso);
+  return (
+    <time
+      dateTime={iso}
+      title={formatDateTime(date)}
+      className={cn("text-xs text-text-muted", className)}
+    >
+      {formatRelativeTime(date)}
+    </time>
+  );
+}
+
+export function NotificationsPanel() {
+  const t = useT();
+  // Stable: a camera move (URL write) does not re-render the panel (audit P-30).
+  const [navigate, navigateBridge] = useStableNavigate();
+  const isMobile = useIsMobile();
+  const open = useMapUi((s) => s.notificationsOpen);
+  const setOpen = useMapUi((s) => s.setNotificationsOpen);
+  const [items, setItems] = useState<NotificationItem[] | null>(null);
+  const [error, setError] = useState(false);
+  const [selected, setSelected] = useState<NotificationItem | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // A stale check mark must not carry over to another notification's code:
+  // the mark remembers which notification it belongs to.
+
+  // All state writes happen in promise callbacks (never synchronously in an
+  // effect). Stale-while-revalidate: previously loaded items stay visible
+  // while the panel re-fetches on open.
+  const [runningEvents, setRunningEvents] = useState<ActiveGameEvent[]>([]);
+  const load = () => {
+    api
+      .getNotificationPage()
+      .then((page) => {
+        setItems(page.notifications);
+        setError(false);
+      })
+      .catch(() => setError(true));
+    // Which events are still on decides which notices can be deleted.
+    api
+      .getActiveGameEvents()
+      .then((result) => setRunningEvents(result.events))
+      .catch(() => {
+        // Unknown: notices stay deletable, as before.
+      });
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    load();
+    // Live push: a notification arriving while the panel is open appears
+    // immediately, no reload needed.
+    return onLive("notification", load);
+  }, [open]);
+
+  // The relative times ("3 minutes ago") move on once a minute while the
+  // panel is open. They used to follow the map chrome's re-render on every
+  // /me poll and camera move, which audits P-30 and P-52b removed.
+  const [, setMinuteTick] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    const id = window.setInterval(
+      () => setMinuteTick((tick) => tick + 1),
+      60_000,
+    );
+    return () => window.clearInterval(id);
+  }, [open]);
+
+  const markRead = (item: NotificationItem) => {
+    if (item.read) return;
+    // Optimistic — reconcile on failure.
+    setItems(
+      (list) =>
+        list?.map((n) => (n.id === item.id ? { ...n, read: true } : n)) ?? null,
+    );
+    setSelected((current) =>
+      current?.id === item.id ? { ...current, read: true } : current,
+    );
+    api.markNotificationsRead([item.id]).catch(() => load());
+  };
+
+  const deleteOne = (item: NotificationItem) => {
+    // Optimistic removal — reload if the server refuses.
+    setItems((list) => list?.filter((n) => n.id !== item.id) ?? null);
+    setSelected((current) => (current?.id === item.id ? null : current));
+    api.deleteNotifications([item.id]).catch(() => {
+      toast.error(t("notif.deleteError"));
+      load();
+    });
+  };
+
+  /* Event attachments: jump the map, copy or import the template code. */
+  const openLocation = (location: EventLocation) => {
+    setOpen(false);
+    navigate(`/?lat=${location.lat}&lng=${location.lng}&zoom=${location.zoom}`);
+  };
+
+  const importTemplate = (code: string) => {
+    setOpen(false);
+    void importTemplateCode(code).catch(() => {});
+  };
+
+  const markAll = () => {
+    setBusy(true);
+    setItems((list) => list?.map((n) => ({ ...n, read: true })) ?? null);
+    api
+      .markAllNotificationsRead()
+      .then(() => toast.success(t("notif.markedAll")))
+      .catch(() => load())
+      .finally(() => setBusy(false));
+  };
+
+  const unreadCount = items?.filter((n) => !n.read).length ?? 0;
+
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) setSelected(null);
+      }}
+    >
+      {navigateBridge}
+      <SheetContent
+        side={isMobile ? "bottom" : "right"}
+        className="flex w-full flex-col sm:max-w-md"
+      >
+        <SheetHeader>
+          <SheetTitle className="flex items-center gap-2">
+            {selected ? (
+              <button
+                type="button"
+                onClick={() => setSelected(null)}
+                aria-label={t("notif.back")}
+                className="flex size-7 items-center justify-center rounded-md hover:bg-surface-sunken"
+              >
+                <ArrowLeft className="size-4" aria-hidden />
+              </button>
+            ) : (
+              <Bell className="size-4" aria-hidden />
+            )}
+            {selected ? selected.title : t("notif.title")}
+          </SheetTitle>
+          <SheetDescription className="sr-only">
+            {t("notif.title")}
+          </SheetDescription>
+        </SheetHeader>
+
+        {!selected && items && items.length > 0 && unreadCount > 0 ? (
+          <div className="flex justify-end px-4 pb-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={markAll}
+              disabled={busy}
+            >
+              {busy ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : (
+                <CheckCheck className="size-4" aria-hidden />
+              )}
+              <span className="ml-1.5">{t("notif.markAll")}</span>
+            </Button>
+          </div>
+        ) : null}
+
+        <div className="flex-1 overflow-y-auto px-4 pb-4">
+          {error ? (
+            <ErrorState
+              description={t("notif.error")}
+              onRetry={load}
+              retryLabel={t("common.retry")}
+            />
+          ) : items == null ? (
+            <div className="space-y-2 py-2" aria-label={t("common.loading")}>
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+              <Skeleton className="h-16 w-full" />
+            </div>
+          ) : selected ? (
+            /* ---------------- Detail view ---------------- */
+            <article className="space-y-3 py-2">
+              <div className="flex items-center justify-between gap-2 text-xs text-text-muted">
+                <span className="flex items-center gap-1.5">
+                  <NotificationIcon icon={selected.icon} />
+                  {selected.isSystem
+                    ? t("notif.system")
+                    : t("notif.from", { name: selected.sendingUser.name })}
+                </span>
+                <RelativeTime iso={selected.createdAt} />
+              </div>
+              <p className="whitespace-pre-line text-sm leading-relaxed">
+                {htmlToText(selected.message)}
+              </p>
+              {selected.location || selected.templateCode ? (
+                <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
+                  {selected.templateCode ? (
+                    <TemplatePreview code={selected.templateCode} />
+                  ) : null}
+                  {selected.location ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="self-start"
+                      onClick={() => openLocation(selected.location!)}
+                    >
+                      <MapPin className="size-4 text-primary" aria-hidden />
+                      <span className="ml-1.5">
+                        {t("notif.event.openLocation")}
+                      </span>
+                    </Button>
+                  ) : null}
+                  {selected.templateCode ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <CopyValue
+                        key={selected.id}
+                        value={selected.templateCode}
+                        label={t("notif.event.copyCode")}
+                        copiedMessage={t("notif.event.codeCopied")}
+                        icon={<Puzzle className="size-3.5 shrink-0 text-primary" aria-hidden />}
+                        className="font-mono text-xs"
+                      />
+                      <Button
+                        size="sm"
+                        onClick={() => importTemplate(selected.templateCode!)}
+                      >
+                        {t("notif.event.import")}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+              {announcesRunningEvent(selected, runningEvents) ? (
+                <p className="text-right text-xs text-text-muted">
+                  {t("notif.event.keepWhileRunning")}
+                </p>
+              ) : (
+                <div className="flex justify-end">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => deleteOne(selected)}
+                  >
+                    <Trash2 className="size-4 text-danger" aria-hidden />
+                    <span className="ml-1.5">{t("notif.delete")}</span>
+                  </Button>
+                </div>
+              )}
+            </article>
+          ) : items.length === 0 ? (
+            <EmptyState
+              icon={<Bell className="size-6" aria-hidden />}
+              title={t("notif.empty")}
+              description={t("notif.empty.body")}
+            />
+          ) : (
+            /* ---------------- List view ---------------- */
+            <ul className="space-y-1.5 py-2" aria-label={t("notif.title")}>
+              {items.map((item) => (
+                <li key={item.id} className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // Opening a notification reads it — no extra click.
+                      setSelected(item);
+                      markRead(item);
+                    }}
+                    className={cn(
+                      "flex w-full items-start gap-2.5 rounded-lg border p-3 pr-10 text-left transition-colors",
+                      item.read
+                        ? "border-border bg-surface-raised hover:bg-surface-sunken"
+                        : "border-primary/40 bg-info-bg hover:bg-surface-sunken",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "mt-1.5 size-2 shrink-0 rounded-full",
+                        item.read ? "bg-transparent" : "bg-primary",
+                      )}
+                    />
+                    <NotificationIcon
+                      icon={item.icon}
+                      className="mt-0.5 shrink-0"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="flex min-w-0 items-baseline gap-1.5">
+                          <span
+                            className={cn(
+                              "truncate text-sm",
+                              !item.read && "font-semibold",
+                            )}
+                          >
+                            {item.title}
+                          </span>
+                        </span>
+                        <RelativeTime
+                          iso={item.createdAt}
+                          className="shrink-0"
+                        />
+                      </span>
+                      <span className="mt-0.5 line-clamp-2 text-xs text-text-muted [overflow-wrap:anywhere]">
+                        {htmlToText(item.message)}
+                      </span>
+                      <span className="mt-1 block text-xs text-text-muted">
+                        {item.isSystem
+                          ? t("notif.system")
+                          : t("notif.from", { name: item.sendingUser.name })}
+                        {!item.read ? ` · ${t("notif.unread")}` : ""}
+                      </span>
+                    </span>
+                  </button>
+                  {/* Sibling (not nested) so the row button stays valid HTML. */}
+                  {announcesRunningEvent(item, runningEvents) ? null : (
+                    <button
+                      type="button"
+                      aria-label={t("notif.delete")}
+                      title={t("notif.delete")}
+                      onClick={() => deleteOne(item)}
+                      className="absolute right-1.5 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-text-muted transition-colors hover:bg-danger-bg hover:text-danger"
+                    >
+                      <Trash2 className="size-4" aria-hidden />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}

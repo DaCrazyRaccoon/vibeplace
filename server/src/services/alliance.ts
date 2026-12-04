@@ -1,0 +1,802 @@
+import { Prisma, PrismaClient } from "@prisma/client";
+import { dayBucket, startOfUtcMonth, startOfUtcWeekWindow } from "../utils/day-bucket.js";
+import { escapeHtmlAndTrim } from "../utils/html.js";
+import { UserService } from "./user.js";
+import { ValidationError } from "../utils/error.js";
+import { RegionService } from "./region.js";
+import { PixelService, pixelService } from "./pixel.js";
+
+/** VARCHAR(500) since the Batch 6 migration (audit D19). */
+const ALLIANCE_DESCRIPTION_COLUMN_LENGTH = 500;
+
+/** A request that lost a race to another one; the route answers 409 (audit B-22). */
+export class AllianceConflictError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "AllianceConflictError";
+	}
+}
+
+/** Membership changes lock rows and must read what others committed meanwhile. */
+const MEMBERSHIP_TX = { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted } as const;
+
+/**
+ * Takes a user out of their alliance inside `tx`: the one code path for
+ * leaving, being banned from the alliance and deleting the account (audit
+ * S-13, owner decision Q11). Returns the alliance the user left, or null
+ * when they were in none (or not in `onlyFrom`, when given).
+ *
+ * Locks the user row, then the alliance row, in the order the paint path
+ * uses (user, then alliance), so every membership change of one alliance
+ * runs one at a time (audit B-22):
+ * - the last member out removes the alliance, its invites and its ban list;
+ *   two last members leaving at once no longer leave an empty alliance;
+ * - when the last alliance admin leaves, the longest-standing member
+ *   (earliest allianceJoinedAt, then lowest id; MariaDB sorts a NULL join
+ *   date, from before the column existed, first) becomes admin, chosen
+ *   inside the transaction. The same rule as deleteAccount (BUG-34h).
+ * Run the transaction at READ COMMITTED so the counts see the changes of
+ * the transaction that held the lock before.
+ */
+export async function detachFromAlliance(tx: Prisma.TransactionClient, userId: number, onlyFrom?: number): Promise<{ allianceId: number; dissolved: boolean } | null> {
+	const [user] = await tx.$queryRaw<{ allianceId: number | null; allianceRole: string }[]>(
+		Prisma.sql`SELECT allianceId, allianceRole FROM User WHERE id = ${userId} LIMIT 1 FOR UPDATE`
+	);
+	if (!user?.allianceId || (onlyFrom !== undefined && user.allianceId !== onlyFrom)) {
+		return null;
+	}
+	const allianceId = user.allianceId;
+	await tx.$queryRaw(Prisma.sql`SELECT id FROM Alliance WHERE id = ${allianceId} LIMIT 1 FOR UPDATE`);
+
+	await tx.user.update({
+		where: { id: userId },
+		data: { allianceId: null, allianceRole: "member", allianceJoinedAt: null }
+	});
+
+	const remaining = await tx.user.count({ where: { allianceId } });
+	if (remaining === 0) {
+		await tx.allianceInvite.deleteMany({ where: { allianceId } });
+		await tx.bannedUser.deleteMany({ where: { allianceId } });
+		await tx.alliance.delete({ where: { id: allianceId } });
+		return { allianceId, dissolved: true };
+	}
+
+	if (user.allianceRole === "admin") {
+		const admins = await tx.user.count({ where: { allianceId, allianceRole: "admin" } });
+		if (admins === 0) {
+			const heir = await tx.user.findFirst({
+				where: { allianceId },
+				orderBy: [{ allianceJoinedAt: "asc" }, { id: "asc" }],
+				select: { id: true }
+			});
+			if (heir) {
+				await tx.user.update({ where: { id: heir.id }, data: { allianceRole: "admin" } });
+			}
+		}
+	}
+	return { allianceId, dissolved: false };
+}
+
+type LeaderboardMode = "today" | "week" | "month" | "all-time";
+
+/**
+ * Member boards per (alliance, mode), kept 60 s (audit P-4): any member can
+ * reload the board, and each build counts the members' pixels.
+ */
+const ALLIANCE_BOARD_TTL_MS = 60_000;
+/** Boards kept at most; the oldest go first. */
+const ALLIANCE_BOARD_CACHE_MAX = 500;
+/** Most count statements (and pool connections) one board uses at once. */
+const BOARD_LANES = 4;
+
+/** One row of an alliance's member board. */
+export interface AllianceBoardEntry {
+	userId: number;
+	name: string;
+	picture?: string;
+	equippedFlag: number;
+	pixelsPainted: number;
+	lastLatitude: number | undefined;
+	lastLongitude: number | undefined;
+}
+type AllianceBoard = AllianceBoardEntry[];
+const allianceBoardCache = new Map<string, { board: AllianceBoard; at: number }>();
+const allianceBoardInFlight = new Map<string, Promise<AllianceBoard>>();
+
+function pruneAllianceBoardCache(): void {
+	const now = Date.now();
+	for (const [key, entry] of allianceBoardCache) {
+		if (now - entry.at >= ALLIANCE_BOARD_TTL_MS) allianceBoardCache.delete(key);
+	}
+	// Map order is insertion order: the first keys are the oldest.
+	for (const key of allianceBoardCache.keys()) {
+		if (allianceBoardCache.size <= ALLIANCE_BOARD_CACHE_MAX) break;
+		allianceBoardCache.delete(key);
+	}
+}
+
+/** Empties the member-board cache (tests; an alliance change does not need it: the board may be 60 s old). */
+export function clearAllianceBoardCache(): void {
+	allianceBoardCache.clear();
+}
+
+function getDateFilter(mode: LeaderboardMode): { paintedAt?: { gte: Date } } {
+	const now = new Date();
+
+	switch (mode) {
+	case "today":
+		return { paintedAt: { gte: dayBucket(now) } };
+	case "week":
+		return { paintedAt: { gte: startOfUtcWeekWindow(now) } };
+	case "month":
+		return { paintedAt: { gte: startOfUtcMonth(now) } };
+	case "all-time":
+		return {};
+	default:
+		return {};
+	}
+}
+
+export interface CreateAllianceInput {
+	name: string;
+}
+
+export interface UpdateAllianceDescriptionInput {
+	description: string;
+}
+
+export interface UpdateAllianceHQInput {
+	latitude: number;
+	longitude: number;
+}
+
+const PAGINATION_CONSTANTS = {
+	PAGE_SIZE: 50
+} as const;
+
+export class AllianceService {
+	private pixelService: PixelService;
+
+	constructor(private prisma: PrismaClient) {
+		this.pixelService = pixelService;
+	}
+
+	static isValidAllianceName(name: string): boolean {
+		return name.length > 0 && name.length <= 16;
+	}
+
+	async getUserAlliance(userId: number) {
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId },
+			include: { alliance: true }
+		});
+
+		if (!user || !user.alliance) {
+			throw new Error("No Alliance");
+		}
+
+		const memberCount = await this.prisma.user.count({
+			where: { allianceId: user.alliance.id }
+		});
+
+		return {
+			id: user.alliance.id,
+			name: user.alliance.name,
+			description: user.alliance.description || "",
+			// 0 is a valid coordinate: the truthiness check hid the HQ of any
+			// alliance on the equator or the prime meridian (audit, unlisted).
+			hq: user.alliance.hqLatitude !== null && user.alliance.hqLongitude !== null
+				? {
+						latitude: user.alliance.hqLatitude,
+						longitude: user.alliance.hqLongitude
+					}
+				: null,
+			members: memberCount,
+			pixelsPainted: user.alliance.pixelsPainted || 0,
+			role: user.allianceRole,
+			createdAt: user.alliance.createdAt.toISOString(),
+			updatedAt: user.alliance.updatedAt.toISOString()
+		};
+	}
+
+	async createAlliance(userId: number, input: CreateAllianceInput) {
+		const { name: rawName } = input;
+
+		if (!rawName || typeof rawName !== "string") {
+			throw new ValidationError("empty_name");
+		}
+
+		// Stored trimmed, and a name of spaces alone is empty (audit, unlisted).
+		const name = rawName.trim();
+		if (name.length === 0) {
+			throw new ValidationError("empty_name");
+		}
+
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (user?.allianceId) {
+			throw new ValidationError("Already in alliance");
+		}
+
+		const existingAlliance = await this.prisma.alliance.findUnique({
+			where: { name }
+		});
+
+		if (existingAlliance) {
+			throw new ValidationError("name_taken");
+		}
+
+		if (!AllianceService.isValidAllianceName(name)) {
+			throw new ValidationError("max_characters");
+		}
+
+		if (!UserService.isAcceptableUsername(name)) {
+			throw new ValidationError("max_characters");
+		}
+
+		let result: { id: number };
+		try {
+			result = await this.prisma.$transaction(async (tx) => {
+				// Create alliance with 0 pixels initially
+				const alliance = await tx.alliance.create({
+					data: {
+						name,
+						description: "",
+						pixelsPainted: 0
+					}
+				});
+
+				// Only a user still in no alliance becomes its admin (audit
+				// B-22): two parallel creates used to leave the first alliance
+				// behind without members. The refusal rolls the alliance back.
+				const claimed = await tx.user.updateMany({
+					where: { id: userId, allianceId: null },
+					data: {
+						allianceId: alliance.id,
+						allianceRole: "admin",
+						allianceJoinedAt: new Date()
+					}
+				});
+				if (claimed.count === 0) {
+					throw new ValidationError("Already in alliance");
+				}
+
+				return { id: alliance.id };
+			});
+		} catch (error) {
+			// Another create took the name after the check above (audit B-22).
+			if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+				throw new AllianceConflictError("name_taken");
+			}
+			throw error;
+		}
+
+		// Update UserRegionStats with new alliance
+		await this.restampRegionStats(userId, null, result.id);
+
+		return result;
+	}
+
+	/**
+	 * Moves the user's region stats to the new alliance key. The membership
+	 * change is committed already, so a failure here is logged, not answered
+	 * as an error for a change that happened (audit B-22).
+	 */
+	private async restampRegionStats(userId: number, oldAllianceId: number | null, newAllianceId: number | null): Promise<void> {
+		try {
+			await this.pixelService.updateUserRegionStatsForAllianceChange(userId, oldAllianceId, newAllianceId);
+		} catch (error) {
+			console.error(`[Alliance] region stats of user ${userId} not moved from alliance ${oldAllianceId ?? 0} to ${newAllianceId ?? 0}:`, error);
+		}
+	}
+
+	async updateDescription(userId: number, input: UpdateAllianceDescriptionInput) {
+		const { description } = input;
+
+		// A missing or non-string description answered 500 (audit, unlisted).
+		if (typeof description !== "string") {
+			throw new ValidationError("Description must be text");
+		}
+
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user || !user.allianceId || user.allianceRole !== "admin") {
+			throw new Error("Forbidden");
+		}
+
+		if (description.length > 500) {
+			throw new ValidationError("Description too long (max 500 characters)");
+		}
+
+		const sanitized = escapeHtmlAndTrim(description);
+		// The column holds 500 characters and the check must apply to what
+		// is stored, i.e. the escaped text (audit D19).
+		if (sanitized.length > ALLIANCE_DESCRIPTION_COLUMN_LENGTH) {
+			throw new ValidationError(`Description too long (max ${ALLIANCE_DESCRIPTION_COLUMN_LENGTH} characters after escaping)`);
+		}
+
+		await this.prisma.alliance.update({
+			where: { id: user.allianceId },
+			data: { description: sanitized }
+		});
+
+		return { success: true };
+	}
+
+	async getInvites(userId: number) {
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user || !user.allianceId || user.allianceRole !== "admin") {
+			throw new Error("Forbidden");
+		}
+
+		let invite = await this.prisma.allianceInvite.findFirst({
+			where: { allianceId: user.allianceId }
+		});
+
+		if (!invite) {
+			invite = await this.prisma.allianceInvite.create({
+				data: { allianceId: user.allianceId }
+			});
+		}
+
+		return [invite.id];
+	}
+
+	async joinAlliance(userId: number, inviteId: string) {
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user) {
+			throw new Error("User not found");
+		}
+
+		if (!inviteId) {
+			throw new ValidationError("Invalid invite");
+		}
+
+		const inviteRecord = await this.prisma.allianceInvite.findUnique({
+			where: { id: inviteId }
+		});
+
+		if (!inviteRecord) {
+			throw new Error("Not Found");
+		}
+
+		if (user.allianceId === inviteRecord.allianceId) {
+			return { success: "true" };
+		}
+
+		if (user.allianceId) {
+			throw new ValidationError("Already Reported");
+		}
+
+		const bannedUser = await this.prisma.bannedUser.findUnique({
+			where: {
+				userId_allianceId: {
+					userId,
+					allianceId: inviteRecord.allianceId
+				}
+			}
+		});
+
+		if (bannedUser) {
+			throw new Error("Forbidden");
+		}
+
+		const allianceId = inviteRecord.allianceId;
+		const joined = await this.prisma.$transaction(async (tx) => {
+			// Same lock order as detachFromAlliance: the user, then the alliance.
+			// The alliance lock waits for a last member who is removing it.
+			await tx.$queryRaw(Prisma.sql`SELECT id FROM User WHERE id = ${userId} LIMIT 1 FOR UPDATE`);
+			const [alliance] = await tx.$queryRaw<{ id: number }[]>(
+				Prisma.sql`SELECT id FROM Alliance WHERE id = ${allianceId} LIMIT 1 FOR UPDATE`
+			);
+			if (!alliance) {
+				throw new Error("Not Found");
+			}
+			// Conditional join (audit B-22): the unconditional update let one
+			// player join two alliances at once, the second one silently.
+			// Don't increment alliance pixels here - only count pixels painted after joining
+			const updated = await tx.user.updateMany({
+				where: { id: userId, allianceId: null },
+				data: {
+					allianceId,
+					allianceRole: "member",
+					allianceJoinedAt: new Date()
+				}
+			});
+			if (updated.count === 1) return true;
+			const current = await tx.user.findUnique({ where: { id: userId }, select: { allianceId: true } });
+			if (current?.allianceId === allianceId) return false;
+			// L-23: the legacy text stays for old clients.
+			throw new ValidationError("Already Reported");
+		}, MEMBERSHIP_TX);
+
+		// Update UserRegionStats with new alliance
+		if (joined) {
+			await this.restampRegionStats(userId, null, allianceId);
+		}
+
+		return { success: "true" };
+	}
+
+	async leaveAlliance(userId: number) {
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user || !user.allianceId) {
+			throw new Error("Forbidden");
+		}
+
+		// One code path with the ban and account-deletion paths (audit S-13):
+		// the heir is the longest-standing member (owner decision Q11), and
+		// the last member out removes the alliance.
+		const left = await this.prisma.$transaction(tx => detachFromAlliance(tx, userId), MEMBERSHIP_TX);
+		// Joining stamps the stats rows with the alliance; leaving takes the
+		// stamp off again (audit BUG-34i). A parallel leave that won already
+		// did it (left is null).
+		if (left) {
+			await this.restampRegionStats(userId, left.allianceId, null);
+		}
+
+		return { success: true };
+	}
+
+	async updateHeadquarters(userId: number, input: UpdateAllianceHQInput) {
+		const { latitude, longitude } = input;
+
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user || !user.allianceId || user.allianceRole !== "admin") {
+			throw new Error("Forbidden");
+		}
+
+		// A position off the globe was stored as given (audit, unlisted).
+		if (!Number.isFinite(latitude) || !Number.isFinite(longitude)
+			|| latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+			throw new ValidationError("Invalid coordinates");
+		}
+
+		await this.prisma.alliance.update({
+			where: { id: user.allianceId },
+			data: {
+				hqLatitude: latitude,
+				hqLongitude: longitude
+			}
+		});
+
+		return { success: true };
+	}
+
+	async getMembers(userId: number, page: number) {
+		const pageSize = PAGINATION_CONSTANTS.PAGE_SIZE;
+
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user || !user.allianceId || user.allianceRole !== "admin") {
+			throw new Error("Forbidden");
+		}
+
+		const members = await this.prisma.user.findMany({
+			where: { allianceId: user.allianceId },
+			skip: page * pageSize,
+			take: pageSize + 1,
+			select: {
+				id: true,
+				name: true,
+				nickname: true,
+				picture: true,
+				allianceRole: true
+			}
+		});
+
+		const hasNext = members.length > pageSize;
+		const data = hasNext ? members.slice(0, -1) : members;
+
+		return {
+			data: data.map(member => ({
+				id: member.id,
+				name: member.nickname || member.name || "Unknown",
+				...(member.picture && { picture: member.picture }),
+				role: member.allianceRole
+			})),
+			hasNext
+		};
+	}
+
+	async getBannedMembers(userId: number, page: number) {
+		const pageSize = PAGINATION_CONSTANTS.PAGE_SIZE;
+
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user || !user.allianceId || user.allianceRole !== "admin") {
+			throw new Error("Forbidden");
+		}
+
+		const bannedUsers = await this.prisma.bannedUser.findMany({
+			where: { allianceId: user.allianceId },
+			skip: page * pageSize,
+			take: pageSize + 1
+		});
+
+		const userIds = bannedUsers.map(banned => banned.userId);
+		const users = await this.prisma.user.findMany({
+			where: { id: { in: userIds } },
+			select: {
+				id: true,
+				nickname: true,
+				name: true,
+				picture: true
+			}
+		});
+
+		const userMap = new Map(users.map(u => [u.id, u]));
+
+		const hasNext = bannedUsers.length > pageSize;
+		const data = hasNext ? bannedUsers.slice(0, -1) : bannedUsers;
+
+		return {
+			data: data.map(banned => {
+				const user = userMap.get(banned.userId);
+				return {
+					id: banned.userId,
+					name: user?.nickname || user?.name || "Unknown",
+					picture: user?.picture || null
+				};
+			}),
+			hasNext
+		};
+	}
+
+	async promoteUser(userId: number, promotedUserId: number) {
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user || !user.allianceId || user.allianceRole !== "admin") {
+			throw new Error("Forbidden");
+		}
+
+		// A user outside the alliance is "Not Found" (404), not a Prisma
+		// P2025 500 (audit B-19).
+		const promoted = await this.prisma.user.updateMany({
+			where: {
+				id: promotedUserId,
+				allianceId: user.allianceId
+			},
+			data: { allianceRole: "admin" }
+		});
+		if (promoted.count === 0) {
+			throw new Error("Not Found");
+		}
+	}
+
+	async banUser(userId: number, bannedUserId: number) {
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user || !user.allianceId || user.allianceRole !== "admin") {
+			throw new Error("Forbidden");
+		}
+		const allianceId = user.allianceId;
+
+		// An admin banning themselves left the alliance without an admin
+		// (audit, unlisted): hand the role over first, or leave instead.
+		if (bannedUserId === userId) {
+			throw new ValidationError("An alliance admin cannot ban themselves");
+		}
+
+		// Only a member of the caller's own alliance can be removed (audit
+		// BUG-3): the update used to be keyed by user id alone, so any
+		// alliance admin could kick any player out of any alliance.
+		const target = await this.prisma.user.findUnique({
+			where: { id: bannedUserId },
+			select: { id: true, allianceId: true }
+		});
+		if (!target) {
+			throw new Error("Not Found");
+		}
+		// The ban list comes before membership (audit B-26): a ban removes the
+		// member, so a second ban of the same user answered 403 instead of
+		// the intended no-op success.
+		const listed = await this.prisma.bannedUser.findUnique({
+			where: { userId_allianceId: { userId: bannedUserId, allianceId } },
+			select: { userId: true }
+		});
+		if (!listed && target.allianceId !== allianceId) {
+			throw new Error("Forbidden");
+		}
+
+		const removed = await this.prisma.$transaction(async (tx) => {
+			// Same code path as leaving (audit S-13); only this alliance.
+			const detached = await detachFromAlliance(tx, bannedUserId, allianceId);
+			// The admin left at the same moment and the alliance is gone.
+			if (detached?.dissolved) return detached;
+
+			// A second ban of the same user is a no-op, not a unique-key 500 (audit BUG-34f).
+			const alreadyBanned = await tx.bannedUser.findFirst({
+				where: { userId: bannedUserId, allianceId }
+			});
+			if (!alreadyBanned) {
+				await tx.bannedUser.create({
+					data: {
+						userId: bannedUserId,
+						allianceId
+					}
+				});
+			}
+			return detached;
+		}, MEMBERSHIP_TX);
+		if (removed) {
+			await this.restampRegionStats(bannedUserId, allianceId, null);
+		}
+
+		return { success: true };
+	}
+
+	async unbanUser(userId: number, unbannedUserId: number) {
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user || !user.allianceId || user.allianceRole !== "admin") {
+			throw new Error("Forbidden");
+		}
+
+		// A user who is not on the ban list is "Not Found" (404), not a Prisma
+		// P2025 500 (audit B-19).
+		const lifted = await this.prisma.bannedUser.deleteMany({
+			where: {
+				userId: unbannedUserId,
+				allianceId: user.allianceId
+			}
+		});
+		if (lifted.count === 0) {
+			throw new Error("Not Found");
+		}
+
+		return { success: true };
+	}
+
+	async getLeaderboard(userId: number, mode: string): Promise<AllianceBoard> {
+		const user = await this.prisma.user.findUnique({
+			where: { id: userId }
+		});
+
+		if (!user || !user.allianceId) {
+			throw new Error("Forbidden");
+		}
+
+		const allianceId = user.allianceId;
+		const dateFilter = getDateFilter(mode as LeaderboardMode);
+		const periodStart: Date | undefined = dateFilter?.paintedAt?.gte;
+		const cacheKey = `${allianceId}:${mode}`;
+		const cached = allianceBoardCache.get(cacheKey);
+		if (cached && Date.now() - cached.at < ALLIANCE_BOARD_TTL_MS) {
+			return cached.board;
+		}
+		// One computation per (alliance, mode) at a time: parallel requests
+		// for a cold board share it.
+		const running = allianceBoardInFlight.get(cacheKey);
+		if (running) return await running;
+		const computing = this.computeLeaderboard(allianceId, periodStart);
+		allianceBoardInFlight.set(cacheKey, computing);
+		try {
+			const board = await computing;
+			allianceBoardCache.set(cacheKey, { board, at: Date.now() });
+			pruneAllianceBoardCache();
+			return board;
+		} finally {
+			allianceBoardInFlight.delete(cacheKey);
+		}
+	}
+
+	/**
+	 * The member board of one alliance (audit P-4): the pixels each member
+	 * painted since joining (and since `periodStart`), in at most BOARD_LANES
+	 * statements, and the last pixels in one more. It used to run one count
+	 * per member, up to 107 at once, which drained the connection pool. Same
+	 * numbers, same order.
+	 */
+	private async computeLeaderboard(allianceId: number, periodStart: Date | undefined): Promise<AllianceBoard> {
+		// One branch for every mode (audit S11): for all-time the date filter is
+		// empty, so the per-member count starts at the alliance join date.
+		// Get all members of this alliance
+		const members = await this.prisma.user.findMany({
+			where: { allianceId },
+			select: {
+				id: true,
+				name: true,
+				nickname: true,
+				picture: true,
+				equippedFlag: true,
+				showLastPixel: true,
+				allianceJoinedAt: true,
+				// Only to balance the count queries below; never shown.
+				pixelsPainted: true
+			}
+		});
+
+		// Pixels painted by each member after joining the alliance within the
+		// time period: the later of the join date and the period start. Only
+		// members with a join date count, as before. Each count is one
+		// index-only range of (paintedBy, paintedAt), as before, but they go in
+		// at most BOARD_LANES statements (UNION ALL of the counts), balanced by
+		// lifetime pixels: one statement for all members took 2-5 s for the
+		// heaviest alliance of the production copy (one thread), one query per
+		// member took 47-107 connections of the pool at once.
+		const counted = members.filter(member => member.allianceJoinedAt);
+		const lanes = Array.from({ length: Math.min(BOARD_LANES, counted.length) }, () => ({ weight: 0, members: [] as typeof counted }));
+		const heaviestFirst = [...counted].sort((a, b) => b.pixelsPainted - a.pixelsPainted || a.id - b.id);
+		for (const member of heaviestFirst) {
+			let lane = lanes[0]!;
+			for (const candidate of lanes) {
+				if (candidate.weight < lane.weight) lane = candidate;
+			}
+			lane.members.push(member);
+			lane.weight += Math.max(0, member.pixelsPainted) + 1;
+		}
+		const laneRows = await Promise.all(lanes.map(async lane => await this.prisma.$queryRaw<{ memberId: unknown; n: unknown }[]>(Prisma.join(
+			lane.members.map(member => {
+				const joined = member.allianceJoinedAt!;
+				const from = periodStart && periodStart > joined ? periodStart : joined;
+				// CAST: a bare parameter in a UNION select list comes back as bytes.
+				return Prisma.sql`SELECT CAST(${member.id} AS SIGNED) AS memberId, (SELECT COUNT(*) FROM Pixel WHERE paintedBy = ${member.id} AND paintedAt >= ${from}) AS n`;
+			}),
+			" UNION ALL "
+		))));
+		const counts = new Map<number, number>();
+		for (const row of laneRows.flat()) counts.set(Number(row.memberId), Number(row.n));
+		const memberStats = counted.map(member => ({ ...member, pixelsPainted: counts.get(member.id) ?? 0 }));
+
+		// Filter out members with no pixels and sort by pixels painted
+		const validMembers = memberStats
+			.filter(m => m && m.pixelsPainted > 0)
+			.sort((a, b) => b!.pixelsPainted - a!.pixelsPainted)
+			.slice(0, 50);
+
+		// The last pixel of each shown member in one statement: one backward
+		// index read per member (it was one query per member, all at once).
+		const lastPixels = new Map<number, { latitude: number; longitude: number }>();
+		const shown = validMembers.filter(m => m.showLastPixel);
+		if (shown.length > 0) {
+			const lasts = await this.prisma.$queryRaw<{ paintedBy: unknown; tileX: number; tileY: number; x: number; y: number }[]>(Prisma.join(
+				shown.map(m => Prisma.sql`(SELECT paintedBy, tileX, tileY, x, y FROM Pixel WHERE paintedBy = ${m.id} ORDER BY paintedAt DESC, id DESC LIMIT 1)`),
+				" UNION ALL "
+			));
+			for (const last of lasts) {
+				const coords = RegionService.pixelsToCoordinates([last.tileX, last.tileY], [last.x, last.y]);
+				lastPixels.set(Number(last.paintedBy), coords);
+			}
+		}
+
+		return validMembers.map(member => {
+			const memberLastPixels = member?.showLastPixel ? lastPixels.get(member.id) : undefined;
+			return {
+				userId: member!.id,
+				name: member!.nickname || member!.name || "Unknown",
+				...(member!.picture && { picture: member!.picture }),
+				equippedFlag: member!.equippedFlag,
+				pixelsPainted: member!.pixelsPainted,
+				lastLatitude: memberLastPixels?.latitude,
+				lastLongitude: memberLastPixels?.longitude
+			};
+		});
+	}
+}

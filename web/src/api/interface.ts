@@ -1,0 +1,400 @@
+/**
+ * The single adapter boundary. UI code NEVER fetches directly — it consumes
+ * `api` from src/api/index.ts, which is either the real HTTP client
+ * (VITE_API_MODE=real) or the in-browser mock (default).
+ *
+ * Every method maps to a backend route (upstream openplace or the SPA patch;
+ * see protocol.md and protocol-spa-patch.md in the backend) unless marked
+ * FRONTEND EXTENSION: those have no backend route (only the mock answers
+ * them); the owner keeps them (audit L-14).
+ */
+import type { RegionInfo } from "./types";
+import type {
+  ActiveGameEvent,
+  ArchiveSnapshot,
+  AdminGameEvent,
+  CreateGameEventRequest,
+  EditGameEventRequest,
+  MyGameEvent,
+  AdminAllianceFull,
+  AreaPainter,
+  BrowseTicketFilters,
+  BrowseTicketsResponse,
+  AdminNotificationRequest,
+  ModerationLogFilters,
+  StaffUserProfile,
+  ModerationLogsResponse,
+  AdminAllianceSummary,
+  AdminTicketsResponse,
+  AdminUserDetail,
+  AdminUserNote,
+  AdminUserTicketStats,
+  Alliance,
+  AllianceBannedMember,
+  AllianceLeaderboardEntry,
+  AllianceMember,
+  Appeal,
+  AppealEligibility,
+  AppealStatus,
+  AuditLogEntry,
+  AutocompleteFeatureCollection,
+  BanReason,
+  BanWave,
+  CheckoutSession,
+  CheckRobotsRules,
+  FavoriteLocation,
+  LeaderboardEntry,
+  LeaderboardMode,
+  MeProfile,
+  ModeratorStats,
+  ModeratorTicketsPage,
+  ModeratorUserLookup,
+  NotificationItem,
+  NotificationPage,
+  Page,
+  PaintRequest,
+  PaintResponse,
+  PixelDeletionsResponse,
+  PixelInfo,
+  PixelRestoreResult,
+  PasswordResetResult,
+  PixelWipeResult,
+  ProfilePictureEntry,
+  AntibotConfig,
+  BotFlagList,
+  BotFlagStatus,
+  PaintRequestOptions,
+  PurchaseRecord,
+  PurchaseRequest,
+  RandomTileResponse,
+  ReportCountsByReason,
+  ReportUserRequest,
+  Season,
+  SetTicketStatusRequest,
+  SuccessResponse,
+  TicketCountsByReason,
+  UpdateMeRequest,
+  UploadProfilePictureResponse,
+  UserTickets,
+} from "./types";
+
+export interface OpenplaceApi {
+  /* ---------------- Auth (cookie session `j`) ---------------- */
+  /** `turnstileToken`: the human check, when the server asks for one. */
+  login(req: { username: string; password: string; turnstileToken?: string }): Promise<SuccessResponse>;
+  register(req: {
+    username: string;
+    password: string;
+    email: string;
+    /** Must be true — creating an account means agreeing to the rules. */
+    rulesAccepted: boolean;
+    turnstileToken?: string;
+  }): Promise<SuccessResponse & { recoveryCode?: string }>;
+
+  /* ---------------- Anti-bot (routes/antibot.ts in the backend patch) ---------------- */
+  getAntibotConfig(): Promise<AntibotConfig>;
+  /** A short-lived signed paint ticket for this session. */
+  getPaintTicket(): Promise<{ ticket: string; expiresAt: number }>;
+  /** The paint step-up: a passed human check lets this account paint for a while. */
+  verifyHuman(token: string): Promise<{ ok: true; verifiedUntil: number }>;
+  /** Staff: the bot review queue. */
+  getBotFlags(status: BotFlagStatus | "all", page?: number): Promise<BotFlagList>;
+  getBotFlagCount(): Promise<{ open: number; enabled: boolean }>;
+  /** Staff: "cleared" = not a bot; "actioned" = punished with the usual tools. */
+  resolveBotFlag(id: number, status: "cleared" | "actioned", note?: string): Promise<SuccessResponse>;
+  /** Admin: check a player-supplied recovery code against the stored hash. */
+  verifyRecoveryCode(userId: number, code: string): Promise<{ match: boolean; hasCode: boolean }>;
+  logout(): Promise<SuccessResponse>;
+  requestPasswordReset(req: { email: string }): Promise<SuccessResponse>;
+  resetPassword(req: { token: string; password: string }): Promise<SuccessResponse>;
+
+  /* ---------------- /me ---------------- */
+  getMe(): Promise<MeProfile>;
+  updateMe(req: UpdateMeRequest): Promise<SuccessResponse>;
+  getProfilePictures(): Promise<ProfilePictureEntry[]>;
+  /** multipart upload; costs 20_000 droplets server-side. */
+  uploadProfilePicture(image: Blob | File): Promise<UploadProfilePictureResponse>;
+  changeProfilePicture(pictureId: number | null): Promise<SuccessResponse>;
+  deleteAllSessions(): Promise<SuccessResponse>;
+  /**
+   * Link/replace the account email (encrypted at rest server-side).
+   * One-time for players — the server 403s once an email is set.
+   */
+  setMyEmail(email: string): Promise<SuccessResponse>;
+  /** Staff-only server-side; kept for compatibility (players get a 403). */
+  unlinkMyEmail(): Promise<SuccessResponse>;
+  /** Redeem the emailed verification link's token. */
+  verifyEmail(token: string): Promise<SuccessResponse>;
+  resendEmailVerification(): Promise<SuccessResponse>;
+  /** Admin: set (or clear with "") a user's email — restarts verification. */
+  setAdminUserEmail(userId: number, email: string): Promise<SuccessResponse>;
+  deleteMe(confirmText: string): Promise<SuccessResponse>;
+
+  /* ---------------- Pixel / map ---------------- */
+  getRandomTile(season: Season): Promise<RandomTileResponse>;
+  /** Region under one pixel, without the painter lookup (audit P20). */
+  getRegionAt(season: Season, tileX: number, tileY: number, x: number, y: number): Promise<{ region: RegionInfo }>;
+  /** Image URL of a recycle-bin batch preview (audit BUG-49: built on the API base, never hard-coded). */
+  batchPreviewUrl(batchId: string): string;
+  getPixelInfo(
+    season: Season,
+    tileX: number,
+    tileY: number,
+    x: number,
+    y: number,
+  ): Promise<PixelInfo>;
+  /** CORE paint. 403 charges/colour, 451 suspension, 401 refresh. */
+  paint(season: Season, tileX: number, tileY: number, req: PaintRequest, options?: PaintRequestOptions): Promise<PaintResponse>;
+
+  /* ---------------- Store & flags ---------------- */
+  purchase(req: PurchaseRequest): Promise<SuccessResponse>;
+  /** id 0 = unequip; 1..251 must be owned in flagsBitmap. */
+  equipFlag(id: number): Promise<SuccessResponse>;
+  /** FRONTEND EXTENSION — backend returns 404 plain text today. */
+  createCheckoutSession(droplets: number): Promise<CheckoutSession>;
+  /** FRONTEND EXTENSION — purchase/entitlement history. */
+  getMyPurchases(): Promise<PurchaseRecord[]>;
+
+  /* ---------------- Alliance ---------------- */
+  getMyAlliance(): Promise<Alliance>;
+  createAlliance(name: string): Promise<{ id: number }>;
+  updateAllianceDescription(description: string): Promise<SuccessResponse>;
+  getAllianceInvites(): Promise<string[]>;
+  /** Server returns {"success":"true"} (string!) — normalized to SuccessResponse here. */
+  joinAlliance(invite: string): Promise<SuccessResponse>;
+  updateAllianceHeadquarters(latitude: number, longitude: number): Promise<SuccessResponse>;
+  getAllianceMembers(page: number): Promise<Page<AllianceMember>>;
+  getAllianceBannedMembers(page: number): Promise<Page<AllianceBannedMember>>;
+  leaveAlliance(): Promise<SuccessResponse>;
+  giveAllianceAdmin(promotedUserId: number): Promise<Record<string, never>>;
+  banAllianceMember(bannedUserId: number): Promise<SuccessResponse>;
+  unbanAllianceMember(unbannedUserId: number): Promise<SuccessResponse>;
+  getAllianceLeaderboard(mode: LeaderboardMode): Promise<AllianceLeaderboardEntry[]>;
+
+  /* ---------------- Favorite locations ---------------- */
+  addFavoriteLocation(req: {
+    latitude: number;
+    longitude: number;
+    name?: string;
+  }): Promise<{ id: number; success: true }>;
+  deleteFavoriteLocation(id: number): Promise<SuccessResponse>;
+  renameFavoriteLocation(id: number, name: string): Promise<SuccessResponse>;
+
+  /* ---------------- Leaderboards (public) ---------------- */
+  getRegionLeaderboard(mode: LeaderboardMode, country?: number, limit?: number): Promise<LeaderboardEntry[]>;
+  getCountryLeaderboard(mode: LeaderboardMode): Promise<LeaderboardEntry[]>;
+  getPlayerLeaderboard(mode: LeaderboardMode): Promise<LeaderboardEntry[]>;
+  getAllianceLeaderboardTop(mode: LeaderboardMode): Promise<LeaderboardEntry[]>;
+  getRegionPlayersLeaderboard(city: number, mode: LeaderboardMode): Promise<LeaderboardEntry[]>;
+  getRegionAlliancesLeaderboard(city: number, mode: LeaderboardMode): Promise<LeaderboardEntry[]>;
+
+  /** All region sites as [lat, lng] — borders are their Voronoi cells. */
+  getRegionPoints(): Promise<{ points: [number, number][] }>;
+
+  /* ---------------- Canvas archive (public) ---------------- */
+  /** Snapshots of the canvas archive, oldest first. */
+  getArchiveSnapshots(): Promise<{ snapshots: ArchiveSnapshot[] }>;
+
+  /* ---------------- Notifications ---------------- */
+  getNotificationCount(): Promise<{ count: number }>;
+  getNotificationPage(): Promise<NotificationPage>;
+  markNotificationsRead(notificationIds: number[]): Promise<SuccessResponse>;
+  markAllNotificationsRead(): Promise<SuccessResponse>;
+  /** Delete for this user (broadcasts are hidden; active events refuse). */
+  deleteNotifications(notificationIds: number[]): Promise<SuccessResponse>;
+
+  /* ---------------- Reports ---------------- */
+  reportUser(req: ReportUserRequest): Promise<Record<string, never>>;
+  /** admin only — creates + immediately resolves a ticket as ban. */
+  adminBanUser(req: ReportUserRequest): Promise<Record<string, never>>;
+  /** admin only (despite the /moderator path) — 3-day timeout. */
+  moderatorTimeoutUser(req: ReportUserRequest): Promise<Record<string, never>>;
+
+  /* ---------------- Moderator (role !== "user") ---------------- */
+  getModeratorTickets(page?: number, limit?: number): Promise<ModeratorTicketsPage>;
+  getModeratorUsers(userIds: number[]): Promise<{ users: ModeratorUserLookup[] }>;
+  getModeratorUserTickets(userId: number): Promise<UserTickets>;
+  getModeratorOpenTicketsCount(): Promise<{ tickets: number }>;
+  getModeratorSevereOpenTicketsCount(): Promise<{ tickets: number }>;
+  assignNewModeratorTickets(): Promise<{ newTicketsIds: string[] }>;
+  setTicketStatus(req: SetTicketStatusRequest): Promise<Record<string, never>>;
+  countMyModeratorTickets(): Promise<number>;
+  /** Bulk "who painted" — little-endian uint32 user ids, row-major. */
+  getPixelArea(
+    season: Season,
+    tileX: number,
+    tileY: number,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+  ): Promise<Uint32Array>;
+
+  /* ---------------- Admin (role === "admin") ---------------- */
+  getAdminUser(id: number): Promise<AdminUserDetail>;
+  getAdminUserNotes(userId: number): Promise<{ notes: AdminUserNote[] }>;
+  addAdminUserNote(userId: number, note: string): Promise<Record<string, never>>;
+  getAdminUserTickets(id: number): Promise<AdminUserTicketStats>;
+  getAdminUserPurchases(userId: number): Promise<{ purchases?: PurchaseRecord[] }>;
+  /** droplets is a DELTA added to the current balance (may be negative). */
+  setAdminUserDroplets(userId: number, droplets: number): Promise<SuccessResponse>;
+  /** Admin-only role management; the server rejects changing your own role. */
+  setAdminUserRole(userId: number, role: "user" | "moderator" | "admin"): Promise<SuccessResponse>;
+  /** Admin: set a user's display name to a chosen value (3-32 chars). */
+  setAdminUserName(userId: number, name: string): Promise<{ success: true; name: string }>;
+  /** Admin: rename an alliance (unique, 1-32 chars). */
+  renameAlliance(allianceId: number, name: string): Promise<{ success: true; name: string }>;
+  /**
+   * Admin: ban every regular member of an alliance (staff are skipped).
+   * `success` is false when some bans failed; `failed` lists their user ids.
+   */
+  banAllianceMembers(
+    allianceId: number,
+    reason?: string,
+  ): Promise<{ success: boolean; banned: number; skipped: number; failed?: number[] }>;
+  /** Admin: transfer alliance leadership to a member (sole admin). */
+  setAllianceOwner(allianceId: number, userId: number): Promise<SuccessResponse>;
+  getAdminTickets(): Promise<AdminTicketsResponse>;
+  getAdminClosedTickets(range?: { start: string; end: string }): Promise<AdminTicketsResponse | ModeratorStats>;
+  getAdminClosedReports(range?: { start: string; end: string }): Promise<AdminTicketsResponse | ModeratorStats>;
+  getAdminOpenTicketsCount(): Promise<{ tickets: number }>;
+  getAdminSevereOpenTicketsCount(): Promise<{ tickets: number }>;
+  assignNewAdminTickets(): Promise<{ newTicketsIds: string[] }>;
+  countAllTickets(): Promise<TicketCountsByReason>;
+  countAllReports(): Promise<ReportCountsByReason>;
+  getAdminAlliance(id: number): Promise<AdminAllianceSummary>;
+  getAdminAllianceFull(id: number): Promise<AdminAllianceFull>;
+  searchAdminAlliances(q: string): Promise<{ results: AdminAllianceSummary[] }>;
+  removeBan(userId: number, opId?: string): Promise<Record<string, never>>;
+  removeTimeout(userId: number): Promise<Record<string, never>>;
+
+  /* ---------------- Appeals (routes/appeal.ts in the backend patch) ---------------- */
+  getMyAppealEligibility(): Promise<AppealEligibility>;
+  submitAppeal(message: string): Promise<Appeal>;
+  getMyAppeals(): Promise<Appeal[]>;
+  /** staff: pending queue */
+  getAppeals(status: AppealStatus | "all"): Promise<Appeal[]>;
+  getPendingAppealCount(): Promise<{ count: number }>;
+  /** staff: claim a batch of open appeals */
+  claimAppeals(count: number): Promise<{ claimed: Appeal[] }>;
+  /** staff: approve reverses the suspension; reject records the result. */
+  resolveAppeal(id: string, decision: "approved" | "rejected", reviewNote?: string): Promise<Appeal>;
+
+  /* ---------------- Site events (tile events with droplet rewards) ---------------- */
+  /** Public: running events, for the map outlines. */
+  getActiveGameEvents(): Promise<{ events: ActiveGameEvent[] }>;
+  getAdminGameEvents(): Promise<{ events: AdminGameEvent[] }>;
+  createGameEvent(req: CreateGameEventRequest): Promise<{ success: true; id: number }>;
+  /** Admin: change a running event (texts, end time, droplet amounts). */
+  editGameEvent(id: number, changes: EditGameEventRequest): Promise<SuccessResponse>;
+  /** Ends now and settles the payout immediately; with `rewards: false` it ends without paying anything. */
+  endGameEvent(id: number, options?: { rewards: false }): Promise<SuccessResponse>;
+  /** The signed-in player's part in the running typed events (clash team, droplets earned). */
+  getMyGameEvents(): Promise<{ events: MyGameEvent[] }>;
+  /** Colour clash: get a team. Joining again answers the same team. */
+  joinGameEvent(id: number): Promise<{ success: true; team: number; teamColorId: number }>;
+  /**
+   * Admin: the template of ONE tile of one stop, sent before createGameEvent.
+   * `grid` is 1000x1000 colour ids, row by row, 0 = no target.
+   */
+  uploadGameEventTarget(uploadId: string, stop: number, tileX: number, tileY: number, grid: Uint8Array): Promise<{ success: true; total: number }>;
+  /** URL of the template image of one tile of an unlocked stop, or null. */
+  getGameEventTemplateImage(id: number, stop: number, tileX: number, tileY: number): Promise<string | null>;
+
+  /* ---------------- Audit logs (FRONTEND EXTENSION, legacy /admin/logs) ---------------- */
+  getAuditLogs(filters?: {
+    actorId?: number;
+    targetType?: AuditLogEntry["targetType"];
+    action?: string;
+    start?: string;
+    end?: string;
+    page?: number;
+  }): Promise<{ entries: AuditLogEntry[]; total: number }>;
+
+  /* ---------------- Ban waves (FRONTEND EXTENSION, legacy /admin/ban-wave) ---------------- */
+  getBanWaves(): Promise<{ waves: BanWave[] }>;
+  createBanWave(userIds: number[], reason: BanReason): Promise<BanWave>;
+  /** Executes an explicitly queued wave. 0-user executions return executedCount 0. */
+  executeBanWave(id: number): Promise<BanWave>;
+
+  /* ---------------- Discord ---------------- */
+  getDiscordConfigured(): Promise<{ configured: boolean }>;
+  getDiscordAuthUrl(): Promise<{ url: string }>;
+  unlinkDiscord(): Promise<{ success: true; message: string }>;
+
+  /* ---------------- Misc ---------------- */
+  health(): Promise<Record<string, never>>;
+  /** `signal` aborts a superseded lookup (audit: SearchBar in-flight requests). */
+  autocomplete(text: string, signal?: AbortSignal): Promise<AutocompleteFeatureCollection>;
+  checkRobots(): Promise<CheckRobotsRules>;
+
+  /* ---------------- Convenience getters ---------------- */
+  /** Favorite locations are embedded in /me; helper re-fetches /me. */
+  getFavoriteLocations(): Promise<FavoriteLocation[]>;
+  /** Unread notification for badge rendering — convenience alias. */
+  getNotifications(): Promise<NotificationItem[]>;
+
+  /* ---------------- Pixel moderation (staff, recycle bin) ---------------- */
+  // Every deletion below moves rows into a recycle bin; they stay restorable
+  // for the appeal window (default 90 days) and are purged for good after.
+  // Bans wipe automatically; lifting a ban restores the ban-caused batch.
+
+  /**
+   * Staff: delete every pixel in a global-pixel rectangle — or only the
+   * pixels painted by `userIds` when given.
+   */
+  clearPixelArea(
+    season: Season,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    userIds?: number[],
+  ): Promise<{
+    cleared: number;
+    /** null when nothing was cleared (e.g. only staff pixels in the area). */
+    batchId: string | null;
+    tiles: number;
+    /** Moderator wipes keep staff pixels; this many were kept (server X-12). */
+    keptStaffPixels?: number;
+  }>;
+  /** Staff: who painted inside a rectangle, with live pixel counts. */
+  getAreaPainters(
+    season: Season,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+  ): Promise<{ painters: AreaPainter[] }>;
+  /** Staff: unified ticket browser — all tickets with filters + bin state. */
+  browseTickets(filters?: BrowseTicketFilters): Promise<BrowseTicketsResponse>;
+  /** Admin: the moderation audit trail (every staff action, filterable). */
+  getModerationLogs(filters?: ModerationLogFilters): Promise<ModerationLogsResponse>;
+  /** Admin: URL of the PNG preview attached to a log entry ("" = none). */
+  moderationLogImageUrl(id: number): string;
+  /** Admin: notify one user or broadcast to everyone (icon presets). */
+  sendAdminNotification(req: AdminNotificationRequest): Promise<SuccessResponse>;
+  /** Staff: move ALL pixels painted by a user into the recycle bin. */
+  wipeUserPixels(userId: number, opId?: string): Promise<PixelWipeResult>;
+  /** Staff: recent recycle-bin batches (optionally one user's). */
+  getPixelDeletions(userId?: number): Promise<PixelDeletionsResponse>;
+  /** Staff: restore one batch (skips pixels painted over since). */
+  restorePixelBatch(batchId: string, opId?: string): Promise<PixelRestoreResult>;
+  /** Staff: restore all of a user's wiped/ban-wiped pixels still in the bin. */
+  restoreUserPixels(userId: number, opId?: string): Promise<PixelRestoreResult>;
+  /** Progress of a running wipe/restore identified by a client opId. */
+  getPixelOpProgress(opId: string): Promise<{ done: number; total: number; finished: boolean }>;
+
+  /* ------------- Profile moderation (staff: pfp + name) ------------- */
+  getStaffUserProfile(userId: number): Promise<StaffUserProfile>;
+  staffDeletePicture(pictureId: number): Promise<SuccessResponse>;
+  staffRestorePicture(pictureId: number): Promise<SuccessResponse>;
+  /** Reset the current pfp to default — no droplet refund. */
+  staffResetPicture(userId: number): Promise<SuccessResponse>;
+  /** Reset the display name to a neutral default — no refund. */
+  staffResetName(userId: number): Promise<{ success: true; name: string }>;
+  /** Direct punish without a ticket: 3-day timeout or ban. */
+  staffPunish(userId: number, action: "timeout" | "ban", reason?: string, opId?: string): Promise<SuccessResponse>;
+  /** Admin: issue + deliver a password-reset link (layered channels). */
+  adminSendPasswordReset(userId: number): Promise<PasswordResetResult>;
+}

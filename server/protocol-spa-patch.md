@@ -1,0 +1,193 @@
+# Protocol — routes added by the SPA patch
+
+`protocol.md` documents the upstream openplace/Wplace protocol. This file covers the routes that
+`openplace-backend-spa.patch` adds on top of it: appeals, game events, the live stream, account
+security, the moderation log, the pixel recycle bin and a few map helpers, and the upstream routes
+whose answers the patch changed ("Changed upstream routes" below). Everything else in
+`protocol.md` still applies unchanged.
+
+Conventions used here:
+
+- **Auth** — `public` (no session), `session` (`j` cookie), `staff` (session + role `moderator`,
+  `global_moderator` or `admin`; a banned or timed-out staff account gets `403`), `admin`
+  (session + role `admin`, not suspended).
+- Errors follow the shape in `protocol.md` (`{ "error": …, "status": … }`); `400` for a malformed
+  body, `401` without a session, `403` for the wrong role, `404` for an unknown id. Older routes
+  keep their own shapes (for example `{ "err", "suspension" }` for a refused paint and `{}` or
+  `{ "success": true }` for success); new routes use `{ "error", "status" }` for errors.
+- Times are ISO-8601 UTC strings. Pixel coordinates are `tileX`/`tileY` (0–2047) plus `x`/`y`
+  (0–999) unless a route says "global pixels" (`tileX * 1000 + x`).
+
+## Map
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `GET /:season/region/:tileX/:tileY?x&y` | public | Region of one pixel only: `{ region: { id, cityId, name, number, countryId, flagId } }`. KD-tree lookup, no database read. Answers `Cache-Control: public, max-age=3600` — a region never changes. |
+| `GET /region/points` | public | `{ points: [[lat, lng], …] }`: every region site. The map draws the region borders as the Voronoi diagram of these points. `Cache-Control: public, max-age=86400`. |
+| `GET /files/:season/overview/:level/:x/:y.png` | public | Zoomed-out overview tile. `level` 1–7; one tile covers 2^level × 2^level native tiles. A pixel is painted when any world pixel of its block is painted, in the block's highest palette colour. Built from the native tile PNGs and cached (`OverviewTile`); a paint or redraw marks every tile above it stale, and a stale tile renders again at its next request (`OVERVIEW_TTL_MS`, 1 hour by default, is only a safety net). `Cache-Control: public, max-age=60`, `ETag` and `Last-Modified`; a matching `If-None-Match` (or, without it, `If-Modified-Since`) answers `304`. |
+| `GET /archive/snapshots` | public | `{ snapshots: [{ id, takenAt, tiles }] }`, oldest first: the snapshots of the canvas archive. `id` is the UTC minute of the snapshot, `YYYYMMDD-HHmm`. `Cache-Control: public, max-age=60`. |
+| `GET /files/:season/archive/:id/tiles/:x/:y.png` | public | Native tile of snapshot `id`. A transparent tile where the snapshot has no image; `404` for an unknown snapshot. `Cache-Control: public, max-age=31536000, immutable`: a snapshot never changes. |
+| `GET /files/:season/archive/:id/overview/:level/:x/:y.png` | public | Overview tile of snapshot `id`, same rules. `level` 1–11: levels 8–11 exist only in the archive, level 11 is one tile for the whole world. |
+
+## Account security
+
+| Route | Auth | Body / query | Purpose |
+|---|---|---|---|
+| `POST /me/email` | session | `{ email }` | Link an email address, once (staff change it after that). Stored AES-256-GCM encrypted with `EMAIL_ENCRYPTION_KEY`, plus a lookup hash. Sends a verification link. Rejects disposable domains and addresses already linked to another account (`409`). 5 attempts per hour per account. `503` without `EMAIL_ENCRYPTION_KEY`, and in production without SMTP. |
+| `POST /me/email/unlink` | session | — | Always `403`: players cannot remove or change their address; staff do it (`/admin/users/set-email`). |
+| `POST /me/email/verify` | public | `{ token }` | Confirm an address from the emailed link (24 h). |
+| `POST /me/email/resend-verification` | session | — | Send the link again. Throttled to one request per 60 s per account (`429` otherwise). |
+| `DELETE /me/sessions` | session | — | Sign out every session of the account, the current one included. |
+| `DELETE /me` | session | `{ confirmText }` | Delete the account: role becomes `deleted`, sessions, tokens and profile pictures are dropped, email, hashes, recovery secrets, IPs and picture are cleared, the alliance is left (the longest-standing member takes over, or an empty alliance is removed). `confirmText` must equal the account's nickname exactly as typed, or its login name when it never set a nickname. |
+| `POST /auth/request-password-reset` | public | `{ email }` or `{ username }` | Self-service reset. The link goes to the account's **verified** address when SMTP can send it; otherwise by Discord DM to a linked Discord account (the bot must run; this also works in production without SMTP). An account with neither channel gets nothing. A banned account may reset (it signs in to appeal); `deleted` and `disabled` accounts get nothing. The answer is always `{ success: true }`, whether or not the account exists. In development without SMTP the link of a verified address is logged; production never logs a link. |
+| `POST /auth/reset-password` | public | `{ token, password }` | Set a new password (8 characters minimum, one-hour token). |
+
+## Appeals
+
+A suspended player may appeal once per suspension; `User.suspendedAt` marks when the current one
+began.
+
+| Route | Auth | Body / query | Purpose |
+|---|---|---|---|
+| `GET /appeal/eligibility` | session | — | Whether this account may appeal now, and why not. |
+| `POST /appeal` | session | `{ message }` | File the appeal for the current suspension (10–2000 characters; one pending appeal at a time). |
+| `GET /appeal/mine` | session | — | This account's appeals with their decisions. |
+| `GET /appeal?status=` | staff | `status` = `pending` (default), `approved`, `rejected` or `all` | Appeal queue. |
+| `GET /appeal/pending-count` | staff | — | Badge counter: `{ count }`. |
+| `POST /appeal/claim` | staff | `{ count? }` (1–10, default 1) | Claim the oldest unclaimed pending appeals for 15 minutes. One appeal goes to one staff member; the claim is advisory (resolve does not check it). |
+| `POST /appeal/:id/resolve` | staff | `{ decision, reviewNote? }` | `decision` `approved` lifts the appealed ban or timeout, and only that one (a lifted ban restores the pixels it wiped, in the background); it answers `409` when the suspension changed after the appeal was sent. `rejected` records the note and is final for that suspension. Nobody resolves their own appeal; the appeal of a staff member, or of a ban that an admin issued, needs an admin. Of two parallel resolutions one wins; the other gets `409`. |
+
+## Game events
+
+| Route | Auth | Body | Purpose |
+|---|---|---|---|
+| `GET /event/active` | public | — | `{ events: [{ id, title, message, tiles, locationLat, locationLng, templateCode, rewardDroplets, lowerCooldown, startsAt, endsAt }] }`: the running events. The server keeps the list 15 s; `Cache-Control: public, max-age=30`. |
+| `GET /admin/game-events` | admin | — | The newest 50 events, with their tiles and, once settled, their payouts. |
+| `POST /admin/game-events` | admin | `{ title, message?, tiles, endsAt, rewardDroplets, templateCode?, lowerCooldown? }` | Create an event over 1–100 game tiles (`tiles: [{ x, y }]`) that ends at the future time `endsAt`. `rewardDroplets` 0–100,000,000 is split by pixels painted in the event tiles; `lowerCooldown: true` sets everyone's recharge to 2 s while it runs. Every player gets a broadcast with the event location. |
+| `POST /admin/game-events/:id/end` | admin | `{ rewards?: false }` | End it now. With `rewards: false` nothing is paid (no pool, bonus or prizes; what a typed event already paid stays), the payout record carries `noRewards: true` and players get one "ended by the staff" notice. Settlement is atomic (claimed with `endedAt: null`, payouts and the payout record in one transaction), so the 30-second sweep and this route can never pay twice. |
+| `POST /admin/game-events/:id/edit` | admin | any of `{ title, message, endsAt, rewardDroplets, lowerCooldown, templateCode, stopRewards, prize, participation }` | Change a running event. `templateCode` only on classic and mosaic; `stopRewards` (one pool per stop, in order) only on tour and tile build, and a completed stop keeps its pool; `prize` and `participation` only on clash. The event area and template cannot change. The "Event started" notice is rewritten to match. |
+| `GET /event/active` (event types) | public | — | Each event also has `type` (`classic`, `mosaic`, `tour`, `tilebuild`, `clash`, `treasure`), `activeTiles` (tiles with a template to paint now) and `play` (the type's progress: percent and milestones, the open stop, team scores, or clues). Later tour stops and unfound treasure spots are not sent. |
+| `GET /event/mine` | player | — | `{ events: [{ id, team, teamColorId, droplets }] }`: the caller's team and earnings in each running event. |
+| `POST /event/:id/join` | player | — | Join a colour clash. The server picks the smallest team. `{ success, team, teamColorId }`. |
+| `GET /event/:id/template/:stop/:tileX/:tileY` | public | — | PNG of one template tile of a running event. 404 for a stop that is not open yet. |
+| `POST /admin/game-events/targets?uploadId&stop&tileX&tileY` | admin | deflated 1000x1000 colour id grid (`application/octet-stream`) | Stage one template tile for an event about to be created. Unused uploads are dropped after a day. |
+| `POST /admin/game-events` (event types) | admin | adds `type?`, `config?`, `uploadId?` | `config` holds the type's settings (milestones, stops, teams and prizes, or treasure spots). `uploadId` names the staged template of a mosaic, tour or tile build. Without `type` the event is classic, as before. |
+
+## Live stream
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `GET /live` | session | Server-sent events. Every client receives `notification` and `suspension` signals; staff sessions also receive `ticket` and `appeal`. The staff flag is read from the database, not from the token, and is checked again for each staff signal. Clients refetch what a signal names; no payload is sent. At most 8 streams per account (the oldest closes) and `LIVE_MAX_STREAMS` (default 5000) in total (`503` above it). |
+
+## Moderation log
+
+Every staff action is recorded (`ModerationLog`): actor, action, target, details and an optional
+PNG image (a preview of the affected pixels).
+
+| Route | Auth | Query | Purpose |
+|---|---|---|---|
+| `GET /admin/moderation-logs` | admin | `page`, `limit`, `action`, `actorId`, `targetUserId` | Paged log. 32 action values exist (ban, unban, timeout, wipe-user, area-wipe, erase, restore-batch, restore-user, purge, event-end, …; `ModerationAction` in `src/services/moderation-log.ts`). |
+| `GET /admin/moderation-logs/:id/image` | admin | — | The PNG of one entry, or 404. |
+
+## Pixel recycle bin
+
+Staff deletions move pixels to `DeletedPixel` for the appeal window (`PIXEL_APPEAL_DAYS`, default
+90) instead of removing them. A wipe writes one `DeletionBatch` summary row (cause, staff member,
+times, count, bounding box). Expired rows are purged hourly and cannot be recovered afterwards.
+Long operations report progress under a caller-supplied `opId`.
+
+A moderator acts on players only: staff targets need an admin, and a moderator's area wipe keeps
+the pixels that staff painted there (`keptStaffPixels` in the answer).
+
+| Route | Auth | Body / query | Purpose |
+|---|---|---|---|
+| `POST /moderator/pixels/wipe-user` | staff | `{ userId, opId? }` | Move every pixel of one player to the bin. |
+| `POST /moderator/pixels/clear-area` | staff | `{ season, x0, y0, x1, y1, userIds? }` | Move an area (global pixels) to the bin, or only the pixels of `userIds` (1–100 ids) in it. At most 1,000,000 pixels and at most 4 × 4 tiles: a larger span answers `400` with `Area spans too many tiles (W × H; max 4 × 4 tiles)`, where W and H count the tiles the rectangle touches. |
+| `POST /moderator/pixels/area-painters` | staff | `{ season, x0, y0, x1, y1 }` | `{ painters: [{ userId, name, banned, count }] }` for the area. Same limits and `400` answers as `clear-area`. |
+| `GET /moderator/pixels/deletions?userId` | staff | `userId` optional | `{ batches, appealDays }`: recent batches with cause, staff name, count, top painters, bounding box and expiry. |
+| `GET /moderator/pixels/batch-preview?batchId` | staff | `batchId` | PNG preview of one batch. |
+| `POST /moderator/pixels/restore` | staff | `{ batchId, opId? }` | Restore one batch; coordinates repainted since stay as they are. A moderator cannot restore an admin's `erase` batch or the ban batch of a player who is still banned. |
+| `POST /moderator/pixels/restore-user` | staff | `{ userId, opId? }` | Restore the player's `ban` and `user-wipe` batches that are still in the bin. |
+| `GET /moderator/pixels/progress?opId` | staff | `opId` | `{ done, total, finished }` for a running wipe or restore. |
+| `GET /moderator/:season/pixel/:tileX/:tileY` | public | — | Redirect to `/:season/pixel/:tileX/:tileY` with the same query (legacy path). |
+| `GET /moderator/pixel-area/:season/:tileX/:tileY?x0&y0&x1&y1` | staff | `x0`–`y1`: 0–999 inside the tile | `application/octet-stream`: one little-endian uint32 painter id per pixel of the rectangle, row by row (0 = not painted). |
+
+## Staff tools
+
+| Route | Auth | Body / query | Purpose |
+|---|---|---|---|
+| `GET /moderator/tickets/browse` | staff | `page`, `limit` (1–100, default 20), `status` (`all`, `open`, `closed`), `resolution`, `reason`, `reportedUserId` | Unified ticket browser with each reported player's recycle-bin state. |
+| `GET /moderator/users/profile` | staff | `userId` | `{ userId, loginName, nickname, displayName, picture, banned, timedOut, role, pictures: [{ id, url, deleted }] }`. |
+| `POST /moderator/users/punish` | staff | `{ userId, action, reason?, opId? }` | `timeout` (3 days) or `ban`; a ban wipes the pixels in the background. Admins cannot be punished; staff accounts need an admin. |
+| `POST /moderator/users/pfp/delete`, `/pfp/restore` | staff | `{ pictureId }` | Hide or restore one saved profile picture (a hidden picture in use is also removed from the profile). |
+| `POST /moderator/users/reset-pfp`, `/reset-name` | staff | `{ userId }` | Reset the picture, or set the nickname to `user<id>`. |
+| `POST /admin/users/set-role` | admin | `{ userId, role }` | `user`, `moderator`, `admin`. Not on the own account. |
+| `POST /admin/users/set-name` | admin | `{ userId, name }` | Set the player's nickname (the display name; not unique). The player nickname rules apply (1–16 characters, no angle brackets or script text) plus the word filter. The login name does not change. |
+| `POST /admin/users/set-email` | admin | `{ userId, email }` | Set a player's address; a new address gets a verification link and counts only after the player clicks it. An empty `email` clears it. `503` without `EMAIL_ENCRYPTION_KEY`, and in production without SMTP; `409` when another account has the address. |
+| `POST /admin/users/verify-recovery-code` | admin | `{ userId, code }` | Check the recovery code a player supplied in a ticket: `{ match, hasCode }`. |
+| `POST /admin/users/send-password-reset` | admin | `{ userId }` | Issue a reset. Delivery: the verified email when SMTP works, else a Discord DM, else (development and tests only) an in-app notification; the answer's `delivery` is `email`, `discord`, `notification` or `manual`, and a `manual` answer carries the `url` for the admin to pass on. |
+| `POST /admin/notifications` | admin | `{ target, userId?, icon, title, message }` | `target` `user` (with `userId`) or `all` (a broadcast). `icon`: `info`, `warning`, `maintenance`, `moderation` or `gift`; `title` up to 120 and `message` up to 4000 characters. |
+| `POST /admin/alliances/rename` | admin | `{ allianceId, name }` | Rename an alliance (1–16 characters, word filter; `409` when the name is taken). |
+| `POST /admin/alliances/ban-all` | admin | `{ allianceId, reason? }` | Ban every unbanned member with role `user` (reason default `griefing`; other roles count as `skipped`): `{ success, banned, skipped, failed }`; `failed` lists the members whose ban failed. |
+| `POST /admin/alliances/set-owner` | admin | `{ allianceId, userId }` | Hand the alliance to another member. |
+
+## Notifications
+
+| Route | Auth | Body | Purpose |
+|---|---|---|---|
+| `POST /notification/delete` | session | `{ notificationIds }` | At most 100 ids. Personal rows are deleted; broadcasts (negative ids) are hidden for this account only, because the row is shared. |
+| `POST /favorite-location/rename` | session | `{ id, name }` | Rename a favourite (the name is cut to 64 characters). |
+
+## Link previews
+
+For Discord and other chat apps that show a card for a pasted link. Code: `services/link-preview.ts`,
+`routes/link-preview.ts`.
+
+| Route | Auth | Answer |
+|---|---|---|
+| `GET /preview/spot.png?lat=&lng=&zoom=` | none | An 800 x 450 PNG of the canvas around that place (`zoom` 0 to 22, 11 when missing). Zoomed in, each canvas pixel is a whole number of picture pixels (at most 16); zoomed out it uses the overview tiles. `400` for a missing or bad place. 60 requests per minute per address. `Cache-Control: public, max-age=300`. |
+
+A page load (`GET`, a path without a file extension) from a link-preview crawler (Discordbot,
+Twitterbot, Slackbot and similar, by `User-Agent`) gets the same `index.html` with tags added to
+`<head>`: Open Graph and Twitter tags, and Discord's
+`<script id="discord:component-embed" type="application/json">` (one container; left out if it
+would pass 3,000 bytes). These answers are `Cache-Control: private, no-store`. Browsers get the
+plain file, as before. What the card shows:
+
+| Link | Card |
+|---|---|
+| `/?lat=&lng=[&zoom=]` | The place name, the picture of that spot, button "Open map". |
+| `/?lat=&lng=[&zoom=]&template=<10-character share code>` | The same picture, button "Open template". The app opens the import preview for the code (the server never looks the code up). |
+| `/join?invite=<id>` | The alliance name, members, pixels, the picture of its headquarters, button "Join". An unknown invite gets the site card. |
+| anything else | The site, a picture, player and pixel totals (cached 10 minutes), a running event with its end time, button "Play". The picture is the running event (all its tiles, or its location when it names none); with no event, the tile with the most pixels painted in the last 24 hours (the paint log), else the most recently painted tile. |
+
+The public address in these tags is `EXTERNAL_URL` when set, else `https://<Host header>`.
+
+## Changed upstream routes
+
+| Route | Change |
+|---|---|
+| `GET /admin/tickets`, `/admin/closed-tickets`, `/admin/closed-reports` | Optional `?page=&limit=` (page 1–10,000; limit 1–100, 50 when only `page` is given). With either one the answer has a `pagination: { page, limit, total, totalPages }` field next to `tickets`; a bad value answers `400`. Without both, the answer is the full list, as before. `/admin/closed-tickets` with `start` and `end` still answers the moderator statistics (`items`). |
+| `GET /v1/autocomplete?text=` | A query of fewer than 2 or more than 191 characters answers an empty list without a search. 120 requests per minute per address (`429` above it). `Cache-Control: public, max-age=300`. The search itself (substring, exact name first, at most 10 results) is unchanged. |
+| `GET /leaderboard/…` (the 6 public boards) | `Cache-Control: public, max-age=30, s-maxage=30`. |
+| `GET /files/:season/tiles/:x/:y.png` | A strong `ETag` from the millisecond update time; `If-None-Match` wins over `If-Modified-Since` and answers `304`. `Last-Modified` stays for older clients. |
+| `GET /health/db` | New: `{ database: "ok" }`, or `503` when the database does not answer. `/health` is unchanged. |
+
+## Behaviour that applies to every route
+
+- **Rate limiting** is on unless `ENABLE_RATE_LIMIT` is `false`, `0`, `off` or `no` (any letter
+  case), and is counted per scope (login, signup, reset-request, reset, paint, autocomplete, email
+  link) instead of one counter per address.
+- **Client addresses** come from `cf-connecting-ip` / `x-forwarded-for` unless
+  `TRUST_PROXY_HEADERS` is exactly `false` (any other value, or no value, trusts them).
+- **Security headers** on every response: `X-Content-Type-Options: nosniff`,
+  `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, a
+  `Content-Security-Policy-Report-Only` policy, and HSTS when `NODE_ENV=production`.
+- **Cross-site writes** (`POST`, `PUT`, `PATCH`, `DELETE` with `Sec-Fetch-Site: cross-site` or a
+  foreign `Origin`) answer `403`. Requests without these headers pass.
+- **Bodies**: JSON and text bodies up to 1 MB. Malformed JSON answers `400` (`413` above the
+  limit) as JSON, never a stack trace. `HEAD` runs the `GET` route.
+- **Unknown paths**: a page load (`GET` with `Accept: text/html`) gets the SPA; any other request
+  gets a JSON `404`. Only `/api` and `/api/…` lose the legacy `/api` prefix.
+- `POST /alliance/join/:invite` exists alongside the legacy `GET`; the GET form refuses a
+  cross-site navigation (`403`).

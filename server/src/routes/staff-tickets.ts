@@ -1,0 +1,84 @@
+import { Request, Response } from "@tinyhttp/app";
+import { prisma } from "../config/database.js";
+
+/**
+ * Ticket handlers and answer parts that the /admin/* and /moderator/* paths
+ * share (audit S-11). Every path stays registered with its own gate
+ * (adminMiddleware or the staff gate); only the code is shared, and the
+ * answers are the same as before, key order included.
+ */
+
+/** `{ tickets: n }`: the open tickets. */
+export async function openTicketsCount(_req: Request, res: Response) {
+	try {
+		const count = await prisma.ticket.count({
+			where: { resolution: null }
+		});
+		return res.status(200)
+			.json({ tickets: count });
+	} catch (error) {
+		console.error("Error counting open tickets:", error);
+		return res.status(500)
+			.json({ error: "Internal Server Error", status: 500 });
+	}
+}
+
+/** `{ tickets: n }`: the open tickets marked severe. */
+export async function severeOpenTicketsCount(_req: Request, res: Response) {
+	try {
+		const count = await prisma.ticket.count({
+			where: {
+				severe: true,
+				resolution: null
+			}
+		});
+		return res.status(200)
+			.json({ tickets: count });
+	} catch (error) {
+		console.error("Error counting severe open tickets:", error);
+		return res.status(500)
+			.json({ error: "Internal Server Error", status: 500 });
+	}
+}
+
+/** Legacy stub (audit L-23, owner decision Q17: stubs stay): no ticket assignment. */
+export async function assignNewTickets(_req: Request, res: Response) {
+	try {
+		// TODO
+		return res.json({
+			newTicketsIds: []
+		});
+	} catch (error) {
+		console.error("Error assigning new tickets:", error);
+		return res.status(500)
+			.json({ error: "Internal Server Error", status: 500 });
+	}
+}
+
+/** The public fields of a ticket's author or reported player in the ticket lists. */
+export function ticketListUser(user: { id: number; name: string; nickname: string | null; discord: string | null; country: string | null; banned: boolean }) {
+	return {
+		id: user.id,
+		name: user.nickname || user.name,
+		discord: user.discord || "",
+		country: user.country,
+		banned: user.banned
+	};
+}
+
+/** One report of the ticket lists, with its image as base64 ("" without one). */
+export function ticketListReport(ticket: { id: string; latitude: number; longitude: number; zoom: number; reason: string; notes: string; image: Uint8Array | null; createdAt: Date }) {
+	return {
+		id: ticket.id,
+		latitude: ticket.latitude,
+		longitude: ticket.longitude,
+		zoom: ticket.zoom,
+		reason: ticket.reason,
+		notes: ticket.notes,
+		image: ticket.image
+			? Buffer.from(ticket.image)
+				.toString("base64")
+			: "",
+		createdAt: ticket.createdAt
+	};
+}

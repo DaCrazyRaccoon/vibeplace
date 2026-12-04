@@ -1,0 +1,52 @@
+{
+  "$comment": "SYNTHETIC fixture state of the player account (no real player data). e2e/seed-preview.mjs writes these values; e2e/baseline.spec.ts compares GET /me against them.",
+  "account": "player1",
+  "stable": {
+    "name": "E2E Player One",
+    "role": "user",
+    "country": "US",
+    "discord": "",
+    "discordUserId": null,
+    "banned": false,
+    "verified": false,
+    "suspensionReason": null,
+    "timeoutUntil": "2026-01-01T00:00:00.000Z",
+    "equippedFlag": 0,
+    "extraColorsBitmap": 0,
+    "flagsBitmap": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "experiments": {
+      "2025-09_pawtect": {
+        "variant": "disabled"
+      },
+      "2025-09_discord_linking": {
+        "enabled": false
+      }
+    },
+    "isCustomer": false,
+    "needsPhoneVerification": false,
+    "showLastPixel": true,
+    "picture": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAGklEQVR42mNwmPzEYfKT/2DAgMKBUBAhFA4AzYEloc1YTwAAAAAASUVORK5CYII="
+  },
+  "favoriteLocations": [
+    {
+      "name": "E2E favourite A",
+      "latitude": 10.5,
+      "longitude": -30.25
+    },
+    {
+      "name": "E2E favourite B",
+      "latitude": -20.5,
+      "longitude": 70.25
+    }
+  ],
+  "charges": {
+    "cooldownMs": 30000,
+    "boost": null,
+    "minMax": 20
+  },
+  "progress": {
+    "minPixelsPainted": 0,
+    "minLevel": 1,
+    "minMaxFavoriteLocations": 10
+  }
+}

@@ -1,0 +1,150 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { NavControls } from "@/components/map/NavControls";
+import { useMapUi } from "@/components/map/map-ui-store";
+import { mapContext, resetMapContext } from "./helpers/map-mock";
+import { resetTemplateToolMock, resetToastMock, templateToolMock, toastMock } from "./helpers/ui-mocks";
+import { resetStores } from "./helpers/stores";
+
+vi.mock("@/map", async () => (await import("./helpers/map-mock")).mapModule());
+vi.mock("sonner", async () => (await import("./helpers/ui-mocks")).sonnerModule());
+vi.mock("@/components/map/template-tool", async () =>
+  (await import("./helpers/ui-mocks")).templateToolModule(),
+);
+
+type PositionCallback = (pos: { coords: { latitude: number; longitude: number } }) => void;
+type ErrorCallback = () => void;
+
+function installGeolocation() {
+  const getCurrentPosition = vi.fn<(ok: PositionCallback, err: ErrorCallback, opts: unknown) => void>();
+  Object.defineProperty(navigator, "geolocation", { configurable: true, value: { getCurrentPosition } });
+  return getCurrentPosition;
+}
+
+/** NavControls holds a router link (Archive). */
+function renderNav(path = "/") {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <NavControls />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  resetStores();
+  resetMapContext();
+  resetToastMock();
+  resetTemplateToolMock();
+});
+
+afterEach(() => {
+  delete (navigator as unknown as { geolocation?: unknown }).geolocation;
+});
+
+describe("NavControls locate", () => {
+  it("shows an error toast when geolocation is unavailable", () => {
+    renderNav();
+    fireEvent.click(screen.getByRole("button", { name: "Fly to my location" }));
+    expect(toastMock.error).toHaveBeenCalledWith("Location unavailable. Check browser permission and retry.");
+    expect(mapContext.flyTo).not.toHaveBeenCalled();
+  });
+
+  it("flies to the reported position at zoom 13 and toggles the busy label meanwhile", () => {
+    const getCurrentPosition = installGeolocation();
+    renderNav();
+    const button = screen.getByRole("button", { name: "Fly to my location" });
+    fireEvent.click(button);
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    expect(getCurrentPosition.mock.calls[0][2]).toEqual({ timeout: 10_000, maximumAge: 60_000 });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleName("Locating…");
+    act(() => getCurrentPosition.mock.calls[0][0]({ coords: { latitude: 50.85, longitude: 4.35 } }));
+    expect(mapContext.flyTo).toHaveBeenCalledWith({ lng: 4.35, lat: 50.85 }, 13);
+    expect(button).toBeEnabled();
+    expect(button).toHaveAccessibleName("Fly to my location");
+    expect(toastMock.error).not.toHaveBeenCalled();
+  });
+
+  it("re-enables the button and toasts when the position lookup fails", () => {
+    const getCurrentPosition = installGeolocation();
+    renderNav();
+    fireEvent.click(screen.getByRole("button", { name: "Fly to my location" }));
+    act(() => getCurrentPosition.mock.calls[0][1]());
+    expect(toastMock.error).toHaveBeenCalledWith("Location unavailable. Check browser permission and retry.");
+    expect(screen.getByRole("button", { name: "Fly to my location" })).toBeEnabled();
+    expect(mapContext.flyTo).not.toHaveBeenCalled();
+  });
+});
+
+describe("NavControls measure toggle", () => {
+  it("reflects and toggles the measure tool", () => {
+    renderNav();
+    const button = screen.getByRole("button", { name: "Measure an area" });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(button);
+    expect(useMapUi.getState().measureActive).toBe(true);
+    const active = screen.getByRole("button", { name: "Exit measure tool" });
+    expect(active).toHaveAttribute("aria-pressed", "true");
+    expect(active).toHaveAttribute("title", "Exit measure tool");
+    fireEvent.click(active);
+    expect(useMapUi.getState().measureActive).toBe(false);
+  });
+
+  it("entering measure mode leaves paint mode (store rule)", () => {
+    useMapUi.setState({ paintMode: true });
+    renderNav();
+    fireEvent.click(screen.getByRole("button", { name: "Measure an area" }));
+    expect(useMapUi.getState().paintMode).toBe(false);
+  });
+});
+
+describe("NavControls launchers", () => {
+  it("opens the template tool panel", () => {
+    renderNav();
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    expect(templateToolMock.toggleTemplatePanel).toHaveBeenCalledTimes(1);
+  });
+
+  it("toasts when the template tool fails to load", async () => {
+    templateToolMock.toggleTemplatePanel.mockRejectedValueOnce(new Error("nope"));
+    renderNav();
+    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
+    await waitFor(() =>
+      expect(toastMock.error).toHaveBeenCalledWith("The template tool could not be loaded."),
+    );
+  });
+
+  it("opens the leaderboard dialog", () => {
+    renderNav();
+    fireEvent.click(screen.getByRole("button", { name: "Leaderboards" }));
+    expect(useMapUi.getState().leaderboardOpen).toBe(true);
+  });
+
+  it("opens the about dialog from the help button", () => {
+    renderNav();
+    const help = screen.getByRole("button", { name: "About & help" });
+    expect(help).toHaveAttribute("title", "Help: how openplace works");
+    fireEvent.click(help);
+    expect(useMapUi.getState().aboutOpen).toBe(true);
+  });
+
+  it("renders the six controls in order", () => {
+    renderNav();
+    expect(
+      [...document.querySelectorAll("button, a")].map((b) => b.getAttribute("aria-label")),
+    ).toEqual([
+      "Fly to my location",
+      "Measure an area",
+      "Templates",
+      "Leaderboards",
+      "Archive",
+      "About & help",
+    ]);
+  });
+
+  it("links to the archive at the place the player is looking at", () => {
+    renderNav("/?lat=45.5&lng=-73.5&zoom=9");
+    expect(screen.getByRole("link", { name: "Archive" })).toHaveAttribute("href", "/archive?lat=45.5&lng=-73.5&zoom=9");
+  });
+});

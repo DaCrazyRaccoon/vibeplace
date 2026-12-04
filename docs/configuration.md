@@ -1,0 +1,99 @@
+# Configuration
+
+Settings live in two files in the vibeplace folder. The installer writes both; you can edit
+them with any text editor. Lines are `NAME=value`. After a change run `./vibeplace.sh restart`
+(Windows: `vibeplace.cmd restart`).
+
+Both files hold secrets. Never share them or post them in a support request.
+
+## `.env`: the stack
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `BRAND_NAME` | `vibeplace` | Site name. A change needs `rebuild` ([branding](branding.md)). |
+| `APP_MODE` | `production` | `development` = a test site over plain http (no `Secure` cookie, error details in answers). `production` = a public site over HTTPS. |
+| `BIND_ADDRESS` | `127.0.0.1` | Where the site's port listens on the machine. `0.0.0.0` = also from the network. Not used with automatic HTTPS. |
+| `HTTP_PORT` | `8080` | The site's port on the machine. Not used with automatic HTTPS. |
+| `COMPOSE_PROFILES` | `http` | `http` = plain http on the port above (test site, or your own proxy in front). `https` = automatic HTTPS on ports 80 and 443. `http,tunnel` = Cloudflare Tunnel. |
+| `SITE_ADDRESS` | `:80` | The domain for automatic HTTPS, otherwise `:80`. |
+| `CLIENT_ADDRESS` | `direct` | Where the front proxy takes the visitor's address from: `direct` = the connection, `proxy` = the `X-Forwarded-For` of your own reverse proxy, `cloudflare` = the Cloudflare Tunnel. The installer sets it. A wrong value lets visitors fake their address. |
+| `TUNNEL_TOKEN` | empty | Cloudflare Tunnel token. |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | empty | Cloudflare Turnstile human check (both or none): at signup, at sign-in, before painting for new or flagged accounts, and before a template share code is made. Use a widget made for this site's domain. |
+| `SHARE_SERVICE_ORIGIN` | empty | Empty = template share codes are stored by this stack. An https address = another share service. A change needs `rebuild` ([template sharing](template-sharing.md)). |
+| `DB_PASSWORD`, `DB_ROOT_PASSWORD` | made by the installer | Database passwords. The database stores them at its first start; changing the file later does not change the database. |
+
+## `app.env`: the game server
+
+The installer writes the first block. Add any other setting from the table on its own line.
+`./vibeplace.sh setup` keeps the lines you added.
+
+A number that is empty, not a number or below its minimum uses the default.
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `EXTERNAL_URL` | `""` | Public root URL (`https://play.example.com`). Email links and the cross-site write check use it. |
+| `JWT_SECRET` | required | Signs the sessions. The server does not start without it or with the old example value. |
+| `EMAIL_ENCRYPTION_KEY` | unset | Encrypts stored emails and recovery-code copies (16 characters or more). Without it, email features are off. Never change it once emails exist; keep it with every backup. |
+| `SMTP_HOST` | unset | Mail server. Without it no email is sent: production refuses email linking and verification (HTTP 503), and a reset link goes only by Discord DM. |
+| `SMTP_PORT` | `587` | |
+| `SMTP_SECURE` | unset | `1` = TLS from the start (port 465). |
+| `SMTP_USER`, `SMTP_PASS` | unset | Login for the mail server (both or none). |
+| `SMTP_FROM` | set by the installer | Sender address. |
+| `TRUST_PROXY_HEADERS` | trusted | Client address from `cf-connecting-ip` / `x-forwarded-for` unless exactly `false`. `cloudflare` = only `cf-connecting-ip` (use it when every request comes through Cloudflare, for example a Cloudflare Tunnel). |
+| `ENABLE_RATE_LIMIT` | on | Off only for `false`, `0`, `off` or `no`. |
+| `LOGIN_RATE_LIMIT_ATTEMPTS`, `LOGIN_RATE_LIMIT_MS` | `5`, `300000` | Login attempts per window per client address. |
+| `SIGNUP_RATE_LIMIT_ATTEMPTS`, `SIGNUP_RATE_LIMIT_MS` | `2`, `3600000` | Signups per window. |
+| `PASSWORD_RESET_RATE_LIMIT_ATTEMPTS`, `PASSWORD_RESET_RATE_LIMIT_MS` | `3`, `600000` | Reset requests per window. |
+| `PAINT_RATE_LIMIT_ATTEMPTS`, `PAINT_RATE_LIMIT_MS` | `60`, `10000` | Paint requests per window. |
+| `MAX_PIXELS_PER_REQUEST` | `10000` | Most pixels in one paint request. |
+| `LIVE_MAX_STREAMS` | `5000` | Most open `/live` streams for the whole server (8 per user in any case). |
+| `PIXEL_APPEAL_DAYS` | `90` | Days that staff-deleted pixels stay restorable in the recycle bin. |
+| `OVERVIEW_TTL_MS` | `3600000` (1 hour) | Safety net only: an overview tile is rebuilt when a native tile below it changes; a tile older than this is rebuilt too. A low value makes the server re-render large parts of the overview again and again. |
+| `ARCHIVE_INTERVAL_HOURS` | `0` (off) | Hours between two snapshots of the canvas archive. `24` = one a day, just after 00:00 UTC; `168` = one a week. `0` takes none. |
+| `ARCHIVE_KEEP_DAYS` | `0` (for ever) | Days a snapshot is kept. Older snapshots, and the tile images only they used, are removed after each new snapshot. The newest one always stays. |
+| `COOLDOWN_MS` | `30000` | Time for one charge. |
+| `ACTIVE_COOLDOWN_MS`, `BOOSTER_COOLDOWN_MS`, `SPECIAL_COOLDOWN_MS` | `15000`, `10000`, `5000` | Cooldowns for Discord active members, boosters, special. |
+| `COOLDOWN_OVERRIDE_FOR_SPECIAL` | `false` | `true` = everyone gets `SPECIAL_COOLDOWN_MS`. |
+| `LEVEL_BASE_PIXEL`, `LEVEL_EXPONENT` | `30`, `0.65` | Level formula. |
+| `LEVEL_UP_DROPLETS_REWARD`, `LEVEL_UP_MAX_CHARGES_REWARD`, `PAINTED_DROPLETS_REWARD` | `500`, `2`, `1` | Rewards. |
+| `BAN_ON_BANNED_IP` | off | `1` = ban an account that paints from a banned address. |
+| `BLOCK_TOR` | off | `1` = refuse Tor (Cloudflare country `T1`) at signup and paint. |
+| `ANTIBOT_ENABLED` | off | `1` = anti-bot checks: the paint log (scrambled address, kept `ANTIBOT_LOG_DAYS`), the bot detectors, the staff review queue (Moderation > Bot review), the device cookie and the /48 signup limit. |
+| `ANTIBOT_STEPUP` | on | `false` = no human check before painting (signup and sign-in keep it). |
+| `ANTIBOT_PAINT_TICKET` | off | `1` = every paint request needs a short-lived signed ticket from `/antibot/ticket` (stops the simplest scripts that only replay the paint call). |
+| `ANTIBOT_NEW_ACCOUNT_HOURS` | `24` | Accounts younger than this pass the human check before painting. |
+| `ANTIBOT_VERIFY_MINUTES` | `30` | How long a passed check lasts. |
+| `ANTIBOT_LOG_DAYS` | `30` | Days the paint log is kept. |
+| `ANTIBOT_SIGNUP_48_ATTEMPTS` | `6` | Signups per signup window from one IPv6 /48 (with `ANTIBOT_ENABLED`). |
+| `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URL` | unset | Discord account linking. |
+| `DISCORD_BOT_TOKEN`, `DISCORD_SERVER_ID`, `DISCORD_ACTIVE_ROLE_IDS`, `DISCORD_BOOSTER_ROLE_IDS` | unset | Discord bot: role cooldowns, reset DMs. |
+| `ALLOW_MULTI_ACCOUNT`, `ALLOW_OFFENSIVE_CONTENT`, `ALLOW_EXPLICIT_CONTENT`, `ALLOW_GRIEFING`, `ALLOW_POLITICAL_GRIEFING`, `ALLOW_VPN`, `ALLOW_BOTS` | `false` | Rules on `/login/rules` (`1` or `true` = allowed). |
+| `ALLOW_KIND_GRIEFING` | `true` | Rule. |
+| `EXTRA_RULES` | unset | Extra rule text. |
+| `BRAND_NAME` | from `.env` | Site name in emails and Discord messages. Set in `.env`. |
+
+Set by the stack, do not add them: `NODE_ENV`, `BACKEND_PORT`, `DATABASE_URL`, `ARCHIVE_DIR`,
+`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` (those two are in `.env`).
+
+## Common changes
+
+**Faster or slower painting.** `COOLDOWN_MS` is the time for one charge in milliseconds
+(default 30 seconds). `COOLDOWN_MS=10000` gives a charge every 10 seconds.
+
+**Bigger rewards.** `PAINTED_DROPLETS_REWARD` (droplets per pixel), `LEVEL_UP_DROPLETS_REWARD`,
+`LEVEL_UP_MAX_CHARGES_REWARD`.
+
+**A private site for friends.** Keep the test mode and share it on your home network, or put a
+public site behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/).
+
+**Discord.** `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET` and `DISCORD_REDIRECT_URL`
+(`https://<your domain>/discord/callback`) let players link a Discord account. The bot settings
+give members of your server shorter cooldowns and send password-reset links by DM.
+
+## What the server does by itself
+
+- **Rate limits** are on. Only `ENABLE_RATE_LIMIT=false` turns them off.
+- **Cleanup** runs at start and every hour: expired sessions, and recycle-bin pixels older than
+  `PIXEL_APPEAL_DAYS`.
+- **Security headers** on every answer, and HSTS in production mode.
+- **The database schema** changes only in `install` and `update`, never at a restart.

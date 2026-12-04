@@ -1,0 +1,300 @@
+/**
+ * MapChrome — the overlay layout for the full-screen map experience:
+ *
+ *   top-left:     brand + search (+ random) + region readout
+ *   top-right:    account menu (level ring, unread badge, theme, logout)
+ *                 + vector/satellite toggle
+ *   bottom-right: locate / measure / leaderboards / help
+ *   bottom-left:  paint controls + queued count
+ *   (MapLibre's own controls are off: no zoom, compass, scale or attribution)
+ *
+ * Owns cross-chrome keyboard (Escape precedence), zoom tracking for
+ * paint gating, and the pixel-inspection wiring (clicks in inspect mode).
+ */
+import { NATIVE_ZOOM } from "@/game/coords";
+import { useEffect } from "react";
+import { Link } from "react-router";
+import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
+  EventOutlineLayer,
+  MapView,
+  PaintLayer,
+  PixelDimToggle,
+  PixelSelectionLayer,
+  RegionLinesLayer,
+  RegionModeToggle,
+  useMap,
+  type PixelSelection,
+} from "@/map";
+import { useAuthStore } from "@/stores/auth";
+import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { BrandMark } from "@/components/Layout";
+import { PaintControls } from "@/components/paint/PaintControls";
+import { PaintInputLayer } from "@/components/paint/PaintInputLayer";
+import { ColorPickerLayer } from "@/components/paint/ColorPickerLayer";
+import { MapModeToggle } from "@/map/MapModeToggle";
+import { shouldHandleShortcut } from "@/map/hotkeys";
+import { isSuspended, useMapUi } from "./map-ui-store";
+import { loadTemplateTool } from "./template-tool";
+import { SearchBar } from "./SearchBar";
+import { RegionReadout } from "./RegionReadout";
+import { EventChips } from "./EventChip";
+import { AccountMenu } from "./AccountMenu";
+import { NavControls } from "./NavControls";
+import { PixelInfoPanel } from "./PixelInfoPanel";
+import { ReportDialog } from "./ReportDialog";
+import { FavoritesPanel } from "./FavoritesPanel";
+import { FavoritesMarkers } from "./FavoritesMarkers";
+import { NotificationsPanel } from "./NotificationsPanel";
+import { LeaderboardDialog } from "./LeaderboardDialog";
+import { AboutDialog } from "./AboutDialog";
+import { MeasureTool } from "./MeasureTool";
+import { KeyboardPan } from "./KeyboardPan";
+import { TemplateLink } from "./TemplateLink";
+
+const CONTROL_BG =
+  "rounded-xl border border-border bg-map-control-bg text-map-control-text shadow-panel";
+
+/** Escape precedence: Radix layers first, then measure, then pixel panel, then the paint tool (PaintLayer). */
+function useEscapePrecedence() {
+  const isMobile = useIsMobile();
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      // Escape in a text field (the search box), a menu or a dialog belongs
+      // to that element — it must not also close the measure tool or the
+      // pixel panel (audit B-60).
+      if (event.key !== "Escape" || !shouldHandleShortcut(event)) return;
+      const s = useMapUi.getState();
+      // Radix-managed layers handle their own Escape — don't interfere.
+      if (
+        s.favoritesOpen ||
+        s.notificationsOpen ||
+        s.leaderboardOpen ||
+        s.aboutOpen ||
+        s.paletteOpen ||
+        s.reportTarget != null ||
+        (s.pixelInfoOpen && isMobile)
+      ) {
+        return;
+      }
+      if (s.measureActive) {
+        event.stopImmediatePropagation();
+        s.setMeasureActive(false);
+        return;
+      }
+      if (s.pixelInfoOpen) {
+        event.stopImmediatePropagation();
+        s.closePixelInfo();
+      }
+      // Otherwise fall through: PaintLayer unequips the active tool.
+    };
+    // Capture phase → runs before PaintLayer's bubble listener.
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isMobile]);
+}
+
+/**
+ * Keep the paint-zoom gate in the ui store. Only the derived boolean is
+ * stored and only when it changes (audit P19): the raw zoom used to be
+ * written on every animation frame for a consumer that needs one bit.
+ */
+function ZoomTracker() {
+  const { map } = useMap();
+  const setBelowPaintZoom = useMapUi((s) => s.setBelowPaintZoom);
+  useEffect(() => {
+    if (!map) return;
+    let last: boolean | null = null;
+    const update = () => {
+      const below = map.getZoom() < NATIVE_ZOOM;
+      if (below === last) return;
+      last = below;
+      setBelowPaintZoom(below);
+    };
+    update();
+    map.on("zoom", update);
+    return () => {
+      map.off("zoom", update);
+    };
+  }, [map, setBelowPaintZoom]);
+  return null;
+}
+
+export default function MapChrome() {
+  const t = useT();
+  // Only what the chrome itself shows: every /me answer is a new user
+  // object, which used to re-render the whole chrome (audit P-52b).
+  const signedIn = useAuthStore((s) => s.user != null);
+  const banned = useAuthStore((s) => s.user?.banned ?? false);
+  const timeoutUntil = useAuthStore((s) => s.user?.timeoutUntil ?? null);
+  const paintMode = useMapUi((s) => s.paintMode);
+  const measureActive = useMapUi((s) => s.measureActive);
+  const colorPickerActive = useMapUi((s) => s.colorPickerActive);
+  const selectPixel = useMapUi((s) => s.selectPixel);
+
+  // Suspended players can look around, but every game control answers with
+  // the appeal prompt instead of acting — appeals happen on the website.
+  // The prompt lives in the ui store: the Space/E hotkeys open it too.
+  const suspended = signedIn && isSuspended({ banned, timeoutUntil });
+  const suspendedPrompt = useMapUi((s) => s.suspendedPrompt);
+  const setSuspendedPrompt = useMapUi((s) => s.setSuspendedPrompt);
+  const guardSuspended = (event: React.MouseEvent) => {
+    if (!suspended) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setSuspendedPrompt(true);
+  };
+
+  // A suspension changing mid-session (SSE → /me refetch) is announced on
+  // the spot: the appeal prompt opens when it lands, a toast when it lifts.
+  // Only true transitions of the same signed-in account count — never the
+  // initial render or signing in while suspended.
+  useEffect(() => {
+    return useAuthStore.subscribe((state, previous) => {
+      if (!state.user || !previous.user || state.user.id !== previous.user.id) return;
+      const was = isSuspended(previous.user);
+      const now = isSuspended(state.user);
+      if (was === now) return;
+      if (now) {
+        setSuspendedPrompt(true);
+      } else {
+        setSuspendedPrompt(false);
+        toast.success(t("suspended.lifted"));
+      }
+    });
+  }, [t, setSuspendedPrompt]);
+  // The prompt belongs to this page: leaving the map (e.g. through its appeal
+  // link) closes it, as the old component state did.
+  useEffect(() => () => setSuspendedPrompt(false), [setSuspendedPrompt]);
+
+  useEscapePrecedence();
+  const isMobile = useIsMobile();
+  const mapToggles = (
+    <>
+      <MapModeToggle />
+      <RegionModeToggle />
+      <PixelDimToggle />
+    </>
+  );
+
+  // Load the template tool shortly after the map settles so players' saved
+  // template overlays render without any interaction.
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadTemplateTool().catch(() => {}), 1500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  // Inspect mode only: clicking selects a pixel (paint/measure modes consume
+  // clicks through their own layers).
+  const onSelect = (selection: PixelSelection | null) => selectPixel(selection);
+
+  return (
+    <>
+      {/* Layers + trackers (no visual output of their own) */}
+      <MapView />
+      <ZoomTracker />
+      <KeyboardPan />
+      <TemplateLink />
+      <PaintLayer />
+      <RegionLinesLayer />
+      <EventOutlineLayer />
+      <PaintInputLayer />
+      <ColorPickerLayer />
+      <PixelSelectionLayer
+        enabled={!paintMode && !measureActive && !colorPickerActive}
+        onSelect={onSelect}
+      />
+      <FavoritesMarkers />
+
+      {/* Chrome corners */}
+      <div
+        className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between"
+        style={{
+          paddingTop: "max(0.75rem, env(safe-area-inset-top))",
+          paddingRight: "max(0.75rem, env(safe-area-inset-right))",
+          paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
+          paddingLeft: "max(0.75rem, env(safe-area-inset-left))",
+        }}
+      >
+        {/* Top row */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-2 sm:max-w-2xl">
+            <div className="pointer-events-auto flex w-full items-center gap-2">
+              <div className={CONTROL_BG + " flex h-10 shrink-0 items-center px-1 sm:h-auto sm:px-3 sm:py-2"}>
+                <BrandMark compact />
+              </div>
+              <SearchBar className="min-w-0 flex-1" />
+              {/* Map toggles — icon-only, next to the dice button. On phones
+                  they sit under the account button (no room in this row). */}
+              {isMobile ? null : mapToggles}
+            </div>
+            <RegionReadout />
+            <EventChips />
+          </div>
+          <div className="pointer-events-auto flex shrink-0 flex-col items-end gap-2">
+            {signedIn ? (
+              <div className={CONTROL_BG + " p-1"}>
+                <AccountMenu />
+              </div>
+            ) : (
+              <Button asChild className="h-10">
+                <Link to="/login">{t("common.signIn")}</Link>
+              </Button>
+            )}
+            {isMobile ? <div className="flex flex-col gap-2">{mapToggles}</div> : null}
+          </div>
+        </div>
+
+        {/* Bottom row */}
+        <div className="flex items-end justify-between gap-2">
+          {/* Paint cluster */}
+          <div className="mb-8 sm:mb-6" onClickCapture={guardSuspended}>
+            <PaintControls />
+          </div>
+          {/* Nav cluster — anchored to the corner (the built-in zoom/compass
+              controls it used to clear were removed). */}
+          <div onClickCapture={guardSuspended}>
+            <NavControls />
+          </div>
+        </div>
+      </div>
+
+      {/* Suspended players: every game control opens this instead. */}
+      <AlertDialog open={suspendedPrompt} onOpenChange={setSuspendedPrompt}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("suspended.gate.title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("suspended.gate.body")}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.close")}</AlertDialogCancel>
+            <AlertDialogAction asChild>
+              <Link to="/appeal">{t("suspended.gate.appeal")}</Link>
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Panels, sheets & dialogs */}
+      <PixelInfoPanel />
+      <MeasureTool />
+      <ReportDialog />
+      <FavoritesPanel />
+      <NotificationsPanel />
+      <LeaderboardDialog />
+      <AboutDialog />
+    </>
+  );
+}

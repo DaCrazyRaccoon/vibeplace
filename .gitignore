@@ -1,0 +1,12 @@
+.env
+app.env
+backups/
+node_modules/
+dist/
+coverage/
+test-results/
+*.log
+.DS_Store
+Thumbs.db
+branding/logo.png
+tools/private.local

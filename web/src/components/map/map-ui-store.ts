@@ -1,0 +1,145 @@
+/**
+ * Map chrome UI state (feature Agent A) — which panel/dialog/sheet is open,
+ * the inspected pixel selection, paint-mode and the measure-tool corners.
+ *
+ * Kept separate from src/map/paint-queue.ts (the paint pipeline) and from
+ * MapProvider (the maplibre instance): this store only orchestrates chrome.
+ */
+import { create } from "zustand";
+import type { PixelSelection } from "@/map";
+import type { RegionInfo } from "@/api";
+import type { MeProfile } from "@/api/types";
+
+/**
+ * Banned, or timed out right now. Suspended players can look around, but
+ * every game control answers with the appeal prompt instead of acting.
+ */
+export function isSuspended(user: Pick<MeProfile, "banned" | "timeoutUntil"> | null | undefined): boolean {
+  return !!user && (user.banned || (user.timeoutUntil != null && new Date(user.timeoutUntil) > new Date()));
+}
+
+export interface MeasurePoint {
+  globalX: number;
+  globalY: number;
+}
+
+export interface ReportTarget {
+  selection: PixelSelection;
+  /** 0 = unpainted (report disabled), -1 = suspended painter. */
+  painterId: number;
+  painterName?: string;
+}
+
+interface MapUiState {
+  /** Paint mode: click/drag queues pixels. Off: click inspects pixels. */
+  paintMode: boolean;
+  /** True while the map is zoomed out past the paint zoom (kept in sync by MapChrome; audit P19). */
+  belowPaintZoom: boolean;
+  /** Last inspected pixel (drives PixelSelectionLayer highlight). */
+  selection: PixelSelection | null;
+  pixelInfoOpen: boolean;
+  paletteOpen: boolean;
+  favoritesOpen: boolean;
+  notificationsOpen: boolean;
+  leaderboardOpen: boolean;
+  aboutOpen: boolean;
+  measureActive: boolean;
+  measureA: MeasurePoint | null;
+  measureB: MeasurePoint | null;
+  reportTarget: ReportTarget | null;
+  /**
+   * Region under the map centre (kept fresh by RegionReadout). The paint
+   * queue uses its flagId for the 10% owned-flag charge discount.
+   */
+  centerRegion: RegionInfo | null;
+  /** Region borders overlay (Voronoi lines; visible from zoom ~6 up). */
+  regionLines: boolean;
+  /** Art opacity: true renders the pixel-art layer at 20% so the basemap
+   *  shows through (legacy frontend's "Toggle art opacity", not persisted). */
+  pixelsDimmed: boolean;
+  /** Eyedropper: the next map click picks that pixel's palette colour. */
+  colorPickerActive: boolean;
+  /** The appeal prompt a suspended player gets instead of a game action (clicks and hotkeys). */
+  suspendedPrompt: boolean;
+
+  setPaintMode: (on: boolean) => void;
+  toggleRegionLines: () => void;
+  togglePixelsDimmed: () => void;
+  setColorPickerActive: (on: boolean) => void;
+  togglePaintMode: () => void;
+  setBelowPaintZoom: (below: boolean) => void;
+  /** Select (and inspect) a pixel; null clears selection + closes the sheet. */
+  selectPixel: (selection: PixelSelection | null) => void;
+  closePixelInfo: () => void;
+  setPaletteOpen: (open: boolean) => void;
+  setFavoritesOpen: (open: boolean) => void;
+  setNotificationsOpen: (open: boolean) => void;
+  setLeaderboardOpen: (open: boolean) => void;
+  setAboutOpen: (open: boolean) => void;
+  /** Toggle measure mode; entering clears any previous corners. */
+  setMeasureActive: (active: boolean) => void;
+  /** First call sets corner A, second sets corner B, third restarts at A. */
+  placeMeasureCorner: (point: MeasurePoint) => void;
+  clearMeasure: () => void;
+  setReportTarget: (target: ReportTarget | null) => void;
+  setCenterRegion: (region: RegionInfo | null) => void;
+  setSuspendedPrompt: (open: boolean) => void;
+}
+
+export const useMapUi = create<MapUiState>((set) => ({
+  paintMode: false,
+  belowPaintZoom: false,
+  selection: null,
+  pixelInfoOpen: false,
+  paletteOpen: false,
+  favoritesOpen: false,
+  notificationsOpen: false,
+  leaderboardOpen: false,
+  aboutOpen: false,
+  measureActive: false,
+  measureA: null,
+  measureB: null,
+  reportTarget: null,
+  centerRegion: null,
+  regionLines: false,
+  pixelsDimmed: false,
+  colorPickerActive: false,
+  suspendedPrompt: false,
+
+  setPaintMode: (on) => set({ paintMode: on, colorPickerActive: false }),
+  toggleRegionLines: () => set((s) => ({ regionLines: !s.regionLines })),
+  togglePixelsDimmed: () => set((s) => ({ pixelsDimmed: !s.pixelsDimmed })),
+  // Picking is modal like measuring: paint/measure pause while it's armed.
+  setColorPickerActive: (on) =>
+    set(
+      on
+        ? { colorPickerActive: true, paintMode: false, measureActive: false, measureA: null, measureB: null }
+        : { colorPickerActive: false },
+    ),
+  togglePaintMode: () => set((s) => ({ paintMode: !s.paintMode, colorPickerActive: false })),
+  setBelowPaintZoom: (belowPaintZoom) => set({ belowPaintZoom }),
+  selectPixel: (selection) =>
+    set(selection ? { selection, pixelInfoOpen: true } : { selection: null, pixelInfoOpen: false }),
+  closePixelInfo: () => set({ pixelInfoOpen: false }),
+  setPaletteOpen: (open) => set({ paletteOpen: open }),
+  setFavoritesOpen: (open) => set({ favoritesOpen: open }),
+  setNotificationsOpen: (open) => set({ notificationsOpen: open }),
+  setLeaderboardOpen: (open) => set({ leaderboardOpen: open }),
+  setAboutOpen: (open) => set({ aboutOpen: open }),
+  setMeasureActive: (active) =>
+    set(
+      active
+        ? { measureActive: true, measureA: null, measureB: null, paintMode: false }
+        : { measureActive: false, measureA: null, measureB: null },
+    ),
+  placeMeasureCorner: (point) =>
+    set((s) =>
+      s.measureA == null || s.measureB != null
+        ? { measureA: point, measureB: null }
+        : { measureB: point },
+    ),
+  clearMeasure: () => set({ measureA: null, measureB: null }),
+  setReportTarget: (target) => set({ reportTarget: target }),
+  setCenterRegion: (region) => set({ centerRegion: region }),
+  setSuspendedPrompt: (open) => set({ suspendedPrompt: open }),
+}));

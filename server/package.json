@@ -1,0 +1,83 @@
+{
+	"name": "openplace",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"exec": "concurrently \"caddy run --config ./Caddyfile\" \"npm run dev\"",
+		"dev": "tsx watch src",
+		"build": "tsc",
+		"start": "node dist/src/index.js",
+		"prepare": "husky",
+		"setup": "tsx scripts/setup.ts",
+		"clear-pixels": "tsx scripts/clear-pixels.ts",
+		"export-user-pixels": "tsx scripts/export-user-pixels.ts",
+		"send-system-notification": "tsx scripts/send-system-notification.ts",
+		"lint": "tsc --noEmit && eslint src/ scripts/",
+		"lint:fix": "eslint --fix src/ scripts/",
+		"db:push": "prisma db push",
+		"db:generate": "prisma generate",
+		"db:deploy": "prisma migrate deploy",
+		"db:dev": "prisma migrate dev",
+		"test": "vitest run",
+		"test:watch": "vitest",
+		"typecheck:tests": "tsc -p tsconfig.test.json",
+		"coverage": "vitest run --coverage"
+	},
+	"dependencies": {
+		"@napi-rs/canvas": "^0.1.94",
+		"@prisma/client": "^6.18.0",
+		"@tinyhttp/app": "^3.0.6",
+		"@tinyhttp/cookie-parser": "^2.0.6",
+		"@zip.js/zip.js": "^2.8.21",
+		"bcryptjs": "^3.0.3",
+		"chalk": "^5.6.2",
+		"cidr-tools": "^11.0.10",
+		"discord.js": "^14.25.1",
+		"dotenv": "^17.3.1",
+		"inquirer": "^13.3.0",
+		"jsonwebtoken": "^9.0.3",
+		"markdown-it": "^14.1.1",
+		"milliparsec": "^5.1.1",
+		"multer": "^2.5.0",
+		"nodemailer": "^9.1.1",
+		"obscenity": "^0.4.6",
+		"sharp": "^0.35.6",
+		"sirv": "^3.0.2",
+		"tsx": "^4.21.0"
+	},
+	"devDependencies": {
+		"@tsconfig/node24": "^24.0.4",
+		"@tsconfig/strictest": "^2.0.8",
+		"@types/jsonwebtoken": "^9.0.10",
+		"@types/markdown-it": "^14.1.2",
+		"@types/multer": "^2.0.0",
+		"@types/node": "^25.3.0",
+		"@types/nodemailer": "^8.0.1",
+		"@types/supertest": "^7.2.1",
+		"@vitest/coverage-v8": "^4.1.11",
+		"concurrently": "^9.2.1",
+		"eslint": "^9.39.2",
+		"eslint-config-chariz": "^2.1.0",
+		"husky": "^9.1.7",
+		"lint-staged": "^16.2.7",
+		"prisma": "^6.18.0",
+		"supertest": "^7.2.2",
+		"typescript": "^5.9.3",
+		"vitest": "^4.1.11"
+	},
+	"engines": {
+		"node": ">=22",
+		"pnpm": ">=10"
+	},
+	"overrides": {
+		"@prisma/config": {
+			"deepmerge-ts": "^8.0.2"
+		}
+	},
+	"pnpm": {
+		"overrides": {
+			"@prisma/config>deepmerge-ts": "^8.0.2"
+		}
+	}
+}

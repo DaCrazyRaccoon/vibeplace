@@ -1,0 +1,1181 @@
+/**
+ * Typed API contract for the openplace backend: the upstream routes and the
+ * SPA patch (the backend's protocol.md and protocol-spa-patch.md).
+ *
+ * Field names match the server EXACTLY (including quirks); any view-model
+ * cleanup must happen in a feature's own adapter, never by renaming here.
+ * Payment, purchase-history, audit-log and ban-wave types are frontend
+ * extensions: the backend has no such routes (the owner keeps them, audit
+ * L-14).
+ */
+import { translate } from "@/i18n";
+
+/* ------------------------------------------------------------------ */
+/* Enums & shared primitives                                          */
+/* ------------------------------------------------------------------ */
+
+export type UserRole = "user" | "admin" | "moderator" | "global_moderator" | "deleted";
+
+export type BanReason =
+  | "inappropriate-content"
+  | "hate-speech"
+  | "doxxing"
+  | "bot"
+  | "griefing"
+  | "multi-accounting"
+  | "other"
+  | "ip-list";
+
+export type TicketResolution = "ignore" | "timeout" | "ban";
+
+export type ChargeBoost = "active" | "booster" | "special";
+
+export type AllianceRole = "admin" | "member";
+
+export type LeaderboardMode = "today" | "week" | "month" | "all-time";
+
+/** Player-visible reason labels; the texts live in the dictionary (banReason.*). */
+export const BAN_REASON_MESSAGES: Record<BanReason, string> = {
+  "inappropriate-content": translate("banReason.inappropriate-content"),
+  "hate-speech": translate("banReason.hate-speech"),
+  doxxing: translate("banReason.doxxing"),
+  bot: translate("banReason.bot"),
+  griefing: translate("banReason.griefing"),
+  "multi-accounting": translate("banReason.multi-accounting"),
+  other: translate("banReason.other"),
+  "ip-list": translate("banReason.ip-list"),
+};
+
+/* ------------------------------------------------------------------ */
+/* Auth                                                               */
+/* ------------------------------------------------------------------ */
+
+export interface SuccessResponse {
+  success: true;
+}
+
+/* ------------------------------------------------------------------ */
+/* /me                                                                */
+/* ------------------------------------------------------------------ */
+
+export interface Charges {
+  /** ms per 1 charge recharge. */
+  cooldownMs: number;
+  /** FLOAT — lazily recalculated server-side on read. */
+  count: number;
+  /** FLOAT. */
+  max: number;
+  /** null | "active"(15s) | "booster"(10s) | "special"(5s) cooldown. */
+  boost: ChargeBoost | null;
+}
+
+export interface FavoriteLocation {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+}
+
+/** Exact GET /me response shape. */
+export interface MeProfile {
+  maxFavoriteLocations: number;
+  experiments: Record<string, { variant?: string; enabled?: boolean }>;
+  id: number;
+  /** Decrypted linked email of the OWN account; null when unlinked. */
+  email: string | null;
+  /** True once the owner clicked the link sent to the address. */
+  emailVerified?: boolean;
+  /** nickname || name */
+  name: string;
+  /** "" when null */
+  discord: string;
+  discordUserId: string | null;
+  country: string;
+  banned: boolean;
+  verified: boolean;
+  suspensionReason: BanReason | null;
+  /** ISO-8601 string; compare against now for active timeouts. */
+  timeoutUntil: string | null;
+  charges: Charges;
+  droplets: number;
+  /** 0 = none; else country/flag id 1..251. */
+  equippedFlag: number;
+  /** Bitmask; bit (colorId-32) unlocks paid colors 32..63. */
+  extraColorsBitmap: number;
+  favoriteLocations: FavoriteLocation[];
+  /** base64 big-endian-bit-order bitmap of owned flags (ids 1..251). */
+  flagsBitmap: string;
+  role: UserRole;
+  isCustomer: boolean;
+  /** FLOAT */
+  level: number;
+  needsPhoneVerification: boolean;
+  /** data URL; "" when null */
+  picture: string;
+  pixelsPainted: number;
+  showLastPixel: boolean;
+  allianceId: number | null;
+  /** role INSIDE the alliance */
+  allianceRole: AllianceRole;
+}
+
+export interface UpdateMeRequest {
+  name?: string;
+  showLastPixel?: boolean;
+  discord?: string;
+}
+
+export interface ProfilePictureEntry {
+  id: number;
+  /** typically a data: URL */
+  url: string;
+}
+
+export interface UploadProfilePictureResponse {
+  success: true;
+  pictureId: number;
+  pictureUrl: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Pixel / map                                                        */
+/* ------------------------------------------------------------------ */
+
+export const SEASON = "s0" as const;
+export type Season = typeof SEASON;
+
+export interface RegionInfo {
+  id: number;
+  cityId: number;
+  name: string;
+  number: number;
+  countryId: number;
+  /** flagId === countryId server-side */
+  flagId: number;
+}
+
+export interface PixelPainter {
+  /** 0 = never painted; -1 = banned painter ("Suspended Account"). */
+  id: number;
+  name?: string;
+  allianceId?: number;
+  allianceName?: string;
+  equippedFlag?: number;
+  picture?: string | null;
+  discord?: string | null;
+  discordUserId?: string | null;
+  verified?: boolean;
+  /** ISO-8601 */
+  paintedAt?: string;
+}
+
+export interface PixelInfo {
+  region: RegionInfo;
+  paintedBy: PixelPainter;
+}
+
+export interface RandomTileResponse {
+  pixel: { x: number; y: number };
+  tile: { x: number; y: number };
+}
+
+/** POST /:season/pixel/:tileX/:tileY request body (extra fields tolerated). */
+/** GET /antibot/config — what the SPA needs to show the human check. */
+export interface AntibotConfig {
+  /** Public Turnstile site key; null = no human check on this server. */
+  turnstileSiteKey: string | null;
+  stepUp: boolean;
+  paintTicket: boolean;
+}
+
+/** Headers of one paint request (anti-bot): the press id and the signed ticket. */
+export interface PaintRequestOptions {
+  commitId?: string;
+  ticket?: string;
+}
+
+export type BotFlagKind = "cadence" | "probe" | "ring" | "farm";
+export type BotFlagStatus = "open" | "cleared" | "actioned";
+
+/** One row of the staff bot review queue (GET /moderator/bot-flags). */
+export interface BotFlag {
+  id: number;
+  kind: BotFlagKind;
+  status: BotFlagStatus;
+  hits: number;
+  details: Record<string, unknown> | null;
+  partners: ({ id: number; name: string } | null)[];
+  createdAt: string;
+  updatedAt: string;
+  resolvedBy: { id: number; name: string } | null;
+  resolvedAt: string | null;
+  note: string | null;
+  user: {
+    id: number;
+    name: string;
+    role?: string;
+    banned?: boolean;
+    timedOut?: boolean;
+    pixelsPainted?: number;
+    createdAt?: string;
+  };
+}
+
+export interface BotFlagList {
+  total: number;
+  page: number;
+  limit: number;
+  flags: BotFlag[];
+}
+
+export interface PaintRequest {
+  /** palette color IDs 0..63; 0 = eraser. */
+  colors: number[];
+  /** flattened x,y pairs within tile (0..999); length === colors.length * 2 */
+  coords: number[];
+}
+
+export interface PaintResponse {
+  painted: number;
+}
+
+/** 451 paint suspension payload. */
+export interface PaintSuspension {
+  err: BanReason | "other" | string;
+  suspension: "ban" | "timeout";
+}
+
+/* ------------------------------------------------------------------ */
+/* Store & flags                                                      */
+/* ------------------------------------------------------------------ */
+
+export type StoreProductType = "charges" | "paint" | "color" | "flag";
+
+export interface StoreProduct {
+  id: number;
+  name: string;
+  /** droplets */
+  price: number;
+  type: StoreProductType;
+}
+
+/** Server catalog: ids 70 / 80 / 100 / 110. */
+export const STORE_PRODUCTS: readonly StoreProduct[] = [
+  { id: 70, name: "+5 Max. Charges", price: 500, type: "charges" },
+  { id: 80, name: "+30 Paint Charges", price: 500, type: "paint" },
+  { id: 100, name: "Unlock Paid Colors", price: 2000, type: "color" },
+  { id: 110, name: "Unlock Flag", price: 20000, type: "flag" },
+] as const;
+
+export const PRODUCT_MAX_CHARGES = 70;
+export const PRODUCT_PAINT_CHARGES = 80;
+export const PRODUCT_PAID_COLOR = 100;
+export const PRODUCT_FLAG = 110;
+
+export interface PurchaseRequest {
+  product: {
+    id: number;
+    /** default 1, integer ≥ 1 */
+    amount?: number;
+    /** color id 32..63 (product 100) or flag id 1..251 (product 110) */
+    variant?: number;
+  };
+}
+
+/**
+ * FRONTEND EXTENSION: the backend payment route is a 404 stub.
+ * The mock implements a plausible checkout flow so /payment/success works.
+ */
+export interface CheckoutSession {
+  id: string;
+  url: string;
+  /** droplet pack being purchased */
+  droplets: number;
+  status: "created" | "completed" | "failed";
+}
+
+/** FRONTEND EXTENSION: purchase/entitlement record (backend has no Purchase model). */
+export interface PurchaseRecord {
+  id: number;
+  userId: number;
+  productId: number;
+  amount: number;
+  variant?: number;
+  dropletsSpent: number;
+  createdAt: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Alliance                                                           */
+/* ------------------------------------------------------------------ */
+
+export interface Alliance {
+  id: number;
+  name: string;
+  /** "" when unset */
+  description: string;
+  hq: { latitude: number; longitude: number } | null;
+  members: number;
+  pixelsPainted: number;
+  /** MY allianceRole */
+  role: AllianceRole;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AllianceMember {
+  id: number;
+  name: string;
+  role: AllianceRole;
+  picture?: string;
+}
+
+export interface AllianceBannedMember {
+  id: number;
+  name: string;
+  picture: string | null;
+}
+
+export interface Page<T> {
+  data: T[];
+  hasNext: boolean;
+}
+
+export interface AllianceLeaderboardEntry {
+  userId: number;
+  name: string;
+  picture?: string;
+  equippedFlag: number;
+  pixelsPainted: number;
+  lastLatitude?: number;
+  lastLongitude?: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Leaderboards                                                       */
+/* ------------------------------------------------------------------ */
+
+export interface LeaderboardEntry {
+  id: number;
+  name?: string;
+  pixelsPainted: number;
+  allianceId?: number;
+  allianceName?: string;
+  equippedFlag?: number;
+  picture?: string;
+  discord?: string;
+  cityId?: number;
+  number?: number;
+  countryId?: number;
+  lastLatitude?: number;
+  lastLongitude?: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Notifications                                                      */
+/* ------------------------------------------------------------------ */
+
+export interface NotificationItem {
+  /** negative for system notifications */
+  id: number;
+  read: boolean;
+  createdAt: string;
+  type: string;
+  icon: string;
+  title: string;
+  /** HTML (server-rendered markdown) — sanitize before injecting. */
+  message: string;
+  sendingUser: { id: number; name: string };
+  isSystem: boolean;
+  /** Game-event attachment: a map location players can jump to. */
+  location?: EventLocation | null;
+  /** Game-event attachment: a 10-character template share code. */
+  templateCode?: string | null;
+  /** The game event this notice announces. */
+  eventId?: number | null;
+}
+
+export interface EventLocation {
+  lat: number;
+  lng: number;
+  zoom: number;
+}
+
+export interface NotificationPage {
+  notifications: NotificationItem[];
+  /** declared by the server type but never returned today */
+  nextCursor?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Reports / tickets / moderation                                     */
+/* ------------------------------------------------------------------ */
+
+export interface ReportUserRequest {
+  reportedUserId: number;
+  latitude: number;
+  longitude: number;
+  zoom: number;
+  reason: BanReason;
+  /** min 5 chars */
+  notes: string;
+  /** image file, any image/*, max 10 MB */
+  image: Blob | File;
+}
+
+export interface TicketUserSummary {
+  userId: number;
+  id?: number;
+  name: string;
+  discord: string | null;
+  country: string;
+  banned: boolean;
+  role: UserRole;
+  picture?: string | null;
+  reportedCount: number;
+  /** Timeouts the reported user received through resolved tickets. */
+  timeoutCount?: number;
+  lastTimeoutReason?: string | null;
+  pixelsPainted?: number;
+}
+
+export interface TicketReport {
+  id: string;
+  reportedLatitude: number;
+  reportedLongitude: number;
+  zoom: number;
+  reason: BanReason;
+  notes: string;
+  /** data URL; "" when none */
+  imageUrl: string;
+  createdAt: string;
+  userId: number;
+  reportedByName?: string;
+  reportedByPicture?: string | null;
+  reportedBy?: number;
+  reportedCount?: number;
+  timeoutCount?: number;
+  lastTimeoutReason?: string | null;
+  sameIpAccounts?: number;
+  pixelsPainted?: number;
+  allianceId?: number;
+  allianceName?: string;
+}
+
+export interface ModeratorTicket {
+  /** uuid */
+  id: string;
+  author: TicketUserSummary | null;
+  reportedUser: TicketUserSummary | null;
+  createdAt: string;
+  reports: TicketReport[];
+}
+
+export interface ModeratorTicketsPage {
+  tickets: ModeratorTicket[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+  status: 200;
+}
+
+export interface ModeratorUserLookup {
+  userId: number;
+  id: number;
+  name: string;
+  banned: boolean;
+  picture: string | null;
+}
+
+/** GET /moderator/users/tickets?userId= — grouped by reported user. */
+export interface UserTickets {
+  tickets: Array<{
+    /** the reported user's id (NOT the ticket id — server quirk) */
+    id: number;
+    author: { id: number; name: string; discord: string; country: string; banned: boolean } | null;
+    reportedUser: { id: number; name: string; discord: string; country: string; banned: boolean } | null;
+    createdAt: string;
+    reports: Array<{
+      id: string;
+      latitude: number;
+      longitude: number;
+      zoom: number;
+      reason: BanReason;
+      notes: string;
+      /** base64 jpeg; "" when none */
+      image: string;
+      createdAt: string;
+    }>;
+  }>;
+  status: 200;
+}
+
+export interface SetTicketStatusRequest {
+  ticketId: string;
+  status: TicketResolution;
+  /** written onto the ticket only when status === "ban" */
+  assignedReason?: string;
+  /** ban only: progress id for the background pixel wipe. */
+  opId?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Admin                                                              */
+/* ------------------------------------------------------------------ */
+
+export interface AdminUserDetail {
+  userId: number;
+  id: number;
+  name: string;
+  droplets: number;
+  picture: string | null;
+  role: UserRole;
+  /** ISO date (server field name is snake_case here) */
+  timeout_until: string | null;
+  ban_reason: BanReason | null;
+  reported_times: number;
+  timeouts_count: number;
+  same_ip_accounts: number;
+  alliance_id: number | null;
+  alliance_name?: string;
+  pixels_painted: number;
+  phone_validated: boolean;
+  discord: string | null;
+}
+
+export interface AdminUserNote {
+  id: number;
+  author: { role: UserRole; id: number; name: string };
+  note: string;
+  createdAt: string;
+}
+
+export interface AdminUserTicketStats {
+  closedTotal: number;
+  ignored: number;
+  timeouts: number;
+  bans: number;
+  rclosedTotal: number;
+  rignored: number;
+  rtimeouts: number;
+  rbans: number;
+}
+
+export interface AdminTicketsResponse {
+  tickets: Array<{
+    /** reported user id */
+    id: number;
+    reportedUser: { id: number; name: string; discord: string; country: string; banned: boolean } | null;
+    createdAt: string;
+    reports: Array<{
+      id: string;
+      latitude: number;
+      longitude: number;
+      zoom: number;
+      reason: BanReason;
+      notes: string;
+      image: string;
+      createdAt: string;
+    }>;
+  }>;
+  status: 200;
+}
+
+/** Special mode of /admin/closed-tickets|closed-reports with ?start&end. */
+export interface ModeratorStats {
+  items: Array<{
+    user: { id: number; name: string; role: UserRole };
+    total: number;
+    ban: number;
+    ignored: number;
+    timeout: number;
+    suspensionRate: number;
+  }>;
+}
+
+/** GET /admin/count-all-tickets — keys use underscores (server quirk). */
+export interface TicketCountsByReason {
+  doxxing: number;
+  inappropriate_content: number;
+  hate_speech: number;
+  bot: number;
+  other: number;
+  griefing: number;
+  total_open_tickets: number;
+}
+
+export interface ReportCountsByReason {
+  doxxing: number;
+  inappropriate_content: number;
+  hate_speech: number;
+  bot: number;
+  other: number;
+  griefing: number;
+  total_open_reports: number;
+}
+
+export interface AdminAllianceSummary {
+  id: number;
+  name: string;
+  pixelsPainted: number;
+  /** Present on the detail endpoint; the search endpoint omits it. */
+  membersCount?: number;
+  ownerId?: number;
+  ownerName?: string;
+}
+
+/**
+ * One member row of GET /admin/alliances/:id/full — the server's safe
+ * projection of the User row (audit B-64: not an AdminUserDetail).
+ */
+export interface AdminAllianceMember {
+  id: number;
+  /** Login name. Show `nickname || name` (the display name). */
+  name: string;
+  nickname: string | null;
+  role: UserRole;
+  /** "admin" = the alliance owner. */
+  allianceRole: AllianceRole | string;
+  allianceJoinedAt: string | null;
+  pixelsPainted: number;
+  banned: boolean;
+  createdAt: string;
+}
+
+/** A raw alliance ban row of GET /admin/alliances/:id/full (audit B-64). */
+export interface AdminAllianceBanRow {
+  id: number;
+  userId: number;
+  allianceId: number;
+  createdAt: string;
+}
+
+export interface AdminAllianceFull extends AdminAllianceSummary {
+  description?: string;
+  hqLatitude?: number | null;
+  hqLongitude?: number | null;
+  members?: AdminAllianceMember[];
+  bannedUsers?: AdminAllianceBanRow[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Appeals (backend patch) and the audit-log / ban-wave extensions    */
+/* ------------------------------------------------------------------ */
+
+export type AppealStatus = "pending" | "approved" | "rejected";
+
+/** An appeal against a suspension (backend patch: routes/appeal.ts). */
+export interface Appeal {
+  id: string;
+  userId: number;
+  userName: string;
+  /** suspension being appealed */
+  suspension: "ban" | "timeout";
+  suspensionReason: BanReason | null;
+  message: string;
+  status: AppealStatus;
+  createdAt: string;
+  reviewedById?: number;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  reviewNote?: string;
+  /** The ticket that caused the suspension (staff listings only). */
+  ticket?: {
+    id: string;
+    reason: string;
+    resolution: string;
+    moderatorName: string | null;
+    resolvedAt: string;
+    latitude: number;
+    longitude: number;
+    zoom: number;
+  } | null;
+}
+
+export interface AppealEligibility {
+  canAppeal: boolean;
+  reason?: string;
+  lastAppealAt?: string;
+}
+
+/** FRONTEND EXTENSION — audit trail of staff actions (legacy /admin/logs). */
+export interface AuditLogEntry {
+  id: number;
+  actorId: number;
+  actorName: string;
+  actorRole: UserRole;
+  action: string;
+  targetType: "user" | "alliance" | "ticket" | "appeal" | "ban-wave" | "system";
+  targetId?: string | number;
+  notes?: string;
+  createdAt: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Site events (tile-scoped painting events with droplet rewards)     */
+/* ------------------------------------------------------------------ */
+
+export interface GameEventTile {
+  x: number;
+  y: number;
+}
+
+export interface GameEventPayout {
+  userId: number;
+  name: string;
+  pixels: number;
+  /** Share of the event's total pixels, one decimal (e.g. 33.3). */
+  percent?: number;
+  droplets: number;
+}
+
+/** One dated snapshot of the canvas archive (GET /archive/snapshots). */
+export interface ArchiveSnapshot {
+  /** UTC minute of the snapshot, "YYYYMMDD-HHmm". */
+  id: string;
+  /** ISO date. */
+  takenAt: string;
+  /** Native tiles with pixels in the snapshot. */
+  tiles: number;
+}
+
+/**
+ * Kinds of site event (server services/game-event-types.ts). An event
+ * without a type is a classic one.
+ */
+export type GameEventType = "classic" | "mosaic" | "tour" | "tilebuild" | "clash" | "treasure";
+
+export const GAME_EVENT_TYPES: readonly GameEventType[] = ["classic", "mosaic", "tour", "tilebuild", "clash", "treasure"];
+
+export interface GameEventMilestone {
+  percent: number;
+  droplets: number;
+}
+
+/** Mosaic: one template, milestones pay everyone who helped. */
+export interface MosaicPlay {
+  stop: 0;
+  percent: number;
+  correct: number;
+  total: number;
+  milestones: Array<GameEventMilestone & { reached: boolean }>;
+  minPixels: number;
+}
+
+/** Tour and tile build: a chain of templates, one open at a time. */
+export interface StopsPlay {
+  /** Index of the open stop; equals `stops` once all are done. */
+  stop: number;
+  stops: number;
+  stopTitle: string | null;
+  stopReward: number;
+  percent: number;
+  correct: number;
+  total: number;
+  completePercent: number;
+  doneTiles: GameEventTile[];
+}
+
+/** Colour clash: one colour per team, most pixels held wins. */
+export interface ClashPlay {
+  teams: Array<{ colorId: number; score: number; size: number }>;
+  prize: number;
+  participation: number;
+  minPixels: number;
+}
+
+/** Treasure hunt: a spot's place is only sent once it is found. */
+export interface TreasurePlay {
+  spots: Array<{
+    clue: string;
+    winners: number;
+    droplets: number;
+    found: boolean;
+    winnerNames: string[];
+    location: { lat: number; lng: number } | null;
+  }>;
+}
+
+export type GameEventPlay = MosaicPlay | StopsPlay | ClashPlay | TreasurePlay;
+
+export interface ActiveGameEvent {
+  id: number;
+  title: string;
+  message: string | null;
+  tiles: GameEventTile[];
+  locationLat: number;
+  locationLng: number;
+  templateCode: string | null;
+  rewardDroplets: number;
+  lowerCooldown: boolean;
+  startsAt: string;
+  endsAt: string;
+  type?: GameEventType;
+  /** Tiles to paint now (they have a template image). */
+  activeTiles?: GameEventTile[];
+  /** The type's progress and rules; null for a classic event. */
+  play?: GameEventPlay | null;
+}
+
+export interface MosaicEventConfig {
+  milestones: GameEventMilestone[];
+  minPixels: number;
+}
+
+export interface StopEventConfig {
+  title?: string | null;
+  templateCode?: string | null;
+  reward: number;
+  /** Set by the server from the uploaded template. */
+  tiles?: GameEventTile[];
+  lat?: number;
+  lng?: number;
+}
+
+export interface StopsEventConfig {
+  stops: StopEventConfig[];
+  completePercent: number;
+}
+
+export interface ClashEventConfig {
+  teams: Array<{ colorId: number }>;
+  prize: number;
+  participation: number;
+  minPixels: number;
+}
+
+export interface TreasureSpotConfig {
+  tileX: number;
+  tileY: number;
+  x: number;
+  y: number;
+  radius: number;
+  clue: string;
+  winners: number;
+  droplets: number;
+}
+
+export interface TreasureEventConfig {
+  spots: TreasureSpotConfig[];
+}
+
+export type GameEventConfig = MosaicEventConfig | StopsEventConfig | ClashEventConfig | TreasureEventConfig;
+
+export interface AdminGameEvent extends ActiveGameEvent {
+  endedAt: string | null;
+  /** `noRewards`: an admin ended it without paying; the list is what it had already paid on the way. */
+  payouts: { totalPixels: number; participants: GameEventPayout[]; noRewards?: boolean } | null;
+  createdBy: number;
+  createdAt: string;
+  /** Admin only: the full settings (treasure coordinates included). */
+  config?: GameEventConfig | null;
+  state?: unknown;
+}
+
+export interface CreateGameEventRequest {
+  type?: GameEventType;
+  title: string;
+  message?: string;
+  /** Classic and colour clash: the picked tiles. */
+  tiles?: GameEventTile[];
+  endsAt: string;
+  templateCode?: string;
+  rewardDroplets: number;
+  lowerCooldown: boolean;
+  config?: GameEventConfig;
+  /** Mosaic, tour, tile build: the id the template tiles were uploaded under. */
+  uploadId?: string;
+}
+
+/** What an admin changes on a running event; anything left out stays. */
+export interface EditGameEventRequest {
+  title?: string;
+  /** Empty clears the description. */
+  message?: string;
+  endsAt?: string;
+  rewardDroplets?: number;
+  lowerCooldown?: boolean;
+  /** Classic and mosaic. Empty clears it. */
+  templateCode?: string;
+  /** Tour and tile build: the pool of every stop, in order. A completed stop keeps its pool. */
+  stopRewards?: number[];
+  /** Colour clash. */
+  prize?: number;
+  participation?: number;
+}
+
+/** The signed-in player's part in one running event. */
+export interface MyGameEvent {
+  id: number;
+  team: number | null;
+  teamColorId: number | null;
+  /** Droplets this event has paid the player so far. */
+  droplets: number;
+}
+
+export type BanWaveStatus = "queued" | "executed" | "cancelled";
+
+/**
+ * FRONTEND EXTENSION — explicit queued ban wave (legacy /admin/ban-wave).
+ * Safe rule: never infer a mass-ban list from reports/timeouts; a zero-user
+ * execution must be labelled as such.
+ */
+export interface BanWave {
+  id: number;
+  userIds: number[];
+  reason: BanReason;
+  status: BanWaveStatus;
+  createdById: number;
+  createdByName: string;
+  createdAt: string;
+  executedAt?: string;
+  executedCount?: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Misc                                                               */
+/* ------------------------------------------------------------------ */
+
+export interface AutocompleteFeatureCollection {
+  type: "FeatureCollection";
+  features: Array<{
+    type: "Feature";
+    geometry: { type: "Point"; coordinates: [number, number] };
+    properties: { id: number; name: string; label: string };
+    bbox: [number, number, number, number];
+  }>;
+}
+
+export interface CheckRobotsRules {
+  isMultiAccountAllowed: boolean;
+  isOffensiveContentAllowed: boolean;
+  isExplicitContentAllowed: boolean;
+  isGriefingAllowed: boolean;
+  isKindGriefingAllowed: boolean;
+  isPoliticalGriefingAllowed: boolean;
+  isVPNAllowed: boolean;
+  isBottingAllowed: boolean;
+  extraRules?: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* Pixel moderation (recycle bin)                                     */
+/* ------------------------------------------------------------------ */
+
+/** Why a recycle-bin batch exists. */
+export type PixelDeletionCause = "user-wipe" | "area-wipe" | "ban" | "erase";
+
+/** One staff deletion action (a group of binned pixels). */
+export interface PixelDeletionBatch {
+  batchId: string;
+  cause: PixelDeletionCause | string;
+  /** Pixels in the batch (for ?userId= queries: that user's pixels only). */
+  count: number;
+  /** Staff user id; 0 = automatic (ban). */
+  deletedBy: number;
+  deletedByName: string | null;
+  deletedAt: string;
+  /** End of the appeal window — the batch is unrecoverable after this. */
+  expiresAt: string;
+  /** Painters whose pixels are in the batch (top 3 by count). */
+  owners?: Array<{ id: number; name: string | null; count: number }>;
+  ownerCount?: number;
+  /** Bounding box in global pixels — null for empty batches. */
+  bbox?: { minX: number; minY: number; maxX: number; maxY: number } | null;
+}
+
+export interface PixelDeletionsResponse {
+  batches: PixelDeletionBatch[];
+  appealDays: number;
+}
+
+export interface PixelWipeResult {
+  deleted: number;
+  batchId: string;
+  tiles: number;
+}
+
+export interface PixelRestoreResult {
+  restored: number;
+  /** Binned pixels dropped because the coordinate was painted over since. */
+  skipped: number;
+  tiles: number;
+}
+
+/** One painter inside a measured rectangle (selective area deletion). */
+export interface AreaPainter {
+  userId: number;
+  name: string;
+  banned: boolean;
+  count: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Ticket browser (staff)                                             */
+/* ------------------------------------------------------------------ */
+
+export interface BrowseTicketFilters {
+  status?: "all" | "open" | "closed";
+  resolution?: "ignore" | "timeout" | "ban";
+  reason?: string;
+  reportedUserId?: number;
+  page?: number;
+  limit?: number;
+}
+
+/** A ticket row in the unified staff browser (open + closed). */
+export interface BrowseTicket {
+  id: string;
+  reason: BanReason | string;
+  notes: string;
+  severe: boolean;
+  resolution: "ignore" | "timeout" | "ban" | null;
+  createdAt: string;
+  resolvedAt: string | null;
+  latitude: number;
+  longitude: number;
+  zoom: number;
+  author: { userId: number; name: string };
+  reportedUser: { userId: number; name: string; banned: boolean; timedOut: boolean };
+  moderator: { userId: number; name: string } | null;
+  /** Reported user's pixels currently in the recycle bin. */
+  pixelsErased: number;
+  /** When those binned pixels become unrecoverable (null = none binned). */
+  appealExpiresAt: string | null;
+}
+
+export interface BrowseTicketsResponse {
+  tickets: BrowseTicket[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+  status: 200;
+}
+
+/* ------------------------------------------------------------------ */
+/* Moderation audit log (admin)                                       */
+/* ------------------------------------------------------------------ */
+
+export interface ModerationLogEntry {
+  id: number;
+  /** 0 = automatic/system. */
+  actorId: number;
+  actorName: string | null;
+  action: string;
+  targetUserId: number | null;
+  targetName: string | null;
+  /** Action-specific payload (counts, coords, reasons, deltas, batch ids…). */
+  details: Record<string, unknown>;
+  /** True when a PNG preview of the affected pixels is attached. */
+  hasImage: boolean;
+  createdAt: string;
+}
+
+export interface ModerationLogsResponse {
+  logs: ModerationLogEntry[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+}
+
+/** The icon presets the server accepts for an admin notification. */
+export type AdminNotificationIcon =
+  | "info"
+  | "warning"
+  | "maintenance"
+  | "moderation"
+  | "gift";
+
+export interface AdminNotificationRequest {
+  target: "user" | "all";
+  userId?: number;
+  icon: AdminNotificationIcon;
+  title: string;
+  message: string;
+}
+
+export interface PasswordResetResult {
+  delivery: "email" | "discord" | "notification" | "manual";
+  /** Present only for manual delivery — the admin shares it themselves. */
+  url?: string;
+}
+
+/** Staff view of a user's profile (incl. deleted picture history). */
+export interface StaffUserProfile {
+  userId: number;
+  loginName: string;
+  nickname: string | null;
+  displayName: string;
+  picture: string | null;
+  banned: boolean;
+  timedOut: boolean;
+  role: UserRole;
+  pictures: Array<{ id: number; url: string; deleted: boolean }>;
+}
+
+export interface ModerationLogFilters {
+  page?: number;
+  limit?: number;
+  action?: string;
+  actorId?: number;
+  targetUserId?: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* Errors                                                             */
+/* ------------------------------------------------------------------ */
+
+/** Standard server error shapes. */
+export interface ApiErrorBody {
+  error?: string;
+  status?: number;
+  err?: string;
+  suspension?: "ban" | "timeout";
+  /** Anti-bot: "turnstile" (human check failed), "challenge" or "ticket" (paint 428). */
+  code?: string;
+  /** Anti-bot paint 428 "challenge": the Turnstile site key to show. */
+  siteKey?: string | null;
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly body: ApiErrorBody | null;
+
+  constructor(status: number, message: string, body: ApiErrorBody | null = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.body = body;
+  }
+
+  get isUnauthorized(): boolean {
+    return this.status === 401;
+  }
+
+  get isForbidden(): boolean {
+    return this.status === 403;
+  }
+
+  get isRateLimited(): boolean {
+    return this.status === 429;
+  }
+
+  /** 451 — suspended account (paint endpoint). */
+  get isSuspension(): boolean {
+    return this.status === 451;
+  }
+
+  /** 428 "challenge" — the paint waits for a human check (anti-bot step-up). */
+  get needsHumanCheck(): boolean {
+    return this.status === 428 && this.body?.code === "challenge";
+  }
+
+  /** 428 "ticket" — the paint ticket expired; fetch a new one and send again. */
+  get needsPaintTicket(): boolean {
+    return this.status === 428 && this.body?.code === "ticket";
+  }
+
+  get suspension(): PaintSuspension | null {
+    if (this.status !== 451 || !this.body) return null;
+    return {
+      err: this.body.err ?? "other",
+      suspension: this.body.suspension ?? "ban",
+    };
+  }
+}
