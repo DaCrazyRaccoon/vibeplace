@@ -210,15 +210,17 @@ wait_healthy() {
 
 # After a failed build: find the usual causes without asking the person to read the build output.
 diagnose_build() {
-	local free memory
+	local free memory probe
+	# The disk first: on a full disk every other check fails too.
+	probe=$(docker run --rm "$NODE_IMAGE" df -Pk / 2>&1) || true
+	free=$(printf '%s\n' "$probe" | awk 'NR==2 {print $4}')
+	if printf '%s' "$probe" | grep -qi 'no space left' || { [ -n "$free" ] && [ "$free" -lt 1500000 ] 2>/dev/null; }; then
+		die VP-DISK "The disk is full." "Docker has less than 1.5 GB left; the build needs about 3 GB." \
+			"Free some space (docker system prune removes unused Docker data), then run this again."
+	fi
 	if ! docker run --rm "$NODE_IMAGE" wget -q -T 10 -O /dev/null https://registry.npmjs.org/ >/dev/null 2>&1; then
 		die VP-NETWORK "The build could not download what it needs." \
 			"The internet connection dropped, or a firewall blocks Docker." "Check the connection and run this again: it continues where it stopped."
-	fi
-	free=$(docker run --rm "$NODE_IMAGE" df -Pk / 2>/dev/null | awk 'NR==2 {print $4}' || true)
-	if [ -n "$free" ] && [ "$free" -lt 1500000 ] 2>/dev/null; then
-		die VP-DISK "The disk is full." "Docker has less than 1.5 GB left; the build needs about 3 GB." \
-			"Free some space (docker system prune removes unused Docker data), then run this again."
 	fi
 	memory=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
 	if [ "$memory" -gt 0 ] 2>/dev/null && [ "$memory" -lt 1900000000 ]; then
@@ -272,12 +274,36 @@ cmd_migrate() {
 }
 
 # Starts every part and waits until the site answers.
+# Every way of reaching the site, to address containers of a way that is not chosen now.
+ALL_WAYS=(--profile http --profile https --profile tunnel)
+
+# After setup changed how the site is reached: remove the containers of the old way.
+drop_unused() {
+	local profiles unused=()
+	profiles=",$(setting COMPOSE_PROFILES),"
+	case "$profiles" in *,http,*) ;; *) unused+=(front) ;; esac
+	case "$profiles" in *,https,*) ;; *) unused+=(front-https) ;; esac
+	case "$profiles" in *,tunnel,*) ;; *) unused+=(cloudflared) ;; esac
+	[ ${#unused[@]} -eq 0 ] || docker compose "${ALL_WAYS[@]}" rm -sf "${unused[@]}" >/dev/null 2>&1 || true
+}
+
+# What a running site still needs from the person before others can open it.
+access_notes() {
+	case ",$(setting COMPOSE_PROFILES)," in
+		*,tunnel,*)
+			[ -n "$(setting TUNNEL_TOKEN)" ] || warn "No tunnel token yet: nobody can reach the site. Add TUNNEL_TOKEN to .env (docs/cloudflare-tunnel.md), then: ./vibeplace.sh restart" ;;
+		*,https,*)
+			printf 'The first visit can take a minute while the certificate is made. A certificate error means the\n'
+			printf 'domain does not point to this machine yet, or ports 80 and 443 are closed (docs/troubleshooting.md).\n' ;;
+	esac
+}
+
 start_stack() {
 	local log
 	log=$(mktemp)
 	if ! docker compose up -d 2>&1 | tee "$log"; then
 		# A front container whose port was refused would start without its port next time.
-		docker compose rm -sf front >/dev/null 2>&1 || true
+		docker compose "${ALL_WAYS[@]}" rm -sf front front-https >/dev/null 2>&1 || true
 		if grep -qi 'port is already allocated\|address already in use\|ports are not available' "$log"; then
 			rm -f "$log"
 			die VP-PORT "A port the site needs is already in use." "Another program on this machine listens on it (the line above names the port)." \
@@ -288,15 +314,17 @@ start_stack() {
 	fi
 	rm -f "$log"
 	wait_healthy
+	access_notes
 }
 
-cmd_start() { need_settings; one_copy; check_ports; start_stack; printf 'Open '; paint 36 "$(site_url)"; printf '\n'; }
-cmd_stop() { need_settings; docker compose stop; ok "Stopped. Your data is kept. Start again with ./vibeplace.sh start"; }
-cmd_restart() { need_settings; one_copy; docker compose up -d --force-recreate; wait_healthy; }
+cmd_start() { need_settings; one_copy; drop_unused; check_ports; start_stack; printf 'Open '; paint 36 "$(site_url)"; printf '\n'; }
+cmd_stop() { need_settings; docker compose "${ALL_WAYS[@]}" stop; ok "Stopped. Your data is kept. Start again with ./vibeplace.sh start"; }
+cmd_restart() { need_settings; one_copy; drop_unused; docker compose up -d --force-recreate; wait_healthy; access_notes; }
 
 cmd_install() {
 	preflight
 	VIBEPLACE_STEP=1/4 wizard "$@"
+	drop_unused
 	check_ports
 	STEPS=4
 	STEP=1

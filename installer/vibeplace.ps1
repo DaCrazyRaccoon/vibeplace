@@ -211,12 +211,13 @@ function Do-Build { Say "Building vibeplace (the first time takes 5 to 15 minute
 
 # After a failed build: find the usual causes without asking the person to read the build output.
 function Find-BuildProblem {
+	# The disk first: on a full disk every other check fails too.
+	$probe = @(cmd /c "docker run --rm $NodeImage df -Pk / 2>&1")
+	$free = 0
+	if ($probe.Count -ge 2) { [void][long]::TryParse(("$($probe[1])" -split "\s+")[3], [ref]$free) }
+	if ((($probe -join "`n") -match "no space left") -or ($free -gt 0 -and $free -lt 1500000)) { Stop-With "VP-DISK" "The disk is full." "Docker has less than 1.5 GB left; the build needs about 3 GB." "Free some space (Docker Desktop > Troubleshoot > Clean / Purge data, or: docker system prune), then run this again." }
 	docker run --rm $NodeImage wget -q -T 10 -O /dev/null https://registry.npmjs.org/ *> $null
 	if ($LASTEXITCODE -ne 0) { Stop-With "VP-NETWORK" "The build could not download what it needs." "The internet connection dropped, or a firewall blocks Docker." "Check the connection and run this again: it continues where it stopped." }
-	$free = 0
-	$line = @(docker run --rm $NodeImage df -Pk / 2>$null)[1]
-	if ($line) { [void][long]::TryParse(($line -split "\s+")[3], [ref]$free) }
-	if ($free -gt 0 -and $free -lt 1500000) { Stop-With "VP-DISK" "The disk is full." "Docker has less than 1.5 GB left; the build needs about 3 GB." "Free some space (Docker Desktop > Troubleshoot > Clean / Purge data, or: docker system prune), then run this again." }
 	$memory = 0
 	[void][long]::TryParse("$(docker info --format '{{.MemTotal}}' 2>$null)", [ref]$memory)
 	if ($memory -gt 0 -and $memory -lt 1900000000) { Stop-With "VP-MEMORY" "The build ran out of memory." "Docker has less than 2 GB of memory." "Raise it in Docker Desktop > Settings > Resources, then run this again." }
@@ -238,17 +239,42 @@ function Invoke-Migrations {
 }
 
 # Starts every part and waits until the site answers.
+# Every way of reaching the site, to address containers of a way that is not chosen now.
+$AllWays = @("--profile", "http", "--profile", "https", "--profile", "tunnel")
+
+# After setup changed how the site is reached: remove the containers of the old way.
+function Remove-Unused {
+	$profiles = "$(Read-Setting ".env" "COMPOSE_PROFILES")" -split ","
+	$unused = @()
+	if ($profiles -notcontains "http") { $unused += "front" }
+	if ($profiles -notcontains "https") { $unused += "front-https" }
+	if ($profiles -notcontains "tunnel") { $unused += "cloudflared" }
+	if ($unused.Count -gt 0) { docker compose @AllWays rm -sf @unused *> $null }
+}
+
+# What a running site still needs from the person before others can open it.
+function Show-AccessNotes {
+	$profiles = "$(Read-Setting ".env" "COMPOSE_PROFILES")" -split ","
+	if ($profiles -contains "tunnel") {
+		if (-not (Read-Setting ".env" "TUNNEL_TOKEN")) { Warn "No tunnel token yet: nobody can reach the site. Add TUNNEL_TOKEN to .env (docs\cloudflare-tunnel.md), then: vibeplace.cmd restart" }
+	} elseif ($profiles -contains "https") {
+		Write-Host "The first visit can take a minute while the certificate is made. A certificate error means the"
+		Write-Host "domain does not point to this computer yet, or ports 80 and 443 are closed (docs\troubleshooting.md)."
+	}
+}
+
 function Start-Stack {
 	cmd /c "docker compose up -d 2>&1" | Tee-Object -Variable lines | Out-Host
 	if ($LASTEXITCODE -ne 0) {
 		# A front container whose port was refused would start without its port next time.
-		cmd /c "docker compose rm -sf front >nul 2>&1"
+		cmd /c "docker compose --profile http --profile https rm -sf front front-https >nul 2>&1"
 		if (($lines -join "`n") -match "port is already allocated|address already in use|ports are not available") {
 			Stop-With "VP-PORT" "A port the site needs is already in use." "Another program on this computer listens on it (the line above names the port)." "Stop that program, or run vibeplace.cmd setup and pick another port."
 		}
 		Stop-With "VP-START" "The site could not be started." "The lines above show what Docker refused." "Fix what they name, then run vibeplace.cmd start."
 	}
 	Wait-Healthy
+	Show-AccessNotes
 }
 
 function Do-Migrate {
@@ -270,15 +296,16 @@ function Do-Migrate {
 	Stop-With "VP-DATABASE" "Preparing the database failed." "The lines above show the error." "Run this again. If it repeats, see docs\troubleshooting.md."
 }
 
-function Do-Stop { Need-Settings; docker compose stop; Ok "Stopped. Your data is kept. Start again with: vibeplace.cmd start" }
-function Do-Restart { Need-Settings; Test-OneCopy; docker compose up -d --force-recreate; Check "Restart"; Wait-Healthy }
-function Do-Start { Need-Settings; Test-OneCopy; Test-Ports; Start-Stack; Write-Host "Open " -NoNewline; Write-Host (Site-Url) -ForegroundColor Cyan }
+function Do-Stop { Need-Settings; docker compose @AllWays stop; Ok "Stopped. Your data is kept. Start again with: vibeplace.cmd start" }
+function Do-Restart { Need-Settings; Test-OneCopy; Remove-Unused; docker compose up -d --force-recreate; Check "Restart"; Wait-Healthy; Show-AccessNotes }
+function Do-Start { Need-Settings; Test-OneCopy; Remove-Unused; Test-Ports; Start-Stack; Write-Host "Open " -NoNewline; Write-Host (Site-Url) -ForegroundColor Cyan }
 
 function Do-Install($extra) {
 	Test-Install
 	$env:VIBEPLACE_STEP = "1/4"
 	Run-Wizard $extra
 	$env:VIBEPLACE_STEP = $null
+	Remove-Unused
 	Test-Ports
 	$script:Steps = 4
 	$script:Step = 1
