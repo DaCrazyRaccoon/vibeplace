@@ -104,6 +104,10 @@ const secret = bytes => randomBytes(bytes).toString("hex");
 
 // Lines are read through one iterator, so answers that arrive early (a pipe) are not lost.
 // When the input ends, every remaining question takes its default.
+// Ctrl+C: the wizard is the first process of its container, where a signal
+// without a handler is ignored. Nothing is written before the last question.
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(130));
+
 const rl = interactive ? createInterface({ input: process.stdin }) : null;
 const lines = rl ? rl[Symbol.asyncIterator]() : null;
 let inputEnded = false;
@@ -164,9 +168,9 @@ async function askChoice(question, choices, fallback) {
 	}
 }
 
-async function askMatching(question, fallback, pattern, message) {
+async function askMatching(question, fallback, pattern, message, tidy = value => value) {
 	for (;;) {
-		const answer = await ask(question, fallback);
+		const answer = tidy(await ask(question, fallback));
 		if (pattern.test(answer)) return answer;
 		if (!rl || inputEnded) throw new Error(`${question}: "${answer}" is not valid. ${message}`);
 		console.log(yellow(`  ${message}`));
@@ -174,7 +178,9 @@ async function askMatching(question, fallback, pattern, message) {
 }
 
 const DOMAIN = /^(?=.{4,253}$)(?:[\da-z](?:[\da-z-]{0,61}[\da-z])?\.)+[a-z]{2,63}$/i;
-const PORT = /^(?:[1-9]\d{1,4})$/;
+const PORT = { test: value => /^[1-9]\d{1,4}$/.test(value) && Number(value) <= 65535 };
+/** "https://Play.Example.com/" is taken as play.example.com. */
+const bareDomain = value => String(value).trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/[/?#].*$/, "").replace(/\.$/, "");
 const NAME = /^[^"'\\$`\r\n]{1,40}$/;
 
 function oldAccess() {
@@ -220,7 +226,8 @@ async function collect() {
 
 	if (a.access !== "local") {
 		await pick("domain", () => askMatching("Domain of the site, without https://", oldDomain(), DOMAIN,
-			"Type a domain such as play.example.com."));
+			"Type a domain such as play.example.com.", bareDomain));
+		a.domain = bareDomain(a.domain);
 	}
 	if (a.access === "local" || a.access === "proxy") {
 		await pick("port", () => askMatching("Port on this machine", oldStack.HTTP_PORT ?? "8080", PORT,
@@ -355,6 +362,8 @@ try {
 	writeFileSync(APP_FILE, app, { mode: 0o600 });
 	console.log(`\n${green("ok")} Settings saved to .env and app.env.`);
 	console.log(`${green("ok")} Site address: ${cyan(url)}`);
+	const rebuilt = ["BRAND_NAME", "SHARE_SERVICE_ORIGIN"].some(key => oldStack[key] !== undefined && oldStack[key] !== readSettings(STACK_FILE)[key]);
+	if (rebuilt && !process.env.VIBEPLACE_STEP) console.log(yellow("The site name changed: run the rebuild command, not just restart (docs/branding.md)."));
 	if (answers.access === "tunnel" && !(answers.tunnelToken ?? oldStack.TUNNEL_TOKEN)) {
 		console.log(yellow("Add TUNNEL_TOKEN to .env before the site can be reached (docs/cloudflare-tunnel.md)."));
 	}

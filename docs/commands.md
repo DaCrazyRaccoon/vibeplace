@@ -3,6 +3,9 @@
 Run them in a terminal in the vibeplace folder. On Linux and macOS the command is
 `./vibeplace.sh`, on Windows `vibeplace.cmd`. The examples use the Linux form.
 
+Run `./vibeplace.sh` (Windows: double-click `vibeplace.cmd`) without a command for a numbered
+menu: start, stop, restart, status, backup, update.
+
 | Command | What it does |
 |---|---|
 | `./vibeplace.sh start` | Start the site. |

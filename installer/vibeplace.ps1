@@ -18,6 +18,18 @@ function Say($text) {
 	Write-Host $text -ForegroundColor White
 }
 function Ok($text) { Write-Host "ok " -ForegroundColor Green -NoNewline; Write-Host $text }
+function Warn($text) { Write-Host "!! " -ForegroundColor Yellow -NoNewline; Write-Host $text }
+
+# A problem the person can act on: what happened, why, what to do, and a code
+# that docs\troubleshooting.md lists.
+function Stop-With($code, $what, $why, $fix) {
+	Write-Host ""
+	Write-Host "xx $what" -ForegroundColor Red
+	Write-Host "   Why:  $why"
+	Write-Host "   Fix:  $fix"
+	Write-Host "   Code: $code  (docs\troubleshooting.md, `"Error codes`")"
+	exit 1
+}
 
 # A green frame around a title and the site address.
 function Show-Box($title, $url) {
@@ -44,10 +56,84 @@ function Need-Docker {
 				exit 0
 			}
 		}
-		Fail "Install Docker Desktop from https://www.docker.com/products/docker-desktop/ , start it, then run install.cmd again."
+		Stop-With "VP-DOCKER-MISSING" "Docker Desktop is not installed." "vibeplace runs inside Docker." "Install Docker Desktop from https://www.docker.com/products/docker-desktop/ , start it once, then start install.cmd again."
 	}
 	docker info *> $null
-	if ($LASTEXITCODE -ne 0) { Fail "Docker Desktop is installed but not running. Start Docker Desktop, wait until it says it is running, then try again." }
+	if ($LASTEXITCODE -ne 0) {
+		$desktop = Join-Path $env:ProgramFiles "Docker\Docker\Docker Desktop.exe"
+		if (-not (Test-Path $desktop)) { Stop-With "VP-DOCKER-STOPPED" "Docker is installed but not running." "Docker did not answer." "Start Docker, wait until it says it is running, then try again." }
+		Write-Host "Docker Desktop is not running. Starting it (this can take a few minutes)" -NoNewline
+		Start-Process $desktop
+		$started = $false
+		for ($i = 0; $i -lt 60 -and -not $started; $i++) {
+			Start-Sleep -Seconds 3
+			Write-Host "." -NoNewline
+			docker info *> $null
+			$started = $LASTEXITCODE -eq 0
+		}
+		Write-Host ""
+		if (-not $started) { Stop-With "VP-DOCKER-STOPPED" "Docker Desktop did not start within 3 minutes." "It may be waiting for you: a first-time setup, a licence question or a WSL update." "Open Docker Desktop, answer what it asks, wait until it says it is running, then try again." }
+		Ok "Docker Desktop is running."
+	}
+	docker compose version *> $null
+	if ($LASTEXITCODE -ne 0) { Stop-With "VP-COMPOSE-MISSING" "This Docker has no Compose (version 2)." "vibeplace starts its parts with Compose, which every current Docker Desktop includes." "Update Docker Desktop: https://www.docker.com/products/docker-desktop/" }
+	$engine = "$(docker version --format '{{.Server.Version}}' 2>$null)"
+	if ($engine -match "^(\d+)\." -and [int]$Matches[1] -lt 20) { Stop-With "VP-DOCKER-OLD" "Docker $engine is too old." "vibeplace needs Docker 20.10 or newer." "Update Docker Desktop: https://www.docker.com/products/docker-desktop/" }
+	if ("$(docker info --format '{{.OSType}}' 2>$null)" -ne "linux") { Stop-With "VP-WINDOWS-CONTAINERS" "Docker Desktop is set to Windows containers." "vibeplace is made of Linux containers." "Right-click the Docker icon near the clock and choose: Switch to Linux containers." }
+}
+
+# Files the build needs. A broken download or a half-extracted ZIP stops here.
+$RequiredFiles = "compose.yml", "docker\Dockerfile", "docker\share.Dockerfile", "docker\Caddyfile", "installer\wizard.mjs", "share\server.mjs", "server\package.json", "server\prisma\schema.prisma", "web\package.json", "web\index.html"
+function Need-Files {
+	$missing = @($RequiredFiles | Where-Object { -not (Test-Path (Join-Path $Root $_)) })
+	if ($missing.Count -gt 0) { Stop-With "VP-FILES" "This copy of vibeplace is incomplete." "These files are missing: $($missing -join ', '). The download or the extraction did not finish." "Download vibeplace again and extract the whole ZIP before you start install.cmd." }
+}
+
+function Project-Name {
+	$name = ""
+	if (Test-Path .env) { $name = Read-Setting ".env" "COMPOSE_PROJECT_NAME" }
+	if ($name) { return $name }
+	return "vibeplace"
+}
+
+# Checks before an install. Nothing is changed yet.
+# A site made from another folder that still exists is another copy. A folder that
+# is gone means this one was moved or renamed: that is fine.
+function Test-OneCopy {
+	$other = @(docker ps -a --filter "label=com.docker.compose.project=$(Project-Name)" --format '{{.Label \"com.docker.compose.project.working_dir\"}}')[0]
+	if ($other -and ($other.TrimEnd("\") -ne $Root.TrimEnd("\")) -and (Test-Path -LiteralPath $other)) {
+		Stop-With "VP-OTHER-FOLDER" "vibeplace is already installed from another folder." "A site made from $other is on this computer, and two copies cannot share one name." "Use that folder. To move here instead: run vibeplace.cmd uninstall there first (make a backup before)."
+	}
+}
+
+function Test-Install {
+	Need-Files
+	$name = Project-Name
+	Test-OneCopy
+	if (-not (Test-Path .env)) {
+		docker volume inspect "${name}_db-data" *> $null
+		if ($LASTEXITCODE -eq 0) {
+			Stop-With "VP-SETTINGS-LOST" "A database of an earlier install exists, but its settings are gone." "The file .env held the database password. Without it the old database cannot be opened." "Put .env and app.env back (every backup folder has them). To throw the old data away: vibeplace.cmd uninstall, then install again."
+		}
+	} else {
+		Ok "An install was found in this folder. Your earlier answers are the defaults, and your data is kept."
+	}
+	$memory = 0
+	[void][long]::TryParse("$(docker info --format '{{.MemTotal}}' 2>$null)", [ref]$memory)
+	if ($memory -gt 0 -and $memory -lt 1900000000) { Warn "Docker has less than 2 GB of memory. The build may stop. Raise it in Docker Desktop > Settings > Resources." }
+}
+
+# The ports the site will listen on must be free, unless the site itself holds them.
+function Test-Ports {
+	if (docker ps -q --filter "name=^$(Project-Name)-front") { return }
+	$ports = if ((Read-Setting ".env" "COMPOSE_PROFILES") -match "https") { 80, 443 } else { @([int](Read-Setting ".env" "HTTP_PORT")) }
+	foreach ($port in $ports) {
+		$client = New-Object Net.Sockets.TcpClient
+		try {
+			$busy = $client.ConnectAsync("127.0.0.1", $port).Wait(700) -and $client.Connected
+		} catch { $busy = $false } finally { $client.Close() }
+		if ($busy) { Stop-With "VP-PORT" "Port $port is already in use." "Another program on this computer listens on that port." "Stop that program, or run vibeplace.cmd setup and pick another port." }
+	}
 }
 
 function Need-Settings {
@@ -63,6 +149,11 @@ function Read-Setting($file, $key) {
 function Site-Url { Read-Setting "app.env" "EXTERNAL_URL" }
 
 function Run-Wizard($extra) {
+	docker image inspect $NodeImage *> $null
+	if ($LASTEXITCODE -ne 0) {
+		docker pull $NodeImage
+		if ($LASTEXITCODE -ne 0) { Stop-With "VP-NETWORK" "Could not download from Docker Hub." "The computer did not reach the internet, or Docker Hub limits downloads from your address for a while." "Check the connection and run this again. If it says `"too many requests`", wait an hour." }
+	}
 	$mount = "${Root}:/work"
 	# The wizard prints colours when its output ends on this console.
 	$env:FORCE_COLOR = if ([Console]::IsOutputRedirected) { "0" } else { "1" }
@@ -74,7 +165,8 @@ function Run-Wizard($extra) {
 	} else {
 		docker run --rm -it -e VIBEPLACE_STEP -e NO_COLOR -e FORCE_COLOR -v $mount -w /work $NodeImage node installer/wizard.mjs @extra
 	}
-	Check "Setup"
+	if ($LASTEXITCODE -eq 130) { Write-Host ""; Warn "Setup was cancelled. Nothing was changed."; exit 130 }
+	if ($LASTEXITCODE -ne 0) { Stop-With "VP-SETUP" "The setup questions did not finish." "See the line above." "Run this again. If the folder is read-only (inside a ZIP, or a protected folder), move vibeplace to a normal folder such as Documents." }
 }
 
 function Run-Sql($sql) { $sql | docker compose exec -T db sh -c $DbShell }
@@ -107,30 +199,93 @@ function Wait-Healthy {
 		}
 		Write-Host $blank -NoNewline
 	}
-	Fail "The site did not start. Run: vibeplace.cmd logs"
+	Write-Host ""
+	Write-Host "Last lines of the server log:"
+	cmd /c "docker compose logs --tail 12 --no-log-prefix app 2>&1"
+	Stop-With "VP-START" "The site did not start within 3 minutes." "The server did not report ready. The log lines above usually name the reason." "Run vibeplace.cmd logs for the full log, fix what it names, then vibeplace.cmd start."
 }
 
-function Do-Build { Say "Building vibeplace (the first time takes 5 to 15 minutes)"; docker compose build app share; Check "The build" }
+function Do-Build { Say "Building vibeplace (the first time takes 5 to 15 minutes)"; docker compose build app share
+	if ($LASTEXITCODE -ne 0) { Find-BuildProblem }
+}
+
+# After a failed build: find the usual causes without asking the person to read the build output.
+function Find-BuildProblem {
+	docker run --rm $NodeImage wget -q -T 10 -O /dev/null https://registry.npmjs.org/ *> $null
+	if ($LASTEXITCODE -ne 0) { Stop-With "VP-NETWORK" "The build could not download what it needs." "The internet connection dropped, or a firewall blocks Docker." "Check the connection and run this again: it continues where it stopped." }
+	$free = 0
+	$line = @(docker run --rm $NodeImage df -Pk / 2>$null)[1]
+	if ($line) { [void][long]::TryParse(($line -split "\s+")[3], [ref]$free) }
+	if ($free -gt 0 -and $free -lt 1500000) { Stop-With "VP-DISK" "The disk is full." "Docker has less than 1.5 GB left; the build needs about 3 GB." "Free some space (Docker Desktop > Troubleshoot > Clean / Purge data, or: docker system prune), then run this again." }
+	$memory = 0
+	[void][long]::TryParse("$(docker info --format '{{.MemTotal}}' 2>$null)", [ref]$memory)
+	if ($memory -gt 0 -and $memory -lt 1900000000) { Stop-With "VP-MEMORY" "The build ran out of memory." "Docker has less than 2 GB of memory." "Raise it in Docker Desktop > Settings > Resources, then run this again." }
+	docker run --rm -v "${Root}:/probe:ro" $NodeImage ls /probe/compose.yml *> $null
+	if ($LASTEXITCODE -ne 0) { Stop-With "VP-FOLDER" "Docker cannot read this folder." "The folder is protected or not shared with Docker ($Root)." "Move vibeplace to a normal folder such as Documents or Downloads, then start install.cmd again." }
+	Stop-With "VP-BUILD" "The build stopped." "The lines above name the step that failed (look for ERROR)." "Run this again: it continues where it stopped. If it stops at the same step, see docs\troubleshooting.md."
+}
+
+# True when nobody has an account: the database holds nothing worth keeping.
+function Test-DatabaseUnused {
+	$out = "$(Run-Sql 'SELECT COUNT(*) FROM User WHERE id > 0;' 2>&1)".Trim()
+	return ($out -eq "0" -or $out -match "doesn't exist")
+}
+
+function Invoke-Migrations {
+	cmd /c "docker compose run --rm tools node dist/scripts/setup.js --yes 2>&1" | Tee-Object -Variable lines | Out-Host
+	$script:MigrationLog = $lines -join "`n"
+	return $LASTEXITCODE -eq 0
+}
+
+# Starts every part and waits until the site answers.
+function Start-Stack {
+	cmd /c "docker compose up -d 2>&1" | Tee-Object -Variable lines | Out-Host
+	if ($LASTEXITCODE -ne 0) {
+		# A front container whose port was refused would start without its port next time.
+		cmd /c "docker compose rm -sf front >nul 2>&1"
+		if (($lines -join "`n") -match "port is already allocated|address already in use|ports are not available") {
+			Stop-With "VP-PORT" "A port the site needs is already in use." "Another program on this computer listens on it (the line above names the port)." "Stop that program, or run vibeplace.cmd setup and pick another port."
+		}
+		Stop-With "VP-START" "The site could not be started." "The lines above show what Docker refused." "Fix what they name, then run vibeplace.cmd start."
+	}
+	Wait-Healthy
+}
 
 function Do-Migrate {
 	Say "Preparing the database"
-	docker compose up -d db; Check "Starting the database"
-	docker compose run --rm tools node dist/scripts/setup.js --yes; Check "Preparing the database"
+	docker compose up -d db
+	if ($LASTEXITCODE -ne 0) { Stop-With "VP-DATABASE" "The database did not start." "See the lines above." "Run: docker compose logs db   and fix what it names." }
+	if (Invoke-Migrations) { return }
+	if ($script:MigrationLog -match "P3009|failed migrations" -and (Test-DatabaseUnused)) {
+		Warn "An earlier install stopped while the database was being created. Nobody has an account yet, so the database is created again from empty."
+		docker compose rm -sf db *> $null
+		docker volume rm "$(Project-Name)_db-data" *> $null
+		docker compose up -d db
+		if (Invoke-Migrations) { return }
+	}
+	$text = $script:MigrationLog
+	if ($text -match "P3009|failed migrations") { Stop-With "VP-DATABASE-UPGRADE" "The database upgrade stopped half-way." "An earlier upgrade step failed, and the database takes no new steps until that is settled. The data of your players is still there." "Put the last backup back (vibeplace.cmd restore backups\<folder>), then run the update again. Help: docs\troubleshooting.md." }
+	if ($text -match "P1000|Access denied for user") { Stop-With "VP-DATABASE-PASSWORD" "The database refused the password." "The passwords in .env are not the ones this database was created with: the file was replaced or edited." "Put the original .env back (every backup folder has it). For a site without data: vibeplace.cmd uninstall, then install again." }
+	if ($text -match "P1001|Can't reach database") { Stop-With "VP-DATABASE" "The database did not answer." "It is still starting, or it stopped." "Wait a minute and run this again. If it repeats: docker compose logs db" }
+	Stop-With "VP-DATABASE" "Preparing the database failed." "The lines above show the error." "Run this again. If it repeats, see docs\troubleshooting.md."
 }
 
-function Do-Start { Need-Settings; docker compose up -d; Check "Starting"; Wait-Healthy; Write-Host "Open " -NoNewline; Write-Host (Site-Url) -ForegroundColor Cyan }
+function Do-Stop { Need-Settings; docker compose stop; Ok "Stopped. Your data is kept. Start again with: vibeplace.cmd start" }
+function Do-Restart { Need-Settings; Test-OneCopy; docker compose up -d --force-recreate; Check "Restart"; Wait-Healthy }
+function Do-Start { Need-Settings; Test-OneCopy; Test-Ports; Start-Stack; Write-Host "Open " -NoNewline; Write-Host (Site-Url) -ForegroundColor Cyan }
 
 function Do-Install($extra) {
+	Test-Install
 	$env:VIBEPLACE_STEP = "1/4"
 	Run-Wizard $extra
 	$env:VIBEPLACE_STEP = $null
+	Test-Ports
 	$script:Steps = 4
 	$script:Step = 1
 	Do-Build
 	Do-Migrate
 	Say "Starting the site"
-	docker compose up -d; Check "Starting"
-	Wait-Healthy
+	Start-Stack
 	$script:Steps = 0
 	Show-Box "vibeplace is running" (Site-Url)
 	Write-Host ""
@@ -199,9 +354,43 @@ function Do-Uninstall {
 	Write-Host "Removed. Delete this folder to remove the files too."
 }
 
+# A numbered menu: vibeplace.cmd with no command (a double-click).
+function Show-Menu {
+	while ($true) {
+		Write-Host ""
+		Write-Host "vibeplace  " -ForegroundColor Cyan -NoNewline
+		if (Test-Path app.env) { Write-Host (Site-Url) -ForegroundColor Cyan } else { Write-Host "not installed yet: start install.cmd" }
+		Write-Host ""
+		Write-Host "  1. Start the site"
+		Write-Host "  2. Stop the site"
+		Write-Host "  3. Restart"
+		Write-Host "  4. What is running"
+		Write-Host "  5. Back up"
+		Write-Host "  6. Update to a new version"
+		Write-Host "  7. Open the site in the browser"
+		Write-Host "  8. All commands"
+		Write-Host "  0. Leave"
+		Write-Host ""
+		$choice = Read-Host "Type a number"
+		# Each choice runs in its own PowerShell, so a failed one comes back to the menu.
+		switch ($choice) {
+			"1" { & $Self start }
+			"2" { & $Self stop }
+			"3" { & $Self restart }
+			"4" { & $Self status }
+			"5" { & $Self backup }
+			"6" { & $Self update }
+			"7" { if (Test-Path app.env) { Start-Process (Site-Url) } else { Warn "Not installed yet." } }
+			"8" { Show-Usage }
+			{ $_ -in "0", "q", "" } { return }
+			default { Warn "Type a number from 0 to 8." }
+		}
+	}
+}
+
 function Show-Usage {
 	Write-Host @"
-Usage: vibeplace.cmd <command>
+Usage: vibeplace.cmd <command>      (no command, or a double-click: a menu)
 
   start | stop | restart     run or stop the site
   status                     what is running
@@ -219,7 +408,8 @@ Usage: vibeplace.cmd <command>
 "@
 }
 
-$command = if ($args.Count -gt 0) { $args[0] } else { "help" }
+$Self = Join-Path $Root "vibeplace.cmd"
+$command = if ($args.Count -gt 0) { $args[0] } elseif ([Console]::IsInputRedirected) { "help" } else { "menu" }
 $rest = @(); if ($args.Count -gt 1) { $rest = @($args[1..($args.Count - 1)]) }
 if ($command -in @("help", "-h", "--help")) { Show-Usage; exit 0 }
 Need-Docker
@@ -227,14 +417,16 @@ switch ($command) {
 	"install" { Do-Install $rest }
 	"setup" { Run-Wizard $rest; Write-Host "Run: vibeplace.cmd restart   to use the new settings." }
 	"start" { Do-Start }
-	"stop" { Need-Settings; docker compose stop }
-	"restart" { Need-Settings; docker compose up -d --force-recreate; Check "Restart"; Wait-Healthy }
+	"menu" { Show-Menu }
+	"stop" { Do-Stop }
+	"restart" { Do-Restart }
 	"status" { docker compose ps }
 	"logs" { docker compose logs -f --tail 100 app }
-	"rebuild" { Need-Settings; Do-Build; docker compose up -d; Check "Starting"; Wait-Healthy }
+	"rebuild" { Need-Settings; Need-Files; Do-Build; docker compose up -d; Check "Starting"; Wait-Healthy }
 	"update" {
 		Need-Settings
 		if ((Test-Path .git) -and (Get-Command git -ErrorAction SilentlyContinue)) { Say "Downloading the new version"; git pull --ff-only; Check "The download" }
+		Need-Files
 		Do-Backup; Do-Build; Do-Migrate
 		docker compose up -d; Check "Starting"; Wait-Healthy
 		Say "Updated."

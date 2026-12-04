@@ -58,6 +58,9 @@ Create your account on the site, then:
 ## Day to day
 
 ```sh
+./vibeplace.sh            # a numbered menu: start, stop, restart, backup, update
+./vibeplace.sh stop       # stop the site, data stays
+./vibeplace.sh start      # start it again
 ./vibeplace.sh status     # what is running
 ./vibeplace.sh logs       # follow the server log
 ./vibeplace.sh backup     # save database, archive and settings to ./backups
@@ -65,7 +68,10 @@ Create your account on the site, then:
 ```
 
 All commands: [commands.md](commands.md). The containers restart by themselves after a reboot
-as long as the Docker service starts at boot (`sudo systemctl enable docker`).
+as long as the Docker service starts at boot (`sudo systemctl enable docker`). A site you stopped with `stop` stays stopped until `start`.
+
+Tested with Docker 20.10 and Compose 2.3 (2022) up to the current versions, from Docker's own
+packages and from Ubuntu's (`docker.io` with `docker-compose-v2`).
 
 ## Next
 

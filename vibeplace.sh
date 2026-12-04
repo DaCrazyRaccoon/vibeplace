@@ -23,6 +23,20 @@ say() {
 	printf '\n'; paint '1;36' '==>'; printf ' '; paint 1 "$label"; printf '\n'
 }
 ok() { paint 32 'ok'; printf ' %s\n' "$*"; }
+warn() { paint 33 '!!'; printf ' %s\n' "$*"; }
+
+# Ctrl+C: say that nothing is lost instead of a build error.
+trap 'printf "\n"; warn "Stopped by you. Nothing is lost: run the same command again and it continues."; exit 130' INT
+
+# A problem the person can act on: what happened, why, what to do, and a code
+# that docs/troubleshooting.md lists.   die CODE "what" "why" "fix"
+die() {
+	{
+		printf '\n'; paint '1;31' "xx $2"; printf '\n'
+		printf '   Why:  %s\n   Fix:  %s\n   Code: %s  (docs/troubleshooting.md, "Error codes")\n' "$3" "$4" "$1"
+	} >&2
+	exit 1
+}
 fail() { paint 31 "$*" >&2; printf '\n' >&2; exit 1; }
 
 # A green frame around a title and the site address.
@@ -38,9 +52,92 @@ box() {
 }
 
 need_docker() {
-	command -v docker >/dev/null 2>&1 || fail "Docker is not installed. See docs/install-linux.md."
-	docker info >/dev/null 2>&1 || fail "Docker is installed but not running, or this user may not use it. See docs/troubleshooting.md."
-	docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin is missing. See docs/install-linux.md."
+	command -v docker >/dev/null 2>&1 || die VP-DOCKER-MISSING "Docker is not installed." \
+		"vibeplace runs inside Docker." "Run ./install.sh (it offers to install Docker on Ubuntu and Debian), or follow docs/install-linux.md."
+	local out engine compose
+	if ! out=$(docker info 2>&1); then
+		case "$out" in
+			*"permission denied"*) die VP-DOCKER-PERMISSION "Your user may not use Docker yet." \
+				"Docker only lets members of the docker group talk to it." \
+				"Run:  sudo usermod -aG docker ${USER:-$(id -un)}   then sign out and in again (or restart), and run this again." ;;
+			*) die VP-DOCKER-STOPPED "Docker is installed but not running." \
+				"The Docker service did not answer." "Start it with:  sudo systemctl start docker   (macOS: open Docker Desktop and wait until it is running)." ;;
+		esac
+	fi
+	docker compose version >/dev/null 2>&1 || die VP-COMPOSE-MISSING "The Docker Compose plugin (version 2) is missing." \
+		"This Docker was installed without it; vibeplace starts its parts with Compose." \
+		"$(if dpkg -s docker.io >/dev/null 2>&1; then echo 'Run:  sudo apt-get install docker-compose-v2'; else echo 'On Ubuntu or Debian run:  sudo apt-get install docker-compose-plugin'; fi)   then run this again."
+	engine=$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo 0)
+	compose=$(docker compose version --short 2>/dev/null || echo 0)
+	compose=${compose#v}
+	[ "${engine%%.*}" -ge 20 ] 2>/dev/null || die VP-DOCKER-OLD "Docker $engine is too old." \
+		"vibeplace needs Docker 20.10 or newer." "Update Docker: https://docs.docker.com/engine/install/"
+	[ "${compose%%.*}" -ge 2 ] 2>/dev/null || die VP-DOCKER-OLD "Docker Compose $compose is too old." \
+		"vibeplace needs Compose 2 or newer." "Update Docker: https://docs.docker.com/engine/install/"
+	[ "$(docker info --format '{{.OSType}}' 2>/dev/null)" = linux ] || die VP-WINDOWS-CONTAINERS "Docker is set to Windows containers." \
+		"vibeplace is made of Linux containers." "Switch Docker Desktop to Linux containers."
+}
+
+# Files the build needs. A broken download or a half-extracted archive stops here.
+REQUIRED_FILES="compose.yml docker/Dockerfile docker/share.Dockerfile docker/Caddyfile installer/wizard.mjs share/server.mjs server/package.json server/prisma/schema.prisma web/package.json web/index.html"
+need_files() {
+	local file missing=""
+	for file in $REQUIRED_FILES; do [ -f "$file" ] || missing="$missing $file"; done
+	[ -z "$missing" ] || die VP-FILES "This copy of vibeplace is incomplete." \
+		"These files are missing:$missing. The download or the extraction did not finish." "Download vibeplace again and extract the whole archive."
+}
+
+project() { local name=""; [ -f .env ] && name=$(setting COMPOSE_PROJECT_NAME); echo "${name:-vibeplace}"; }
+
+# Checks before an install. Nothing is changed yet.
+# A site made from another folder that still exists is another copy. A folder that
+# is gone means this one was moved or renamed: that is fine.
+one_copy() {
+	local other
+	other=$(docker ps -a --filter "label=com.docker.compose.project=$(project)" --format '{{.Label "com.docker.compose.project.working_dir"}}' | head -n 1)
+	if [ -n "$other" ] && [ "$other" != "$PWD" ] && [ "$other" != "$(pwd -P)" ] && [ -d "$other" ]; then
+		die VP-OTHER-FOLDER "vibeplace is already installed from another folder." \
+			"A site made from $other is on this machine, and two copies cannot share one name." \
+			"Use that folder. To move here instead: run ./vibeplace.sh uninstall there first (make a backup before)."
+	fi
+}
+
+preflight() {
+	need_files
+	local name memory free root
+	name=$(project)
+	one_copy
+	if [ ! -f .env ] && docker volume inspect "${name}_db-data" >/dev/null 2>&1; then
+		die VP-SETTINGS-LOST "A database of an earlier install exists, but its settings are gone." \
+			"The file .env held the database password. Without it the old database cannot be opened." \
+			"Put .env and app.env back (every backup folder has them). To throw the old data away: ./vibeplace.sh uninstall, then install again."
+	fi
+	if [ -f .env ]; then ok "An install was found in this folder. Your earlier answers are the defaults, and your data is kept."; fi
+	memory=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
+	if [ "$memory" -gt 0 ] 2>/dev/null && [ "$memory" -lt 1900000000 ]; then
+		warn "Docker has less than 2 GB of memory. The build may stop with \"Killed\" (docs/troubleshooting.md)."
+	fi
+	root=$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || true)
+	free=$(df -Pk "${root:-/}" 2>/dev/null | awk 'NR==2 {print $4}' || true)
+	if [ -n "$free" ] && [ "$free" -lt 4000000 ] 2>/dev/null; then
+		warn "Less than 4 GB of free disk space. The build needs about 3 GB."
+	fi
+}
+
+# The ports the site will listen on must be free, unless the site itself holds them.
+check_ports() {
+	local ports port
+	[ -z "$(docker ps -q --filter "name=^$(project)-front")" ] || return 0
+	case "$(setting COMPOSE_PROFILES)" in
+		*https*) ports="80 443" ;;
+		*) ports=$(setting HTTP_PORT) ;;
+	esac
+	for port in $ports; do
+		if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
+			die VP-PORT "Port $port is already in use." \
+				"Another program on this machine listens on that port." "Stop that program, or run ./vibeplace.sh setup and pick another port."
+		fi
+	done
 }
 
 need_settings() {
@@ -50,13 +147,23 @@ need_settings() {
 setting() { sed -n "s/^$1=//p" .env | tail -n 1 | sed 's/^"//; s/"$//'; }
 
 wizard() {
+	if ! docker image inspect "$NODE_IMAGE" >/dev/null 2>&1; then
+		docker pull "$NODE_IMAGE" || die VP-NETWORK "Could not download from Docker Hub." \
+			"The machine did not reach the internet, or Docker Hub limits downloads from your address for a while." "Check the connection and run this again. If it says \"too many requests\", wait an hour."
+	fi
 	local tty=(-i)
 	[ -t 0 ] && tty=(-it)
 	local force=0
 	[ "$COLOR" = 1 ] && force=1
+	local status=0
 	docker run --rm "${tty[@]}" -u "$(id -u):$(id -g)" -e VIBEPLACE_ANSWERS -e VIBEPLACE_STEP -e NO_COLOR -e FORCE_COLOR="$force" \
 		-v "$PWD":/work -w /work \
-		"$NODE_IMAGE" node installer/wizard.mjs "$@"
+		"$NODE_IMAGE" node installer/wizard.mjs "$@" || status=$?
+	case "$status" in
+		0) ;;
+		130) printf '\n'; warn "Setup was cancelled. Nothing was changed."; exit 130 ;;
+		*) die VP-SETUP "The setup questions did not finish." "See the line above." "Run this again. If the folder is read-only, move vibeplace to a folder you may write to." ;;
+	esac
 }
 
 db_sql() {
@@ -95,28 +202,108 @@ wait_healthy() {
 		done
 		printf '\n'
 	fi
-	fail "The site did not start. Run ./vibeplace.sh logs to see why."
+	printf '\nLast lines of the server log:\n' >&2
+	docker compose logs --tail 12 --no-log-prefix app >&2 2>&1 || true
+	die VP-START "The site did not start within 3 minutes." \
+		"The server did not report ready. The log lines above usually name the reason." "Run ./vibeplace.sh logs for the full log, fix what it names, then ./vibeplace.sh start."
 }
 
-cmd_build() { say "Building vibeplace (the first time takes 5 to 15 minutes)"; docker compose build app share; }
+# After a failed build: find the usual causes without asking the person to read the build output.
+diagnose_build() {
+	local free memory
+	if ! docker run --rm "$NODE_IMAGE" wget -q -T 10 -O /dev/null https://registry.npmjs.org/ >/dev/null 2>&1; then
+		die VP-NETWORK "The build could not download what it needs." \
+			"The internet connection dropped, or a firewall blocks Docker." "Check the connection and run this again: it continues where it stopped."
+	fi
+	free=$(docker run --rm "$NODE_IMAGE" df -Pk / 2>/dev/null | awk 'NR==2 {print $4}' || true)
+	if [ -n "$free" ] && [ "$free" -lt 1500000 ] 2>/dev/null; then
+		die VP-DISK "The disk is full." "Docker has less than 1.5 GB left; the build needs about 3 GB." \
+			"Free some space (docker system prune removes unused Docker data), then run this again."
+	fi
+	memory=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
+	if [ "$memory" -gt 0 ] 2>/dev/null && [ "$memory" -lt 1900000000 ]; then
+		die VP-MEMORY "The build ran out of memory." "Docker has less than 2 GB of memory." \
+			"Close other programs or add swap (docs/troubleshooting.md), then run this again."
+	fi
+	die VP-BUILD "The build stopped." "The lines above name the step that failed (look for ERROR)." \
+		"Run this again: it continues where it stopped. If it stops at the same step, see docs/troubleshooting.md."
+}
+
+cmd_build() {
+	say "Building vibeplace (the first time takes 5 to 15 minutes)"
+	docker compose build app share || diagnose_build
+}
+
+# True when nobody has an account: the database holds nothing worth keeping.
+database_unused() {
+	local out
+	if out=$(db_sql "SELECT COUNT(*) FROM User WHERE id > 0;" 2>&1); then [ "$out" = 0 ]; return; fi
+	case "$out" in *"doesn't exist"*) return 0 ;; *) return 1 ;; esac
+}
+
+run_migrations() { docker compose run --rm tools node dist/scripts/setup.js --yes 2>&1 | tee "$1"; }
 
 cmd_migrate() {
 	say "Preparing the database"
-	docker compose up -d db
-	docker compose run --rm tools node dist/scripts/setup.js --yes
+	local log
+	log=$(mktemp)
+	docker compose up -d db || die VP-DATABASE "The database did not start." "See the lines above." "Run:  docker compose logs db   and fix what it names."
+	if run_migrations "$log"; then rm -f "$log"; return 0; fi
+	if grep -q 'P3009\|failed migrations' "$log" && database_unused; then
+		warn "An earlier install stopped while the database was being created. Nobody has an account yet, so the database is created again from empty."
+		docker compose rm -sf db >/dev/null 2>&1 || true
+		docker volume rm "$(project)_db-data" >/dev/null
+		docker compose up -d db
+		if run_migrations "$log"; then rm -f "$log"; return 0; fi
+	fi
+	local text
+	text=$(cat "$log"); rm -f "$log"
+	case "$text" in
+		*P3009* | *"failed migrations"*) die VP-DATABASE-UPGRADE "The database upgrade stopped half-way." \
+			"An earlier upgrade step failed, and the database takes no new steps until that is settled. The data of your players is still there." \
+			"Put the last backup back (./vibeplace.sh restore backups/<folder>), then run the update again. Help: docs/troubleshooting.md." ;;
+		*P1000* | *"Access denied for user"*) die VP-DATABASE-PASSWORD "The database refused the password." \
+			"The passwords in .env are not the ones this database was created with: the file was replaced or edited." \
+			"Put the original .env back (every backup folder has it). For a site without data: ./vibeplace.sh uninstall, then install again." ;;
+		*P1001* | *"Can't reach database"*) die VP-DATABASE "The database did not answer." \
+			"It is still starting, or it stopped." "Wait a minute and run this again. If it repeats: docker compose logs db" ;;
+		*) die VP-DATABASE "Preparing the database failed." "The lines above show the error." "Run this again. If it repeats, see docs/troubleshooting.md." ;;
+	esac
 }
 
-cmd_start() { need_settings; docker compose up -d; wait_healthy; printf 'Open '; paint 36 "$(site_url)"; printf '\n'; }
+# Starts every part and waits until the site answers.
+start_stack() {
+	local log
+	log=$(mktemp)
+	if ! docker compose up -d 2>&1 | tee "$log"; then
+		# A front container whose port was refused would start without its port next time.
+		docker compose rm -sf front >/dev/null 2>&1 || true
+		if grep -qi 'port is already allocated\|address already in use\|ports are not available' "$log"; then
+			rm -f "$log"
+			die VP-PORT "A port the site needs is already in use." "Another program on this machine listens on it (the line above names the port)." \
+				"Stop that program, or run ./vibeplace.sh setup and pick another port."
+		fi
+		rm -f "$log"
+		die VP-START "The site could not be started." "The lines above show what Docker refused." "Fix what they name, then run ./vibeplace.sh start."
+	fi
+	rm -f "$log"
+	wait_healthy
+}
+
+cmd_start() { need_settings; one_copy; check_ports; start_stack; printf 'Open '; paint 36 "$(site_url)"; printf '\n'; }
+cmd_stop() { need_settings; docker compose stop; ok "Stopped. Your data is kept. Start again with ./vibeplace.sh start"; }
+cmd_restart() { need_settings; one_copy; docker compose up -d --force-recreate; wait_healthy; }
 
 cmd_install() {
+	preflight
 	VIBEPLACE_STEP=1/4 wizard "$@"
+	check_ports
 	STEPS=4
 	STEP=1
 	cmd_build
 	cmd_migrate
 	say "Starting the site"
-	docker compose up -d
-	wait_healthy
+	start_stack
 	STEPS=0
 	box "vibeplace is running" "$(site_url)"
 	printf '\nOpen the address and create your account. Then make yourself an admin:\n\n    '
@@ -126,7 +313,11 @@ cmd_install() {
 
 cmd_update() {
 	need_settings
-	if [ -d .git ]; then say "Downloading the new version"; git pull --ff-only; fi
+	if [ -d .git ]; then
+		say "Downloading the new version"
+		git pull --ff-only || fail "Could not download the new version. Nothing was changed. If you edited files here, see docs/updating.md."
+	fi
+	need_files
 	cmd_backup
 	cmd_build
 	cmd_migrate
@@ -198,9 +389,34 @@ cmd_uninstall() {
 	echo "Removed. Delete this folder to remove the files too."
 }
 
+# A numbered menu: ./vibeplace.sh with no command on a terminal.
+cmd_menu() {
+	local choice
+	while true; do
+		printf '\n'; paint '1;36' 'vibeplace'; printf '  '
+		if [ -f app.env ]; then paint 36 "$(site_url)"; else printf 'not installed yet: run ./install.sh'; fi
+		printf '\n\n'
+		printf '  1. Start the site\n  2. Stop the site\n  3. Restart\n  4. What is running\n  5. Back up\n  6. Update to a new version\n  7. Watch the server log (Ctrl+C to leave)\n  8. All commands\n  0. Leave\n\n'
+		printf 'Type a number: '
+		read -r choice || return 0
+		case "$choice" in
+			1) (cmd_start) || true ;;
+			2) (cmd_stop) || true ;;
+			3) (cmd_restart) || true ;;
+			4) docker compose ps || true ;;
+			5) (cmd_backup) || true ;;
+			6) (cmd_update) || true ;;
+			7) (trap 'exit 0' INT; docker compose logs -f --tail 100 app) || true ;;
+			8) usage ;;
+			0 | q | "") return 0 ;;
+			*) warn "Type a number from 0 to 8." ;;
+		esac
+	done
+}
+
 usage() {
 	cat <<'EOF'
-Usage: ./vibeplace.sh <command>
+Usage: ./vibeplace.sh <command>      (no command: a menu)
 
   start | stop | restart     run or stop the site
   status                     what is running
@@ -218,18 +434,23 @@ Usage: ./vibeplace.sh <command>
 EOF
 }
 
-need_docker
-command=${1:-help}
+command=${1:-}
 [ $# -gt 0 ] && shift
+if [ -z "$command" ]; then
+	if [ -t 0 ] && [ -t 1 ]; then command=menu; else command=help; fi
+fi
+case "$command" in help | -h | --help) usage; exit 0 ;; esac
+need_docker
 case "$command" in
+	menu) cmd_menu ;;
 	install) cmd_install "$@" ;;
 	setup) wizard "$@"; echo "Run ./vibeplace.sh restart to use the new settings." ;;
 	start) cmd_start ;;
-	stop) need_settings; docker compose stop ;;
-	restart) need_settings; docker compose up -d --force-recreate; wait_healthy ;;
+	stop) cmd_stop ;;
+	restart) cmd_restart ;;
 	status) docker compose ps ;;
 	logs) docker compose logs -f --tail 100 app ;;
-	rebuild) need_settings; cmd_build; docker compose up -d; wait_healthy ;;
+	rebuild) need_settings; need_files; cmd_build; docker compose up -d; wait_healthy ;;
 	update) cmd_update ;;
 	backup) cmd_backup ;;
 	restore) cmd_restore "$@" ;;

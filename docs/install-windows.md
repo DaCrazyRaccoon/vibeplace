@@ -50,7 +50,8 @@ you see **vibeplace is running**, open the address it shows, normally <http://lo
 
 ## Day to day
 
-Run these in a terminal in the vibeplace folder ([all commands](commands.md)):
+Double-click `vibeplace.cmd` for a numbered menu: start, stop, restart, backup, update.
+Or run these in a terminal in the vibeplace folder ([all commands](commands.md)):
 
 | Command | What it does |
 |---|---|
@@ -61,7 +62,7 @@ Run these in a terminal in the vibeplace folder ([all commands](commands.md)):
 | `vibeplace.cmd update` | Install a new version |
 
 The site starts by itself when Docker Desktop starts. To have it start with Windows, turn on
-**Start Docker Desktop when you sign in** in Docker Desktop's settings.
+**Start Docker Desktop when you sign in** in Docker Desktop's settings. A site you stopped with `stop` stays stopped until `start`.
 
 ## Next
 
