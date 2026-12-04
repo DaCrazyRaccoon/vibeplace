@@ -23,14 +23,17 @@ if ! command -v docker >/dev/null 2>&1; then
 		read -r answer
 		case "$answer" in
 			y | Y | yes)
+				# A private file: a fixed name in /tmp could be swapped by another user before sudo runs it.
+				script=$(mktemp)
+				trap 'rm -f "$script"' EXIT
 				if command -v curl >/dev/null 2>&1; then
-					curl -fsSL https://get.docker.com -o /tmp/get-docker.sh
+					curl -fsSL https://get.docker.com -o "$script"
 				elif command -v wget >/dev/null 2>&1; then
-					wget -qO /tmp/get-docker.sh https://get.docker.com
+					wget -qO "$script" https://get.docker.com
 				else
 					stop VP-DOCKER-MISSING "Docker could not be downloaded." "Neither curl nor wget is installed." "Run:  sudo apt-get install curl   then run ./install.sh again."
 				fi || stop VP-NETWORK "Docker could not be downloaded." "get.docker.com did not answer." "Check the internet connection and run ./install.sh again."
-				sudo sh /tmp/get-docker.sh || stop VP-DOCKER-MISSING "The Docker install script stopped." "See the lines above." "Fix what they name, or install Docker by hand: https://docs.docker.com/engine/install/"
+				sudo sh "$script" || stop VP-DOCKER-MISSING "The Docker install script stopped." "See the lines above." "Fix what they name, or install Docker by hand: https://docs.docker.com/engine/install/"
 				sudo usermod -aG docker "${USER:-$(id -un)}"
 				echo
 				echo "Docker is installed. Sign out and in again (or restart), then run ./install.sh again."
