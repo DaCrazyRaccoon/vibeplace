@@ -1,0 +1,112 @@
+name: CI
+
+# Runs on every push to main and on every pull request.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: Installer scripts and share service
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Shell scripts parse
+        run: bash -n install.sh && bash -n vibeplace.sh && bash -n tools/sync-from-dev.sh
+      - name: Shell scripts have no errors (shellcheck)
+        run: shellcheck -S error install.sh vibeplace.sh
+      - name: PowerShell script parses
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path installer/vibeplace.ps1), [ref]$null, [ref]$errors)
+          if ($errors.Count -gt 0) { $errors | Out-String | Write-Host; exit 1 }
+      - name: Setup wizard parses
+        run: node --check installer/wizard.mjs
+      - name: Share service tests
+        run: node --test share/test.mjs
+
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Lint, type check and tests
+        run: npm run check
+
+  server:
+    name: Server
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      db:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: testpass
+        ports:
+          - 3308:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci --no-audit --no-fund --ignore-scripts
+      - run: npx prisma generate
+      - name: Type check
+        run: npx tsc --noEmit
+      - name: Tests
+        run: npm test
+
+  install:
+    name: Install from scratch
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the installer with the default answers
+        run: ./install.sh --defaults
+      - name: The site answers
+        run: |
+          curl -fsS -o /dev/null -w 'http %{http_code}\n' http://localhost:8080/
+          ./vibeplace.sh status
+      - name: Stop and start again
+        run: |
+          ./vibeplace.sh stop
+          ./vibeplace.sh start
+          curl -fsS -o /dev/null -w 'http %{http_code}\n' http://localhost:8080/
+      - name: Server log when something failed
+        if: failure()
+        run: docker compose logs --tail 200
