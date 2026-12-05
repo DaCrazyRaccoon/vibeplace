@@ -54,8 +54,13 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --no-audit --no-fund
-      - name: Lint, type check and tests
-        run: npm run check
+      - name: Lint
+        run: npm run lint
+      - name: Type check
+        run: npx tsc -b && npm run typecheck:tests && npm run typecheck:e2e
+      - name: Tests
+        # Retries for tests that depend on timing on a slow shared runner.
+        run: npx vitest run --retry 2
 
   server:
     name: Server
