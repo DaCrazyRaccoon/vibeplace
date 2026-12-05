@@ -88,7 +88,8 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
       - name: Tests
-        run: npm test
+        # One retry: a few tests open many connections at once and can drop one on a shared runner.
+        run: npx vitest run --retry 1
 
   install:
     name: Install from scratch

@@ -73,6 +73,20 @@ if grep -rnIiE "$PRIVATE_WORDS" "$WORK/server" "$WORK/web"; then
 	exit 1
 fi
 
+# Fit the tests to this repository. $1 = folder that holds server/ and web/.
+# - The overlay lock pins the bytes of the script: the scrub above changed them.
+# - Two server tests check files that only the development repository has
+#   (its docker-compose.yml, and the upstream Git history).
+fit_tests() {
+	local sum
+	sum=$(sha256sum "$1/web/public/template-overlay.js" | cut -d' ' -f1)
+	sed -i "s/\"sha256\": *\"[0-9a-f]*\"/\"sha256\": \"$sum\"/" "$1/web/template-overlay.lock.json"
+	rm -f "$1/server/tests/data/return-to-upstream.test.ts"
+	sed -i 's/^\tit("docker-compose runs only/\tit.skip("docker-compose runs only/' "$1/server/tests/data/migrations.test.ts"
+	grep -q 'it.skip("docker-compose runs only' "$1/server/tests/data/migrations.test.ts" || { echo "fit_tests: the docker-compose test moved." >&2; exit 1; }
+}
+fit_tests "$WORK"
+
 rm -rf "$ROOT/server" "$ROOT/web"
 mv "$WORK/server" "$ROOT/server"
 mv "$WORK/web" "$ROOT/web"
