@@ -145,7 +145,7 @@ describe("the chosen colour is kept between visits", () => {
 
   it("falls back to the default when storage cannot be read", () => {
     window.localStorage.setItem(PAINT_COLOR_STORAGE_KEY, "19");
-    const spy = vi.spyOn(window.localStorage, "getItem").mockImplementation(() => {
+    const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("denied");
     });
     expect(readStoredPaintColor()).toBe(DEFAULT_PAINT_COLOR);
@@ -153,7 +153,7 @@ describe("the chosen colour is kept between visits", () => {
   });
 
   it("still selects the colour when storage cannot be written", () => {
-    const spy = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("full");
     });
     usePaintQueue.getState().setSelectedColor(13);
