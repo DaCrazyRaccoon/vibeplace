@@ -36,6 +36,7 @@ import {
 } from "@/game/coords";
 import { TRANSPARENT_INDEX } from "@/game/palette";
 import { useMapUi } from "@/components/map/map-ui-store";
+import { easyPaintPixels } from "@/components/map/easy-paint";
 import { translate } from "@/i18n";
 
 export interface Point {
@@ -140,6 +141,24 @@ export function lineEndpoint(start: Point, cursor: Point, snap45: boolean): Poin
  */
 const strokeErased = new Set<number>();
 
+/**
+ * Easy paint, for the stroke in flight: "seen" when a segment went through
+ * the template filter, "hit" when it selected a pixel. A stroke that selects
+ * nothing says so on release (the player would think that paint is broken).
+ */
+const easyStroke = { seen: false, hit: false };
+
+/** Pixels for a stroke segment in the selected colour: with Easy paint on, only where the template wants that colour. */
+function strokePixels(points: Point[], colorIndex: number, whole = false) {
+  const easy = easyPaintPixels(points, colorIndex);
+  if (!easy) return points.map((p) => ({ globalX: p.gx, globalY: p.gy, colorIndex }));
+  easyStroke.seen = true;
+  // A line preview is the whole stroke each time: only the last one counts.
+  if (whole) easyStroke.hit = easy.length > 0;
+  else if (easy.length > 0) easyStroke.hit = true;
+  return easy;
+}
+
 /** Left-button stroke segment: ONE batched store update per input event. */
 function paintPoints(points: Point[]) {
   const { selectedColor, enqueueMany, eraseMany } = usePaintQueue.getState();
@@ -148,7 +167,7 @@ function paintPoints(points: Point[]) {
   const { rejected } =
     selectedColor === TRANSPARENT_INDEX
       ? eraseMany(points.map((p) => ({ globalX: p.gx, globalY: p.gy })), strokeErased)
-      : enqueueMany(points.map((p) => ({ globalX: p.gx, globalY: p.gy, colorIndex: selectedColor })));
+      : enqueueMany(strokePixels(points, selectedColor));
   if (rejected > 0) hintCapReached();
 }
 
@@ -206,7 +225,7 @@ export function PaintInputLayer() {
         restore: dropped
           .filter((p) => base.has(pointKey(p)))
           .map((p) => ({ globalX: p.gx, globalY: p.gy, colorIndex: base.get(pointKey(p))! })),
-        add: points.map((p) => ({ globalX: p.gx, globalY: p.gy, colorIndex: queue.selectedColor })),
+        add: strokePixels(points, queue.selectedColor, true),
       });
       if (rejected > 0) hintCapReached();
       linePreview = points;
@@ -255,6 +274,11 @@ export function PaintInputLayer() {
       // The whole stroke is one undo step.
       usePaintQueue.getState().endStroke();
       strokeErased.clear();
+      if (easyStroke.seen && !easyStroke.hit) {
+        toast.info(translate("paint.easy.none"), { id: "easy-paint-none" });
+      }
+      easyStroke.seen = false;
+      easyStroke.hit = false;
       lineStart = null;
       lineBase = null;
       linePreview = [];

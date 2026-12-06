@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import sharp from "sharp";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { agent } from "../helpers/app.js";
@@ -50,8 +50,10 @@ describe("the empty tile and the canvas library", () => {
 	it("the server does not depend on @napi-rs/canvas (its prebuilt binary needs AVX)", () => {
 		const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { dependencies: Record<string, string>; devDependencies: Record<string, string> };
 		expect(Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })).not.toContain("@napi-rs/canvas");
-		for (const lock of ["package-lock.json"]) {
-			expect(readFileSync(new URL(`../../${lock}`, import.meta.url), "utf8")).not.toContain("@napi-rs/canvas");
+		// A checkout does not always have both lockfiles (the public repository ships one).
+		for (const lock of ["package-lock.json", "pnpm-lock.yaml"]) {
+			const file = new URL(`../../${lock}`, import.meta.url);
+			if (existsSync(file)) expect(readFileSync(file, "utf8"), lock).not.toContain("@napi-rs/canvas");
 		}
 	});
 });

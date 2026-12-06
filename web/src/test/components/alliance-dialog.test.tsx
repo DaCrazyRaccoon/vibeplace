@@ -181,6 +181,30 @@ describe("AllianceDialog as a member", () => {
     expect(apiMock.getAllianceMembers).not.toHaveBeenCalled();
   });
 
+  it("has no management control at all: the only buttons are fly, ranking and leave", async () => {
+    openDialog();
+    await screen.findByRole("heading", { name: "Night Owls" });
+    await screen.findByRole("list");
+    const dialog = screen.getByRole("dialog");
+    const names = within(dialog)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+    expect(names.sort()).toEqual(["Close", "Fly to Me", "Go to headquarters", "Leave alliance"].sort());
+    // Ranking periods are the only other control.
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(4);
+    expect(within(dialog).queryByRole("textbox")).toBeNull();
+    expect(within(dialog).queryByText("Invite link")).toBeNull();
+    for (const call of [
+      apiMock.getAllianceInvites,
+      apiMock.getAllianceMembers,
+      apiMock.getAllianceBannedMembers,
+      apiMock.updateAllianceHeadquarters,
+      apiMock.updateAllianceDescription,
+    ]) {
+      expect(call).not.toHaveBeenCalled();
+    }
+  });
+
   it("changes the ranking period", async () => {
     const user = userEvent.setup();
     openDialog();
@@ -257,7 +281,8 @@ describe("AllianceDialog as a leader", () => {
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull());
   });
 
-  it("sets the headquarters to the map centre", async () => {
+  it("sets the first headquarters to the map centre without a question", async () => {
+    apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, role: "admin", hq: null });
     apiMock.updateAllianceHeadquarters.mockResolvedValue({ success: true });
     const map = createFakeMap();
     map.getCenter.mockReturnValue({ lng: 12.5, lat: 41.9 });
@@ -266,6 +291,29 @@ describe("AllianceDialog as a leader", () => {
     openDialog();
     await user.click(await screen.findByRole("button", { name: "Set headquarters to map centre" }));
     await waitFor(() => expect(apiMock.updateAllianceHeadquarters).toHaveBeenCalledWith(41.9, 12.5));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks before it replaces a headquarters; Cancel keeps the old one", async () => {
+    apiMock.updateAllianceHeadquarters.mockResolvedValue({ success: true });
+    const map = createFakeMap();
+    map.getCenter.mockReturnValue({ lng: 12.5, lat: 41.9 });
+    resetMapContext(map);
+    const user = userEvent.setup();
+    openDialog();
+    await user.click(await screen.findByRole("button", { name: "Set headquarters to map centre" }));
+    const question = await screen.findByRole("alertdialog", { name: "Replace the headquarters?" });
+    expect(apiMock.updateAllianceHeadquarters).not.toHaveBeenCalled();
+    // Cancel is the safe default: it has the focus.
+    expect(within(question).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await user.click(within(question).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(apiMock.updateAllianceHeadquarters).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Set headquarters to map centre" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Replace" }));
+    await waitFor(() => expect(apiMock.updateAllianceHeadquarters).toHaveBeenCalledWith(41.9, 12.5));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
   it("lists members: no action on myself, make leader and remove for others", async () => {

@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { Check, Eraser, Eye, Lock, Paintbrush, Palette, Slash, Undo2, X, Zap } from "lucide-react";
+import { Check, Eraser, Eye, Lock, Paintbrush, Palette, Slash, Undo2, WandSparkles, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { toggleBrushTool, toggleEraserTool, toggleLineTool, usePaintQueue } from "@/map";
 import { ApiError, BAN_REASON_MESSAGES, type PaintSuspension } from "@/api";
@@ -45,6 +45,7 @@ import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { PalettePanel } from "./PalettePanel";
+import { setEasyPaint, useEasyPaint } from "@/components/map/easy-paint";
 import { formatCountdown, useCharges } from "./use-charges";
 import { HumanCheckDialog } from "./HumanCheckDialog";
 import { getAntibotConfig } from "@/lib/antibot";
@@ -67,6 +68,7 @@ export function PaintControls() {
   const canUndo = usePaintQueue((s) => s.undoStack.length > 0);
   const eraser = usePaintQueue((s) => s.eraser);
   const lineTool = usePaintQueue((s) => s.lineTool);
+  const easyPaint = useEasyPaint((s) => s.enabled);
   const selectedColor = usePaintQueue((s) => s.selectedColor);
   const paintMode = useMapUi((s) => s.paintMode);
   const paletteOpen = useMapUi((s) => s.paletteOpen);
@@ -336,6 +338,25 @@ export function PaintControls() {
               aria-hidden
             />
           ) : null}
+        </Button>
+
+        {/* Easy paint (template tool): strokes select only template pixels of the selected colour. */}
+        <Button
+          variant={easyPaint ? "default" : "outline"}
+          size="icon"
+          onClick={() => {
+            const next = !easyPaint;
+            setEasyPaint(next).then(
+              // Only "on" explains itself: the button shows the state.
+              () => (next ? toast.info(t("paint.easy.on"), { id: "easy-paint" }) : toast.dismiss("easy-paint")),
+              () => toast.error(t("mapx.templates.error")),
+            );
+          }}
+          aria-pressed={easyPaint}
+          aria-label={t("paint.easy")}
+          title={t(easyPaint ? "paint.easy.title.on" : "paint.easy.title")}
+        >
+          <WandSparkles className="size-4" aria-hidden />
         </Button>
 
         {isMobile ? null : undoButton}

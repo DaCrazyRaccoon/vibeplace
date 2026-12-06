@@ -28,6 +28,7 @@ import { removeStyleLayers, watchStyleLayers } from "./style-layers";
 import { onPaintEvent, toggleBrushTool, toggleEraserTool, usePaintQueue, type QueuedPixel } from "./paint-queue";
 import { isSuspended, useMapUi } from "@/components/map/map-ui-store";
 import { ERASER_FILL, PaintQueueCanvas } from "./paint-canvas";
+import { PAINT_PREVIEW_SOURCE } from "./paint-preview-source";
 import { PALETTE } from "@/game/palette";
 import { lngLatToGlobalPixel, pixelRectPolygon } from "@/game/coords";
 
@@ -166,7 +167,8 @@ export function PaintLayer() {
         });
       }
       if (!map.getSource(SOURCE_ID)) {
-        map.addSource(SOURCE_ID, { type: "geojson", data: EMPTY });
+        // tolerance 0: see paint-preview-source.ts (squares vanished at zoom 11).
+        map.addSource(SOURCE_ID, PAINT_PREVIEW_SOURCE);
         // A new (empty) source: the next sync uploads again. Other style
         // events keep what the source holds (audit P-28).
         detailUploaded = null;

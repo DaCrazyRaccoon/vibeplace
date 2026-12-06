@@ -556,6 +556,7 @@ function MyAlliance({
   const [overflows, setOverflows] = useState(false);
   const descriptionRef = useRef<HTMLParagraphElement>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  const [replaceHqOpen, setReplaceHqOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const description = unescapeDescription(alliance.description);
 
@@ -572,6 +573,7 @@ function MyAlliance({
       .updateAllianceHeadquarters(center.lat, center.lng)
       .then(() => {
         toast.success(t("alliance.hq.saved"));
+        setReplaceHqOpen(false);
         reload();
       })
       .catch(() => toast.error(t("alliance.error.action")))
@@ -679,7 +681,14 @@ function MyAlliance({
             </Button>
           ) : null}
           {leader ? (
-            <Button variant="outline" size="sm" className="max-sm:h-10" onClick={setHeadquarters} disabled={busy || !map}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="max-sm:h-10"
+              // A headquarters that exists is not replaced by one stray tap.
+              onClick={alliance.hq ? () => setReplaceHqOpen(true) : setHeadquarters}
+              disabled={busy || !map}
+            >
               {t("alliance.hq.set")}
             </Button>
           ) : null}
@@ -719,6 +728,15 @@ function MyAlliance({
           {t("alliance.leave")}
         </Button>
       </div>
+      <ConfirmDialog
+        open={replaceHqOpen}
+        onOpenChange={setReplaceHqOpen}
+        title={t("alliance.hq.replace.title")}
+        description={t("alliance.hq.replace.body")}
+        confirmLabel={t("alliance.hq.replace")}
+        busy={busy}
+        onConfirm={setHeadquarters}
+      />
       <ConfirmDialog
         open={leaveOpen}
         onOpenChange={setLeaveOpen}

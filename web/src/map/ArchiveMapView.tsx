@@ -69,6 +69,16 @@ export default function ArchiveMapView({ snapshotId }: { snapshotId: string }) {
   const appliedThemeRef = useRef<"light" | "dark" | null>(null);
   const { resolvedTheme } = useTheme();
   const [, setSearchParams] = useSearchParams();
+  // The map's handlers are made once, but react-router makes a new
+  // setSearchParams for every URL, and its "previous" is the URL of the
+  // render that made it. The handler below used the one from the first
+  // render: every write-back of the position started from the first URL and
+  // so dropped a ?date the slider had set since. The page then showed the
+  // newest snapshot again, after any move, zoom or resize of the map.
+  const setSearchParamsRef = useRef(setSearchParams);
+  useEffect(() => {
+    setSearchParamsRef.current = setSearchParams;
+  }, [setSearchParams]);
 
   // Create the map exactly once.
   useEffect(() => {
@@ -127,7 +137,7 @@ export default function ArchiveMapView({ snapshotId }: { snapshotId: string }) {
       writeTimer = window.setTimeout(() => {
         const center = map.getCenter();
         const zoom = map.getZoom();
-        setSearchParams(
+        setSearchParamsRef.current(
           (previous) => {
             const params = new URLSearchParams(previous);
             params.set("lat", center.lat.toFixed(5));
@@ -145,7 +155,6 @@ export default function ArchiveMapView({ snapshotId }: { snapshotId: string }) {
       map.remove();
       mapRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Another snapshot: same source, other tiles.

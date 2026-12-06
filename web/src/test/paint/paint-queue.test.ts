@@ -120,6 +120,27 @@ describe("toggleEraser", () => {
   });
 });
 
+/**
+ * Replace window.localStorage with a storage that throws on every call, and
+ * give back a function that restores it. A spy on the storage object or on
+ * Storage.prototype is not reliable: which object answers depends on the
+ * Node version (jsdom's Storage, or Node's own localStorage).
+ */
+function brokenStorage(): () => void {
+  const original = Object.getOwnPropertyDescriptor(window, "localStorage");
+  const fail = () => {
+    throw new Error("storage denied");
+  };
+  Object.defineProperty(window, "localStorage", {
+    configurable: true,
+    value: { getItem: fail, setItem: fail, removeItem: fail, clear: fail, key: fail, length: 0 },
+  });
+  return () => {
+    if (original) Object.defineProperty(window, "localStorage", original);
+    else delete (window as unknown as { localStorage?: Storage }).localStorage;
+  };
+}
+
 describe("the chosen colour is kept between visits", () => {
   it("saves a picked colour and restores it in a fresh page", async () => {
     usePaintQueue.getState().setSelectedColor(19);
@@ -145,21 +166,24 @@ describe("the chosen colour is kept between visits", () => {
 
   it("falls back to the default when storage cannot be read", () => {
     window.localStorage.setItem(PAINT_COLOR_STORAGE_KEY, "19");
-    const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("denied");
-    });
-    expect(readStoredPaintColor()).toBe(DEFAULT_PAINT_COLOR);
-    spy.mockRestore();
+    const restore = brokenStorage();
+    try {
+      expect(readStoredPaintColor()).toBe(DEFAULT_PAINT_COLOR);
+    } finally {
+      restore();
+    }
   });
 
   it("still selects the colour when storage cannot be written", () => {
-    const spy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("full");
-    });
-    usePaintQueue.getState().setSelectedColor(13);
-    expect(spy).toHaveBeenCalled();
-    expect(usePaintQueue.getState().selectedColor).toBe(13);
-    spy.mockRestore();
+    const restore = brokenStorage();
+    try {
+      usePaintQueue.getState().setSelectedColor(13);
+      expect(usePaintQueue.getState().selectedColor).toBe(13);
+    } finally {
+      restore();
+    }
+    // Nothing was saved: the old value is still there.
+    expect(window.localStorage.getItem(PAINT_COLOR_STORAGE_KEY)).not.toBe("13");
   });
 
   it("swaps a restored paid colour the player has not unlocked for the default", () => {

@@ -29,6 +29,32 @@ const CHECKERBOARD =
 /** Picks a colour (a store action; stable, no subscription needed). */
 const selectColor = (index: number) => usePaintQueue.getState().setSelectedColor(index);
 
+/** Where the name tip sits over its swatch: the tips of the edge columns stay inside the panel. */
+type TipAlign = "start" | "center" | "end";
+const tipAlign = (column: number): TipAlign => (column < 2 ? "start" : column > 5 ? "end" : "center");
+
+/**
+ * The small name tip of a swatch ("Dark Teal · 15"). CSS only: it shows on
+ * mouse hover and on keyboard focus. A touch has no hover, so the panel also
+ * names the selected colour (SelectedColor).
+ */
+function SwatchTip({ text, align }: { text: string; align: TipAlign }) {
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "pointer-events-none absolute bottom-full z-30 mb-1.5 whitespace-nowrap rounded-md bg-overlay px-2 py-1 text-xs font-medium text-white opacity-0 shadow-panel transition-opacity duration-100 group-focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100",
+        align === "start" ? "left-0" : align === "end" ? "right-0" : "left-1/2 -translate-x-1/2",
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
+const SWATCH =
+  "group relative flex h-9 w-full items-center justify-center rounded-md border transition-transform hover:z-20 focus-visible:z-20 focus-visible:outline-none";
+
 /**
  * One grid swatch. The panel reads the selected colour ONCE and passes
  * `selected` down; memo keeps a colour change to the two swatches whose
@@ -38,12 +64,14 @@ const ColorSwatch = memo(function ColorSwatch({
   index,
   selected,
   locked,
+  align,
   onLockedPick,
   onPicked,
 }: {
   index: number;
   selected: boolean;
   locked: boolean;
+  align: TipAlign;
   onLockedPick: () => void;
   onPicked?: () => void;
 }) {
@@ -63,9 +91,9 @@ const ColorSwatch = memo(function ColorSwatch({
       }}
       aria-pressed={selected}
       aria-label={locked ? t("paint.color.locked", { name: color.name }) : color.name}
-      title={locked ? t("paint.color.locked", { name: color.name }) : color.name}
+      aria-description={t("paint.color.id", { id: index })}
       className={cn(
-        "relative flex h-9 w-full items-center justify-center rounded-md border transition-transform focus-visible:outline-none",
+        SWATCH,
         selected
           ? "z-10 scale-110 border-focus ring-2 ring-focus ring-offset-2 ring-offset-surface-raised"
           : "border-text/20 hover:scale-105",
@@ -87,6 +115,10 @@ const ColorSwatch = memo(function ColorSwatch({
           aria-hidden
         />
       ) : null}
+      <SwatchTip
+        text={t(locked ? "paint.color.tipLocked" : "paint.color.tip", { name: color.name, id: index })}
+        align={align}
+      />
     </button>
   );
 });
@@ -94,6 +126,7 @@ const ColorSwatch = memo(function ColorSwatch({
 /** The transparent/eraser colour as a grid swatch (fills the free grid's
  *  last slot — 31 free colours + this = a complete 8×4 grid). */
 function TransparentSwatch({ selected, onPicked }: { selected: boolean; onPicked?: () => void }) {
+  const t = useT();
   const label = `${PALETTE[TRANSPARENT_INDEX].name} (E)`;
 
   return (
@@ -105,9 +138,9 @@ function TransparentSwatch({ selected, onPicked }: { selected: boolean; onPicked
       }}
       aria-pressed={selected}
       aria-label={label}
-      title={label}
+      aria-description={t("paint.color.id", { id: TRANSPARENT_INDEX })}
       className={cn(
-        "relative flex h-9 w-full items-center justify-center rounded-md border transition-transform focus-visible:outline-none",
+        SWATCH,
         selected
           ? "z-10 scale-110 border-focus ring-2 ring-focus ring-offset-2 ring-offset-surface-raised"
           : "border-text/20 hover:scale-105",
@@ -115,6 +148,11 @@ function TransparentSwatch({ selected, onPicked }: { selected: boolean; onPicked
       style={{ background: CHECKERBOARD }}
     >
       <Eraser className={cn("size-4 drop-shadow", selected ? "text-danger" : "text-text")} aria-hidden />
+      {/* Always the last cell of the 8-column free grid. */}
+      <SwatchTip
+        text={t("paint.color.tip", { name: PALETTE[TRANSPARENT_INDEX].name, id: TRANSPARENT_INDEX })}
+        align="end"
+      />
     </button>
   );
 }
@@ -144,10 +182,11 @@ function SwatchGrid({
     <section aria-label={title} className="space-y-1.5">
       <h4 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</h4>
       <div className="grid grid-cols-8 gap-1.5">
-        {indices.map((index) => (
+        {indices.map((index, i) => (
           <ColorSwatch
             key={index}
             index={index}
+            align={tipAlign(i % 8)}
             selected={selectedColor === index}
             locked={!isColorUnlocked(index, extraColorsBitmap) && !teamColors?.includes(index)}
             onLockedPick={onLockedPick}
@@ -157,6 +196,25 @@ function SwatchGrid({
         {extra}
       </div>
     </section>
+  );
+}
+
+/** Names the selected colour: the one place a touch player reads name and id. */
+function SelectedColor({ index }: { index: number }) {
+  const t = useT();
+  // PALETTE, not getColor: the swatch render test counts getColor calls.
+  const color = PALETTE[index];
+  if (!color) return null;
+  return (
+    <p className="flex items-center gap-2 text-sm" data-testid="selected-colour">
+      <span
+        aria-hidden
+        className="size-4 shrink-0 rounded border border-text/20"
+        style={index === TRANSPARENT_INDEX ? { background: CHECKERBOARD } : { backgroundColor: color.hex }}
+      />
+      <span className="text-text-muted">{t("paint.selected")}</span>
+      <span className="min-w-0 font-medium tabular-nums">{t("paint.color.tip", { name: color.name, id: index })}</span>
+    </p>
   );
 }
 
@@ -197,6 +255,8 @@ export function PalettePanel({ onPicked }: { onPicked?: () => void }) {
           I
         </kbd>
       </button>
+
+      <SelectedColor index={selectedColor} />
 
       {teamColors && teamColors.length > 0 ? (
         <SwatchGrid

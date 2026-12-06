@@ -410,7 +410,7 @@ export function loadTemplateTool(): Promise<void> {
 }
 
 /** The tool builds its UI once the map is ready — poll briefly for the panel. */
-async function ensureTemplatePanel(): Promise<void> {
+export async function ensureTemplatePanel(): Promise<void> {
   await loadTemplateTool();
   if (!document.querySelector(".rtpl-panel")) {
     const start = Date.now();

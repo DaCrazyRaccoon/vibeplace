@@ -47,6 +47,16 @@ beforeEach(() => {
 });
 
 describe("layout", () => {
+  it("every swatch has a name tip with the colour id, and the panel names the selected colour", () => {
+    signIn();
+    usePaintQueue.getState().setSelectedColor(15);
+    render(<PalettePanel />);
+    const teal = screen.getByRole("button", { name: "Dark Teal" });
+    expect(teal).toHaveTextContent("Dark Teal · 15");
+    expect(teal).toHaveAttribute("aria-description", "Colour 15");
+    expect(screen.getByTestId("selected-colour")).toHaveTextContent("Selected" + "Dark Teal · 15");
+  });
+
   it("renders the group with the userscript hook and both colour sections", () => {
     signIn();
     render(<PalettePanel />);
@@ -101,7 +111,7 @@ describe("selecting colours", () => {
     const onPicked = vi.fn();
     render(<PalettePanel onPicked={onPicked} />);
     const swatch = screen.getByRole("button", { name: "Transparent (E)" });
-    expect(swatch).toHaveAttribute("title", "Transparent (E)");
+    expect(swatch).toHaveTextContent("Transparent · 0");
     fireEvent.click(swatch);
     expect(usePaintQueue.getState()).toMatchObject({ selectedColor: 0, eraser: true });
     expect(swatch).toHaveAttribute("aria-pressed", "true");
@@ -165,7 +175,7 @@ describe("paid colours", () => {
     const onPicked = vi.fn();
     render(<PalettePanel onPicked={onPicked} />);
     const locked = screen.getByRole("button", { name: "Medium Gray (locked, unlock in store)" });
-    expect(locked).toHaveAttribute("title", "Medium Gray (locked, unlock in store)");
+    expect(locked).toHaveTextContent("Medium Gray · 32 · locked");
     expect(locked).toHaveClass("cursor-not-allowed");
     expect(locked.querySelector("svg.lucide-lock")).not.toBeNull();
     fireEvent.click(locked);
