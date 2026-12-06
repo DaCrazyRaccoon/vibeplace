@@ -38,6 +38,20 @@ jobs:
         run: node --check installer/wizard.mjs
       - name: Share service tests
         run: node --test share/test.mjs
+      - name: Update command tests (vibeplace.sh)
+        run: node --test installer/test/update.test.mjs
+
+  scripts-windows:
+    name: Update command on Windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Update command tests (vibeplace.sh and vibeplace.ps1)
+        run: node --test installer/test/update.test.mjs
 
   web:
     name: Web app

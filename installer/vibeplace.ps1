@@ -22,12 +22,19 @@ function Warn($text) { Write-Host "!! " -ForegroundColor Yellow -NoNewline; Writ
 
 # A problem the person can act on: what happened, why, what to do, and a code
 # that docs\troubleshooting.md lists.
+# What an update in progress does before the script stops (Stop-Update).
+$script:OnStop = $null
+function Invoke-StopHook {
+	if ($script:OnStop) { $hook = $script:OnStop; $script:OnStop = $null; & $hook }
+}
+
 function Stop-With($code, $what, $why, $fix) {
 	Write-Host ""
 	Write-Host "xx $what" -ForegroundColor Red
 	Write-Host "   Why:  $why"
 	Write-Host "   Fix:  $fix"
 	Write-Host "   Code: $code  (docs\troubleshooting.md, `"Error codes`")"
+	Invoke-StopHook
 	exit 1
 }
 
@@ -41,7 +48,7 @@ function Show-Box($title, $url) {
 	Write-Host "|  " -ForegroundColor Green -NoNewline; Write-Host $url.PadRight($width) -ForegroundColor Cyan -NoNewline; Write-Host "  |" -ForegroundColor Green
 	Write-Host $bar -ForegroundColor Green
 }
-function Fail($text) { Write-Host $text -ForegroundColor Red; exit 1 }
+function Fail($text) { Write-Host $text -ForegroundColor Red; Invoke-StopHook; exit 1 }
 function Check($what) { if ($LASTEXITCODE -ne 0) { Fail "$what failed. Nothing else was done." } }
 
 function Need-Docker {
@@ -177,11 +184,16 @@ function Test-Healthy {
 	return (docker inspect -f "{{.State.Health.Status}}" $id 2>$null) -eq "healthy"
 }
 
-function Wait-Healthy {
+# How long a start may take, in seconds.
+$StartWait = 180
+if ($env:VIBEPLACE_START_WAIT) { $StartWait = [int]$env:VIBEPLACE_START_WAIT }
+
+# Waits until the site answers. When it does not: the last log lines, and $false.
+function Wait-Ready {
 	if ([Console]::IsOutputRedirected) {
 		Write-Host "Waiting for the site to start" -NoNewline
-		for ($i = 0; $i -lt 60; $i++) {
-			if (Test-Healthy) { Write-Host " ready."; return }
+		for ($i = 0; $i -lt [Math]::Floor($StartWait / 3); $i++) {
+			if (Test-Healthy) { Write-Host " ready."; return $true }
 			Write-Host "." -NoNewline
 			Start-Sleep -Seconds 3
 		}
@@ -191,8 +203,8 @@ function Wait-Healthy {
 		$frames = "|", "/", "-", "\"
 		$colors = "Magenta", "DarkMagenta", "Blue", "DarkCyan", "Cyan", "Green"
 		$blank = "`r" + (" " * 40) + "`r"
-		for ($i = 0; $i -lt 720; $i++) {
-			if (($i % 12) -eq 0 -and (Test-Healthy)) { Write-Host $blank -NoNewline; Ok "The site is ready."; return }
+		for ($i = 0; $i -lt $StartWait * 4; $i++) {
+			if (($i % 12) -eq 0 -and (Test-Healthy)) { Write-Host $blank -NoNewline; Ok "The site is ready."; return $true }
 			Write-Host "`r$($frames[$i % 4])" -ForegroundColor $colors[[Math]::Floor($i / 2) % 6] -NoNewline
 			Write-Host " Waiting for the site to start" -NoNewline
 			Start-Sleep -Milliseconds 250
@@ -201,7 +213,12 @@ function Wait-Healthy {
 	}
 	Write-Host ""
 	Write-Host "Last lines of the server log:"
-	cmd /c "docker compose logs --tail 12 --no-log-prefix app 2>&1"
+	cmd /c "docker compose logs --tail 12 --no-log-prefix app 2>&1" | Out-Host
+	return $false
+}
+
+function Wait-Healthy {
+	if (Wait-Ready) { return }
 	Stop-With "VP-START" "The site did not start within 3 minutes." "The server did not report ready. The log lines above usually name the reason." "Run vibeplace.cmd logs for the full log, fix what it names, then vibeplace.cmd start."
 }
 
@@ -321,6 +338,7 @@ function Do-Install($extra) {
 	Write-Host "    vibeplace.cmd promote YOUR_NAME owner" -ForegroundColor Yellow
 	Write-Host ""
 	Write-Host "More: README.md and the docs folder."
+	Save-Version
 	Show-RegionsOffer $extra
 }
 
@@ -344,6 +362,288 @@ function Show-RegionsOffer($extra) {
 	}
 }
 
+# ---- Updating -------------------------------------------------------------------------------
+# .vibeplace-version  the version that is installed (version=, commit=)
+# .vibeplace-undo     what the last update replaced (backup=, commit=, version=, migrated=)
+# The images of the version before are kept as vibeplace-app:previous and vibeplace-share:previous.
+$VersionFile = ".vibeplace-version"
+$UndoFile = ".vibeplace-undo"
+$SavedImages = "vibeplace-app", "vibeplace-share"
+$ZipHowTo = "This copy was not made with Git, so it cannot look for a new version itself. To get one: download the new ZIP, unzip it over this folder (your settings, logo and backups stay), then run vibeplace.cmd update."
+
+function Read-State($file, $key) {
+	if (Test-Path $file) { return Read-Setting $file $key }
+	return ""
+}
+function Test-GitCopy { return (Test-Path .git) -and [bool](Get-Command git -ErrorAction SilentlyContinue) }
+
+# CHANGELOG.md: one "## <version>" heading per release, newest first.
+function Get-ChangelogTop($lines) {
+	foreach ($line in $lines) { if ($line -match '^## (.*)$') { return $Matches[1].Trim() } }
+	return ""
+}
+# The releases of a changelog that are newer than version $have (all of them when $have is not in it).
+function Get-ChangelogNews($lines, $have) {
+	$news = @()
+	$show = $false
+	foreach ($line in $lines) {
+		if ($line -match '^## (.*)$') {
+			if ($Matches[1].Trim() -ceq $have) { break }
+			$show = $true
+		}
+		if ($show) { $news += $line }
+	}
+	return ($news -join "`n").TrimEnd()
+}
+function Get-FolderVersion {
+	if (Test-Path CHANGELOG.md) { return Get-ChangelogTop @(Get-Content CHANGELOG.md) }
+	return ""
+}
+
+# "2026-12-06 (192ea8c)", or what to call a version nobody recorded.
+function Get-VersionLabel($version, $commit, $unknown = "not recorded") {
+	$label = "$version"
+	if ($commit) { $label = "$label ($($commit.Substring(0, [Math]::Min(7, $commit.Length))))".Trim() }
+	if ($label) { return $label }
+	return $unknown
+}
+
+function Save-Version {
+	$commit = ""
+	if (Test-GitCopy) { $commit = "$(git rev-parse HEAD 2>$null)".Trim() }
+	Set-Content -Path $VersionFile -Value "version=$(Get-FolderVersion)", "commit=$commit" -Encoding ASCII
+}
+
+# How many upgrade steps the database has taken. Empty when it cannot be read.
+function Get-MigrationCount {
+	$out = "$(Run-Sql 'SELECT COUNT(*) FROM _prisma_migrations;' 2>$null)".Trim()
+	if ($LASTEXITCODE -ne 0) { return "" }
+	return $out
+}
+
+# A yes or no question. No question on an unattended run (the same test as Show-RegionsOffer): the answer is yes.
+# VIBEPLACE_ASK=1 asks even when the input is not a keyboard (the tests use it).
+function Confirm-Step($skip, $question) {
+	$answer = ""
+	if ([Console]::IsInputRedirected -and -not $env:VIBEPLACE_ASK) { $answer = "y" }
+	if ($skip -or $env:VIBEPLACE_ANSWERS) { $answer = "y" }
+	if (-not $answer) { $answer = Read-Host "$question (y/N)" }
+	return $answer -match '^(y|yes)$'
+}
+
+$script:UpdatePhase = ""
+$script:UpdateBackup = ""
+$script:UpdateFromCommit = ""
+$script:UpdateFromVersion = ""
+$script:MigrationsBefore = ""
+function Write-Undo($migrated) {
+	Set-Content -Path $UndoFile -Value "backup=$($script:UpdateBackup)", "commit=$($script:UpdateFromCommit)", "version=$($script:UpdateFromVersion)", "migrated=$migrated" -Encoding ASCII
+}
+
+# The code and the images of the version in .vibeplace-undo come back. Data is not touched.
+function Restore-PreviousCode {
+	$commit = Read-State $UndoFile "commit"
+	if ((Test-GitCopy) -and $commit -and ("$(git rev-parse HEAD 2>$null)".Trim() -ne $commit)) {
+		# --keep moves the files the update changed and leaves your own edits alone.
+		cmd /c "git reset --keep --quiet $commit 2>&1" | Out-Host
+		if ($LASTEXITCODE -ne 0) { return $false }
+	}
+	$saved = $true
+	foreach ($name in $SavedImages) {
+		docker image inspect "${name}:previous" *> $null
+		if ($LASTEXITCODE -ne 0) { $saved = $false; continue }
+		docker image tag "${name}:previous" "${name}:local" | Out-Host
+		if ($LASTEXITCODE -ne 0) { return $false }
+	}
+	if (-not $saved) {
+		if (-not (Test-GitCopy)) { return $false }
+		Say "Building the previous version again"
+		docker compose build app share | Out-Host
+		if ($LASTEXITCODE -ne 0) { return $false }
+	}
+	return $true
+}
+
+# Runs when an update stops for any reason after the backup.
+function Stop-Update {
+	$old = Get-VersionLabel $script:UpdateFromVersion $script:UpdateFromCommit "the previous version"
+	$migrated = $false
+	if ($script:UpdatePhase -in "migrate", "start") {
+		$after = Get-MigrationCount
+		$migrated = -not ($after -and $after -eq $script:MigrationsBefore)
+	}
+	Write-Host ""
+	if ($migrated) {
+		Write-Undo "yes"
+		Warn "The update did not work, and the database was already upgraded."
+		Write-Host "The previous version was not put back: older code may not work with the upgraded database."
+		Write-Host "Backup made before the update: $($script:UpdateBackup)"
+		Write-Host "To go back to $old with that backup (what was painted since is lost):"
+		Write-Host ""
+		Write-Host "    vibeplace.cmd update --undo" -ForegroundColor Yellow
+		Write-Host ""
+		Write-Host "Or fix what the lines above name and run vibeplace.cmd update again."
+		exit 1
+	}
+	Warn "The update did not work. Going back to $old."
+	if (-not (Restore-PreviousCode)) {
+		Warn "The files of $old could not be put back. Help: docs\updating.md, `"When an update fails`"."
+	} elseif ($script:UpdatePhase -ne "start") {
+		Ok "Your site was not touched: it still runs $old."
+	} else {
+		docker compose up -d
+		if ($LASTEXITCODE -eq 0 -and (Wait-Ready)) { Ok "$old is running again." } else { Warn "$old did not start either. Run vibeplace.cmd logs to see why." }
+	}
+	Remove-Item $UndoFile -ErrorAction SilentlyContinue
+	Write-Host "Backup made before the update: $($script:UpdateBackup)"
+	exit 1
+}
+
+function Undo-Update($skip) {
+	if (-not (Test-Path $UndoFile)) { Fail "There is no update to go back from. Nothing was changed." }
+	$backup = Read-State $UndoFile "backup"
+	$commit = Read-State $UndoFile "commit"
+	$version = Read-State $UndoFile "version"
+	$migrated = Read-State $UndoFile "migrated"
+	$old = Get-VersionLabel $version $commit "the previous version"
+	Say "Going back to $old"
+	if ($migrated -eq "no") {
+		Write-Host "The last update did not change the database, so your data stays as it is."
+		if (-not (Confirm-Step $skip "Go back now?")) { Fail "Nothing was changed." }
+	} else {
+		if (-not $backup -or -not (Test-Path (Join-Path $backup "database.sql.gz"))) { Fail "The backup of the last update ($backup) is missing, and the database was upgraded since. Nothing was changed. Help: docs\updating.md." }
+		Write-Host "The last update upgraded the database, so the backup made before it is put back too:"
+		Write-Host ""
+		Write-Host "    $backup"
+		Write-Host ""
+		Write-Host "This REPLACES the current database, archive and share codes. What was painted since is lost."
+		if ((Read-Host "Type RESTORE to continue") -cne "RESTORE") { Fail "Nothing was changed." }
+	}
+	if (-not (Restore-PreviousCode)) { Fail "The files of $old could not be put back. Nothing else was changed. Help: docs\updating.md." }
+	if ($migrated -ne "no") { Restore-Data (Resolve-Path $backup).Path }
+	docker compose up -d
+	if ($LASTEXITCODE -ne 0) { Fail "The site could not be started. Run vibeplace.cmd logs to see why." }
+	Wait-Healthy
+	Set-Content -Path $VersionFile -Value "version=$version", "commit=$commit" -Encoding ASCII
+	Remove-Item $UndoFile -ErrorAction SilentlyContinue
+	Ok "$old is running again."
+	if (-not (Test-GitCopy)) { Write-Host "This folder still holds the files of the newer version." }
+}
+
+function Do-Update($extra) {
+	Need-Settings
+	$check = $false
+	$skip = $false
+	$undo = $false
+	foreach ($arg in $extra) {
+		if ($arg -eq "--check") { $check = $true }
+		elseif ($arg -in "--yes", "-y", "--defaults") { $skip = $true }
+		elseif ($arg -eq "--undo") { $undo = $true }
+		else { Fail "Usage: vibeplace.cmd update [--check | --undo] [--yes]" }
+	}
+	if ($undo) { Undo-Update $skip; return }
+
+	Say "Looking for a new version"
+	$haveVersion = Read-State $VersionFile "version"
+	$haveCommit = Read-State $VersionFile "commit"
+	$git = Test-GitCopy
+	$head = ""
+	$target = ""
+	$newLog = @()
+	$same = $false
+	if ($git) {
+		$head = "$(git rev-parse HEAD 2>$null)".Trim()
+		if (-not $head) { Fail "Git could not read this folder. Nothing was changed." }
+		cmd /c "git fetch --quiet 2>&1" | Out-Host
+		if ($LASTEXITCODE -ne 0) { Fail "Could not look for a new version. Nothing was changed. Check the internet connection and try again." }
+		$target = "$(git rev-parse --verify --quiet '@{upstream}' 2>$null)".Trim()
+		if (-not $target) { Fail "This Git copy does not follow a branch, so there is nothing to compare it with. Nothing was changed. See docs\updating.md." }
+		git merge-base --is-ancestor $target $head
+		if ($LASTEXITCODE -eq 0) {
+			$target = $head
+		} else {
+			git merge-base --is-ancestor $head $target
+			if ($LASTEXITCODE -ne 0) { Fail "This copy has changes of its own that the new version does not include. Nothing was changed. See docs\updating.md, `"You changed the code`"." }
+		}
+		$newLog = @(git show "${target}:CHANGELOG.md" 2>$null)
+		# No record yet (installed before updates kept one): what is checked out is what runs.
+		if (-not $haveCommit) {
+			$haveCommit = $head
+			if (-not $haveVersion) { $haveVersion = Get-FolderVersion }
+		}
+		$same = $target -eq $haveCommit
+	} elseif (Test-Path CHANGELOG.md) {
+		$newLog = @(Get-Content CHANGELOG.md)
+	}
+	$newVersion = Get-ChangelogTop $newLog
+	$news = Get-ChangelogNews $newLog $haveVersion
+	if (-not $git -and $haveVersion -and $haveVersion -ceq $newVersion) { $same = $true }
+
+	Write-Host "Installed: $(Get-VersionLabel $haveVersion $haveCommit)"
+	if ($same -and $git) {
+		Ok "You have the newest version. Nothing was changed."
+		return
+	}
+	if ($same) {
+		Write-Host "This folder holds the same version."
+		Write-Host ""
+		Write-Host $ZipHowTo
+		if ($check) { return }
+		Write-Host ""
+		if (-not (Confirm-Step $skip "Build and restart this version again?")) { Write-Host "Nothing was changed."; return }
+	} else {
+		if ($git) { Write-Host "Newest:    $(Get-VersionLabel $newVersion $target)" } else { Write-Host "In folder: $(Get-VersionLabel $newVersion '')" }
+		if (-not $news) { $news = "(The changelog has no entry for it.)" }
+		Write-Host ""
+		Write-Host "What is new:"
+		Write-Host ""
+		Write-Host $news
+		Write-Host ""
+		if ($check) {
+			Write-Host "Nothing was changed. To install it:  vibeplace.cmd update"
+			return
+		}
+		Write-Host "The update makes a backup first. The site is down for a few seconds when it restarts."
+		if (-not (Confirm-Step $skip "Update now?")) { Write-Host "Nothing was changed."; return }
+	}
+
+	# The backup comes before anything changes.
+	Do-Backup
+	$script:UpdateBackup = $script:LastBackup
+	$script:UpdateFromCommit = $head
+	$script:UpdateFromVersion = $haveVersion
+	$script:MigrationsBefore = Get-MigrationCount
+	foreach ($name in $SavedImages) {
+		docker image inspect "${name}:local" *> $null
+		if ($LASTEXITCODE -eq 0) { docker image tag "${name}:local" "${name}:previous" }
+	}
+	Write-Undo "unknown"
+	$script:UpdatePhase = "files"
+	$script:OnStop = { Stop-Update }
+	if ($git -and $target -ne $head) {
+		Say "Getting the new files"
+		cmd /c "git merge --ff-only --quiet $target 2>&1" | Out-Host
+		if ($LASTEXITCODE -ne 0) { Fail "Git could not put the new files in place. If you edited files here, see docs\updating.md." }
+	}
+	Need-Files
+	$script:UpdatePhase = "build"
+	Do-Build
+	$script:UpdatePhase = "migrate"
+	Do-Migrate
+	$script:UpdatePhase = "start"
+	Say "Starting the new version"
+	docker compose up -d
+	if ($LASTEXITCODE -ne 0) { Fail "The new version could not be started." }
+	if (-not (Wait-Ready)) { Invoke-StopHook; exit 1 }
+	$script:OnStop = $null
+	$after = Get-MigrationCount
+	if ($script:MigrationsBefore -and $after -eq $script:MigrationsBefore) { Write-Undo "no" } else { Write-Undo "yes" }
+	Save-Version
+	Say "Updated to $(Get-VersionLabel $newVersion (Read-State $VersionFile 'commit') 'the new version')."
+	Write-Host "To go back to the version before:  vibeplace.cmd update --undo"
+}
+
+$script:LastBackup = ""
 function Do-Backup {
 	Need-Settings
 	$stamp = (Get-Date).ToUniversalTime().ToString("yyyy-MM-dd_HHmmss")
@@ -357,6 +657,7 @@ function Do-Backup {
 	docker compose run --rm --no-deps -T -v "${dir}:/backup" --user root tools tar -C /archive -cf /backup/archive.tar .; Check "The archive backup"
 	docker compose run --rm --no-deps -T -v "${dir}:/backup" --user root tools tar -C /shares -cf /backup/shares.tar .; Check "The share codes backup"
 	Copy-Item .env, app.env $dir
+	$script:LastBackup = "backups\$stamp"
 	Write-Host "Done. The folder holds your secret keys: keep it private."
 }
 
@@ -366,6 +667,13 @@ function Do-Restore($folder) {
 	$dir = (Resolve-Path $folder).Path
 	Write-Host "This REPLACES the current database and archive with $folder."
 	if ((Read-Host "Type RESTORE to continue") -cne "RESTORE") { Fail "Nothing was changed." }
+	Restore-Data $dir
+	Write-Host "The settings files of the backup are in $folder (.env, app.env). Copy them back if the keys changed."
+	Do-Start
+}
+
+# Puts the database, the archive and the share codes of a backup folder back. The site is stopped first.
+function Restore-Data($dir) {
 	docker compose stop app
 	docker compose up -d db; Check "Starting the database"
 	$load = 'gunzip -c /backup/database.sql.gz | MYSQL_PWD=$MARIADB_ROOT_PASSWORD mariadb -h db -uroot vibeplace'
@@ -378,8 +686,6 @@ function Do-Restore($folder) {
 		docker compose run --rm --no-deps -T -v "${dir}:/backup" --user root tools sh -c 'find /shares -mindepth 1 -delete; tar -C /shares -xf /backup/shares.tar; chown -R node:node /shares'
 		Check "The share codes restore"
 	}
-	Write-Host "The settings files of the backup are in $folder (.env, app.env). Copy them back if the keys changed."
-	Do-Start
 }
 
 function Do-Promote($name, $role) {
@@ -450,7 +756,9 @@ Usage: vibeplace.cmd <command>      (no command, or a double-click: a menu)
   logs                       follow the server log (Ctrl+C to leave)
   setup                      ask the setup questions again, then: restart
   rebuild                    build again after a name or logo change, then restart
-  update                     new version: backup, build, database upgrade, restart
+  update                     new version: shows what is new, asks, then backup, build, restart
+  update --check             only show what is new
+  update --undo              go back to the version before the last update
   backup                     save database, archive, share codes and settings to the backups folder
   restore <folder>           put a backup back
   promote <name> <role>      roles: user, moderator, global_moderator, admin, owner
@@ -476,14 +784,7 @@ switch ($command) {
 	"status" { docker compose ps }
 	"logs" { docker compose logs -f --tail 100 app }
 	"rebuild" { Need-Settings; Need-Files; Do-Build; docker compose up -d; Check "Starting"; Wait-Healthy }
-	"update" {
-		Need-Settings
-		if ((Test-Path .git) -and (Get-Command git -ErrorAction SilentlyContinue)) { Say "Downloading the new version"; git pull --ff-only; Check "The download" }
-		Need-Files
-		Do-Backup; Do-Build; Do-Migrate
-		docker compose up -d; Check "Starting"; Wait-Healthy
-		Say "Updated."
-	}
+	"update" { Do-Update $rest }
 	"backup" { Do-Backup }
 	"restore" { Do-Restore $rest[0] }
 	"promote" { Do-Promote $rest[0] $rest[1] }

@@ -74,3 +74,13 @@ a plain restart never does.
 `web/` and `server/` are exported from the development repositories with
 `tools/sync-from-dev.sh`; `tools/SOURCE` records the commits. The script refuses to run when a
 private host name would end up in the result.
+
+Every release adds a section on top of `CHANGELOG.md` (the format is described in the file):
+the update command shows it to site owners before they update.
+
+The install and update scripts have tests that need neither Docker nor a network: a stand-in
+`docker` and a Git repository in a temporary folder.
+
+```sh
+node --test installer/test/update.test.mjs
+```

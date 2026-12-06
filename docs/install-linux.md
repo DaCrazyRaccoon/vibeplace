@@ -76,7 +76,7 @@ It asks which list to use: `cities500` (most places, largest), `cities1000` or `
 ./vibeplace.sh status     # what is running
 ./vibeplace.sh logs       # follow the server log
 ./vibeplace.sh backup     # save database, archive and settings to ./backups
-./vibeplace.sh update     # new version: backup, build, database upgrade, restart
+./vibeplace.sh update     # new version: shows what is new, asks, backs up, builds, restarts
 ```
 
 All commands: [commands.md](commands.md). The containers restart by themselves after a reboot

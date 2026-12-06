@@ -1,5 +1,7 @@
 .env
 app.env
+.vibeplace-version
+.vibeplace-undo
 backups/
 node_modules/
 dist/

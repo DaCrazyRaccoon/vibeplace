@@ -1,6 +1,7 @@
 .git
 .env
 app.env
+.vibeplace-*
 backups
 docs
 **/node_modules

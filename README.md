@@ -83,7 +83,7 @@ Read [docs/security.md](docs/security.md) before you invite players.
 | [Bot protection](docs/anti-bot.md) | The human check and the bot detectors |
 | [Events and archive](docs/events-and-archive.md) | Run events, canvas snapshots |
 | [Backups](docs/backups.md) | Back up, restore, move to another machine |
-| [Updating](docs/updating.md) | Get a new version |
+| [Updating](docs/updating.md) | Get a new version, see what changed ([changelog](CHANGELOG.md)), go back |
 | [Template sharing](docs/template-sharing.md) | The template overlay and its share links |
 | [Troubleshooting](docs/troubleshooting.md) | When something does not work |
 | [Development](docs/development.md) | Work on the code, run the tests |

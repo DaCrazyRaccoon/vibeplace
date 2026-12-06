@@ -176,12 +176,16 @@ site_healthy() {
 	[ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q app)" 2>/dev/null)" = healthy ]
 }
 
-wait_healthy() {
+# How long a start may take, in seconds.
+START_WAIT=${VIBEPLACE_START_WAIT:-180}
+
+# Waits until the site answers. When it does not: the last log lines, and status 1.
+site_ready() {
 	local i
 	if [ "$COLOR" = 1 ]; then
 		# A spinner that walks through the logo colours; the site is checked every 3 seconds.
 		local frames='|/-\' colors=(95 35 94 34 96 36)
-		for i in $(seq 0 719); do
+		for i in $(seq 0 $((START_WAIT * 4 - 1))); do
 			if [ $((i % 12)) -eq 0 ] && site_healthy; then
 				printf '\r\033[K'; ok "The site is ready."
 				return 0
@@ -192,7 +196,7 @@ wait_healthy() {
 		printf '\r\033[K'
 	else
 		printf 'Waiting for the site to start'
-		for i in $(seq 1 60); do
+		for i in $(seq 1 $((START_WAIT / 3))); do
 			if site_healthy; then
 				printf ' ready.\n'
 				return 0
@@ -204,6 +208,11 @@ wait_healthy() {
 	fi
 	printf '\nLast lines of the server log:\n' >&2
 	docker compose logs --tail 12 --no-log-prefix app >&2 2>&1 || true
+	return 1
+}
+
+wait_healthy() {
+	site_ready && return 0
 	die VP-START "The site did not start within 3 minutes." \
 		"The server did not report ready. The log lines above usually name the reason." "Run ./vibeplace.sh logs for the full log, fix what it names, then ./vibeplace.sh start."
 }
@@ -337,6 +346,7 @@ cmd_install() {
 	printf '\nOpen the address and create your account. Then make yourself the owner:\n\n    '
 	paint 33 './vibeplace.sh promote YOUR_NAME owner'
 	printf '\n\nMore: README.md and the docs folder.\n'
+	record_version
 	offer_regions "$@"
 }
 
@@ -363,21 +373,253 @@ offer_regions() {
 	esac
 }
 
-cmd_update() {
-	need_settings
-	if [ -d .git ]; then
-		say "Downloading the new version"
-		git pull --ff-only || fail "Could not download the new version. Nothing was changed. If you edited files here, see docs/updating.md."
-	fi
-	need_files
-	cmd_backup
-	cmd_build
-	cmd_migrate
-	docker compose up -d
-	wait_healthy
-	say "Updated."
+# ---- Updating -------------------------------------------------------------------------------
+# .vibeplace-version  the version that is installed (version=, commit=)
+# .vibeplace-undo     what the last update replaced (backup=, commit=, version=, migrated=)
+# The images of the version before are kept as vibeplace-app:previous and vibeplace-share:previous.
+VERSION_FILE=.vibeplace-version
+UNDO_FILE=.vibeplace-undo
+SAVED_IMAGES="vibeplace-app vibeplace-share"
+ZIP_HOWTO="This copy was not made with Git, so it cannot look for a new version itself. To get one: download the new ZIP, unzip it over this folder (your settings, logo and backups stay), then run ./vibeplace.sh update."
+
+state() { if [ -f "$1" ]; then sed -n "s/^$2=//p" "$1" | tail -n 1; fi; }
+is_git_copy() { [ -e .git ] && command -v git >/dev/null 2>&1; }
+
+# CHANGELOG.md: one "## <version>" heading per release, newest first.
+changelog_top() { awk '{ sub(/\r$/, "") } /^## / { print substr($0, 4); exit }' <<<"$1"; }
+# The releases of changelog $1 that are newer than version $2 (all of them when $2 is not in it).
+changelog_news() { awk -v have="$2" '{ sub(/\r$/, "") } /^## / { if (substr($0, 4) == have) exit; show = 1 } show' <<<"$1"; }
+folder_version() { local text=""; if [ -f CHANGELOG.md ]; then text=$(cat CHANGELOG.md); fi; changelog_top "$text"; }
+
+# "2026-12-06 (192ea8c)", or what to call a version nobody recorded.
+version_label() {
+	local label=${1:-}
+	if [ -n "${2:-}" ]; then label="${label:+$label }(${2:0:7})"; fi
+	echo "${label:-${3:-not recorded}}"
 }
 
+record_version() {
+	local commit=""
+	if is_git_copy; then commit=$(git rev-parse HEAD 2>/dev/null || true); fi
+	printf 'version=%s\ncommit=%s\n' "$(folder_version)" "$commit" > "$VERSION_FILE"
+}
+
+# How many upgrade steps the database has taken. Empty when it cannot be read.
+migration_count() { db_sql "SELECT COUNT(*) FROM _prisma_migrations;" 2>/dev/null | tr -d '[:space:]' || true; }
+
+# A yes or no question. No question on an unattended run (the same test as offer_regions): the answer is yes.
+# VIBEPLACE_ASK=1 asks even when the input is not a terminal (the tests use it).
+confirmed() {
+	local skip=$1 question=$2 answer=""
+	{ [ -t 0 ] && [ -t 1 ]; } || [ -n "${VIBEPLACE_ASK:-}" ] || answer=y
+	[ "$skip" = 1 ] && answer=y
+	[ -n "${VIBEPLACE_ANSWERS:-}" ] && answer=y
+	if [ -z "$answer" ]; then
+		printf '%s (y/N) ' "$question"
+		read -r answer || answer=""
+	fi
+	case "$answer" in y | Y | yes | Yes | YES) return 0 ;; *) return 1 ;; esac
+}
+
+UPDATE_PHASE=""
+UPDATE_BACKUP=""
+UPDATE_FROM_COMMIT=""
+UPDATE_FROM_VERSION=""
+MIGRATIONS_BEFORE=""
+write_undo() {
+	printf 'backup=%s\ncommit=%s\nversion=%s\nmigrated=%s\n' "$UPDATE_BACKUP" "$UPDATE_FROM_COMMIT" "$UPDATE_FROM_VERSION" "$1" > "$UNDO_FILE"
+}
+
+# The code and the images of the version in .vibeplace-undo come back. Data is not touched.
+previous_code() {
+	local commit name saved=1
+	commit=$(state "$UNDO_FILE" commit)
+	if is_git_copy && [ -n "$commit" ] && [ "$(git rev-parse HEAD)" != "$commit" ]; then
+		# --keep moves the files the update changed and leaves your own edits alone.
+		git reset --keep --quiet "$commit" || return 1
+	fi
+	for name in $SAVED_IMAGES; do
+		if docker image inspect "$name:previous" >/dev/null 2>&1; then
+			docker image tag "$name:previous" "$name:local" || return 1
+		else
+			saved=0
+		fi
+	done
+	if [ "$saved" = 0 ]; then
+		is_git_copy || return 1
+		say "Building the previous version again"
+		docker compose build app share || return 1
+	fi
+}
+
+# Runs when an update stops for any reason after the backup.
+update_stopped() {
+	local status=$?
+	trap - EXIT
+	[ "$status" -ne 0 ] || return 0
+	set +e
+	local migrated=no after old
+	old=$(version_label "$UPDATE_FROM_VERSION" "$UPDATE_FROM_COMMIT" "the previous version")
+	case "$UPDATE_PHASE" in
+		migrate | start)
+			after=$(migration_count)
+			{ [ -n "$after" ] && [ "$after" = "$MIGRATIONS_BEFORE" ]; } || migrated=yes ;;
+	esac
+	printf '\n'
+	if [ "$migrated" = yes ]; then
+		write_undo yes
+		warn "The update did not work, and the database was already upgraded."
+		printf 'The previous version was not put back: older code may not work with the upgraded database.\n'
+		printf 'Backup made before the update: %s\n' "$UPDATE_BACKUP"
+		printf 'To go back to %s with that backup (what was painted since is lost):\n\n    ' "$old"
+		paint 33 './vibeplace.sh update --undo'
+		printf '\n\nOr fix what the lines above name and run ./vibeplace.sh update again.\n'
+		exit "$status"
+	fi
+	warn "The update did not work. Going back to $old."
+	if ! previous_code; then
+		warn "The files of $old could not be put back. Help: docs/updating.md, \"When an update fails\"."
+	elif [ "$UPDATE_PHASE" != start ]; then
+		ok "Your site was not touched: it still runs $old."
+	elif docker compose up -d && site_ready; then
+		ok "$old is running again."
+	else
+		warn "$old did not start either. Run ./vibeplace.sh logs to see why."
+	fi
+	rm -f "$UNDO_FILE"
+	printf 'Backup made before the update: %s\n' "$UPDATE_BACKUP"
+	exit "$status"
+}
+
+update_undo() {
+	local skip=$1 backup commit version migrated old answer
+	[ -f "$UNDO_FILE" ] || fail "There is no update to go back from. Nothing was changed."
+	backup=$(state "$UNDO_FILE" backup)
+	commit=$(state "$UNDO_FILE" commit)
+	version=$(state "$UNDO_FILE" version)
+	migrated=$(state "$UNDO_FILE" migrated)
+	old=$(version_label "$version" "$commit" "the previous version")
+	say "Going back to $old"
+	if [ "$migrated" = no ]; then
+		printf 'The last update did not change the database, so your data stays as it is.\n'
+		confirmed "$skip" "Go back now?" || fail "Nothing was changed."
+	else
+		[ -f "$backup/database.sql.gz" ] || fail "The backup of the last update ($backup) is missing, and the database was upgraded since. Nothing was changed. Help: docs/updating.md."
+		printf 'The last update upgraded the database, so the backup made before it is put back too:\n\n    %s\n\n' "$backup"
+		printf 'This REPLACES the current database, archive and share codes. What was painted since is lost.\nType RESTORE to continue: '
+		read -r answer || answer=""
+		[ "$answer" = RESTORE ] || fail "Nothing was changed."
+	fi
+	previous_code || fail "The files of $old could not be put back. Nothing else was changed. Help: docs/updating.md."
+	if [ "$migrated" != no ]; then restore_data "$backup"; fi
+	docker compose up -d || fail "The site could not be started. Run ./vibeplace.sh logs to see why."
+	wait_healthy
+	printf 'version=%s\ncommit=%s\n' "$version" "$commit" > "$VERSION_FILE"
+	rm -f "$UNDO_FILE"
+	ok "$old is running again."
+	is_git_copy || printf 'This folder still holds the files of the newer version.\n'
+}
+
+cmd_update() {
+	need_settings
+	local check=0 skip=0 undo=0 arg
+	for arg in "$@"; do
+		case "$arg" in
+			--check) check=1 ;;
+			--yes | -y | --defaults) skip=1 ;;
+			--undo) undo=1 ;;
+			*) fail "Usage: ./vibeplace.sh update [--check | --undo] [--yes]" ;;
+		esac
+	done
+	if [ "$undo" = 1 ]; then update_undo "$skip"; return 0; fi
+
+	say "Looking for a new version"
+	local have_version have_commit head="" target="" new_log="" new_version news same=0 name
+	have_version=$(state "$VERSION_FILE" version)
+	have_commit=$(state "$VERSION_FILE" commit)
+	if is_git_copy; then
+		head=$(git rev-parse HEAD) || fail "Git could not read this folder. Nothing was changed."
+		git fetch --quiet || fail "Could not look for a new version. Nothing was changed. Check the internet connection and try again."
+		target=$(git rev-parse --verify --quiet '@{upstream}') || fail "This Git copy does not follow a branch, so there is nothing to compare it with. Nothing was changed. See docs/updating.md."
+		if git merge-base --is-ancestor "$target" "$head"; then
+			target=$head
+		elif ! git merge-base --is-ancestor "$head" "$target"; then
+			fail "This copy has changes of its own that the new version does not include. Nothing was changed. See docs/updating.md, \"You changed the code\"."
+		fi
+		new_log=$(git show "$target:CHANGELOG.md" 2>/dev/null || true)
+		# No record yet (installed before updates kept one): what is checked out is what runs.
+		if [ -z "$have_commit" ]; then
+			have_commit=$head
+			[ -n "$have_version" ] || have_version=$(folder_version)
+		fi
+		[ "$target" != "$have_commit" ] || same=1
+	else
+		if [ -f CHANGELOG.md ]; then new_log=$(cat CHANGELOG.md); fi
+	fi
+	new_version=$(changelog_top "$new_log")
+	news=$(changelog_news "$new_log" "$have_version")
+	if ! is_git_copy && [ -n "$have_version" ] && [ "$have_version" = "$new_version" ]; then same=1; fi
+
+	printf 'Installed: %s\n' "$(version_label "$have_version" "$have_commit")"
+	if [ "$same" = 1 ] && is_git_copy; then
+		ok "You have the newest version. Nothing was changed."
+		return 0
+	fi
+	if [ "$same" = 1 ]; then
+		printf 'This folder holds the same version.\n\n%s\n' "$ZIP_HOWTO"
+		[ "$check" = 0 ] || return 0
+		printf '\n'
+		confirmed "$skip" "Build and restart this version again?" || { echo "Nothing was changed."; return 0; }
+	else
+		if is_git_copy; then
+			printf 'Newest:    %s\n' "$(version_label "$new_version" "$target")"
+		else
+			printf 'In folder: %s\n' "$(version_label "$new_version" "")"
+		fi
+		printf '\nWhat is new:\n\n%s\n\n' "${news:-(The changelog has no entry for it.)}"
+		if [ "$check" = 1 ]; then
+			printf 'Nothing was changed. To install it:  ./vibeplace.sh update\n'
+			return 0
+		fi
+		printf 'The update makes a backup first. The site is down for a few seconds when it restarts.\n'
+		confirmed "$skip" "Update now?" || { echo "Nothing was changed."; return 0; }
+	fi
+
+	# The backup comes before anything changes.
+	cmd_backup
+	UPDATE_BACKUP=$LAST_BACKUP
+	UPDATE_FROM_COMMIT=$head
+	UPDATE_FROM_VERSION=$have_version
+	MIGRATIONS_BEFORE=$(migration_count)
+	for name in $SAVED_IMAGES; do
+		if docker image inspect "$name:local" >/dev/null 2>&1; then docker image tag "$name:local" "$name:previous" || true; fi
+	done
+	write_undo unknown
+	UPDATE_PHASE=files
+	trap update_stopped EXIT
+	if is_git_copy && [ "$target" != "$head" ]; then
+		say "Getting the new files"
+		git merge --ff-only --quiet "$target" || fail "Git could not put the new files in place. If you edited files here, see docs/updating.md."
+	fi
+	need_files
+	UPDATE_PHASE=build
+	cmd_build
+	UPDATE_PHASE=migrate
+	cmd_migrate
+	UPDATE_PHASE=start
+	say "Starting the new version"
+	docker compose up -d || fail "The new version could not be started."
+	site_ready || exit 1
+	trap - EXIT
+	if [ -n "$MIGRATIONS_BEFORE" ] && [ "$(migration_count)" = "$MIGRATIONS_BEFORE" ]; then write_undo no; else write_undo yes; fi
+	record_version
+	say "Updated to $(version_label "$new_version" "$(state "$VERSION_FILE" commit)" "the new version")."
+	printf 'To go back to the version before:  ./vibeplace.sh update --undo\n'
+}
+
+backup_failed() { fail "The backup did not finish (the lines above say why). Nothing else was done."; }
+
+LAST_BACKUP=""
 cmd_backup() {
 	need_settings
 	local stamp dir
@@ -386,12 +628,13 @@ cmd_backup() {
 	mkdir -p "$dir"
 	chmod 700 backups "$dir"
 	say "Backup to $dir"
-	docker compose up -d db
-	docker compose exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb-dump -uroot --single-transaction --quick --routines vibeplace' < /dev/null | gzip > "$dir/database.sql.gz"
-	docker compose run --rm --no-deps -T tools tar -C /archive -cf - . < /dev/null > "$dir/archive.tar"
-	docker compose run --rm --no-deps -T --user root tools tar -C /shares -cf - . < /dev/null > "$dir/shares.tar"
+	docker compose up -d db || backup_failed
+	docker compose exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb-dump -uroot --single-transaction --quick --routines vibeplace' < /dev/null | gzip > "$dir/database.sql.gz" || backup_failed
+	docker compose run --rm --no-deps -T tools tar -C /archive -cf - . < /dev/null > "$dir/archive.tar" || backup_failed
+	docker compose run --rm --no-deps -T --user root tools tar -C /shares -cf - . < /dev/null > "$dir/shares.tar" || backup_failed
 	cp .env app.env "$dir/"
 	chmod 600 "$dir"/*
+	LAST_BACKUP=$dir
 	echo "Done: $(du -sh "$dir" | cut -f1). The folder holds your secret keys: keep it private."
 }
 
@@ -402,6 +645,14 @@ cmd_restore() {
 	printf 'This REPLACES the current database and archive with %s.\nType RESTORE to continue: ' "$dir"
 	read -r answer
 	[ "$answer" = RESTORE ] || fail "Nothing was changed."
+	restore_data "$dir"
+	echo "The settings files of the backup are in $dir (.env, app.env). Copy them back if the keys changed."
+	cmd_start
+}
+
+# Puts the database, the archive and the share codes of a backup folder back. The site is stopped first.
+restore_data() {
+	local dir=$1
 	docker compose stop app
 	docker compose up -d db
 	gunzip -c "$dir/database.sql.gz" | docker compose exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot vibeplace'
@@ -411,8 +662,6 @@ cmd_restore() {
 	if [ -f "$dir/shares.tar" ]; then
 		docker compose run --rm --no-deps -T --user root tools sh -c 'find /shares -mindepth 1 -delete; tar -C /shares -xf -; chown -R node:node /shares' < "$dir/shares.tar"
 	fi
-	echo "The settings files of the backup are in $dir (.env, app.env). Copy them back if the keys changed."
-	cmd_start
 }
 
 cmd_promote() {
@@ -481,7 +730,9 @@ Usage: ./vibeplace.sh <command>      (no command: a menu)
   logs                       follow the server log (Ctrl+C to leave)
   setup                      ask the setup questions again, then: restart
   rebuild                    build again after a name or logo change, then restart
-  update                     new version: backup, build, database upgrade, restart
+  update                     new version: shows what is new, asks, then backup, build, restart
+  update --check             only show what is new
+  update --undo              go back to the version before the last update
   backup                     save database, archive, share codes and settings to ./backups
   restore <folder>           put a backup back
   promote <name> <role>      roles: user, moderator, global_moderator, admin, owner
@@ -509,7 +760,7 @@ case "$command" in
 	status) docker compose ps ;;
 	logs) docker compose logs -f --tail 100 app ;;
 	rebuild) need_settings; need_files; cmd_build; docker compose up -d; wait_healthy ;;
-	update) cmd_update ;;
+	update) cmd_update "$@" ;;
 	backup) cmd_backup ;;
 	restore) cmd_restore "$@" ;;
 	promote) cmd_promote "$@" ;;

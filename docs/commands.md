@@ -15,7 +15,7 @@ menu: start, stop, restart, status, backup, update.
 | `./vibeplace.sh logs` | Follow the server log. Ctrl+C leaves; the site keeps running. |
 | `./vibeplace.sh setup` | Ask the setup questions again. Keeps passwords, keys and your own settings. Then run `restart`. |
 | `./vibeplace.sh rebuild` | Build the image again and restart. Needed after a change of site name or logo. |
-| `./vibeplace.sh update` | Download the new version (Git copies), back up, build, upgrade the database, restart. |
+| `./vibeplace.sh update` | Show what is new and ask, then back up, build, upgrade the database, restart. `--check` only shows, `--undo` goes back ([updating](updating.md)). |
 | `./vibeplace.sh backup` | Save database, canvas archive, share codes and settings to `backups/<date>`. |
 | `./vibeplace.sh restore backups/<date>` | Replace the current data with a backup. Asks first. |
 | `./vibeplace.sh promote <name> <role>` | Give a player a role: `user`, `moderator`, `global_moderator`, `admin` or `owner`. The owner role can only be given here ([staff and roles](staff-and-roles.md)). |
