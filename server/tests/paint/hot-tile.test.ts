@@ -1,6 +1,6 @@
-import { createCanvas, loadImage } from "@napi-rs/canvas";
 import sharp from "sharp";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { encodePng } from "../helpers/png.js";
 import { createUser, ensureRegion, ensureSystemUsers, prisma, resetDb, type TestUserInput } from "../helpers/db.js";
 import { PixelService } from "../../src/services/pixel.js";
 import { RegionService } from "../../src/services/region.js";
@@ -300,19 +300,16 @@ describe("hot tile write path (Phase 3)", () => {
 	});
 
 	describe("renders without the canvas round trip (audit P-44, S-2)", () => {
-		/** updatePixelTile before P-44: canvas ImageData, canvas PNG, then the palette encoder. */
+		/** updatePixelTile before P-44: an RGBA picture, a plain PNG of it, then the palette encoder. */
 		async function canvasRender(pixels: { x: number; y: number; colorId: number }[]): Promise<Buffer> {
-			const canvas = createCanvas(TILE_SIZE, TILE_SIZE);
-			const ctx = canvas.getContext("2d");
-			const imageData = ctx.createImageData(TILE_SIZE, TILE_SIZE);
+			const imageData = { data: new Uint8Array(TILE_SIZE * TILE_SIZE * 4) };
 			for (const pixel of pixels) {
 				const color = COLOR_PALETTE[pixel.colorId];
 				if (!color || pixel.colorId === 0) continue;
 				const index = (pixel.y * TILE_SIZE + pixel.x) * 4;
 				imageData.data.set([...color.rgb, 255], index);
 			}
-			ctx.putImageData(imageData, 0, 0);
-			return await sharp(canvas.toBuffer("image/png"))
+			return await sharp(encodePng(imageData.data, TILE_SIZE, TILE_SIZE))
 				.png({ palette: true, quality: 100, colors: 256, dither: 0, compressionLevel: 8, effort: 4 })
 				.toBuffer();
 		}
@@ -370,11 +367,8 @@ describe("hot tile write path (Phase 3)", () => {
 			const drawn = [...changed, free];
 			await service.drawPixelsToTile(drawn, t.tileX, t.tileY);
 
-			// The draw before S-2: canvas decode of the stored PNG, table colours, same encoder.
-			const canvas = createCanvas(TILE_SIZE, TILE_SIZE);
-			const ctx = canvas.getContext("2d");
-			ctx.drawImage(await loadImage(base), 0, 0);
-			const reference = ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE);
+			// The draw before S-2: decode of the stored PNG, table colours, same encoder.
+			const reference = await decodePng(base);
 			const rows = await prisma.pixel.findMany({ where: { tileX: t.tileX, tileY: t.tileY }, select: { x: true, y: true, colorId: true } });
 			const table = new Map(rows.map(p => [p.y * TILE_SIZE + p.x, p.colorId]));
 			for (const p of drawn) {
@@ -383,7 +377,7 @@ describe("hot tile write path (Phase 3)", () => {
 				if (!color) continue;
 				reference.data.set([...color.rgb, colorId === 0 ? 0 : 255], (p.y * TILE_SIZE + p.x) * 4);
 			}
-			const expected = await sharp(Buffer.from(reference.data.buffer), { raw: { width: TILE_SIZE, height: TILE_SIZE, channels: 4 } })
+			const expected = await sharp(reference.data, { raw: { width: TILE_SIZE, height: TILE_SIZE, channels: 4 } })
 				.png({ palette: true, quality: 100, colors: 256, dither: 0, compressionLevel: 8, effort: 4 })
 				.toBuffer();
 			expectSameLook(await storedImage(t), await decodePng(expected));

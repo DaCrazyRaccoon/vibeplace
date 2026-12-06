@@ -1,6 +1,7 @@
 import { deflateSync, inflateSync } from "node:zlib";
 import { Prisma, PrismaClient } from "@prisma/client";
 import sharp from "sharp";
+import { emitToAll } from "./live.js";
 import { NotificationService } from "./notification.js";
 import { logModAction } from "./moderation-log.js";
 import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
@@ -17,9 +18,12 @@ import {
 	isPaintColor,
 	MosaicConfig,
 	MosaicState,
+	openTileLine,
 	percentOf,
 	StopsConfig,
 	StopsState,
+	teamColors,
+	teamName,
 	TreasureConfig,
 	TreasureState,
 	usesTargets,
@@ -429,7 +433,7 @@ export async function editRunningEvent(prisma: PrismaClient, eventId: number, ed
 	return result;
 }
 
-const PLAY_TX = { timeout: 120_000, maxWait: 10_000, isolationLevel: "ReadCommitted" } as const;
+export const PLAY_TX = { timeout: 120_000, maxWait: 10_000, isolationLevel: "ReadCommitted" } as const;
 
 async function namesOf(db: Db, userIds: number[]): Promise<Map<number, string>> {
 	if (userIds.length === 0) return new Map();
@@ -494,6 +498,49 @@ async function stopTotal(db: Db, eventId: number, stop: number): Promise<number>
 	return sum._sum.total ?? 0;
 }
 
+/**
+ * The first stop of a tour or tile build whose template is not painted yet,
+ * with its pixel count: a new event starts there, so stops that are already
+ * complete on the canvas are not announced or paid. Null when all are.
+ */
+export async function firstOpenStop(db: Db, eventId: number, config: StopsConfig, startsAt: Date): Promise<{ stop: number; total: number } | null> {
+	for (const stop of config.stops.keys()) {
+		const scan = await scanStop(db, eventId, stop, startsAt);
+		if (percentOf(scan.correct, scan.total) < config.completePercent) return { stop, total: scan.total };
+	}
+	return null;
+}
+
+/**
+ * A tile build keeps ONE notice: its start notice moves to the tile that
+ * just opened (place, share code, last line) and counts as unread again.
+ */
+async function moveStartNotice(prisma: PrismaClient, eventId: number, stop: number, config: StopsConfig): Promise<void> {
+	const notice = await prisma.systemNotification.findFirst({ where: { eventId, title: { startsWith: "Event started: " } }, select: { id: true, message: true } });
+	if (!notice) return;
+	const next = config.stops[stop]!;
+	const base = notice.message.replace(/\n\nTile \d+ of \d+ is open now\.$/, "");
+	await prisma.$transaction([
+		prisma.systemNotification.update({
+			where: { id: notice.id },
+			data: { message: `${base}\n\n${openTileLine(stop, config.stops.length)}`, locationLat: next.lat, locationLng: next.lng, templateCode: next.templateCode }
+		}),
+		prisma.systemNotificationRead.deleteMany({ where: { systemNotificationId: notice.id } })
+	]);
+	emitToAll("notification");
+}
+
+/** Takes the broadcasts of an event out of every inbox: it is over. */
+async function clearEventNotices(prisma: PrismaClient, eventId: number): Promise<void> {
+	const ids = (await prisma.systemNotification.findMany({ where: { eventId }, select: { id: true } })).map(row => row.id);
+	if (ids.length === 0) return;
+	await prisma.$transaction([
+		prisma.systemNotificationRead.deleteMany({ where: { systemNotificationId: { in: ids } } }),
+		prisma.systemNotificationHidden.deleteMany({ where: { systemNotificationId: { in: ids } } }),
+		prisma.systemNotification.deleteMany({ where: { id: { in: ids } } })
+	]);
+}
+
 async function completeStop(prisma: PrismaClient, eventId: number, stopIndex: number): Promise<void> {
 	const done = await prisma.$transaction(async (tx) => {
 		const event = await lockRunningEvent(tx, eventId);
@@ -531,7 +578,13 @@ async function completeStop(prisma: PrismaClient, eventId: number, stopIndex: nu
 		title: `${what} complete: ${event.title}`,
 		message: `${label} of "${event.title}" is complete. You placed ${award.pixels.toLocaleString()} pixel(s) of it and earned **${award.droplets.toLocaleString()} droplets**.`
 	})));
-	if (!last) {
+	if (!last && event.type === "tilebuild") {
+		try {
+			await moveStartNotice(prisma, eventId, stopIndex + 1, config);
+		} catch (error) {
+			console.error("[GameEvent] start notice update failed:", error);
+		}
+	} else if (!last) {
 		const nextStop = config.stops[stopIndex + 1]!;
 		try {
 			await new NotificationService(prisma)
@@ -541,7 +594,8 @@ async function completeStop(prisma: PrismaClient, eventId: number, stopIndex: nu
 					`${label} is complete. ${what} ${stopIndex + 2}${nextStop.title ? ` (${nextStop.title})` : ""} is open now.`,
 					{
 						location: { lat: nextStop.lat, lng: nextStop.lng, zoom: 12 },
-						...(nextStop.templateCode ? { templateCode: nextStop.templateCode } : {})
+						...(nextStop.templateCode ? { templateCode: nextStop.templateCode } : {}),
+						eventId
 					}
 				);
 		} catch (error) {
@@ -561,7 +615,7 @@ function tileTuples(tiles: EventTile[]): Prisma.Sql {
 	return Prisma.join(tiles.map(t => Prisma.sql`(${t.x}, ${t.y})`));
 }
 
-/** Pixels of each team colour standing in the area that were painted during the event. */
+/** Pixels in each team's colours standing in the area that were painted during the event. */
 async function clashScores(db: Db, event: SerializedEvent): Promise<number[]> {
 	const config = event.config as ClashConfig;
 	if (event.tiles.length === 0) return config.teams.map(() => 0);
@@ -569,11 +623,13 @@ async function clashScores(db: Db, event: SerializedEvent): Promise<number[]> {
 		Prisma.sql`SELECT colorId, COUNT(*) AS n FROM Pixel
 			WHERE season = 0 AND (tileX, tileY) IN (${tileTuples(event.tiles)})
 			AND paintedAt >= ${event.startsAt} AND paintedAt <= ${event.endsAt}
-			AND colorId IN (${Prisma.join(config.teams.map(t => t.colorId))})
+			AND colorId IN (${Prisma.join(config.teams.flatMap(teamColors))})
 			GROUP BY colorId`
 	);
 	const byColor = new Map(rows.map(r => [r.colorId, Number(r.n)]));
-	return config.teams.map(team => byColor.get(team.colorId) ?? 0);
+	// Any colour of a team's palette scores for that team.
+	return config.teams.map(team => teamColors(team)
+		.reduce((sum, colorId) => sum + (byColor.get(colorId) ?? 0), 0));
 }
 
 async function clashSizes(db: Db, eventId: number, teams: number): Promise<number[]> {
@@ -600,7 +656,7 @@ async function refreshClash(prisma: PrismaClient, event: SerializedEvent): Promi
  * a random one among equals, under the event's row lock, so team sizes
  * never differ by more than one. Joining twice returns the same team.
  */
-export async function joinClash(prisma: PrismaClient, eventId: number, userId: number): Promise<{ team: number; colorId: number }> {
+export async function joinClash(prisma: PrismaClient, eventId: number, userId: number): Promise<{ team: number; colorId: number; colors: number[]; name: string }> {
 	const joined = await prisma.$transaction(async (tx) => {
 		const event = await lockRunningEvent(tx, eventId);
 		if (!event || event.type !== "clash" || event.endsAt <= new Date() || event.startsAt > new Date()) {
@@ -608,7 +664,8 @@ export async function joinClash(prisma: PrismaClient, eventId: number, userId: n
 		}
 		const config = event.config as ClashConfig;
 		const existing = await tx.gameEventMember.findUnique({ where: { eventId_userId: { eventId, userId } } });
-		if (existing) return { team: existing.team, colorId: config.teams[existing.team]!.colorId, isNew: false };
+		const answer = (team: number, isNew: boolean) => ({ team, colorId: config.teams[team]!.colorId, colors: teamColors(config.teams[team]), name: teamName(config.teams[team], team), isNew });
+		if (existing) return answer(existing.team, false);
 		const sizes = await clashSizes(tx, eventId, config.teams.length);
 		const smallest = Math.min(...sizes);
 		const open = sizes.flatMap((size, team) => (size === smallest ? [team] : []));
@@ -617,23 +674,24 @@ export async function joinClash(prisma: PrismaClient, eventId: number, userId: n
 		sizes[team]!++;
 		const state = event.state as ClashState;
 		await tx.gameEvent.update({ where: { id: eventId }, data: { state: JSON.stringify({ scores: state.scores, sizes } satisfies ClashState) } });
-		return { team, colorId: config.teams[team]!.colorId, isNew: true };
+		return answer(team, true);
 	}, PLAY_TX);
 	if (joined.isNew) invalidateEventCache();
-	return { team: joined.team, colorId: joined.colorId };
+	return { team: joined.team, colorId: joined.colorId, colors: joined.colors, name: joined.name };
 }
 
 /**
  * The colour clash rule for a paint in this tile: null when no clash runs
- * there; otherwise the only colour this player may use there (`colorId`),
- * which is null while they have not joined.
+ * there; otherwise the only colours this player may use there (`colors`,
+ * the palette of their team), which is null while they have not joined.
  */
-export async function clashRuleFor(prisma: PrismaClient, userId: number, tileX: number, tileY: number): Promise<{ eventId: number; colorId: number | null } | null> {
+export async function clashRuleFor(prisma: PrismaClient, userId: number, tileX: number, tileY: number): Promise<{ eventId: number; colors: number[] | null } | null> {
 	const active = await activeEventsCached(prisma);
 	const event = active.find(e => e.type === "clash" && e.tiles.some(t => t.x === tileX && t.y === tileY));
 	if (!event) return null;
 	const member = await prisma.gameEventMember.findUnique({ where: { eventId_userId: { eventId: event.id, userId } } });
-	return { eventId: event.id, colorId: member ? (event.config as ClashConfig).teams[member.team]?.colorId ?? null : null };
+	const team = member ? (event.config as ClashConfig).teams[member.team] : undefined;
+	return { eventId: event.id, colors: team ? teamColors(team) : null };
 }
 
 /* ---------------- Treasure hunt -------------------------------------- */
@@ -676,7 +734,7 @@ async function claimSpot(prisma: PrismaClient, eventId: number, spotIndex: numbe
 					`Treasure ${spotIndex + 1} found: ${event.title}`,
 					`Found by ${winners.map(w => w.name)
 						.join(", ")}.`,
-					{ location: { lat: place.lat, lng: place.lng, zoom: 16 } }
+					{ location: { lat: place.lat, lng: place.lng, zoom: 16 }, eventId }
 				);
 		} catch (error) {
 			console.error("[GameEvent] treasure broadcast failed:", error);
@@ -787,7 +845,7 @@ async function contributions(
 	tiles: EventTile[],
 	startsAt: Date,
 	endsAt: Date,
-	colorId?: number
+	colorIds?: number[]
 ): Promise<{ userId: number; pixels: number }[]> {
 	if (tiles.length === 0) return [];
 	const tuples = tileTuples(tiles);
@@ -795,7 +853,7 @@ async function contributions(
 		Prisma.sql`SELECT paintedBy, COUNT(*) AS n FROM Pixel
 			WHERE season = 0 AND (tileX, tileY) IN (${tuples})
 			AND paintedAt >= ${startsAt} AND paintedAt <= ${endsAt}
-			AND ${colorId === undefined ? Prisma.sql`colorId != 0` : Prisma.sql`colorId = ${colorId}`}
+			AND ${colorIds === undefined ? Prisma.sql`colorId != 0` : Prisma.sql`colorId IN (${Prisma.join(colorIds)})`}
 			GROUP BY paintedBy`
 	);
 	return rows.map(r => ({ userId: r.paintedBy, pixels: Number(r.n) }));
@@ -808,7 +866,7 @@ interface TypedOutcome {
 	/** Pixels that count for each player (the type decides which). */
 	pixels: Map<number, number>;
 	/** Clash only: the result for the end notices. */
-	clash?: { scores: number[]; winners: number[] };
+	clash?: { scores: number[]; winners: number[]; names: string[] };
 }
 
 /** The final payouts of a typed event, inside the settlement transaction. */
@@ -843,8 +901,9 @@ async function settleTyped(tx: Prisma.TransactionClient, event: SerializedEvent)
 		const members = await tx.gameEventMember.findMany({ where: { eventId: event.id }, select: { userId: true, team: true } });
 		const teamOf = new Map(members.map(m => [m.userId, m.team]));
 		const awards: NewAward[] = [];
-		for (const [team, { colorId }] of config.teams.entries()) {
-			for (const row of await contributions(tx, event.tiles, event.startsAt, event.endsAt, colorId)) {
+		for (const [team, entry] of config.teams.entries()) {
+			// A member's pixels in any colour of the team's palette count together.
+			for (const row of await contributions(tx, event.tiles, event.startsAt, event.endsAt, teamColors(entry))) {
 				// Only the team's own members count (staff may paint any colour there).
 				if (teamOf.get(row.userId) !== team) continue;
 				pixels.set(row.userId, row.pixels);
@@ -856,7 +915,7 @@ async function settleTyped(tx: Prisma.TransactionClient, event: SerializedEvent)
 		}
 		await payAwards(tx, event.id, awards);
 		await tx.gameEvent.update({ where: { id: event.id }, data: { state: JSON.stringify({ scores, sizes: await clashSizes(tx, event.id, scores.length) } satisfies ClashState) } });
-		return { pixels, clash: { scores, winners } };
+		return { pixels, clash: { scores, winners, names: config.teams.map(teamName) } };
 	}
 	// Treasure: every prize was paid when its spot was found.
 	const found = await tx.gameEventAward.findMany({ where: { eventId: event.id }, select: { userId: true, pixels: true } });
@@ -945,7 +1004,7 @@ async function settleEvent(prisma: PrismaClient, eventId: number): Promise<void>
 		? ""
 		: (clash.winners.length === 0
 				? " No team scored."
-				: ` ${clash.winners.length > 1 ? "Teams" : "Team"} ${clash.winners.map(team => team + 1)
+				: ` ${clash.winners.map(team => clash.names[team] ?? `Team ${team + 1}`)
 					.join(" and ")} won with ${Math.max(...clash.scores)
 					.toLocaleString()} pixel(s).`);
 	// ONE "Event ended" notification per participant: the end announcement
@@ -972,6 +1031,7 @@ async function settleEvent(prisma: PrismaClient, eventId: number): Promise<void>
 	// Everyone ELSE hears the event is over — participants already got the
 	// personalized version above, so the broadcast is hidden from them.
 	try {
+		await clearEventNotices(prisma, event.id);
 		await notifications.createSystemNotification(
 			"event",
 			`Event ended: ${event.title}`,
@@ -1034,6 +1094,7 @@ export async function endEventWithoutRewards(prisma: PrismaClient, eventId: numb
 	if (!ended) return false;
 	try {
 		const notifications = new NotificationService(prisma);
+		await clearEventNotices(prisma, eventId);
 		await notifications.createSystemNotification(
 			"event",
 			`Event ended: ${ended.title}`,

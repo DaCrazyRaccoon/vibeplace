@@ -79,6 +79,16 @@ describe("routes/admin — users", () => {
 			expect((await admin.get("/admin/users?id=999999")).body).toEqual({ error: "User not found", status: 404 });
 		});
 
+		it("says whether the email is verified", async () => {
+			const user = await createUser();
+			await prisma.user.update({ where: { id: user.id }, data: { email: "enc:v1:x", emailVerified: false } });
+			expect((await admin.get(`/admin/users?id=${user.id}`)).body.email_verified).toBe(false);
+			await prisma.user.update({ where: { id: user.id }, data: { emailVerified: true } });
+			expect((await admin.get(`/admin/users?id=${user.id}`)).body.email_verified).toBe(true);
+			await prisma.user.update({ where: { id: user.id }, data: { email: null } });
+			expect((await admin.get(`/admin/users?id=${user.id}`)).body.email_verified).toBe(false);
+		});
+
 		it("answers the legacy user card with counts, alliance and same-IP accounts", async () => {
 			const alliance = await prisma.alliance.create({ data: { name: "AU Alliance" } });
 			const user = await createUser({ name: "au_card", droplets: 12, pixelsPainted: 34 });
@@ -107,6 +117,7 @@ describe("routes/admin — users", () => {
 				id: user.id,
 				name: "Card",
 				login_name: "au_card",
+				email_verified: false,
 				droplets: 12,
 				picture: "https://x.test/c.png",
 				role: "user",

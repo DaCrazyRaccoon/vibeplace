@@ -121,6 +121,12 @@ describe("NavControls launchers", () => {
     expect(useMapUi.getState().leaderboardOpen).toBe(true);
   });
 
+  it("opens the alliance dialog", () => {
+    renderNav();
+    fireEvent.click(screen.getByRole("button", { name: "Alliance" }));
+    expect(useMapUi.getState().allianceOpen).toBe(true);
+  });
+
   it("opens the about dialog from the help button", () => {
     renderNav();
     const help = screen.getByRole("button", { name: "About & help" });
@@ -129,7 +135,7 @@ describe("NavControls launchers", () => {
     expect(useMapUi.getState().aboutOpen).toBe(true);
   });
 
-  it("renders the six controls in order", () => {
+  it("renders the seven controls in order", () => {
     renderNav();
     expect(
       [...document.querySelectorAll("button, a")].map((b) => b.getAttribute("aria-label")),
@@ -138,6 +144,7 @@ describe("NavControls launchers", () => {
       "Measure an area",
       "Templates",
       "Leaderboards",
+      "Alliance",
       "Archive",
       "About & help",
     ]);

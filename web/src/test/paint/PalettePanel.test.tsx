@@ -32,6 +32,7 @@ vi.mock("react-router", async (importOriginal) => {
 import { usePaintQueue } from "@/map/paint-queue";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { useAuthStore } from "@/stores/auth";
+import { useClashTeam } from "@/stores/clash-team";
 import { PalettePanel } from "@/components/paint/PalettePanel";
 import { FREE_INDICES, PAID_INDICES, PALETTE, getColor } from "@/game/palette";
 import { makeUser, resetPaintStores } from "./helpers";
@@ -190,6 +191,40 @@ describe("paid colours", () => {
     expect(paid.every((b) => b.getAttribute("aria-label")?.endsWith("(locked, unlock in store)"))).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Blue" }));
     expect(usePaintQueue.getState().selectedColor).toBe(19);
+  });
+});
+
+describe("colour clash team colours", () => {
+  it("shows no team section outside a clash team", () => {
+    signIn();
+    render(<PalettePanel />);
+    expect(screen.queryByRole("region", { name: "Team colours" })).toBeNull();
+  });
+
+  it("puts the team's three colours first; a paid one is usable without owning it", () => {
+    signIn(0);
+    useClashTeam.getState().setTeam({ eventId: 3, name: "Red", colors: [6, 7, 33] });
+    const onPicked = vi.fn();
+    render(<PalettePanel onPicked={onPicked} />);
+    const sections = screen.getAllByRole("region").map((section) => section.getAttribute("aria-label"));
+    expect(sections).toEqual(["Team colours", "Free colours", "Paid colours"]);
+    const team = within(screen.getByRole("region", { name: "Team colours" })).getAllByRole("button");
+    expect(team.map((button) => button.getAttribute("aria-label"))).toEqual([PALETTE[6].name, PALETTE[7].name, PALETTE[33].name]);
+    fireEvent.click(team[2]);
+    expect(usePaintQueue.getState().selectedColor).toBe(33);
+    expect(onPicked).toHaveBeenCalledTimes(1);
+    // The same colour in the paid grid is open too; the other paid colours stay locked.
+    const paid = within(screen.getByRole("region", { name: "Paid colours" }));
+    expect(paid.getByRole("button", { name: PALETTE[33].name })).toHaveAttribute("aria-pressed", "true");
+    expect(paid.getByRole("button", { name: `${PALETTE[34].name} (locked, unlock in store)` })).toBeInTheDocument();
+  });
+
+  it("drops the section when the clash is over", () => {
+    signIn();
+    useClashTeam.getState().setTeam({ eventId: 3, name: "Red", colors: [6, 7, 33] });
+    render(<PalettePanel />);
+    act(() => useClashTeam.getState().setTeam(null));
+    expect(screen.queryByRole("region", { name: "Team colours" })).toBeNull();
   });
 });
 

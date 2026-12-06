@@ -284,6 +284,53 @@ describe("tool buttons", () => {
     expect(submit).toHaveTextContent("Painting…");
   });
 
+  it("undo is disabled with nothing to take back, then takes back one step per click", () => {
+    signIn({ charges: { count: 10, max: 10, cooldownMs: 30_000, boost: null } });
+    renderControls();
+    const undo = screen.getByRole("button", { name: "Undo (Ctrl+Z)" });
+    expect(undo).toBeDisabled();
+    act(() => {
+      queuePixels(2);
+      queuePixels(1, 19);
+    });
+    expect(undo).toBeEnabled();
+    fireEvent.click(undo);
+    expect(usePaintQueue.getState().queue.map((q) => q.colorIndex)).toEqual([7, 7]);
+    fireEvent.click(undo);
+    expect(usePaintQueue.getState().queue).toEqual([]);
+    expect(undo).toBeDisabled();
+  });
+
+  it("undo brings back a queue that Cancel cleared", () => {
+    signIn({ charges: { count: 10, max: 10, cooldownMs: 30_000, boost: null } });
+    queuePixels(3);
+    renderControls();
+    fireEvent.click(screen.getByRole("button", { name: "Discard queued pixels (Esc)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Undo (Ctrl+Z)" }));
+    expect(usePaintQueue.getState().queue).toHaveLength(3);
+  });
+
+  it("undo is disabled while committing", () => {
+    signIn({ charges: { count: 10, max: 10, cooldownMs: 30_000, boost: null } });
+    queuePixels(2);
+    usePaintQueue.setState({ committing: true });
+    renderControls();
+    expect(screen.getByRole("button", { name: "Undo (Ctrl+Z)" })).toBeDisabled();
+  });
+
+  it("desktop: undo is in the action row; phone: beside the counters", () => {
+    signIn();
+    const { unmount } = renderControls();
+    const row = screen.getByRole("group", { name: "Paint controls" });
+    expect(within(row).getByRole("button", { name: "Undo (Ctrl+Z)" })).toBeInTheDocument();
+    unmount();
+    isMobile.mockReturnValue(true);
+    renderControls();
+    const phoneRow = screen.getByRole("group", { name: "Paint controls" });
+    expect(within(phoneRow).queryByRole("button", { name: "Undo (Ctrl+Z)" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Undo (Ctrl+Z)" })).toHaveLength(1);
+  });
+
   it("submit is disabled with an empty queue", () => {
     signIn();
     renderControls();

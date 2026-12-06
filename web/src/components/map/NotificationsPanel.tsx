@@ -358,7 +358,7 @@ export function NotificationsPanel() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="self-start"
+                      className="self-start max-sm:h-11"
                       onClick={() => openLocation(selected.location!)}
                     >
                       <MapPin className="size-4 text-primary" aria-hidden />
@@ -375,10 +375,11 @@ export function NotificationsPanel() {
                         label={t("notif.event.copyCode")}
                         copiedMessage={t("notif.event.codeCopied")}
                         icon={<Puzzle className="size-3.5 shrink-0 text-primary" aria-hidden />}
-                        className="font-mono text-xs"
+                        className="font-mono text-xs max-sm:h-11"
                       />
                       <Button
                         size="sm"
+                        className="max-sm:h-11"
                         onClick={() => importTemplate(selected.templateCode!)}
                       >
                         {t("notif.event.import")}

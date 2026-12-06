@@ -11,7 +11,7 @@ import {
 	resetEventScans,
 	settleDueEvents
 } from "../../src/services/game-event.js";
-import { percentOf, validateEventConfig, worldPixelToLatLng } from "../../src/services/game-event-types.js";
+import { CLASH_PRESETS, percentOf, validateEventConfig, worldPixelToLatLng } from "../../src/services/game-event-types.js";
 import { createPainter, paint } from "../paint/helpers.js";
 import { clearSystemNotifications, createUser, paintPixels, prisma, setupDb, staffAgent, UserRole } from "./helpers.js";
 
@@ -100,12 +100,33 @@ describe("event types", () => {
 			expect(validateEventConfig("clash", { teams: [{ colorId: 7 }], prize: 1 })).toHaveProperty("error");
 			expect(validateEventConfig("clash", { teams: [{ colorId: 7 }, { colorId: 7 }], prize: 1 })).toEqual({ error: "Two teams have the same colour" });
 			expect(validateEventConfig("clash", { teams: [{ colorId: 7 }, { colorId: 0 }], prize: 1 })).toEqual({ error: "A team colour is not in the palette" });
-			expect(validateEventConfig("clash", { teams: [{ colorId: 7 }, { colorId: 40 }], prize: 5 })).toEqual({ config: { teams: [{ colorId: 7 }, { colorId: 40 }], prize: 5, participation: 0, minPixels: 1 } });
+			expect(validateEventConfig("clash", { teams: [{ colorId: 7 }, { colorId: 40 }], prize: 5 })).toEqual({ config: { teams: [{ colorId: 7, colors: [7] }, { colorId: 40, colors: [40] }], prize: 5, participation: 0, minPixels: 1 } });
+			// Named palettes: three colours per team, the main colour first in line for badges.
+			expect(validateEventConfig("clash", { teams: [{ preset: "red" }, { preset: "indigo" }], prize: 5 })).toEqual({ config: {
+				teams: [{ colorId: 7, colors: [6, 7, 33], name: "Red" }, { colorId: 21, colors: [21, 22, 46], name: "Indigo" }], prize: 5, participation: 0, minPixels: 1
+			} });
+			expect(validateEventConfig("clash", { teams: [{ preset: "red" }, { preset: "nope" }], prize: 5 })).toEqual({ error: "A team palette is not known" });
+			expect(validateEventConfig("clash", { teams: [{ preset: "red" }, { preset: "red" }], prize: 5 })).toEqual({ error: "Two teams have the same colour" });
+			// No colour in two teams, also across a palette and a single colour.
+			expect(validateEventConfig("clash", { teams: [{ preset: "red" }, { colorId: 33 }], prize: 5 })).toEqual({ error: "Two teams have the same colour" });
+			expect(validateEventConfig("clash", { teams: [{ colors: [7, 8] }, { colors: [9, 8] }], prize: 5 })).toEqual({ error: "Two teams have the same colour" });
+			expect(validateEventConfig("clash", { teams: [{ colors: [7, 7] }, { colors: [9] }], prize: 5 })).toEqual({ error: "Two teams have the same colour" });
+			expect(validateEventConfig("clash", { teams: [{ colors: [] }, { colors: [9] }], prize: 5 })).toEqual({ error: "A team has between 1 and 3 colours" });
+			expect(validateEventConfig("clash", { teams: [{ colors: [1, 2, 3, 4] }, { colors: [9] }], prize: 5 })).toEqual({ error: "A team has between 1 and 3 colours" });
+			expect(validateEventConfig("clash", { teams: [{ colors: [1, 0] }, { colors: [9] }], prize: 5 })).toEqual({ error: "A team colour is not in the palette" });
+			expect(validateEventConfig("clash", { teams: [{ colors: [5, 8], colorId: 8, name: "  Ink  " }, { colors: [9] }], prize: 5 })).toMatchObject({ config: { teams: [{ colorId: 8, colors: [5, 8], name: "Ink" }, { colorId: 9, colors: [9] }] } });
+			// Every preset is three palette colours, and no colour is in two presets.
+			const presetColors = CLASH_PRESETS.flatMap(preset => preset.colors);
+			expect(CLASH_PRESETS.map(preset => preset.name)).toEqual(["Red", "Yellow", "Green", "Teal", "Blue", "Indigo", "Purple", "Pink", "Brown", "Gray"]);
+			expect(new Set(presetColors).size).toBe(30);
+			expect(CLASH_PRESETS.every(preset => preset.colors.includes(preset.colorId))).toBe(true);
+			expect(validateEventConfig("clash", { teams: CLASH_PRESETS.slice(0, 8).map(preset => ({ preset: preset.key })), prize: 1 })).toHaveProperty("config");
 			expect(validateEventConfig("treasure", { spots: [] })).toHaveProperty("error");
 			expect(validateEventConfig("treasure", { spots: [{ tileX: 1, tileY: 1, x: 1, y: 1, clue: " ", droplets: 5 }] })).toEqual({ error: "Each treasure spot needs a clue" });
 			expect(validateEventConfig("treasure", { spots: [{ tileX: 1, tileY: 1, x: 1000, y: 1, clue: "a", droplets: 5 }] })).toHaveProperty("error");
 			expect(validateEventConfig("tour", { stops: [] })).toHaveProperty("error");
-			expect(validateEventConfig("tilebuild", { stops: [{ reward: 5, templateCode: "ABC123XYZ0" }] })).toHaveProperty("error");
+			expect(validateEventConfig("tilebuild", { stops: [{ reward: 5, templateCode: "ABC123XYZ0" }] })).toHaveProperty("config.stops.0.templateCode", "ABC123XYZ0");
+			expect(validateEventConfig("tilebuild", { stops: [{ reward: 5, templateCode: "no!" }] })).toHaveProperty("error");
 			expect(validateEventConfig("tour", { stops: [{ reward: 5, templateCode: "ABC123XYZ0", title: " Paris " }] }))
 				.toEqual({ config: { stops: [{ title: "Paris", templateCode: "ABC123XYZ0", reward: 5, tiles: [], lat: 0, lng: 0 }], completePercent: 95 } });
 		});
@@ -274,6 +295,10 @@ describe("event types", () => {
 			expect((await anyone.get(`/event/${id}/template/1/${tiles[1]!.x}/${tiles[1]!.y}`)).status).toBe(404);
 			expect((await anyone.get(`/event/${id}/template/0/${tiles[1]!.x}/${tiles[1]!.y}`)).status).toBe(404);
 
+			const started = await prisma.systemNotification.findFirstOrThrow({ where: { eventId: id } });
+			expect(started.message.endsWith("\n\nTile 1 of 2 is open now.")).toBe(true);
+			await prisma.systemNotificationRead.create({ data: { systemNotificationId: started.id, userId: a.id } });
+
 			let view = await activeEvent(id);
 			expect(view!.tiles).toEqual(tiles);
 			expect(view!.activeTiles).toEqual([tiles[0]]);
@@ -291,7 +316,16 @@ describe("event types", () => {
 			expect((await eventRow(id)).state).toEqual({ stop: 1, correct: 0, total: 4, percent: 0 });
 			expect(await droplets(a.id)).toBe(66);
 			expect(await droplets(b.id)).toBe(33);
-			expect(await prisma.systemNotification.count({ where: { title: "Next tile unlocked: Build" } })).toBe(1);
+			// No new broadcast per tile: the start notice moves to the open tile and is unread again.
+			expect(await prisma.systemNotification.count({ where: { title: "Next tile unlocked: Build" } })).toBe(0);
+			const moved = await prisma.systemNotification.findMany({ where: { eventId: id } });
+			expect(moved).toHaveLength(1);
+			expect(moved[0]!.title).toBe("Event started: Build");
+			expect(moved[0]!.message.endsWith("\n\nTile 2 of 2 is open now.")).toBe(true);
+			expect(moved[0]!.message).not.toContain("Tile 1 of 2 is open now.");
+			const second = (await eventRow(id)).config.stops[1];
+			expect({ lat: moved[0]!.locationLat, lng: moved[0]!.locationLng }).toEqual({ lat: second.lat, lng: second.lng });
+			expect(await prisma.systemNotificationRead.count({ where: { systemNotificationId: moved[0]!.id } })).toBe(0);
 			expect((await prisma.notification.findFirst({ where: { userId: b.id, title: "Tile complete: Build" } }))!.message)
 				.toBe("Tile 1 of 2 of \"Build\" is complete. You placed 1 pixel(s) of it and earned **33 droplets**.");
 			view = await activeEvent(id);
@@ -312,6 +346,54 @@ describe("event types", () => {
 				{ userId: b.id, name: "tb_b", pixels: 1, percent: 16.7, droplets: 41 }
 			]);
 			expect(await prisma.gameEventAward.count({ where: { eventId: id } })).toBe(5);
+			// The event is over: its notices leave every inbox, the result stays.
+			expect(await prisma.systemNotification.count({ where: { eventId: id } })).toBe(0);
+			expect(await prisma.systemNotification.count({ where: { title: "Event ended: Build" } })).toBe(1);
+		});
+
+		it("starts at the first tile that is not painted yet, with that tile's place and share code in the notice", async () => {
+			await clearSystemNotifications();
+			const tiles = [{ x: 250, y: 200 }, { x: 251, y: 200 }, { x: 252, y: 200 }];
+			const early = await createUser({ name: "tb_early" });
+			const four = Array.from({ length: 4 }, (_, x) => [x, 0, 12] as [number, number, number]);
+			// Tile 1 is fully painted and tile 2 is at the completion percent before the event exists.
+			await paintPixels({ userId: early.id, tileX: tiles[0]!.x, tileY: tiles[0]!.y, pixels: [0, 1, 2, 3].map(x => ({ x, y: 0, colorId: 12 })) });
+			await paintPixels({ userId: early.id, tileX: tiles[1]!.x, tileY: tiles[1]!.y, pixels: [0, 1, 2].map(x => ({ x, y: 0, colorId: 12 })) });
+			const uploadId = randomUUID();
+			for (const [stop, tile] of tiles.entries()) await upload(admin, uploadId, stop, tile, template(four));
+			const body = {
+				type: "tilebuild", title: "Late build", endsAt: endsAt(), rewardDroplets: 0, lowerCooldown: false, uploadId,
+				config: { stops: tiles.map(() => ({ reward: 100, templateCode: "ABC123XYZ0" })), completePercent: 75 }
+			};
+			const created = await admin.post("/admin/game-events").send(body);
+			expect(created.body.success).toBe(true);
+			const id = created.body.id as number;
+			const row = await eventRow(id);
+			expect(row.state).toEqual({ stop: 2, correct: 0, total: 4, percent: 0 });
+			const view = await activeEvent(id);
+			expect(view!.activeTiles).toEqual([tiles[2]]);
+			expect(view!.templateCode).toBe("ABC123XYZ0");
+			const notice = await prisma.systemNotification.findFirstOrThrow({ where: { eventId: id } });
+			expect(notice.templateCode).toBe("ABC123XYZ0");
+			expect({ lat: notice.locationLat, lng: notice.locationLng }).toEqual({ lat: row.config.stops[2].lat, lng: row.config.stops[2].lng });
+			// Nobody is paid or told about the tiles that were skipped.
+			expect(await droplets(early.id)).toBe(0);
+			expect(await prisma.systemNotification.count({ where: { title: "Next tile unlocked: Late build" } })).toBe(0);
+			expect(await prisma.gameEventAward.count({ where: { eventId: id } })).toBe(0);
+
+			// An edit keeps the code on the start notice.
+			expect((await admin.post(`/admin/game-events/${id}/edit`).send({ title: "Later build" })).body.success).toBe(true);
+			expect((await prisma.systemNotification.findFirstOrThrow({ where: { eventId: id } })).templateCode).toBe("ABC123XYZ0");
+			await admin.post(`/admin/game-events/${id}/end`).send({ rewards: false });
+
+			// With every tile painted there is nothing to start; the upload stays usable.
+			await paintPixels({ userId: early.id, tileX: tiles[2]!.x, tileY: tiles[2]!.y, pixels: [0, 1, 2].map(x => ({ x, y: 0, colorId: 12 })) });
+			const again = randomUUID();
+			for (const [stop, tile] of tiles.entries()) await upload(admin, again, stop, tile, template(four));
+			const refused = await admin.post("/admin/game-events").send({ ...body, uploadId: again });
+			expect(refused.body).toEqual({ error: "This template is already painted on the canvas", status: 400 });
+			expect(await prisma.gameEvent.count({ where: { title: "Late build", endedAt: null } })).toBe(0);
+			expect(await prisma.gameEventTarget.count({ where: { uploadId: again, eventId: null } })).toBe(3);
 		});
 
 		it("a tour shows only the stops reached, keeps each stop's code, and pays no bonus when it ends unfinished", async () => {
@@ -367,7 +449,8 @@ describe("event types", () => {
 				expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
 				if (i === 0) {
 					expect((await player.agent.post(`/event/${id}/join`)).body.team).toBe(joined.body.team);
-					expect((await player.agent.get("/event/mine")).body.events).toEqual([{ id, team: joined.body.team, teamColorId: joined.body.teamColorId, droplets: 0 }]);
+					expect((await player.agent.get("/event/mine")).body.events).toEqual([{ id, team: joined.body.team, teamColorId: joined.body.teamColorId, teamColors: [joined.body.teamColorId], teamName: `Team ${joined.body.team + 1}`, droplets: 0 }]);
+					expect(joined.body.teamColors).toEqual([joined.body.teamColorId]);
 				}
 			}
 			expect(await prisma.gameEventMember.count({ where: { eventId: id } })).toBe(7);
@@ -390,7 +473,7 @@ describe("event types", () => {
 			const joined = await member.agent.post(`/event/${id}/join`);
 			const mine = joined.body.teamColorId as number;
 			const wrong = await paint(member.agent, tile, [5], [1, 1]);
-			expect(wrong.body.error).toBe("Only your team colour can be painted in the colour clash area.");
+			expect(wrong.body.error).toBe("Only your team colours can be painted in the colour clash area.");
 			expect((await paint(member.agent, tile, [mine === 40 ? 41 : 40], [1, 1])).status).toBe(400);
 			expect((await paint(member.agent, tile, [mine], [1, 1])).status).toBe(200);
 			expect(await prisma.pixel.count({ where: { tileX: tile.x, tileY: tile.y, colorId: mine } })).toBe(1);
@@ -422,7 +505,7 @@ describe("event types", () => {
 			await px(stranger.id, 7, [0, 1, 2, 3, 4], 2); // not a member: counts for the colour, earns nothing
 			await sweep();
 			expect((await eventRow(id)).state).toEqual({ scores: [9, 3], sizes: [2, 2] });
-			expect((await activeEvent(id))!.play).toEqual({ teams: [{ colorId: 7, score: 9, size: 2 }, { colorId: 12, score: 3, size: 2 }], prize: 500, participation: 50, minPixels: 2 });
+			expect((await activeEvent(id))!.play).toEqual({ teams: [{ colorId: 7, colors: [7], name: "Team 1", score: 9, size: 2 }, { colorId: 12, colors: [12], name: "Team 2", score: 3, size: 2 }], prize: 500, participation: 50, minPixels: 2 });
 
 			await admin.post(`/admin/game-events/${id}/end`);
 			expect(await droplets(w1.id)).toBe(500);
@@ -461,6 +544,86 @@ describe("event types", () => {
 			expect(await droplets(idle.id)).toBe(0);
 			expect((await eventRow(empty)).payouts).toEqual({ totalPixels: 0, participants: [] });
 			expect((await prisma.systemNotification.findFirst({ where: { title: "Event ended: Nobody" } }))!.message).toBe("The event \"Nobody\" is over. No team scored. Thanks for playing!");
+		});
+	});
+
+	describe("colour clash with team palettes", () => {
+		async function createClash(tile: { x: number; y: number }, config: Record<string, unknown>, title: string) {
+			const created = await admin.post("/admin/game-events").send({ type: "clash", title, tiles: [tile], endsAt: endsAt(), rewardDroplets: 0, lowerCooldown: false, config });
+			expect(created.body.success).toBe(true);
+			return created.body.id as number;
+		}
+
+		it("tells a member the three colours and lets them paint any of them, paid or not, and no other", async () => {
+			const tile = { x: 225, y: 200 };
+			const id = await createClash(tile, { teams: [{ preset: "red" }, { preset: "indigo" }], prize: 10 }, "Palette paint");
+			const view = (await activeEvent(id))!.play as { teams: { colorId: number; colors: number[]; name: string }[] };
+			expect(view.teams.map(team => [team.name, team.colorId, team.colors])).toEqual([["Red", 7, [6, 7, 33]], ["Indigo", 21, [21, 22, 46]]]);
+			const member = await createPainter({ name: "pal_in" });
+			const joined = await member.agent.post(`/event/${id}/join`);
+			const mine = joined.body.teamColors as number[];
+			const other = joined.body.team === 0 ? [21, 22, 46] : [6, 7, 33];
+			expect(joined.body).toEqual({ success: true, team: joined.body.team, teamColorId: joined.body.team === 0 ? 7 : 21, teamColors: joined.body.team === 0 ? [6, 7, 33] : [21, 22, 46], teamName: joined.body.team === 0 ? "Red" : "Indigo" });
+			expect((await member.agent.get("/event/mine")).body.events).toEqual([expect.objectContaining({ id, teamColors: mine, teamName: joined.body.teamName, teamColorId: joined.body.teamColorId })]);
+			// All three in one request, the paid one (33 or 46, not owned) included.
+			expect((await paint(member.agent, tile, mine, [1, 1, 2, 1, 3, 1])).status).toBe(200);
+			for (const colorId of other) {
+				const refused = await paint(member.agent, tile, [colorId], [5, 5]);
+				expect(refused.status).toBe(400);
+				expect(refused.body.error).toBe("Only your team colours can be painted in the colour clash area.");
+			}
+			// One wrong colour refuses the whole request.
+			expect((await paint(member.agent, tile, [mine[0]!, 5], [6, 6, 7, 6])).status).toBe(400);
+			expect(await prisma.pixel.count({ where: { tileX: tile.x, tileY: tile.y } })).toBe(3);
+			// Outside the area the paid colour is still not theirs.
+			expect((await paint(member.agent, { x: 226, y: 200 }, [mine[2]!], [1, 1])).status).toBe(403);
+		});
+
+		it("scores, qualifies and pays by the pixels in any colour of the team's palette", async () => {
+			const tile = { x: 227, y: 200 };
+			const id = await createClash(tile, { teams: [{ preset: "red" }, { preset: "green" }], prize: 500, participation: 50, minPixels: 3 }, "Palette pay");
+			const red = await createUser({ name: "pal_red" });
+			const redLow = await createUser({ name: "pal_redlow" });
+			const green = await createUser({ name: "pal_green" });
+			await prisma.gameEventMember.createMany({ data: [
+				{ eventId: id, userId: red.id, team: 0 }, { eventId: id, userId: redLow.id, team: 0 }, { eventId: id, userId: green.id, team: 1 }
+			] });
+			const px = (userId: number, colors: number[], y: number) => paintPixels({ userId, tileX: tile.x, tileY: tile.y, pixels: colors.map((colorId, x) => ({ x, y, colorId })) });
+			await px(red.id, [6, 7, 33], 0); // one of each: 3 pixels, qualifies only when the palette counts together
+			await px(redLow.id, [7, 7], 1);
+			await px(green.id, [12, 13, 14, 14], 2);
+			// A member's pixels in the other team's colour score for that team, not for the member.
+			await px(green.id, [6], 3);
+			await sweep();
+			expect((await eventRow(id)).state).toEqual({ scores: [6, 4], sizes: [2, 1] });
+			await admin.post(`/admin/game-events/${id}/end`);
+			expect(await droplets(red.id)).toBe(500);
+			expect(await droplets(redLow.id)).toBe(0);
+			expect(await droplets(green.id)).toBe(50);
+			expect((await eventRow(id)).payouts.participants.map((p: { name: string; pixels: number; droplets: number }) => [p.name, p.pixels, p.droplets]))
+				.toEqual([["pal_red", 3, 500], ["pal_green", 4, 50], ["pal_redlow", 2, 0]]);
+			expect((await prisma.notification.findFirst({ where: { userId: green.id, title: "Event ended: Palette pay" } }))!.message)
+				.toBe("The event \"Palette pay\" is over. Red won with 6 pixel(s). You earned **50 droplets** in this event. Thanks for playing!");
+		});
+
+		it("keeps a clash stored with one colour per team working (no migration)", async () => {
+			const tile = { x: 228, y: 200 };
+			const id = await createClash(tile, { teams: [{ colorId: 7 }, { colorId: 12 }], prize: 100, participation: 10 }, "Old clash");
+			// The row as a build before palettes wrote it: teams with a colorId only.
+			await prisma.gameEvent.update({ where: { id }, data: { config: JSON.stringify({ teams: [{ colorId: 7 }, { colorId: 12 }], prize: 100, participation: 10, minPixels: 1 }) } });
+			invalidateEventCache();
+			expect(((await activeEvent(id))!.play as { teams: unknown[] }).teams).toEqual([
+				{ colorId: 7, colors: [7], name: "Team 1", score: 0, size: 0 }, { colorId: 12, colors: [12], name: "Team 2", score: 0, size: 0 }
+			]);
+			const member = await createPainter({ name: "pal_old" });
+			const joined = await member.agent.post(`/event/${id}/join`);
+			const mine = joined.body.teamColorId as number;
+			expect(joined.body.teamColors).toEqual([mine]);
+			expect((await paint(member.agent, tile, [mine], [1, 1])).status).toBe(200);
+			expect((await paint(member.agent, tile, [mine === 7 ? 6 : 13], [2, 2])).status).toBe(400);
+			const before = await droplets(member.user.id);
+			await admin.post(`/admin/game-events/${id}/end`);
+			expect((await droplets(member.user.id)) - before).toBe(100);
 		});
 	});
 
@@ -503,7 +666,7 @@ describe("event types", () => {
 			const again = await droplets(p1.user.id);
 			await paint(p1.agent, { x: 230, y: 200 }, [5], [10, 10]);
 			expect((await droplets(p1.user.id)) - again).toBeLessThan(10);
-			expect((await p1.agent.get("/event/mine")).body.events).toEqual([{ id, team: null, teamColorId: null, droplets: 300 }]);
+			expect((await p1.agent.get("/event/mine")).body.events).toEqual([{ id, team: null, teamColorId: null, teamColors: null, teamName: null, droplets: 300 }]);
 			view = await activeEvent(id);
 			expect(view!.play.spots[0]).toMatchObject({ found: false, winnerNames: ["tr_p1"], location: null });
 

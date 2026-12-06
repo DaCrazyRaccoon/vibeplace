@@ -5,8 +5,9 @@
  * - Satellite raster mode behind SATELLITE_SOURCE (provider constant).
  * - Pixel tile overlay via the custom "opx" protocol (see pixel-protocol.ts):
  *   raster source tileSize 1000, zooms 4–11 (overview pyramid below the
- *   native zoom 11), nearest-neighbour at/above
- *   native zoom, linear below, refreshed every ~15s (tile-refresh.ts).
+ *   native zoom 11), nearest-neighbour while native tiles show, linear
+ *   while overview tiles show (applyPixelResampling), refreshed every
+ *   ~15s (tile-refresh.ts).
  * - Deep links: reads ?lat&lng&zoom on load, writes them back on move
  *   (replace), persists last location to localStorage.
  * - Interaction: pan + zoom only — rotation/pitch disabled (product choice).
@@ -25,7 +26,7 @@ import { useTheme } from "@/lib/theme";
 import { useMap, type BasemapMode, type MapController } from "./MapProvider";
 import { registerPixelProtocol } from "./pixel-protocol";
 import { createPixelTileRefresher } from "./tile-refresh";
-import { prefersReducedMotion, trackMapRemoval } from "./map-utils";
+import { applyPixelResampling, prefersReducedMotion, trackMapRemoval } from "./map-utils";
 import {
   DEFAULT_VIEW,
   LOCATION_STORAGE_KEY,
@@ -33,6 +34,7 @@ import {
   MAP_STYLE_LIGHT,
   PIXEL_TILES,
   SATELLITE_SOURCE,
+  pixelResampling,
 } from "./constants";
 import { CITY_ZOOM, randomMajorCity } from "@/game/major-cities";
 import type { LngLat } from "@/game/coords";
@@ -139,7 +141,7 @@ function ensureCustomLayers(map: maplibregl.Map) {
       id: PIXEL_TILES.layerId,
       type: "raster",
       source: PIXEL_TILES.sourceId,
-      paint: { "raster-resampling": "nearest" },
+      paint: { "raster-resampling": pixelResampling(map.getZoom()) },
     });
   }
 }
@@ -278,6 +280,7 @@ export default function MapView() {
       ensureCustomLayers(map);
       applyMode(map, modeRef.current);
       applyPixelDim(map);
+      applyPixelResampling(map, PIXEL_TILES.layerId);
       _register(map, controller);
     });
     // After setStyle (theme switch) custom layers vanish — re-add.
@@ -285,7 +288,10 @@ export default function MapView() {
       ensureCustomLayers(map);
       applyMode(map, modeRef.current);
       applyPixelDim(map);
+      applyPixelResampling(map, PIXEL_TILES.layerId);
     });
+    // Crisp pixels on native tiles, blended overview tiles further out.
+    map.on("zoom", () => applyPixelResampling(map, PIXEL_TILES.layerId));
     // Live art-opacity toggle (map chrome button).
     const unsubscribeDim = useMapUi.subscribe((state, prev) => {
       if (state.pixelsDimmed !== prev.pixelsDimmed) applyPixelDim(map);

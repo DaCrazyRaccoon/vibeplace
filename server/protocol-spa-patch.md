@@ -29,7 +29,7 @@ Conventions used here:
 |---|---|---|
 | `GET /:season/region/:tileX/:tileY?x&y` | public | Region of one pixel only: `{ region: { id, cityId, name, number, countryId, flagId } }`. KD-tree lookup, no database read. Answers `Cache-Control: public, max-age=3600` — a region never changes. |
 | `GET /region/points` | public | `{ points: [[lat, lng], …] }`: every region site. The map draws the region borders as the Voronoi diagram of these points. `Cache-Control: public, max-age=86400`. |
-| `GET /files/:season/overview/:level/:x/:y.png` | public | Zoomed-out overview tile. `level` 1–7; one tile covers 2^level × 2^level native tiles. A pixel is painted when any world pixel of its block is painted, in the block's highest palette colour. Built from the native tile PNGs and cached (`OverviewTile`); a paint or redraw marks every tile above it stale, and a stale tile renders again at its next request (`OVERVIEW_TTL_MS`, 1 hour by default, is only a safety net). `Cache-Control: public, max-age=60`, `ETag` and `Last-Modified`; a matching `If-None-Match` (or, without it, `If-Modified-Since`) answers `304`. |
+| `GET /files/:season/overview/:level/:x/:y.png` | public | Zoomed-out overview tile. `level` 1–7; one tile covers 2^level × 2^level native tiles. A pixel is painted when any world pixel of its block is painted, in the average colour of the block's painted pixels (so the image is not limited to palette colours). Built from the native tile PNGs and cached (`OverviewTile`); a paint or redraw marks every tile above it stale, and a stale tile renders again at its next request (`OVERVIEW_TTL_MS`, 1 hour by default, is only a safety net). `Cache-Control: public, max-age=60`, `ETag` and `Last-Modified`; a matching `If-None-Match` (or, without it, `If-Modified-Since`) answers `304`. |
 | `GET /archive/snapshots` | public | `{ snapshots: [{ id, takenAt, tiles }] }`, oldest first: the snapshots of the canvas archive. `id` is the UTC minute of the snapshot, `YYYYMMDD-HHmm`. `Cache-Control: public, max-age=60`. |
 | `GET /files/:season/archive/:id/tiles/:x/:y.png` | public | Native tile of snapshot `id`. A transparent tile where the snapshot has no image; `404` for an unknown snapshot. `Cache-Control: public, max-age=31536000, immutable`: a snapshot never changes. |
 | `GET /files/:season/archive/:id/overview/:level/:x/:y.png` | public | Overview tile of snapshot `id`, same rules. `level` 1–11: levels 8–11 exist only in the archive, level 11 is one tile for the whole world. |
@@ -72,11 +72,13 @@ began.
 | `POST /admin/game-events/:id/end` | admin | `{ rewards?: false }` | End it now. With `rewards: false` nothing is paid (no pool, bonus or prizes; what a typed event already paid stays), the payout record carries `noRewards: true` and players get one "ended by the staff" notice. Settlement is atomic (claimed with `endedAt: null`, payouts and the payout record in one transaction), so the 30-second sweep and this route can never pay twice. |
 | `POST /admin/game-events/:id/edit` | admin | any of `{ title, message, endsAt, rewardDroplets, lowerCooldown, templateCode, stopRewards, prize, participation }` | Change a running event. `templateCode` only on classic and mosaic; `stopRewards` (one pool per stop, in order) only on tour and tile build, and a completed stop keeps its pool; `prize` and `participation` only on clash. The event area and template cannot change. The "Event started" notice is rewritten to match. |
 | `GET /event/active` (event types) | public | — | Each event also has `type` (`classic`, `mosaic`, `tour`, `tilebuild`, `clash`, `treasure`), `activeTiles` (tiles with a template to paint now) and `play` (the type's progress: percent and milestones, the open stop, team scores, or clues). Later tour stops and unfound treasure spots are not sent. |
-| `GET /event/mine` | player | — | `{ events: [{ id, team, teamColorId, droplets }] }`: the caller's team and earnings in each running event. |
-| `POST /event/:id/join` | player | — | Join a colour clash. The server picks the smallest team. `{ success, team, teamColorId }`. |
+| `GET /event/mine` | player | — | `{ events: [{ id, team, teamColorId, teamColors, teamName, droplets }] }`: the caller's team and earnings in each running event. `teamColors` is every colour the caller may paint in a colour clash area (`teamColorId` is the main one); both are `null` outside a clash team. |
+| `POST /event/:id/join` | player | — | Join a colour clash. The server picks the smallest team. `{ success, team, teamColorId, teamColors, teamName }`. |
+| Colour clash team palettes | — | — | A clash team has a palette of 1 to 3 colours; a pixel in any of them scores for the team, counts for a member's minimum and may be painted by its members in the area (owned or not). Other colours are refused there: `400 Only your team colours can be painted in the colour clash area.` No colour may be in two teams. On create, each entry of `config.teams` is `{ preset }` (one of `red` 6/7/33, `yellow` 9/10/11, `green` 12/13/14, `teal` 15/16/17, `blue` 18/19/20, `indigo` 21/22/46, `purple` 23/24/25, `pink` 26/27/28, `brown` 29/30/31, `gray` 2/3/4), `{ colors: [..] }` or, as before, `{ colorId }` (a one-colour palette). The stored team is `{ colorId, colors, name }`; a clash stored before palettes has `{ colorId }` only and is read as a one-colour palette (no migration). In `play.teams` of `GET /event/active` each team is `{ colorId, colors, name, score, size }`. |
 | `GET /event/:id/template/:stop/:tileX/:tileY` | public | — | PNG of one template tile of a running event. 404 for a stop that is not open yet. |
 | `POST /admin/game-events/targets?uploadId&stop&tileX&tileY` | admin | deflated 1000x1000 colour id grid (`application/octet-stream`) | Stage one template tile for an event about to be created. Unused uploads are dropped after a day. |
-| `POST /admin/game-events` (event types) | admin | adds `type?`, `config?`, `uploadId?` | `config` holds the type's settings (milestones, stops, teams and prizes, or treasure spots). `uploadId` names the staged template of a mosaic, tour or tile build. Without `type` the event is classic, as before. |
+| `POST /admin/game-events` (event types) | admin | adds `type?`, `config?`, `uploadId?` | `config` holds the type's settings (milestones, stops, teams and prizes, or treasure spots). `uploadId` names the staged template of a mosaic, tour or tile build. Without `type` the event is classic, as before. A stop of a tour or tile build may carry a `templateCode`. A tour or tile build starts at its first stop that is not painted yet (400 `This template is already painted on the canvas` when all are). A tile build keeps one notice: its start notice moves to each tile that opens (place, share code, last line `Tile N of M is open now.`, unread again). When an event ends, its broadcasts (`eventId`) are deleted. |
+| Share codes made by the server | admin | env `TEMPLATE_SHARE_KEY` (32+ characters, the share service's `ADMIN_SHARE_KEY`), optional `TEMPLATE_SHARE_ORIGIN` | With the key set, `POST /admin/game-events` makes the missing template share codes itself after the event is saved (one for a mosaic, one per open stop of a tour or tile build) by sending the template to the share service with header `X-Share-Key`, and answers `shareCodes: { made, wanted }` for the codes it waited for: the mosaic's, or the first open stop's. The codes of later stops are made after the answer and saved as they arrive. A code that fails is left out; the event still starts. `GET /admin/game-events` answers `shareCodes: "server"` or `"browser"` so the admin page knows who makes them. |
 
 ## Live stream
 
@@ -128,7 +130,7 @@ the pixels that staff painted there (`keptStaffPixels` in the answer).
 | `POST /moderator/users/reset-pfp`, `/reset-name` | staff | `{ userId }` | Reset the picture, or set the nickname to `user<id>`. |
 | `POST /admin/users/set-role` | admin | `{ userId, role }` | `user`, `moderator`, `admin`. Not on the own account. `owner` answers `403` for everyone; so does any change of the owner's role. |
 | `POST /admin/users/set-name` | admin | `{ userId, name }` | Set the player's nickname (the display name; not unique). The player nickname rules apply (1–16 characters, no angle brackets or script text) plus the word filter. The login name does not change. |
-| `POST /admin/users/set-login-name` | admin | `{ userId, name }` | Set the name the player signs in with. The sign-up rules apply (3–16 characters, letters, digits, `_` and `-`) plus the word filter. `409` when another account has the name, `400` for a closed account or an unchanged name, `403` for the owner unless the owner asks. The player gets a notice with the old and the new name; sessions stay valid. Logged as `login-name-set` with both names. `GET /admin/users` carries the current one as `login_name`. |
+| `POST /admin/users/set-login-name` | admin | `{ userId, name }` | Set the name the player signs in with. The sign-up rules apply (3–16 characters, letters, digits, `_` and `-`) plus the word filter. `409` when another account has the name, `400` for a closed account or an unchanged name, `403` for the owner unless the owner asks. The player gets a notice with the old and the new name; sessions stay valid. Logged as `login-name-set` with both names. `GET /admin/users` carries the current one as `login_name`, and `email_verified` (true once the player clicked the link sent to their address). |
 | `POST /admin/users/set-email` | admin | `{ userId, email }` | Set a player's address; a new address gets a verification link and counts only after the player clicks it. An empty `email` clears it. `503` without `EMAIL_ENCRYPTION_KEY`, and in production without SMTP; `409` when another account has the address. |
 | `POST /admin/users/verify-recovery-code` | admin | `{ userId, code }` | Check the recovery code a player supplied in a ticket: `{ match, hasCode }`. |
 | `POST /admin/users/send-password-reset` | admin | `{ userId }` | Issue a reset. Delivery: the verified email when SMTP works, else a Discord DM, else (development and tests only) an in-app notification; the answer's `delivery` is `email`, `discord`, `notification` or `manual`, and a `manual` answer carries the `url` for the admin to pass on. |
@@ -168,6 +170,66 @@ plain file, as before. What the card shows:
 | anything else | The site, a picture, player and pixel totals (cached 10 minutes), a running event with its end time, button "Play". The picture is the running event (all its tiles, or its location when it names none); with no event, the tile with the most pixels painted in the last 24 hours (the paint log), else the most recently painted tile. |
 
 The public address in these tags is `EXTERNAL_URL` when set, else `https://<Host header>`.
+
+## Discord bot
+
+For the outside Discord bot, a separate program that reaches the app over the private Docker
+network. Code: `routes/bot.ts`, `services/bot-link.ts`. No database migration.
+
+Everything is off unless `BOT_API_KEY` holds 32 or more characters. With it unset (or shorter) the
+`/bot/*` paths answer like any path no route serves (`404 { error: "Not Found", status: 404 }`),
+`GET /discord/bot-link` says `{ enabled: false }` and the site behaves as before.
+
+Every `/bot/*` request carries `Authorization: Bearer <BOT_API_KEY>`. Both sides are hashed with
+SHA-256 and compared in constant time. A wrong or missing key answers
+`401 { error: "Unauthorized", status: 401 }`. A request with a `cf-connecting-ip` or `cf-ray`
+header (it came through the public Cloudflare tunnel) gets the same `404` as an unknown path,
+whatever key it carries. The key and the header are never logged.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /bot/ping` | | `{ ok: true, time, brand, archive: { snapshots, lastTakenAt } }`: `brand` is `BRAND_NAME`, `snapshots` the number of archive snapshots, `lastTakenAt` the ISO time of the newest one or `null`. |
+| `POST /bot/link` | `{ code, discordUserId, discordName }` | Links the account that made the link code. `discordUserId`: 15 to 22 digits; `discordName`: trimmed, cut to 32 characters, not empty; `code`: case, dashes and spaces are ignored. `200 { userId, name, displayName }` (login name, nickname or login name); the account gets `discordUserId` and `discord`, and the code is used up. `400` bad body; `404 "Unknown or expired code"`; `409 "This Discord account is already linked to another player"` (the code stays valid); `409 "This player is already linked to another Discord account"` when the account got a different Discord account after the code was made (the code is used up). |
+| `POST /bot/unlink` | `{ discordUserId }` | `200 { success: true, userId }`; `404` when no account has it. Resets the role cooldown like `POST /discord/unlink`. |
+| `POST /bot/lift-suspension` | `{ userId, staffDiscordId, note? }` | Lifts a ban or a timeout in the name of the staff account whose `discordUserId` is `staffDiscordId`. `note`: trimmed, at most 1,000 characters. See below. `200 { success: true, lifted: "ban" \| "timeout", appealId, staff: { id, name } }`. |
+| `GET /bot/events?days=N` | | `{ now, events }`: every running event and every event that ended in the last `N` days (1 to 30, 7 by default), newest start first, at most 50. See below. |
+
+`POST /bot/lift-suspension`, in this order: `400` bad body; `403 "Link your staff account to
+Discord first"` when no account has `staffDiscordId`; `403 "Forbidden"` when that account has no
+staff role or is itself banned or timed out; `404 "User not found"`; `403` with the reason when the
+rules of `POST /appeal/:id/resolve` refuse (nobody lifts their own suspension; a staff member's
+suspension and a ban an admin issued need an admin; only the owner acts on the owner);
+`409 "This player is not suspended"`. A banned player's ban is lifted (`lifted: "ban"`, a timeout
+on the same account stays); otherwise the running timeout (`lifted: "timeout"`).
+
+- A pending appeal about this suspension is decided as approved, as the resolve route does it:
+  atomic claim, `reviewedById` the staff account, `reviewNote` the note, notification "Appeal
+  approved", log `appeal-approve` with `via: "discord"`; the appeal reopens when the lift fails.
+  `appealId` is its id.
+- Without one (`appealId: null`): a ban is lifted with the usual `unban` log row (pixels come back
+  in the background), a timeout with a `remove-timeout` row. That row carries `via: "discord"` and
+  the note. The player gets the notification "Suspension lifted".
+
+`GET /bot/events`: each event is `{ id, title, message, type, rewardDroplets, lowerCooldown,
+startsAt, endsAt, endedAt, tiles, activeTiles, locationLat, locationLng, templateCode, play,
+result }`. `tiles` to `play` are the view of `GET /event/active`, so treasure coordinates and later
+tour stops never leave the server. `result` is `null` until `endedAt` is set (also for the few
+seconds between `endsAt` and the payout), then:
+`{ totalPixels, noRewards, participantCount, participants, clash, winnerUserIds }`.
+`participants`: the first 100 of the stored payout order, each
+`{ userId, name, pixels, percent, droplets, discordUserId }` (`discordUserId` a string or `null`).
+`clash`: `null`, or for a colour clash `{ scores, winners, teams }` (final team scores; the indexes of the
+teams with the best score when it is above 0; `teams`, added with team palettes, is
+`[{ name, colorId, colors }]` by team index: the team name such as "Red" or "Team 2", its main
+colour and every colour of its palette). `play.teams` carries the same `colors` and `name`. `winnerUserIds`: for a colour clash the players who
+were paid the prize, else `[]`.
+
+Player routes (session):
+
+| Route | Answer |
+|---|---|
+| `GET /discord/bot-link` | Always `200 { enabled }`: true when `BOT_API_KEY` is set. |
+| `POST /discord/bot-link/code` | `{ code, expiresAt }`: a link code such as `ABCD-EFGH` (8 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`), valid 10 minutes, single use, kept in memory only (a restart drops pending codes). A new code replaces the account's previous one. `503 "Discord linking is not configured"` when off; `400 "Discord account is already linked"`; `429` after 5 codes in one hour for the account. |
 
 ## Changed upstream routes
 

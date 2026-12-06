@@ -53,6 +53,24 @@ export const PIXEL_TILES = {
   refreshIntervalMs: 15_000,
 } as const;
 
+/**
+ * Map zoom below which the overlay draws overview tiles instead of native
+ * ones. MapLibre picks the tile zoom as round(zoom + log2(512 / tileSize)),
+ * so native (z11) tiles start half a tile zoom early: about 11.47.
+ */
+export const PIXEL_OVERVIEW_BELOW_ZOOM = PIXEL_TILES.nativeZoom - 0.5 - Math.log2(512 / PIXEL_TILES.tileSize);
+
+/**
+ * How the pixel overlay is filtered at a map zoom. Native tiles stay crisp
+ * ("nearest": every game pixel a hard square). Overview tiles are a
+ * shrunk picture of the canvas (the server averages each block), drawn
+ * larger than their own pixels: "linear" blends them, so art seen from far
+ * away looks like the art instead of a blocky half-size copy.
+ */
+export function pixelResampling(zoom: number): "nearest" | "linear" {
+  return zoom < PIXEL_OVERVIEW_BELOW_ZOOM ? "linear" : "nearest";
+}
+
 /** HTTP URL of one native (z11, 1000 × 1000 px) pixel tile. */
 export function nativeTileUrl(tileX: number, tileY: number): string {
   return `${PIXEL_TILES.httpUrl}/${tileX}/${tileY}.png`;

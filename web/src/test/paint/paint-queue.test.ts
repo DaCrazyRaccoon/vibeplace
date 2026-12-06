@@ -13,8 +13,12 @@ import { api, ApiError, SEASON } from "@/api";
 import { resetAntibotForTests } from "@/lib/antibot";
 import { getAvailableCharges } from "@/components/paint/use-charges";
 import {
+  DEFAULT_PAINT_COLOR,
+  PAINT_COLOR_STORAGE_KEY,
+  UNDO_LIMIT,
   currentPixelCost,
   onPaintEvent,
+  readStoredPaintColor,
   toggleBrushTool,
   toggleEraserTool,
   toggleLineTool,
@@ -28,6 +32,9 @@ import { encodeFlagsBitmap } from "@/game/flags";
 import { TILE_SIZE, WORLD_PIXELS } from "@/game/coords";
 import type { MeProfile } from "@/api/types";
 import { deferred, makeUser, region, resetPaintStores } from "./helpers";
+import { installLocalStorage } from "../components/helpers/dom";
+
+installLocalStorage();
 
 const paint = vi.mocked(api.paint);
 const getAntibotConfig = vi.mocked(api.getAntibotConfig);
@@ -54,6 +61,7 @@ const coords = () => usePaintQueue.getState().queue.map((p) => [p.globalX, p.glo
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-09-04T12:00:00Z"));
+  window.localStorage.clear();
   resetPaintStores();
   paint.mockReset();
   resetAntibotForTests();
@@ -109,6 +117,278 @@ describe("toggleEraser", () => {
     usePaintQueue.setState({ eraser: true, selectedColor: 12 });
     usePaintQueue.getState().toggleEraser();
     expect(usePaintQueue.getState()).toMatchObject({ eraser: false, selectedColor: 12 });
+  });
+});
+
+describe("the chosen colour is kept between visits", () => {
+  it("saves a picked colour and restores it in a fresh page", async () => {
+    usePaintQueue.getState().setSelectedColor(19);
+    expect(window.localStorage.getItem(PAINT_COLOR_STORAGE_KEY)).toBe("19");
+    expect(readStoredPaintColor()).toBe(19);
+    vi.resetModules();
+    const fresh = await import("@/map/paint-queue");
+    expect(fresh.usePaintQueue.getState()).toMatchObject({ selectedColor: 19, eraser: false });
+  });
+
+  it("does not save the eraser: the last real colour comes back", () => {
+    usePaintQueue.getState().setSelectedColor(12);
+    usePaintQueue.getState().setSelectedColor(0);
+    expect(window.localStorage.getItem(PAINT_COLOR_STORAGE_KEY)).toBe("12");
+    usePaintQueue.getState().toggleEraser();
+    expect(usePaintQueue.getState()).toMatchObject({ eraser: false, selectedColor: 12 });
+  });
+
+  it.each(["0", "64", "-3", "7.5", "abc", "", "1e1", " 7"])("falls back to the default for the saved value %j", (raw) => {
+    window.localStorage.setItem(PAINT_COLOR_STORAGE_KEY, raw);
+    expect(readStoredPaintColor()).toBe(DEFAULT_PAINT_COLOR);
+  });
+
+  it("falls back to the default when storage cannot be read", () => {
+    window.localStorage.setItem(PAINT_COLOR_STORAGE_KEY, "19");
+    const spy = vi.spyOn(window.localStorage, "getItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    expect(readStoredPaintColor()).toBe(DEFAULT_PAINT_COLOR);
+    spy.mockRestore();
+  });
+
+  it("still selects the colour when storage cannot be written", () => {
+    const spy = vi.spyOn(window.localStorage, "setItem").mockImplementation(() => {
+      throw new Error("full");
+    });
+    usePaintQueue.getState().setSelectedColor(13);
+    expect(spy).toHaveBeenCalled();
+    expect(usePaintQueue.getState().selectedColor).toBe(13);
+    spy.mockRestore();
+  });
+
+  it("swaps a restored paid colour the player has not unlocked for the default", () => {
+    usePaintQueue.setState({ selectedColor: 33, brushColor: 33 });
+    signIn({ extraColorsBitmap: 0 });
+    expect(usePaintQueue.getState()).toMatchObject({ selectedColor: DEFAULT_PAINT_COLOR, brushColor: DEFAULT_PAINT_COLOR });
+  });
+
+  it("keeps a restored paid colour the player owns", () => {
+    usePaintQueue.setState({ selectedColor: 33, brushColor: 33 });
+    signIn({ extraColorsBitmap: 1 << (33 - 32) });
+    expect(usePaintQueue.getState().selectedColor).toBe(33);
+  });
+
+  it("leaves the eraser on when only the remembered brush colour is locked", () => {
+    usePaintQueue.setState({ selectedColor: 0, eraser: true, brushColor: 40 });
+    signIn({ extraColorsBitmap: 0 });
+    expect(usePaintQueue.getState()).toMatchObject({ selectedColor: 0, eraser: true, brushColor: DEFAULT_PAINT_COLOR });
+  });
+
+  it("does not persist the queued pixels", () => {
+    withCharges(10);
+    usePaintQueue.getState().enqueueMany([px(1, 1), px(2, 2)]);
+    expect(window.localStorage.length).toBe(0);
+  });
+});
+
+describe("eraseMany (the eraser on queued pixels)", () => {
+  const erase = (list: Array<[number, number]>, erased?: Set<number>) =>
+    usePaintQueue.getState().eraseMany(list.map(([globalX, globalY]) => ({ globalX, globalY })), erased);
+
+  it("takes a queued coloured pixel out of the queue and gives its charge back", () => {
+    withCharges(10);
+    usePaintQueue.getState().enqueueMany([px(1, 1), px(2, 1), px(3, 1)]);
+    expect(erase([[2, 1]])).toEqual({ added: 0, rejected: 0 });
+    expect(coords()).toEqual([[1, 1], [3, 1]]);
+    expect(usePaintQueue.getState().queueCost).toBe(2);
+  });
+
+  it("queues a transparent pixel where nothing is queued, as before", () => {
+    withCharges(10);
+    expect(erase([[5, 5]])).toEqual({ added: 1, rejected: 0 });
+    expect(usePaintQueue.getState().queue).toEqual([{ globalX: 5, globalY: 5, colorIndex: 0, cost: 1 }]);
+  });
+
+  it("handles both kinds in one segment", () => {
+    withCharges(10);
+    usePaintQueue.getState().enqueueMany([px(1, 1)]);
+    erase([[1, 1], [2, 1]]);
+    expect(usePaintQueue.getState().queue).toEqual([{ globalX: 2, globalY: 1, colorIndex: 0, cost: 1 }]);
+  });
+
+  it("leaves a queued transparent pixel as it is (the same array: nobody is notified)", () => {
+    withCharges(10);
+    erase([[5, 5]]);
+    const before = usePaintQueue.getState().queue;
+    erase([[5, 5]]);
+    expect(usePaintQueue.getState().queue).toBe(before);
+  });
+
+  it("a stroke does not queue a transparent pixel where it just took one out", () => {
+    withCharges(10);
+    usePaintQueue.getState().enqueueMany([px(1, 1)]);
+    const erased = new Set<number>();
+    erase([[1, 1]], erased);
+    erase([[1, 1], [2, 1]], erased);
+    expect(usePaintQueue.getState().queue).toEqual([{ globalX: 2, globalY: 1, colorIndex: 0, cost: 1 }]);
+    // The next stroke (a new memory) does erase the painted pixel there.
+    erase([[1, 1]]);
+    expect(coords()).toEqual([[2, 1], [1, 1]]);
+  });
+
+  it("the freed charge can be used again at the cap", () => {
+    withCharges(2);
+    usePaintQueue.getState().enqueueMany([px(1, 1), px(2, 1)]);
+    expect(usePaintQueue.getState().enqueue(px(3, 1))).toEqual({ added: 0, rejected: 1 });
+    erase([[1, 1]]);
+    expect(usePaintQueue.getState().enqueue(px(3, 1))).toEqual({ added: 1, rejected: 0 });
+  });
+
+  it("respects the charge cap for new transparent pixels", () => {
+    withCharges(1);
+    expect(erase([[1, 1], [2, 1]])).toEqual({ added: 1, rejected: 1 });
+  });
+});
+
+describe("undo", () => {
+  const stroke = (pixels: QueuedPixelInput[][]) => {
+    const q = usePaintQueue.getState();
+    q.beginStroke();
+    for (const segment of pixels) usePaintQueue.getState().enqueueMany(segment);
+    usePaintQueue.getState().endStroke();
+  };
+  const depth = () => usePaintQueue.getState().undoStack.length;
+
+  it("has nothing to take back at the start", () => {
+    expect(usePaintQueue.getState().undo()).toBe(false);
+    expect(depth()).toBe(0);
+  });
+
+  it("takes back a whole stroke (many segments) in one step, cost included", () => {
+    withCharges(10);
+    stroke([[px(1, 1)]]);
+    stroke([[px(2, 1), px(3, 1)], [px(4, 1)]]);
+    expect(depth()).toBe(2);
+    expect(usePaintQueue.getState().undo()).toBe(true);
+    expect(coords()).toEqual([[1, 1]]);
+    expect(usePaintQueue.getState().queueCost).toBe(1);
+    expect(usePaintQueue.getState().undo()).toBe(true);
+    expect(coords()).toEqual([]);
+    expect(usePaintQueue.getState().queueCost).toBe(0);
+    expect(usePaintQueue.getState().undo()).toBe(false);
+  });
+
+  it("gives a recoloured pixel its earlier colour back", () => {
+    withCharges(10);
+    stroke([[px(1, 1, 7)]]);
+    stroke([[px(1, 1, 19)]]);
+    usePaintQueue.getState().undo();
+    expect(usePaintQueue.getState().queue).toEqual([{ globalX: 1, globalY: 1, colorIndex: 7, cost: 1 }]);
+  });
+
+  it("a stroke that changed nothing is no step", () => {
+    withCharges(10);
+    stroke([[px(1, 1)]]);
+    stroke([[px(1, 1)]]);
+    stroke([]);
+    expect(depth()).toBe(1);
+  });
+
+  it("puts back pixels a removal stroke or the eraser took out", () => {
+    withCharges(10);
+    stroke([[px(1, 1), px(2, 1)]]);
+    usePaintQueue.getState().beginStroke();
+    usePaintQueue.getState().eraseMany([{ globalX: 1, globalY: 1 }]);
+    usePaintQueue.getState().endStroke();
+    usePaintQueue.getState().beginStroke();
+    usePaintQueue.getState().removeMany([{ globalX: 2, globalY: 1 }]);
+    usePaintQueue.getState().endStroke();
+    expect(coords()).toEqual([]);
+    usePaintQueue.getState().undo();
+    expect(coords()).toEqual([[2, 1]]);
+    usePaintQueue.getState().undo();
+    expect(coords()).toEqual([[1, 1], [2, 1]]);
+  });
+
+  it("a change outside a stroke is its own step, and Cancel can be taken back", () => {
+    withCharges(10);
+    usePaintQueue.getState().enqueueMany([px(1, 1), px(2, 1)]);
+    usePaintQueue.getState().clear();
+    expect(depth()).toBe(2);
+    usePaintQueue.getState().undo();
+    expect(coords()).toEqual([[1, 1], [2, 1]]);
+  });
+
+  it("clearing an empty queue is no step", () => {
+    usePaintQueue.getState().clear();
+    expect(depth()).toBe(0);
+  });
+
+  it("does nothing while a stroke is in flight", () => {
+    withCharges(10);
+    stroke([[px(1, 1)]]);
+    usePaintQueue.getState().beginStroke();
+    usePaintQueue.getState().enqueueMany([px(2, 1)]);
+    expect(usePaintQueue.getState().undo()).toBe(false);
+    usePaintQueue.getState().endStroke();
+    expect(usePaintQueue.getState().undo()).toBe(true);
+    expect(coords()).toEqual([[1, 1]]);
+  });
+
+  it("keeps at most UNDO_LIMIT steps", () => {
+    withCharges(1000);
+    for (let i = 0; i < UNDO_LIMIT + 5; i++) stroke([[px(i, 0)]]);
+    expect(depth()).toBe(UNDO_LIMIT);
+    for (let i = 0; i < UNDO_LIMIT; i++) usePaintQueue.getState().undo();
+    expect(coords()).toHaveLength(5);
+    expect(usePaintQueue.getState().undo()).toBe(false);
+  });
+
+  it("a commit that sent pixels empties the history: painted pixels never come back", async () => {
+    withCharges(10);
+    paint.mockResolvedValue({ painted: 1 });
+    stroke([[px(1, 1)]]);
+    stroke([[px(2, 1)]]);
+    await usePaintQueue.getState().commit();
+    expect(depth()).toBe(0);
+    expect(usePaintQueue.getState().undo()).toBe(false);
+    expect(coords()).toEqual([]);
+  });
+
+  it("a commit that sent nothing keeps the history", async () => {
+    withCharges(10);
+    paint.mockRejectedValue(new ApiError(500, "boom"));
+    stroke([[px(1, 1)]]);
+    stroke([[px(2, 1)]]);
+    await expect(usePaintQueue.getState().commit()).rejects.toBeInstanceOf(ApiError);
+    expect(depth()).toBe(2);
+    usePaintQueue.getState().undo();
+    expect(coords()).toEqual([[1, 1]]);
+  });
+
+  it("does nothing while a commit is in flight", async () => {
+    withCharges(10);
+    const pending = deferred<{ painted: number }>();
+    paint.mockReturnValue(pending.promise);
+    stroke([[px(1, 1)]]);
+    const commit = usePaintQueue.getState().commit();
+    expect(usePaintQueue.getState().undo()).toBe(false);
+    pending.resolve({ painted: 1 });
+    await commit;
+  });
+
+  it("a stroke in flight during a commit starts over from what is left", async () => {
+    withCharges(10);
+    const pending = deferred<{ painted: number }>();
+    paint.mockReturnValue(pending.promise);
+    stroke([[px(1, 1)]]);
+    const commit = usePaintQueue.getState().commit();
+    usePaintQueue.getState().beginStroke();
+    usePaintQueue.getState().enqueueMany([px(2, 1)]);
+    pending.resolve({ painted: 1 });
+    await commit;
+    usePaintQueue.getState().enqueueMany([px(3, 1)]);
+    usePaintQueue.getState().endStroke();
+    expect(coords()).toEqual([[2, 1], [3, 1]]);
+    expect(depth()).toBe(1);
+    usePaintQueue.getState().undo();
+    expect(coords()).toEqual([[2, 1]]);
   });
 });
 

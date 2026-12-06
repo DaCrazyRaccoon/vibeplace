@@ -42,6 +42,7 @@ interface MapUiState {
   favoritesOpen: boolean;
   notificationsOpen: boolean;
   leaderboardOpen: boolean;
+  allianceOpen: boolean;
   aboutOpen: boolean;
   measureActive: boolean;
   measureA: MeasurePoint | null;
@@ -75,6 +76,7 @@ interface MapUiState {
   setFavoritesOpen: (open: boolean) => void;
   setNotificationsOpen: (open: boolean) => void;
   setLeaderboardOpen: (open: boolean) => void;
+  setAllianceOpen: (open: boolean) => void;
   setAboutOpen: (open: boolean) => void;
   /** Toggle measure mode; entering clears any previous corners. */
   setMeasureActive: (active: boolean) => void;
@@ -95,6 +97,7 @@ export const useMapUi = create<MapUiState>((set) => ({
   favoritesOpen: false,
   notificationsOpen: false,
   leaderboardOpen: false,
+  allianceOpen: false,
   aboutOpen: false,
   measureActive: false,
   measureA: null,
@@ -125,6 +128,7 @@ export const useMapUi = create<MapUiState>((set) => ({
   setFavoritesOpen: (open) => set({ favoritesOpen: open }),
   setNotificationsOpen: (open) => set({ notificationsOpen: open }),
   setLeaderboardOpen: (open) => set({ leaderboardOpen: open }),
+  setAllianceOpen: (open) => set({ allianceOpen: open }),
   setAboutOpen: (open) => set({ aboutOpen: open }),
   setMeasureActive: (active) =>
     set(

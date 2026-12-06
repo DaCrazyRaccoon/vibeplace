@@ -9,6 +9,8 @@ interface ImportMetaEnv {
   /** The site name (src/brand.ts); unset = openplace; .env.vibeplace sets vibeplace. */
   readonly VITE_BRAND_NAME?: string;
   readonly VITE_BRAND_LOGO?: string;
+  /** Invite link of the community Discord server (src/brand.ts); unset = no link shown. */
+  readonly VITE_DISCORD_INVITE_URL?: string;
 }
 
 interface ImportMeta {

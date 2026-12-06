@@ -181,6 +181,8 @@ const rows: Row[] = [
   { name: "getDiscordConfigured", call: (a) => a.getDiscordConfigured(), method: "GET", path: "/discord/configured" },
   { name: "getDiscordAuthUrl is a POST", call: (a) => a.getDiscordAuthUrl(), method: "POST", path: "/discord/auth-url" },
   { name: "unlinkDiscord", call: (a) => a.unlinkDiscord(), method: "POST", path: "/discord/unlink" },
+  { name: "getDiscordBotLink", call: (a) => a.getDiscordBotLink(), method: "GET", path: "/discord/bot-link" },
+  { name: "createDiscordLinkCode is a POST", call: (a) => a.createDiscordLinkCode(), method: "POST", path: "/discord/bot-link/code" },
 
   /* Misc */
   { name: "health", call: (a) => a.health(), method: "GET", path: "/health" },

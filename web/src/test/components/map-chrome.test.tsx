@@ -82,6 +82,7 @@ vi.mock("@/components/map/FavoritesMarkers", () => ({ FavoritesMarkers: () => nu
 vi.mock("@/components/map/NotificationsPanel", () => ({ NotificationsPanel: () => null }));
 vi.mock("@/components/map/LeaderboardDialog", () => ({ LeaderboardDialog: () => null }));
 vi.mock("@/components/map/AboutDialog", () => ({ AboutDialog: () => null }));
+vi.mock("@/components/map/AllianceDialog", () => ({ AllianceDialog: () => null }));
 vi.mock("@/components/map/MeasureTool", () => ({ MeasureTool: () => null }));
 vi.mock("@/components/map/KeyboardPan", () => ({ KeyboardPan: () => null }));
 
@@ -306,6 +307,7 @@ describe("MapChrome Escape precedence", () => {
     ["favoritesOpen", { favoritesOpen: true }],
     ["notificationsOpen", { notificationsOpen: true }],
     ["leaderboardOpen", { leaderboardOpen: true }],
+    ["allianceOpen", { allianceOpen: true }],
     ["aboutOpen", { aboutOpen: true }],
     ["paletteOpen", { paletteOpen: true }],
     ["reportTarget", { reportTarget: { selection: makeSelection(), painterId: 1 } }],

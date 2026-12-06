@@ -13,7 +13,7 @@
  * more than two tiles), the GeoJSON fill layer takes over entirely and draws
  * the same colours, eraser marks included (rare fallback).
  *
- * Also wires the keyboard (Space brush, "E" eraser, "Escape" leaves paint
+ * Also wires the keyboard (Space brush, "E" eraser, Ctrl+Z undo, "Escape" leaves paint
  * mode and keeps the queue) and refreshes
  * pixel tiles when the queue commits. Commit/rollback logic stays in
  * src/map/paint-queue.ts.
@@ -23,7 +23,7 @@ import { useEffect } from "react";
 import type * as maplibregl from "maplibre-gl";
 import { useMap } from "./MapProvider";
 import { isMapUsable } from "./map-utils";
-import { shouldHandleShortcut } from "./hotkeys";
+import { isKeyboardBusy, shouldHandleShortcut } from "./hotkeys";
 import { removeStyleLayers, watchStyleLayers } from "./style-layers";
 import { onPaintEvent, toggleBrushTool, toggleEraserTool, usePaintQueue, type QueuedPixel } from "./paint-queue";
 import { isSuspended, useMapUi } from "@/components/map/map-ui-store";
@@ -88,6 +88,18 @@ export function PaintLayer() {
   // current tool (the eyedropper handles its own Escape in capture).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      // Ctrl+Z / Cmd+Z takes back the last stroke, unless a text field, a
+      // dialog or a menu has the keyboard (their own undo must work).
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        (event.key === "z" || event.key === "Z") &&
+        !isKeyboardBusy(event.target instanceof Element ? event.target : null)
+      ) {
+        if (usePaintQueue.getState().undo()) event.preventDefault();
+        return;
+      }
       // No modifiers, no auto-repeat, not while typing or inside a dialog or
       // menu (audit B-60).
       if (!shouldHandleShortcut(event)) return;

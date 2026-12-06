@@ -85,10 +85,12 @@ function installActWarningGuard(): ActWarningLog {
  * file used.
  */
 async function resetAppStores(): Promise<void> {
-  const [{ useAuthStore }, { useMapUi }] = await Promise.all([
+  const [{ useAuthStore }, { useMapUi }, { useClashTeam }] = await Promise.all([
     import("@/stores/auth"),
     import("@/components/map/map-ui-store"),
+    import("@/stores/clash-team"),
   ]);
+  useClashTeam.setState(useClashTeam.getInitialState(), true);
   useAuthStore.setState(useAuthStore.getInitialState(), true);
   useMapUi.setState(useMapUi.getInitialState(), true);
 }

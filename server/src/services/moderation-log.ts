@@ -1,5 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import { createCanvas } from "@napi-rs/canvas";
+import sharp from "sharp";
 import { COLOR_PALETTE } from "../utils/colors.js";
 import { TILE_SIZE } from "../config/pixel.js";
 
@@ -158,14 +158,14 @@ export async function renderBinPreview(prisma: PrismaClient, where: Prisma.Sql, 
 		if (width > PREVIEW_MAX_WORLD || height > PREVIEW_MAX_WORLD) return null;
 
 		// Integer upscale for small previews so single pixels stay visible.
-		// The pixels go straight into an ImageData (audit P-38: one fillRect
-		// per pixel before); the PNG is the same, byte for byte.
+		// The pixels go straight into an RGBA buffer (audit P-38: one fillRect
+		// per pixel before) and sharp writes the PNG: no canvas library, whose
+		// prebuilt binary needs AVX. The PNG is truecolour and lossless: the
+		// picture is the same, pixel for pixel.
 		const scale = Math.max(1, Math.floor(PREVIEW_MAX_EDGE / Math.max(width, height)));
 		const canvasWidth = width * scale;
-		const canvas = createCanvas(canvasWidth, height * scale);
-		const ctx = canvas.getContext("2d");
-		const image = ctx.createImageData(canvasWidth, height * scale);
-		const data = image.data;
+		const canvasHeight = height * scale;
+		const data = Buffer.alloc(canvasWidth * canvasHeight * 4);
 		for (const r of rows) {
 			const color = COLOR_PALETTE[r.colorId];
 			if (!color || r.colorId === 0) continue;
@@ -183,8 +183,9 @@ export async function renderBinPreview(prisma: PrismaClient, where: Prisma.Sql, 
 				}
 			}
 		}
-		ctx.putImageData(image, 0, 0);
-		return canvas.toBuffer("image/png");
+		return await sharp(data, { raw: { width: canvasWidth, height: canvasHeight, channels: 4 } })
+			.png({ compressionLevel: 9 })
+			.toBuffer();
 	} catch (error) {
 		console.error("[ModerationLog] preview render failed:", error);
 		return null;

@@ -1,6 +1,6 @@
-import { createCanvas } from "@napi-rs/canvas";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { agent } from "../helpers/app.js";
+import { encodePng } from "../helpers/png.js";
 import { createUser, ensureRegion, ensureSystemUsers, prisma, resetDb } from "../helpers/db.js";
 import { PixelService } from "../../src/services/pixel.js";
 import { etagMatches, tileEtag } from "../../src/routes/pixel.js";
@@ -10,12 +10,9 @@ const BAD_REQUEST = { error: "Bad Request", status: 400 };
 
 /** A 1000x1000 PNG with one red pixel — distinct bytes to prove which row was served. */
 function markerPng(x: number, y: number): Buffer {
-	const canvas = createCanvas(1000, 1000);
-	const ctx = canvas.getContext("2d");
-	ctx.clearRect(0, 0, 1000, 1000);
-	ctx.fillStyle = "rgb(255, 0, 0)";
-	ctx.fillRect(x, y, 1, 1);
-	return canvas.toBuffer("image/png");
+	const rgba = new Uint8Array(1000 * 1000 * 4);
+	rgba.set([255, 0, 0, 255], (y * 1000 + x) * 4);
+	return encodePng(rgba, 1000, 1000);
 }
 
 describe("tile routes", () => {

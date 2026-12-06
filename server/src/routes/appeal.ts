@@ -169,7 +169,7 @@ async function banIssuedByAdmin(userId: number): Promise<boolean> {
  * against a ban an admin issued need an admin (/admin/remove-ban is
  * admin-only too).
  */
-async function resolveRefusal(actor: { id: number; role?: string }, appellantId: number): Promise<string | null> {
+export async function resolveRefusal(actor: { id: number; role?: string }, appellantId: number): Promise<string | null> {
 	if (actor.id === appellantId) return "You cannot resolve your own appeal";
 	if (isAdminRole(actor.role)) return null;
 	const appellant = await prisma.user.findUnique({
@@ -191,7 +191,7 @@ async function resolveRefusal(actor: { id: number; role?: string }, appellantId:
  * appeal was sent (the same rule as eligibility()), or a timeout appeal now
  * faces a ban. Approving it would lift a suspension nobody appealed.
  */
-function suspensionChangedSince(appeal: { suspension: string; createdAt: Date }, user: { banned: boolean; suspendedAt: Date | null }): boolean {
+export function suspensionChangedSince(appeal: { suspension: string; createdAt: Date }, user: { banned: boolean; suspendedAt: Date | null }): boolean {
 	if (appeal.suspension === "timeout" && user.banned) return true;
 	return user.suspendedAt !== null && user.suspendedAt.getTime() > appeal.createdAt.getTime();
 }

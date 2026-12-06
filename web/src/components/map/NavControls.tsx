@@ -1,11 +1,11 @@
 /**
  * Bottom-right navigation cluster: locate-me, measure tool,
- * templates, leaderboards, archive and about/help, anchored to the corner, with the
+ * templates, leaderboards, alliance, archive and about/help, anchored to the corner, with the
  * vector/satellite toggle on mobile.
  */
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
-import { CircleHelp, History, LayoutTemplate, Loader2, LocateFixed, Ruler, Trophy } from "lucide-react";
+import { CircleHelp, History, LayoutTemplate, Loader2, LocateFixed, Ruler, Trophy, UsersRound } from "lucide-react";
 import { toast } from "sonner";
 import { useMap } from "@/map";
 import { cn } from "@/lib/utils";
@@ -25,6 +25,7 @@ export function NavControls() {
   const measureActive = useMapUi((s) => s.measureActive);
   const setMeasureActive = useMapUi((s) => s.setMeasureActive);
   const setLeaderboardOpen = useMapUi((s) => s.setLeaderboardOpen);
+  const setAllianceOpen = useMapUi((s) => s.setAllianceOpen);
   const setAboutOpen = useMapUi((s) => s.setAboutOpen);
 
   const locate = () => {
@@ -89,6 +90,15 @@ export function NavControls() {
         className={BTN}
       >
         <Trophy className="size-5" aria-hidden />
+      </button>
+      <button
+        type="button"
+        onClick={() => setAllianceOpen(true)}
+        aria-label={t("mapx.alliance")}
+        title={t("mapx.alliance")}
+        className={BTN}
+      >
+        <UsersRound className="size-5" aria-hidden />
       </button>
       <Link
         to={{ pathname: "/archive", search }}

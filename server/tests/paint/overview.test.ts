@@ -1,13 +1,60 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import sharp from "sharp";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { agent } from "../helpers/app.js";
 import { createUser, ensureRegion, ensureSystemUsers, prisma, resetDb } from "../helpers/db.js";
-import { getOverviewTile, markOverviewDirty, MAX_OVERVIEW_LEVEL, OVERVIEW_TTL_MS, validateOverviewCoords } from "../../src/services/overview.js";
+import { EMPTY_TILE_PNG, getOverviewTile, markOverviewDirty, MAX_OVERVIEW_LEVEL, OVERVIEW_TTL_MS, validateOverviewCoords } from "../../src/services/overview.js";
 import { PixelService } from "../../src/services/pixel.js";
 import { COLOR_PALETTE } from "../../src/utils/colors.js";
 import { alphaAt, decodePng, ensureTileRow, isFullyTransparent, paletteRgba, rgbaAt, TILE_SIZE } from "./helpers.js";
 
 const BAD_REQUEST = { error: "Bad Request", status: 400 };
+
+type Rgba = [number, number, number, number];
+
+/** The average of opaque colours in linear light, as the overview downsample mixes a block. */
+function mix(...colors: Rgba[]): Rgba {
+	const toLinear = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+	const toSrgb = (c: number) => Math.round((c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055) * 255);
+	const channel = (i: number) => toSrgb(colors.reduce((sum, color) => sum + toLinear(color[i]!), 0) / colors.length);
+	return [channel(0), channel(1), channel(2), 255];
+}
+
+/**
+ * How far one channel may sit from the reference in a tile of more than 256
+ * colours: the stored PNG holds 256, so the encoder merges the rarest ones
+ * into a neighbour. A tile of up to 256 colours is exact (the tests above).
+ */
+const PURE_SLACK = 48;
+const MIXED_SLACK = 48;
+
+/** Each channel within 2 of the expected colour: the downsample rounds once per level. */
+function expectColor(actual: Rgba, expected: Rgba): void {
+	for (let i = 0; i < 4; i++) expect(Math.abs(actual[i]! - expected[i]!), `channel ${i} of ${actual.join(",")} vs ${expected.join(",")}`).toBeLessThanOrEqual(2);
+}
+
+describe("the empty tile and the canvas library", () => {
+	it("the empty tile is the file @napi-rs/canvas wrote, byte for byte", () => {
+		expect(EMPTY_TILE_PNG.length).toBe(3986);
+		expect(createHash("sha256").update(EMPTY_TILE_PNG)
+			.digest("hex")).toBe("5899b516225b2c9294c39978783564f957886ae7e058c52268eb0d475fec62b8");
+	});
+
+	it("the empty tile is a TILE_SIZE square with every pixel transparent", async () => {
+		const image = await decodePng(EMPTY_TILE_PNG);
+		expect([image.width, image.height]).toEqual([TILE_SIZE, TILE_SIZE]);
+		expect(isFullyTransparent(image)).toBe(true);
+	});
+
+	it("the server does not depend on @napi-rs/canvas (its prebuilt binary needs AVX)", () => {
+		const manifest = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { dependencies: Record<string, string>; devDependencies: Record<string, string> };
+		expect(Object.keys({ ...manifest.dependencies, ...manifest.devDependencies })).not.toContain("@napi-rs/canvas");
+		for (const lock of ["package-lock.json", "pnpm-lock.yaml"]) {
+			expect(readFileSync(new URL(`../../${lock}`, import.meta.url), "utf8")).not.toContain("@napi-rs/canvas");
+		}
+	});
+});
 
 describe("services/overview", () => {
 	describe("validateOverviewCoords", () => {
@@ -95,11 +142,15 @@ describe("services/overview", () => {
 			expect(await prisma.overviewTile.count({ where: { season: 0, level: 2, x: 0, y: 0 } })).toBe(0);
 		});
 
-		it("paints one output pixel per painted block using the highest palette index and ignores colour 0", async () => {
+		it("paints one output pixel per painted block in the average colour of its painted pixels and ignores colour 0", async () => {
 			const res = await (await agent()).get("/files/s0/overview/1/512/512.png");
 			expect(res.status).toBe(200);
 			const image = await decodePng(res.body as Buffer);
-			expect(rgbaAt(image, 0, 0)).toEqual(paletteRgba(7));
+			// White and red share the block: a light red, brighter than the plain sRGB mean.
+			const mixed = mix(paletteRgba(5), paletteRgba(7));
+			expectColor(rgbaAt(image, 0, 0), mixed);
+			expect(mixed[1]).toBeGreaterThan((paletteRgba(5)[1] + paletteRgba(7)[1]) / 2 + 20);
+			// A lone pixel keeps its exact colour at full strength.
 			expect(alphaAt(image, 1, 0)).toBe(0);
 			expect(rgbaAt(image, 999, 0)).toEqual(paletteRgba(12));
 			expect(alphaAt(image, 2, 2)).toBe(0);
@@ -109,7 +160,7 @@ describe("services/overview", () => {
 			const res = await (await agent()).get("/files/s0/overview/7/8/8.png");
 			expect(res.status).toBe(200);
 			const image = await decodePng(res.body as Buffer);
-			expect(rgbaAt(image, 0, 0)).toEqual(paletteRgba(7));
+			expectColor(rgbaAt(image, 0, 0), mix(paletteRgba(5), paletteRgba(7)));
 			expect(rgbaAt(image, 15, 0)).toEqual(paletteRgba(12));
 			expect(alphaAt(image, 1, 0)).toBe(0);
 		});
@@ -146,7 +197,8 @@ describe("services/overview", () => {
 
 			// Level 7 is rebuilt from its children on its next request.
 			const level7 = await (await agent()).get("/files/s0/overview/7/8/8.png");
-			expect(rgbaAt(await decodePng(level7.body as Buffer), 0, 0)).toEqual(paletteRgba(7));
+			// The new grey pixel sits in its own block up to level 3 and joins the white/red block at level 4.
+			expectColor(rgbaAt(await decodePng(level7.body as Buffer), 0, 0), mix(mix(paletteRgba(5), paletteRgba(7)), paletteRgba(3)));
 			const topAfter = await prisma.overviewTile.findUniqueOrThrow({ where: { season_level_x_y: { season: 0, level: 7, x: 8, y: 8 } } });
 			expect(topAfter.renderedVersion).toBe(topAfter.version);
 		});
@@ -260,14 +312,12 @@ describe("services/overview", () => {
 				.toBuffer();
 		}
 
-		/** The level-1 downsample with the Map lookup of Batch 6 (the reference). */
-		async function mapDownsample(children: { dx: number; dy: number; png: Buffer }[]): Promise<Buffer> {
-			const indexByRgb = new Map<number, number>();
-			for (const [key, color] of Object.entries(COLOR_PALETTE)) {
-				const index = Number(key);
-				if (!color || index === 0) continue;
-				indexByRgb.set((color.rgb[0] << 16) | (color.rgb[1] << 8) | color.rgb[2], index);
-			}
+		/**
+		 * The level-1 downsample written the slow, obvious way (the reference):
+		 * per block the average of its opaque pixels in linear light, alpha 2
+		 * marks a block of several colours.
+		 */
+		async function referenceDownsample(children: { dx: number; dy: number; png: Buffer }[]): Promise<Buffer> {
 			const out = Buffer.alloc(TILE_SIZE * TILE_SIZE * 4);
 			const half = TILE_SIZE / 2;
 			for (const child of children) {
@@ -277,18 +327,17 @@ describe("services/overview", () => {
 					.toBuffer({ resolveWithObject: true });
 				for (let y = 0; y < half; y++) {
 					for (let x = 0; x < half; x++) {
-						let best = 0;
+						const colors: Rgba[] = [];
 						for (let dy = 0; dy < 2; dy++) {
 							for (let dx = 0; dx < 2; dx++) {
 								const i = ((y * 2 + dy) * TILE_SIZE + (x * 2 + dx)) * 4;
-								if (data[i + 3] === 0) continue;
-								const index = indexByRgb.get((data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!) ?? 0;
-								if (index > best) best = index;
+								if (data[i + 3] !== 0) colors.push([data[i]!, data[i + 1]!, data[i + 2]!, 255]);
 							}
 						}
-						if (best === 0) continue;
-						const [r, g, b] = COLOR_PALETTE[best]!.rgb;
-						out.set([r, g, b, 255], ((child.dy * half + y) * TILE_SIZE + (child.dx * half + x)) * 4);
+						if (colors.length === 0) continue;
+						const oneColor = colors.every((color) => color.join() === colors[0]!.join());
+						const [r, g, b] = oneColor ? colors[0]! : mix(...colors);
+						out.set([r, g, b, oneColor ? 255 : 2], ((child.dy * half + y) * TILE_SIZE + (child.dx * half + x)) * 4);
 					}
 				}
 			}
@@ -302,23 +351,35 @@ describe("services/overview", () => {
 				children.push({ dx, dy, png });
 				await prisma.tile.create({ data: { season: 0, x: 2 * L1.x + dx, y: 2 * L1.y + dy, imageData: new Uint8Array(png) } });
 			}
-			reference = await mapDownsample(children);
+			reference = await referenceDownsample(children);
 		});
 
-		it("the typed-array palette lookup renders the same image as the Map lookup", async () => {
+		it("renders the average of each block's opaque pixels, and keeps the exact colour of a one-colour block", async () => {
 			const image = await decodePng((await getOverviewTile(prisma, 1, L1.x, L1.y)).buffer);
 			let painted = 0;
+			let mixed = 0;
+			let worstPure = 0;
+			let worstMixed = 0;
 			for (let i = 0; i < reference.length; i += 4) {
 				if (reference[i + 3] === 0) {
 					if (image.data[i + 3] !== 0) throw new Error(`output pixel ${i / 4} is painted, the reference is not`);
 					continue;
 				}
 				painted++;
-				if (image.data[i] !== reference[i] || image.data[i + 1] !== reference[i + 1] || image.data[i + 2] !== reference[i + 2] || image.data[i + 3] !== 255) {
-					throw new Error(`output pixel ${i / 4} differs from the reference`);
+				if (image.data[i + 3] !== 255) throw new Error(`output pixel ${i / 4} is not opaque`);
+				const pure = reference[i + 3] === 255;
+				if (!pure) mixed++;
+				for (let c = 0; c < 3; c++) {
+					const off = Math.abs(image.data[i + c]! - reference[i + c]!);
+					if (pure) worstPure = Math.max(worstPure, off);
+					else worstMixed = Math.max(worstMixed, off);
 				}
 			}
 			expect(painted).toBeGreaterThan(10_000);
+			expect(mixed).toBeGreaterThan(100);
+			// The 256-colour PNG encoder may move a colour a little once a tile holds more than 256.
+			expect(worstPure).toBeLessThanOrEqual(PURE_SLACK);
+			expect(worstMixed).toBeLessThanOrEqual(MIXED_SLACK);
 		});
 
 		it("serves a cached tile that is minutes old while its version is unchanged (freshness by version, audit P-1)", async () => {

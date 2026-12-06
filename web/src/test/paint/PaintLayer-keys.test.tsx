@@ -199,3 +199,60 @@ describe("PaintLayer hotkey gate (B-60)", () => {
     expect(eraser()).toBe(true);
   });
 });
+
+describe("PaintLayer undo hotkey", () => {
+  const queue = () => usePaintQueue.getState().queue.length;
+  function paintTwoSteps() {
+    usePaintQueue.getState().enqueue({ globalX: 1, globalY: 1, colorIndex: 7 });
+    usePaintQueue.getState().enqueue({ globalX: 2, globalY: 1, colorIndex: 7 });
+  }
+
+  it("Ctrl+Z and Cmd+Z take back one step each", () => {
+    signIn(makeUser());
+    paintTwoSteps();
+    render(<PaintLayer />);
+    key("z", document.body, { ctrlKey: true });
+    expect(queue()).toBe(1);
+    key("Z", document.body, { metaKey: true });
+    expect(queue()).toBe(0);
+  });
+
+  it("claims the key only when there was something to take back", () => {
+    signIn(makeUser());
+    render(<PaintLayer />);
+    const idle = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => void document.body.dispatchEvent(idle));
+    expect(idle.defaultPrevented).toBe(false);
+    paintTwoSteps();
+    const used = new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => void document.body.dispatchEvent(used));
+    expect(used.defaultPrevented).toBe(true);
+  });
+
+  it("leaves Ctrl+Z to a text field and to a dialog", () => {
+    signIn(makeUser());
+    paintTwoSteps();
+    render(
+      <>
+        <PaintLayer />
+        <input aria-label="field" />
+        <div role="dialog">
+          <button type="button">inside</button>
+        </div>
+      </>,
+    );
+    key("z", document.querySelector("input")!, { ctrlKey: true });
+    key("z", document.querySelector("[role='dialog'] button")!, { ctrlKey: true });
+    expect(queue()).toBe(2);
+  });
+
+  it("plain Z, Ctrl+Shift+Z and Ctrl+Alt+Z do nothing", () => {
+    signIn(makeUser());
+    paintTwoSteps();
+    render(<PaintLayer />);
+    key("z");
+    key("z", document.body, { ctrlKey: true, shiftKey: true });
+    key("z", document.body, { ctrlKey: true, altKey: true });
+    expect(queue()).toBe(2);
+  });
+});

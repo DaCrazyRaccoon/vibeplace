@@ -10,8 +10,8 @@
  * tkt-0003 (→ botfarm1, reason "bot"); tkt-0004 (→ botfarm2) is a timeout
  * resolved by the moderator.
  */
-import { beforeEach, describe, expect, it } from "vitest";
-import { createMockClient, resetMockDB } from "@/api/mock";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createMockClient, MOCK_LINK_AFTER_MS, resetMockDB, setMockDiscordMode } from "@/api/mock";
 import type { OpenplaceApi } from "@/api/interface";
 import { ApiError, type ModeratorStats, type ReportUserRequest } from "@/api/types";
 
@@ -374,5 +374,59 @@ describe("pixel area (routes/moderator.ts pixel-area)", () => {
     await expectError(api.getPixelArea("s0", 1037, 704, 0, 0, 9, 9), 401);
     await signIn("moderator");
     expect(await api.getPixelArea("s0", 1037, 704, 0, 0, 9, 9)).toHaveLength(100);
+  });
+});
+
+describe("Discord link codes (backend src/routes/bot.ts, src/services/bot-link.ts)", () => {
+  afterEach(() => {
+    setMockDiscordMode("oauth");
+    vi.useRealTimers();
+  });
+
+  it("the default mock server has Discord OAuth and no link codes", async () => {
+    await signIn("newbie");
+    expect(await api.getDiscordConfigured()).toEqual({ configured: true });
+    expect(await api.getDiscordBotLink()).toEqual({ enabled: false });
+    await expectError(api.createDiscordLinkCode(), 503, "Discord linking is not configured");
+  });
+
+  it("with link codes on, OAuth answers 503 as the server does without it", async () => {
+    setMockDiscordMode("code");
+    await signIn("newbie");
+    await expectError(api.getDiscordConfigured(), 503, "Discord OAuth is not configured");
+    expect(await api.getDiscordBotLink()).toEqual({ enabled: true });
+    setMockDiscordMode("off");
+    await expectError(api.getDiscordConfigured(), 503);
+    expect(await api.getDiscordBotLink()).toEqual({ enabled: false });
+  });
+
+  it("makes a code like ABCD-EFGH that is valid for 10 minutes, 5 an hour", async () => {
+    setMockDiscordMode("code");
+    await signIn("newbie");
+    expect((await api.getMe()).discordUserId).toBeNull();
+    const before = Date.now();
+    const first = await api.createDiscordLinkCode();
+    expect(first.code).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+    const validFor = Date.parse(first.expiresAt) - before;
+    expect(validFor).toBeGreaterThan(9.9 * 60 * 1000);
+    expect(validFor).toBeLessThan(10.1 * 60 * 1000);
+    for (let i = 0; i < 4; i++) await api.createDiscordLinkCode();
+    await expectError(api.createDiscordLinkCode(), 429, "Too many codes. Try again in an hour.");
+  });
+
+  it("the mock bot links the account a few seconds after the code, and a linked account gets no code", async () => {
+    setMockDiscordMode("code");
+    await signIn("newbie");
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await api.createDiscordLinkCode();
+    expect((await api.getMe()).discordUserId).toBeNull();
+    await vi.advanceTimersByTimeAsync(MOCK_LINK_AFTER_MS + 100);
+    const me = await api.getMe();
+    expect(me.discordUserId).toBe(`mock-discord-${me.id}`);
+    expect(me.discord).toBe("newbie_dc");
+    await expectError(api.createDiscordLinkCode(), 400, "Discord account is already linked");
+    // Unlinking works as before.
+    await api.unlinkDiscord();
+    expect((await api.getMe()).discordUserId).toBeNull();
   });
 });

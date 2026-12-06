@@ -9,8 +9,10 @@ import {
   MAP_ATTRIBUTION,
   MAP_STYLE_DARK,
   MAP_STYLE_LIGHT,
+  PIXEL_OVERVIEW_BELOW_ZOOM,
   PIXEL_TILES,
   SATELLITE_SOURCE,
+  pixelResampling,
 } from "@/map/constants";
 
 const API_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? "";
@@ -45,6 +47,17 @@ describe("PIXEL_TILES", () => {
     expect(PIXEL_TILES.protocolUrl).toBe("opx://pixels");
     expect(PIXEL_TILES.sourceId).toBe("openplace-pixel-tiles");
     expect(PIXEL_TILES.layerId).toBe("openplace-pixel-tiles");
+  });
+
+  it("blends overview tiles and keeps native tiles crisp, switching where MapLibre switches tiles", () => {
+    // MapLibre: tile zoom = round(zoom + log2(512 / 1000)); z11 from about 11.47.
+    expect(PIXEL_OVERVIEW_BELOW_ZOOM).toBeCloseTo(11.466, 3);
+    expect(Math.round(PIXEL_OVERVIEW_BELOW_ZOOM - 0.001 + Math.log2(512 / PIXEL_TILES.tileSize))).toBe(10);
+    expect(Math.round(PIXEL_OVERVIEW_BELOW_ZOOM + 0.001 + Math.log2(512 / PIXEL_TILES.tileSize))).toBe(11);
+    expect(pixelResampling(4)).toBe("linear");
+    expect(pixelResampling(11.23)).toBe("linear");
+    expect(pixelResampling(11.56)).toBe("nearest");
+    expect(pixelResampling(17)).toBe("nearest");
   });
 
   it("uses 1000 px tiles, native zoom 11, sub-tiles up to z14 and an overview band down to z4", () => {

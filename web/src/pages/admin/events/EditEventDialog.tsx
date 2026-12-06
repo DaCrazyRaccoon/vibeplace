@@ -15,6 +15,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseWholeNumber } from "@/lib/parse";
+import { getColor } from "@/game/palette";
+import { clashTeamColors, clashTeamLabel } from "@/game/clash";
 import { useT, type TranslationKey } from "@/i18n";
 
 const MAX_DROPLETS = 100_000_000;
@@ -145,6 +147,7 @@ function EditForm({ event, onClose, onSaved }: { event: AdminGameEvent; onClose:
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<EditDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const type = event.type ?? "classic";
+  const clashConfig = type === "clash" ? (event.config as ClashEventConfig | null) : null;
   const stops = type === "tour" ? ((event.config as StopsEventConfig | null)?.stops ?? []) : [];
   const done = stopsDone(event);
 
@@ -231,6 +234,29 @@ function EditForm({ event, onClose, onSaved }: { event: AdminGameEvent; onClose:
           : null}
         {type === "clash" ? (
           <>
+            {/* The teams of a running clash cannot change: shown for reference. */}
+            <div className="flex flex-col gap-1.5">
+              <p className="text-sm font-medium">{t("admin.events.clash.teams")}</p>
+              <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
+                {(clashConfig?.teams ?? []).map((team, index) => (
+                  <li key={team.colorId} className="flex items-center gap-1.5">
+                    <span className="flex gap-0.5">
+                      {clashTeamColors(team).map((colorId) => (
+                        <span
+                          key={colorId}
+                          role="img"
+                          aria-label={getColor(colorId)?.name ?? String(colorId)}
+                          title={getColor(colorId)?.name ?? String(colorId)}
+                          className="size-4 rounded-sm border border-text/20"
+                          style={{ backgroundColor: getColor(colorId)?.hex }}
+                        />
+                      ))}
+                    </span>
+                    {clashTeamLabel(team, index)}
+                  </li>
+                ))}
+              </ul>
+            </div>
             {number("edit-event-prize", t("admin.events.clash.prize"), draft.prize, (prize) => set({ prize }))}
             {number("edit-event-participation", t("admin.events.clash.participation"), draft.participation, (participation) =>
               set({ participation }),

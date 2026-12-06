@@ -528,6 +528,8 @@ export interface AdminUserDetail {
   name: string;
   /** The name the player signs in with. */
   login_name?: string;
+  /** True once the player clicked the link sent to their email address. */
+  email_verified?: boolean;
   droplets: number;
   picture: string | null;
   role: UserRole;
@@ -779,9 +781,12 @@ export interface StopsPlay {
   doneTiles: GameEventTile[];
 }
 
-/** Colour clash: one colour per team, most pixels held wins. */
+/**
+ * Colour clash: each team has a palette (`colors`, up to three; `colorId` is
+ * the main one), most pixels held wins. An older server sends `colorId` only.
+ */
 export interface ClashPlay {
-  teams: Array<{ colorId: number; score: number; size: number }>;
+  teams: Array<{ colorId: number; colors?: number[]; name?: string | null; score: number; size: number }>;
   prize: number;
   participation: number;
   minPixels: number;
@@ -841,7 +846,11 @@ export interface StopsEventConfig {
 }
 
 export interface ClashEventConfig {
-  teams: Array<{ colorId: number }>;
+  /**
+   * Stored teams. In a create request a team may name a `preset`
+   * (game/clash.ts): the server then takes the colours and name from it.
+   */
+  teams: Array<{ colorId: number; colors?: number[]; name?: string | null; preset?: string }>;
   prize: number;
   participation: number;
   minPixels: number;
@@ -912,6 +921,9 @@ export interface MyGameEvent {
   id: number;
   team: number | null;
   teamColorId: number | null;
+  /** Colour clash: every colour the player may paint in the area (absent from an older server). */
+  teamColors?: number[] | null;
+  teamName?: string | null;
   /** Droplets this event has paid the player so far. */
   droplets: number;
 }
@@ -1181,4 +1193,12 @@ export class ApiError extends Error {
       suspension: this.body.suspension ?? "ban",
     };
   }
+}
+
+/** POST /discord/bot-link/code: the code the player types after `/link` in Discord. */
+export interface DiscordLinkCode {
+  /** Eight characters shown as "ABCD-EFGH". */
+  code: string;
+  /** ISO time the code stops working (10 minutes after it was made). */
+  expiresAt: string;
 }

@@ -9,7 +9,13 @@
  * (rollback) and the ApiError propagates to the caller for display.
  *
  * Keyboard (wired by PaintLayer): Space = brush, "E" = eraser, "Escape" =
- * leave paint mode (the queue stays; Cancel clears it).
+ * leave paint mode (the queue stays; Cancel clears it), Ctrl+Z = undo.
+ *
+ * UNDO: the queue arrays are never changed in place, so the queue as it was
+ * before a step is kept by reference. One step is one stroke (press to
+ * release: a tap, a drag, a line, a right-button removal) or one change made
+ * outside a stroke (Cancel). A commit that sent pixels empties the history:
+ * an older queue would bring back pixels that are already painted.
  */
 import { create } from "zustand";
 import { api, ApiError, SEASON, type PaintResponse } from "@/api";
@@ -18,7 +24,7 @@ import { isAdminRole } from "@/lib/roles";
 import { getAvailableCharges, spendCharges } from "@/components/paint/use-charges";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { TILE_SIZE, WORLD_PIXELS } from "@/game/coords";
-import { TRANSPARENT_INDEX } from "@/game/palette";
+import { PALETTE, TRANSPARENT_INDEX, isColorUnlocked } from "@/game/palette";
 import { isFlagOwned } from "@/game/flags";
 import { newCommitId, paintTicket } from "@/lib/antibot";
 
@@ -94,6 +100,42 @@ export function currentPixelCost(): number {
   return flagId && bitmap && isFlagOwned(bitmap, flagId) ? 0.9 : 1;
 }
 
+/** Where the chosen paint colour is kept between visits. */
+export const PAINT_COLOR_STORAGE_KEY = "openplace:paint:color";
+/** Palette Red: the colour of a first visit, and the fallback. */
+export const DEFAULT_PAINT_COLOR = 7;
+
+/** A real palette colour (1..63); the eraser (0) is a tool, not a colour. */
+function isPaintColor(index: unknown): index is number {
+  return (
+    typeof index === "number" &&
+    Number.isInteger(index) &&
+    index !== TRANSPARENT_INDEX &&
+    index > 0 &&
+    index < PALETTE.length
+  );
+}
+
+/** The colour saved by an earlier visit, or the default when none is usable. */
+export function readStoredPaintColor(): number {
+  try {
+    const raw = window.localStorage.getItem(PAINT_COLOR_STORAGE_KEY);
+    if (raw === null || !/^\d{1,2}$/.test(raw)) return DEFAULT_PAINT_COLOR;
+    const index = Number(raw);
+    return isPaintColor(index) ? index : DEFAULT_PAINT_COLOR;
+  } catch {
+    return DEFAULT_PAINT_COLOR;
+  }
+}
+
+function storePaintColor(index: number): void {
+  try {
+    window.localStorage.setItem(PAINT_COLOR_STORAGE_KEY, String(index));
+  } catch {
+    // Private mode: the choice lasts until the page closes.
+  }
+}
+
 type PaintEvent = "committed" | "rolledback";
 
 export interface PaintEventDetail {
@@ -143,6 +185,9 @@ export type QueuedPixelInput = Omit<QueuedPixel, "cost">;
 type Coord = { globalX: number; globalY: number };
 
 const coordKey = (p: Coord) => p.globalX * WORLD_PIXELS + p.globalY;
+
+/** The key of one pixel in an eraser stroke's memory (see eraseMany). */
+export const pixelKey = (globalX: number, globalY: number) => coordKey({ globalX, globalY });
 
 /**
  * Coordinate → position of one queue array. Built once per array and handed
@@ -233,12 +278,49 @@ function removeFrom(slice: QueueSlice, coords: Coord[]): QueueSlice {
   return { queue, queueCost: cost };
 }
 
+/** Undo steps kept; the oldest is dropped beyond this. */
+export const UNDO_LIMIT = 100;
+
+const sameQueue = (a: QueuedPixel[], b: QueuedPixel[]) =>
+  a === b || (a.length === b.length && a.every((p, i) => p === b[i]));
+
+/** The undo history with `before` added (the queue as it was before a step). */
+function withUndoStep(stack: QueueSlice[], before: QueueSlice): QueueSlice[] {
+  const next = [...stack, { queue: before.queue, queueCost: before.queueCost }];
+  if (next.length > UNDO_LIMIT) next.shift();
+  return next;
+}
+
+/**
+ * The store update for a changed queue. Outside a stroke the change is its
+ * own undo step; inside one, endStroke records the whole stroke.
+ */
+function queueUpdate(state: PaintQueueState, next: QueueSlice): Partial<PaintQueueState> {
+  return {
+    queue: next.queue,
+    queueCost: next.queueCost,
+    ...(state.strokeBase ? {} : { undoStack: withUndoStep(state.undoStack, state) }),
+  };
+}
+
+/**
+ * After a commit that sent pixels the undo history is void: an older queue
+ * holds pixels that are painted now. A stroke still in flight starts over
+ * from what is left.
+ */
+function forgetSent(sent: Set<QueuedPixel>, queue: QueuedPixel[], queueCost: number): Partial<PaintQueueState> {
+  if (sent.size === 0) return {};
+  return { undoStack: [], ...(usePaintQueue.getState().strokeBase ? { strokeBase: { queue, queueCost } } : {}) };
+}
+
 interface PaintQueueState {
   queue: QueuedPixel[];
   /** Total charge cost of the queue (≤ length; flag bonus makes it smaller). */
   queueCost: number;
   /** Active palette index; 0 when eraser is on. */
   selectedColor: number;
+  /** The last real colour: what the brush gets back when the eraser goes off. */
+  brushColor: number;
   eraser: boolean;
   /** Straight-line drawing mode (drag start→end; unlocks at level 100). */
   lineTool: boolean;
@@ -247,6 +329,10 @@ interface PaintQueueState {
    *  behind the moving line. */
   lineDragging: boolean;
   committing: boolean;
+  /** The queue before each undoable step, oldest first (see the module comment). */
+  undoStack: QueueSlice[];
+  /** The queue before the stroke in flight (null between strokes). */
+  strokeBase: QueueSlice | null;
   setSelectedColor: (index: number) => void;
   toggleEraser: () => void;
   setLineTool: (on: boolean) => void;
@@ -265,6 +351,21 @@ interface PaintQueueState {
    * queue are exempt — the backend clears those rows without spending charges.
    */
   enqueueMany: (pixels: QueuedPixelInput[]) => EnqueueResult;
+  /**
+   * Eraser stroke segment as ONE store update. A pixel that waits in the
+   * queue with a colour is taken out of the queue (its charge comes back);
+   * a pixel that is not queued gets a transparent pixel queued, as before.
+   * `erased` is the stroke's memory (pixel keys, see pixelKey): a pixel the
+   * stroke took out is not queued as transparent when the stroke passes
+   * over it again.
+   */
+  eraseMany: (coords: Array<{ globalX: number; globalY: number }>, erased?: Set<number>) => EnqueueResult;
+  /** Input layers call this when a press starts a stroke... */
+  beginStroke: () => void;
+  /** ...and this on release: the whole stroke becomes one undo step. */
+  endStroke: () => void;
+  /** Take back the last step. False when there is none (or a commit or stroke is in flight). */
+  undo: () => boolean;
   removeAt: (globalX: number, globalY: number) => void;
   /** Batch removal — one store update for a whole erase-stroke segment. */
   removeMany: (coords: Array<{ globalX: number; globalY: number }>) => void;
@@ -291,13 +392,25 @@ interface PaintQueueState {
 export const usePaintQueue = create<PaintQueueState>((set, get) => ({
   queue: [],
   queueCost: 0,
-  selectedColor: 7, // palette Red — sensible default
+  // Restored from the last visit; a paid colour the player does not own is
+  // swapped for the default once the profile is known (see the end of the file).
+  selectedColor: readStoredPaintColor(),
+  brushColor: readStoredPaintColor(),
   eraser: false,
   lineTool: false,
   lineDragging: false,
   committing: false,
+  undoStack: [],
+  strokeBase: null,
 
-  setSelectedColor: (index) => set({ selectedColor: index, eraser: index === TRANSPARENT_INDEX }),
+  setSelectedColor: (index) => {
+    if (isPaintColor(index)) storePaintColor(index);
+    set({
+      selectedColor: index,
+      eraser: index === TRANSPARENT_INDEX,
+      ...(isPaintColor(index) ? { brushColor: index } : {}),
+    });
+  },
 
   setLineTool: (on) => set({ lineTool: on, ...(on ? {} : { lineDragging: false }) }),
 
@@ -306,7 +419,10 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
   toggleEraser: () =>
     set((state) =>
       state.eraser
-        ? { eraser: false, selectedColor: state.selectedColor === TRANSPARENT_INDEX ? 7 : state.selectedColor }
+        ? {
+            eraser: false,
+            selectedColor: state.selectedColor === TRANSPARENT_INDEX ? state.brushColor : state.selectedColor,
+          }
         : { eraser: true, selectedColor: TRANSPARENT_INDEX },
     ),
 
@@ -320,9 +436,59 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
       const next = enqueueInto(state, pixels);
       added = next.added;
       rejected = next.rejected;
-      return next.queue === state.queue ? state : { queue: next.queue, queueCost: next.queueCost };
+      return next.queue === state.queue ? state : queueUpdate(state, next);
     });
     return { added, rejected };
+  },
+
+  eraseMany: (coords, erased = new Set()) => {
+    if (coords.length === 0) return { added: 0, rejected: 0 };
+    let added = 0;
+    let rejected = 0;
+    set((state) => {
+      const index = queueIndex(state.queue);
+      const unqueue: Coord[] = [];
+      const transparent: QueuedPixelInput[] = [];
+      for (const c of coords) {
+        const key = coordKey(c);
+        if (erased.has(key)) continue;
+        const at = index.get(key);
+        if (at === undefined) {
+          transparent.push({ globalX: c.globalX, globalY: c.globalY, colorIndex: TRANSPARENT_INDEX });
+        } else if (state.queue[at].colorIndex !== TRANSPARENT_INDEX) {
+          unqueue.push(c);
+          erased.add(key);
+        }
+      }
+      const trimmed = removeFrom(state, unqueue);
+      const next = enqueueInto(trimmed, transparent);
+      added = next.added;
+      rejected = next.rejected;
+      return next.queue === state.queue ? state : queueUpdate(state, next);
+    });
+    return { added, rejected };
+  },
+
+  beginStroke: () => {
+    const { queue, queueCost, strokeBase } = get();
+    if (!strokeBase) set({ strokeBase: { queue, queueCost } });
+  },
+
+  endStroke: () => {
+    const base = get().strokeBase;
+    if (!base) return;
+    set((state) => ({
+      strokeBase: null,
+      ...(sameQueue(state.queue, base.queue) ? {} : { undoStack: withUndoStep(state.undoStack, base) }),
+    }));
+  },
+
+  undo: () => {
+    const { undoStack, committing, strokeBase } = get();
+    if (committing || strokeBase || undoStack.length === 0) return false;
+    const before = undoStack[undoStack.length - 1];
+    set({ queue: before.queue, queueCost: before.queueCost, undoStack: undoStack.slice(0, -1) });
+    return true;
   },
 
   removeAt: (globalX, globalY) => get().removeMany([{ globalX, globalY }]),
@@ -331,7 +497,7 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
     if (coords.length === 0) return;
     set((state) => {
       const next = removeFrom(state, coords);
-      return next === state ? state : { queue: next.queue, queueCost: next.queueCost };
+      return next === state ? state : queueUpdate(state, next);
     });
   },
 
@@ -347,12 +513,13 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
       const next = enqueueInto(trimmed, [...kept, ...add]);
       added = next.added;
       rejected = next.rejected;
-      return next.queue === state.queue ? state : { queue: next.queue, queueCost: next.queueCost };
+      return next.queue === state.queue ? state : queueUpdate(state, next);
     });
     return { added, rejected };
   },
 
-  clear: () => set({ queue: [], queueCost: 0 }),
+  clear: () =>
+    set((state) => (state.queue.length === 0 ? state : queueUpdate(state, { queue: [], queueCost: 0 }))),
 
   commit: async () => {
     const { queue, committing } = get();
@@ -408,7 +575,7 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
       // ROLLBACK: drop only what was sent; keep the rest of the queue.
       const remaining = get().queue.filter((p) => !sent.has(p));
       const remainingCost = remaining.reduce((sum, p) => sum + p.cost, 0);
-      set({ queue: remaining, queueCost: remainingCost, committing: false });
+      set({ queue: remaining, queueCost: remainingCost, committing: false, ...forgetSent(sent, remaining, remainingCost) });
       // Charges drop at once; /me then brings the server value (audit B-62).
       spendCharges(spent);
       emit("rolledback", { committedTiles: landed.length, tiles: landed });
@@ -423,10 +590,32 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
     // re-sync the server-authoritative profile.
     const remaining = get().queue.filter((p) => !sent.has(p));
     const remainingCost = remaining.reduce((sum, p) => sum + p.cost, 0);
-    set({ queue: remaining, queueCost: remainingCost, committing: false });
+    set({ queue: remaining, queueCost: remainingCost, committing: false, ...forgetSent(sent, remaining, remainingCost) });
     spendCharges(spent);
     emit("committed", { committedTiles: landed.length, tiles: landed });
     void useAuthStore.getState().refresh();
     return { painted };
   },
 }));
+
+/**
+ * A restored colour must be one the player may use: once the profile is
+ * known, a paid colour that is not unlocked gives way to the default. The
+ * saved value stays, so the owner of the colour gets it back on this device.
+ */
+function dropLockedColor(bitmap: number | undefined): void {
+  if (bitmap === undefined) return;
+  const { selectedColor, brushColor } = usePaintQueue.getState();
+  const patch: Partial<PaintQueueState> = {};
+  if (!isColorUnlocked(brushColor, bitmap)) patch.brushColor = DEFAULT_PAINT_COLOR;
+  if (selectedColor !== TRANSPARENT_INDEX && !isColorUnlocked(selectedColor, bitmap)) {
+    patch.selectedColor = DEFAULT_PAINT_COLOR;
+  }
+  if (Object.keys(patch).length > 0) usePaintQueue.setState(patch);
+}
+
+dropLockedColor(useAuthStore.getState().user?.extraColorsBitmap);
+useAuthStore.subscribe((state, previous) => {
+  const bitmap = state.user?.extraColorsBitmap;
+  if (bitmap !== previous.user?.extraColorsBitmap) dropLockedColor(bitmap);
+});

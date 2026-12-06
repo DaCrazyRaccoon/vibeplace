@@ -13,6 +13,7 @@ import gameEvent from "./routes/game-event.js";
 import live from "./routes/live.js";
 import auth from "./routes/auth.js";
 import autocomplete from "./routes/autocomplete.js";
+import bot from "./routes/bot.js";
 import challenge from "./routes/challenge.js";
 import checkrobots from "./routes/checkrobots.js";
 import discord from "./routes/discord.js";
@@ -287,6 +288,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	live(app);
 	auth(app);
 	autocomplete(app);
+	bot(app);
 	challenge(app);
 	checkrobots(app);
 	discord(app);

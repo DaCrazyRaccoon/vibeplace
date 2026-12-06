@@ -34,6 +34,7 @@ import {
   lngLatToPixelIndex,
   wrapGlobalX,
 } from "@/game/coords";
+import { TRANSPARENT_INDEX } from "@/game/palette";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { translate } from "@/i18n";
 
@@ -132,12 +133,22 @@ export function lineEndpoint(start: Point, cursor: Point, snap45: boolean): Poin
   return { gx: wrapGlobalX(start.gx + dx), gy: clampGlobalY(start.gy + dy) };
 }
 
+/**
+ * Pixels the eraser stroke in flight took out of the queue: the stroke does
+ * not queue a transparent pixel there when it passes over them again (each
+ * segment starts on the last pixel of the one before). Emptied on release.
+ */
+const strokeErased = new Set<number>();
+
 /** Left-button stroke segment: ONE batched store update per input event. */
 function paintPoints(points: Point[]) {
-  const { selectedColor, enqueueMany } = usePaintQueue.getState();
-  const { rejected } = enqueueMany(
-    points.map((p) => ({ globalX: p.gx, globalY: p.gy, colorIndex: selectedColor })),
-  );
+  const { selectedColor, enqueueMany, eraseMany } = usePaintQueue.getState();
+  // Eraser: a pixel that is still queued leaves the queue; only a pixel
+  // that is not queued gets a transparent pixel (paint-queue eraseMany).
+  const { rejected } =
+    selectedColor === TRANSPARENT_INDEX
+      ? eraseMany(points.map((p) => ({ globalX: p.gx, globalY: p.gy })), strokeErased)
+      : enqueueMany(points.map((p) => ({ globalX: p.gx, globalY: p.gy, colorIndex: selectedColor })));
   if (rejected > 0) hintCapReached();
 }
 
@@ -241,6 +252,9 @@ export function PaintInputLayer() {
       strokeButtons = 0;
       pendingTouch = null;
       if (lineStart) usePaintQueue.getState().setLineDragging(false);
+      // The whole stroke is one undo step.
+      usePaintQueue.getState().endStroke();
+      strokeErased.clear();
       lineStart = null;
       lineBase = null;
       linePreview = [];
@@ -265,6 +279,7 @@ export function PaintInputLayer() {
       if (!pendingTouch) return;
       const start = pendingTouch;
       pendingTouch = null;
+      usePaintQueue.getState().beginStroke();
       if (usePaintQueue.getState().lineTool) startLine(toPoint(start));
       else advanceTo(start);
     };
@@ -324,6 +339,7 @@ export function PaintInputLayer() {
       window.addEventListener("mousemove", onWindowMouseMove);
       window.addEventListener("mouseup", onWindowMouseUp);
       window.addEventListener("blur", onWindowBlur);
+      usePaintQueue.getState().beginStroke();
       // Line tool: left press anchors a straight-line preview instead of a
       // freehand stroke (right button keeps its remove behaviour).
       if (button === 0 && usePaintQueue.getState().lineTool) {

@@ -9,7 +9,8 @@ import { COLOR_PALETTE } from "../utils/colors.js";
  * - mosaic: one template; milestones pay everyone who helped.
  * - tour: a chain of templates anywhere on the map, one unlocked at a time.
  * - tilebuild: one large image cut into game tiles, built one tile at a time.
- * - clash: teams with one colour each; the colour holding most pixels wins.
+ * - clash: teams with a palette of up to three colours each; the team whose
+ *   colours hold most pixels wins.
  * - treasure: hidden spots; the first players to paint there win.
  *
  * Treasure coordinates stay in `config` and are only shown once a spot is
@@ -61,13 +62,59 @@ export interface StopsConfig {
 	completePercent: number;
 }
 
+/**
+ * One clash team. `colorId` is the team's main colour (what a badge shows);
+ * `colors` is every colour that scores for the team. A clash made before
+ * palettes existed has only `colorId`: read teams with teamColors().
+ */
+export interface ClashTeam {
+	colorId: number;
+	colors?: number[];
+	name?: string | null;
+}
+
+export interface ClashPreset {
+	key: string;
+	name: string;
+	/** The main colour: one of `colors`. */
+	colorId: number;
+	colors: [number, number, number];
+}
+
+/** The team palettes an admin picks from (palette indexes of utils/colors.ts). */
+export const CLASH_PRESETS: readonly ClashPreset[] = [
+	{ key: "red", name: "Red", colorId: 7, colors: [6, 7, 33] },
+	{ key: "yellow", name: "Yellow", colorId: 10, colors: [9, 10, 11] },
+	{ key: "green", name: "Green", colorId: 13, colors: [12, 13, 14] },
+	{ key: "teal", name: "Teal", colorId: 16, colors: [15, 16, 17] },
+	{ key: "blue", name: "Blue", colorId: 19, colors: [18, 19, 20] },
+	{ key: "indigo", name: "Indigo", colorId: 21, colors: [21, 22, 46] },
+	{ key: "purple", name: "Purple", colorId: 24, colors: [23, 24, 25] },
+	{ key: "pink", name: "Pink", colorId: 27, colors: [26, 27, 28] },
+	{ key: "brown", name: "Brown", colorId: 30, colors: [29, 30, 31] },
+	{ key: "gray", name: "Gray", colorId: 3, colors: [2, 3, 4] }
+];
+
+export const MAX_TEAM_COLORS = 3;
+
+/** Every colour that scores for a team (a team stored with one colour has a one-colour palette). */
+export function teamColors(team: ClashTeam | undefined): number[] {
+	if (!team) return [];
+	return Array.isArray(team.colors) && team.colors.length > 0 ? team.colors : [team.colorId];
+}
+
+/** "Red" for a preset team, "Team 2" for a team without a name. */
+export function teamName(team: ClashTeam | undefined, index: number): string {
+	return team?.name || `Team ${index + 1}`;
+}
+
 export interface ClashConfig {
-	teams: { colorId: number }[];
+	teams: ClashTeam[];
 	/** Droplets for each qualifying member of a winning team. */
 	prize: number;
 	/** Droplets for each qualifying member of another team. */
 	participation: number;
-	/** Pixels of the team colour a member must hold to qualify. */
+	/** Pixels in the team's colours a member must hold to qualify. */
 	minPixels: number;
 }
 
@@ -159,7 +206,7 @@ function validateMosaic(raw: Record<string, unknown>): Validated<MosaicConfig> {
 	return { config: { milestones, minPixels } };
 }
 
-function validateStops(raw: Record<string, unknown>, type: "tour" | "tilebuild"): Validated<StopsConfig> {
+function validateStops(raw: Record<string, unknown>): Validated<StopsConfig> {
 	const list = Array.isArray(raw["stops"]) ? raw["stops"] : [];
 	if (list.length === 0 || list.length > MAX_STOPS) return { error: `Add between 1 and ${MAX_STOPS} stops` };
 	const stops: StopConfig[] = [];
@@ -167,7 +214,7 @@ function validateStops(raw: Record<string, unknown>, type: "tour" | "tilebuild")
 		const reward = wholeNumber((entry as StopConfig)?.reward ?? 0, 0, MAX_DROPLETS);
 		if (reward === null) return { error: "A stop reward must be between 0 and 100,000,000 droplets" };
 		const code = (entry as StopConfig)?.templateCode;
-		if (code != null && code !== "" && (type !== "tour" || !/^[\dA-Za-z]{6,20}$/.test(String(code)))) {
+		if (code != null && code !== "" && !/^[\dA-Za-z]{6,20}$/.test(String(code))) {
 			return { error: "That template share code doesn't look valid" };
 		}
 		stops.push({ title: shortText((entry as StopConfig)?.title, 80), templateCode: code ? String(code) : null, reward, tiles: [], lat: 0, lng: 0 });
@@ -180,12 +227,36 @@ function validateStops(raw: Record<string, unknown>, type: "tour" | "tilebuild")
 function validateClash(raw: Record<string, unknown>): Validated<ClashConfig> {
 	const list = Array.isArray(raw["teams"]) ? raw["teams"] : [];
 	if (list.length < 2 || list.length > MAX_TEAMS) return { error: `Pick between 2 and ${MAX_TEAMS} team colours` };
-	const teams: { colorId: number }[] = [];
+	// A team is `{ preset }` (a named palette), `{ colors }` (1 to 3 colours)
+	// or `{ colorId }` (one colour, as before palettes existed).
+	const teams: ClashTeam[] = [];
+	const taken = new Set<number>();
 	for (const entry of list) {
-		const colorId = Number((entry as { colorId: number })?.colorId);
-		if (!isPaintColor(colorId)) return { error: "A team colour is not in the palette" };
-		if (teams.some(t => t.colorId === colorId)) return { error: "Two teams have the same colour" };
-		teams.push({ colorId });
+		const raw = (entry ?? {}) as { preset?: unknown; colors?: unknown; colorId?: unknown; name?: unknown };
+		let team: ClashTeam;
+		if (raw.preset !== undefined && raw.preset !== null) {
+			const preset = CLASH_PRESETS.find(p => p.key === raw.preset);
+			if (!preset) return { error: "A team palette is not known" };
+			team = { colorId: preset.colorId, colors: [...preset.colors], name: preset.name };
+		} else if (Array.isArray(raw.colors)) {
+			const colors = raw.colors.map(Number);
+			if (colors.length === 0 || colors.length > MAX_TEAM_COLORS) return { error: `A team has between 1 and ${MAX_TEAM_COLORS} colours` };
+			if (!colors.every(isPaintColor)) return { error: "A team colour is not in the palette" };
+			const main = Number(raw.colorId);
+			team = { colorId: colors.includes(main) ? main : colors[0]!, colors };
+		} else {
+			const colorId = Number(raw.colorId);
+			if (!isPaintColor(colorId)) return { error: "A team colour is not in the palette" };
+			team = { colorId, colors: [colorId] };
+		}
+		// A team without a preset may carry its own short name.
+		const ownName = team.name ? null : shortText(raw.name, 30);
+		if (ownName) team.name = ownName;
+		for (const colorId of team.colors!) {
+			if (taken.has(colorId)) return { error: "Two teams have the same colour" };
+			taken.add(colorId);
+		}
+		teams.push(team);
 	}
 	const prize = wholeNumber(raw["prize"], 0, MAX_DROPLETS);
 	const participation = wholeNumber(raw["participation"] ?? 0, 0, MAX_DROPLETS);
@@ -226,7 +297,7 @@ export function validateEventConfig(type: EventType, raw: unknown): Validated<Ev
 	case "classic": return { config: null };
 	case "mosaic": return validateMosaic(object);
 	case "tour":
-	case "tilebuild": return validateStops(object, type);
+	case "tilebuild": return validateStops(object);
 	case "clash": return validateClash(object);
 	case "treasure": return validateTreasure(object);
 	}
@@ -245,6 +316,11 @@ export function initialState(type: EventType, config: EventConfig, firstStopTota
 	}
 	case "treasure": return { spots: (config as TreasureConfig).spots.map(() => ({ winners: [] })) };
 	}
+}
+
+/** The last line of a tile build's start notice: which tile is open. */
+export function openTileLine(stop: number, count: number): string {
+	return `Tile ${Math.min(stop + 1, count)} of ${count} is open now.`;
 }
 
 /** Percent with one decimal, rounded down: 100 only when every pixel is right. */
@@ -328,7 +404,7 @@ export function publicEventView(event: ViewInput): { tiles: EventTile[]; activeT
 	case "clash": {
 		const config = event.config as ClashConfig;
 		const state = event.state as ClashState;
-		return { ...base, play: { teams: config.teams.map((team, index) => ({ colorId: team.colorId, score: state.scores[index] ?? 0, size: state.sizes[index] ?? 0 })), prize: config.prize, participation: config.participation, minPixels: config.minPixels } };
+		return { ...base, play: { teams: config.teams.map((team, index) => ({ colorId: team.colorId, colors: teamColors(team), name: teamName(team, index), score: state.scores[index] ?? 0, size: state.sizes[index] ?? 0 })), prize: config.prize, participation: config.participation, minPixels: config.minPixels } };
 	}
 	case "treasure": {
 		const config = event.config as TreasureConfig;

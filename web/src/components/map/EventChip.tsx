@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
-import { Check, Circle, MapPin } from "lucide-react";
+import { Check, Circle, MapPin, Puzzle } from "lucide-react";
 import { api } from "@/api";
 import type {
   ActiveGameEvent,
@@ -18,6 +18,8 @@ import type {
   TreasurePlay,
 } from "@/api/types";
 import { getColor } from "@/game/palette";
+import { clashTeamColors, clashTeamLabel } from "@/game/clash";
+import { useClashTeam } from "@/stores/clash-team";
 import { NATIVE_ZOOM } from "@/game/coords";
 import { EVENTS_CHANGED } from "@/map/EventOutlineLayer";
 import { useEventGhost } from "@/map/event-ghost";
@@ -29,6 +31,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { EVENT_TYPE_ICONS } from "./event-icons";
+import { importTemplateCode } from "./template-tool";
 
 const REFRESH_MS = 60_000;
 const CHIP =
@@ -153,12 +156,14 @@ function ClashBody({
   const t = useT();
   const signedIn = useAuthStore((state) => !!state.user);
   const [busy, setBusy] = useState(false);
+  const myTeam = mine?.team != null ? play.teams[mine.team] : undefined;
   const join = () => {
     setBusy(true);
     api
       .joinGameEvent(event.id)
       .then((result) => {
-        toast.success(t("event.clash.joined", { name: colorName(result.teamColorId) }));
+        const team = play.teams[result.team];
+        toast.success(t("event.clash.joined", { name: team ? clashTeamLabel(team, result.team) : colorName(result.teamColorId) }));
         onJoined();
       })
       .catch(() => toast.error(t("event.clash.joinError")))
@@ -167,17 +172,24 @@ function ClashBody({
   return (
     <>
       <ul className="flex flex-col gap-1 text-sm">
-        {play.teams.map((team) => (
+        {play.teams.map((team, index) => (
           <li key={team.colorId} className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className="size-4 shrink-0 rounded-sm border border-border"
-              style={{ background: getColor(team.colorId)?.hex }}
-            />
-            <span className={cn("min-w-0 flex-1 truncate", mine?.teamColorId === team.colorId && "font-semibold")}>
-              {mine?.teamColorId === team.colorId
-                ? t("event.clash.yours", { name: colorName(team.colorId) })
-                : colorName(team.colorId)}
+            <span className="flex shrink-0 gap-0.5">
+              {clashTeamColors(team).map((colorId) => (
+                <span
+                  key={colorId}
+                  role="img"
+                  aria-label={colorName(colorId)}
+                  title={colorName(colorId)}
+                  className="size-4 rounded-sm border border-border"
+                  style={{ background: getColor(colorId)?.hex }}
+                />
+              ))}
+            </span>
+            <span className={cn("min-w-0 flex-1 truncate", mine?.team === index && "font-semibold")}>
+              {mine?.team === index
+                ? t("event.clash.yours", { name: clashTeamLabel(team, index) })
+                : clashTeamLabel(team, index)}
             </span>
             <span className="shrink-0 text-xs text-text-muted tabular-nums">
               {t("event.clash.score", { score: team.score.toLocaleString(), size: team.size.toLocaleString() })}
@@ -185,7 +197,7 @@ function ClashBody({
           </li>
         ))}
       </ul>
-      {mine?.teamColorId == null ? (
+      {mine?.team == null ? (
         signedIn ? (
           <Button size="sm" disabled={busy} onClick={join}>
             {t("event.clash.join")}
@@ -193,6 +205,19 @@ function ClashBody({
         ) : (
           <p className="text-xs text-text-muted">{t("event.clash.signIn")}</p>
         )
+      ) : null}
+      {myTeam ? (
+        <div className="flex flex-col gap-1">
+          <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{t("event.clash.colors")}</p>
+          <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+            {clashTeamColors(myTeam).map((colorId) => (
+              <li key={colorId} className="flex items-center gap-1.5">
+                <span aria-hidden className="size-4 shrink-0 rounded-sm border border-border" style={{ background: getColor(colorId)?.hex }} />
+                {colorName(colorId)}
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : null}
       <p className="text-xs text-text-muted">{t("event.clash.rule")}</p>
       <p className="text-xs text-text-muted">
@@ -259,8 +284,24 @@ export function EventChips() {
       .then((result) => {
         const typed = result.events.filter(isTyped);
         setEvents(typed);
-        if (typed.length === 0 || !useAuthStore.getState().user) return setMine([]);
-        return api.getMyGameEvents().then((own) => setMine(own.events));
+        if (typed.length === 0 || !useAuthStore.getState().user) {
+          useClashTeam.getState().setTeam(null);
+          return setMine([]);
+        }
+        return api.getMyGameEvents().then((own) => {
+          setMine(own.events);
+          // The palette shows the colours of the player's clash team first.
+          let team: ReturnType<typeof useClashTeam.getState>["team"] = null;
+          for (const event of typed) {
+            const entry = own.events.find((e) => e.id === event.id);
+            const mineTeam = event.type === "clash" && entry?.team != null ? (event.play as ClashPlay).teams[entry.team] : undefined;
+            if (mineTeam) {
+              team = { eventId: event.id, name: clashTeamLabel(mineTeam, entry!.team!), colors: entry!.teamColors ?? clashTeamColors(mineTeam) };
+              break;
+            }
+          }
+          useClashTeam.getState().setTeam(team);
+        });
       })
       .catch(() => {});
   }, []);
@@ -292,6 +333,8 @@ export function EventChips() {
         const status = chipStatus(event);
         const hasTemplate = (event.activeTiles?.length ?? 0) > 0;
         const ghostId = `event-ghost-${event.id}`;
+        // The share code of what is painted now: a tour or tile build sends its open stop's.
+        const code = event.templateCode;
         return (
           <Popover key={event.id} open={openId === event.id} onOpenChange={(open) => setOpenId(open ? event.id : null)}>
             <PopoverTrigger asChild>
@@ -336,10 +379,26 @@ export function EventChips() {
                 </div>
               ) : null}
               {event.type !== "treasure" ? (
-                <Button variant="outline" size="sm" className="self-start" onClick={() => openPlace(event.locationLat, event.locationLng)}>
-                  <MapPin className="size-3.5" aria-hidden />
-                  {t("common.openLocation")}
-                </Button>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" className={cn("px-2.5 max-sm:h-11", code && "min-w-0 flex-auto")} onClick={() => openPlace(event.locationLat, event.locationLng)}>
+                    <MapPin className="size-3.5" aria-hidden />
+                    {t("common.openLocation")}
+                  </Button>
+                  {code ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="min-w-0 flex-auto px-2.5 max-sm:h-11"
+                      onClick={() => {
+                        setOpenId(null);
+                        void importTemplateCode(code).catch(() => {});
+                      }}
+                    >
+                      <Puzzle className="size-3.5" aria-hidden />
+                      {t("notif.event.import")}
+                    </Button>
+                  ) : null}
+                </div>
               ) : null}
             </PopoverContent>
           </Popover>

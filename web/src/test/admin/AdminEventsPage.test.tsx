@@ -15,7 +15,7 @@ vi.mock("@/api", async () => {
 });
 
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), loading: vi.fn(), dismiss: vi.fn() },
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), loading: vi.fn(), dismiss: vi.fn() },
 }));
 
 const mockApi = api as unknown as ApiMock;
@@ -538,6 +538,52 @@ describe("AdminEventsPage event types", () => {
       rewardDroplets: 0,
       lowerCooldown: false,
     });
+  });
+
+  it("says so when the server could not make every share code", async () => {
+    mockApi.getAdminGameEvents.mockResolvedValue({ events: [], shareCodes: "server" });
+    mockApi.createGameEvent.mockResolvedValue({ success: true, id: 5, shareCodes: { made: 1, wanted: 3 } });
+    render(
+      <MemoryRouter initialEntries={["/admin/events"]}>
+        <AdminEventsPage />
+      </MemoryRouter>,
+    );
+    await screen.findByText("No events yet.");
+    pick(/Treasure hunt/);
+    basics();
+    fireEvent.change(screen.getByLabelText("Hidden pixel"), { target: { value: "[1463, 854] · 214, 55" } });
+    fireEvent.change(screen.getByLabelText("Clue"), { target: { value: "Under the bridge" } });
+    fireEvent.change(screen.getByLabelText("Prize each (droplets)"), { target: { value: "250" } });
+    fireEvent.click(startButton());
+    const dialog = await screen.findByRole("alertdialog");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Start event" }));
+    });
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith("Some share codes were not made. The event runs without them."));
+    expect(toast.success).toHaveBeenCalled();
+  });
+
+  it("clash: teams are picked from the ten named palettes, at most eight", async () => {
+    await renderLoadedPage();
+    pick(/Colour clash/);
+    const group = screen.getByRole("group", { name: "Teams (0/8, pick 2 or more)" });
+    const buttons = within(group).getAllByRole("button");
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Red (premium)", "Yellow", "Green", "Teal", "Blue", "Indigo (premium)", "Purple", "Pink", "Brown", "Gray",
+    ]);
+    expect(buttons[0]).toHaveAttribute("title", "Deep Red, Red, Dark Red");
+    expect(screen.queryByText(/^Premium:/)).toBeNull();
+    fireEvent.click(buttons[4]);
+    fireEvent.click(buttons[0]);
+    expect(screen.getByRole("group", { name: "Teams (2/8, pick 2 or more)" })).toBeInTheDocument();
+    expect(buttons[0]).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Premium: Dark Red. Each team can paint its colours inside the area without owning them.")).toBeInTheDocument();
+    fireEvent.click(buttons[0]);
+    expect(buttons[0]).toHaveAttribute("aria-pressed", "false");
+    for (const button of buttons) fireEvent.click(button);
+    // Blue was on: the click turned it off, then eight of the other nine fit.
+    expect(buttons.filter((button) => button.getAttribute("aria-pressed") === "true")).toHaveLength(8);
+    expect(buttons[9]).toHaveAttribute("aria-pressed", "false");
   });
 
   it("warns about bots on clash and treasure when the server's checks are off", async () => {

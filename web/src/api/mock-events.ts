@@ -19,6 +19,7 @@ import type {
   TreasureEventConfig,
 } from "./types";
 import { GAME_EVENT_TYPES } from "./types";
+import { CLASH_PRESETS, MAX_CLASH_TEAM_COLORS, clashTeamColors, clashTeamName } from "@/game/clash";
 
 const TILE_SIZE = 1000;
 const TILE_COUNT = 2048;
@@ -85,6 +86,10 @@ export interface MockEventWorld {
     message: string,
     attach?: { location?: { lat: number; lng: number; zoom: number }; templateCode?: string | null; eventId?: number },
   ): void;
+  /** A tile build's start notice moves to the tile that just opened. */
+  moveStartNotice(eventId: number, stop: number, stops: number, attach: { location: { lat: number; lng: number; zoom: number }; templateCode: string | null }): void;
+  /** The broadcasts of an ended event leave every inbox. */
+  clearNotices(eventId: number): void;
 }
 
 export function isGameEventType(value: unknown): value is GameEventType {
@@ -182,7 +187,7 @@ export function validateMockEventConfig(type: GameEventType, raw: unknown): Vali
       const reward = whole(entry?.reward ?? 0, 0, MAX_DROPLETS);
       if (reward === null) return { error: "A stop reward must be between 0 and 100,000,000 droplets" };
       const code = entry?.templateCode;
-      if (code != null && code !== "" && (type !== "tour" || !/^[\dA-Za-z]{6,20}$/.test(String(code)))) {
+      if (code != null && code !== "" && !/^[\dA-Za-z]{6,20}$/.test(String(code))) {
         return { error: "That template share code doesn't look valid" };
       }
       stops.push({ title: shortText(entry?.title, 80), templateCode: code ? String(code) : null, reward, tiles: [], lat: 0, lng: 0 });
@@ -194,12 +199,34 @@ export function validateMockEventConfig(type: GameEventType, raw: unknown): Vali
   if (type === "clash") {
     const list = Array.isArray(object.teams) ? object.teams : [];
     if (list.length < 2 || list.length > 8) return { error: "Pick between 2 and 8 team colours" };
+    // A team is `{ preset }`, `{ colors }` (1 to 3) or `{ colorId }` (server validateClash).
     const teams: ClashEventConfig["teams"] = [];
+    const taken = new Set<number>();
+    const isPaint = (colorId: number) => Number.isInteger(colorId) && colorId >= 1 && colorId <= 63;
     for (const entry of list) {
-      const colorId = Number(entry?.colorId);
-      if (!Number.isInteger(colorId) || colorId < 1 || colorId > 63) return { error: "A team colour is not in the palette" };
-      if (teams.some((t) => t.colorId === colorId)) return { error: "Two teams have the same colour" };
-      teams.push({ colorId });
+      let team: ClashEventConfig["teams"][number];
+      if (entry?.preset != null) {
+        const preset = CLASH_PRESETS.find((p) => p.key === entry.preset);
+        if (!preset) return { error: "A team palette is not known" };
+        team = { colorId: preset.colorId, colors: [...preset.colors], name: preset.name };
+      } else if (Array.isArray(entry?.colors)) {
+        const colors = (entry.colors as unknown[]).map(Number);
+        if (colors.length === 0 || colors.length > MAX_CLASH_TEAM_COLORS) return { error: `A team has between 1 and ${MAX_CLASH_TEAM_COLORS} colours` };
+        if (!colors.every(isPaint)) return { error: "A team colour is not in the palette" };
+        const main = Number(entry.colorId);
+        team = { colorId: colors.includes(main) ? main : colors[0], colors };
+      } else {
+        const colorId = Number(entry?.colorId);
+        if (!isPaint(colorId)) return { error: "A team colour is not in the palette" };
+        team = { colorId, colors: [colorId] };
+      }
+      const ownName = team.name ? null : shortText(entry?.name, 30);
+      if (ownName) team.name = ownName;
+      for (const colorId of team.colors!) {
+        if (taken.has(colorId)) return { error: "Two teams have the same colour" };
+        taken.add(colorId);
+      }
+      teams.push(team);
     }
     const prize = whole(object.prize, 0, MAX_DROPLETS);
     const participation = whole(object.participation ?? 0, 0, MAX_DROPLETS);
@@ -263,15 +290,15 @@ export function mockStartLines(type: GameEventType, config: GameEventConfig | nu
     const stops = (config as StopsEventConfig).stops;
     const what = type === "tour" ? "stop" : "tile";
     lines.push(
-      `${stops.length} ${what}s, one at a time. The next ${what} opens when the current one is complete.`,
-      stops.some((s) => s.reward > 0) ? `Each ${what} has its own droplet pool, split by correct pixels.` : null,
-      reward > 0 ? `Completion bonus: ${reward.toLocaleString()} droplets.` : null,
+      `Finish the open ${what} to unlock the next one.`,
+      stops.some((s) => s.reward > 0) ? `Each ${what} pays droplets to the players who built it.` : null,
+      reward > 0 ? `Finish them all for ${reward.toLocaleString()} bonus droplets.` : null,
     );
   } else if (type === "clash") {
     const clash = config as ClashEventConfig;
     lines.push(
-      `${clash.teams.length} teams, one colour each. Join from the event panel to get your team.`,
-      `The colour holding the most pixels at the end wins ${clash.prize.toLocaleString()} droplets per player.`,
+      `${clash.teams.length} teams, ${clash.teams.some((team) => clashTeamColors(team).length > 1) ? "a few colours each" : "one colour each"}. Join from the event panel to get your team.`,
+      `The team holding the most pixels at the end wins ${clash.prize.toLocaleString()} droplets per player.`,
     );
   } else {
     const spots = (config as TreasureEventConfig).spots;
@@ -346,6 +373,8 @@ export function mockPublicView(event: MockEventRecord): {
     const play: ClashPlay = {
       teams: config.teams.map((team, index) => ({
         colorId: team.colorId,
+        colors: clashTeamColors(team),
+        name: clashTeamName(team, index),
         score: state.scores[index] ?? 0,
         size: state.sizes[index] ?? 0,
       })),
@@ -493,11 +522,18 @@ function advanceTargets(world: MockEventWorld, event: MockEventRecord): void {
       return;
     }
     const next = config.stops[stopIndex + 1];
+    if (type === "tilebuild") {
+      world.moveStartNotice(event.id, stopIndex + 1, config.stops.length, {
+        location: { lat: next.lat ?? 0, lng: next.lng ?? 0, zoom: 12 },
+        templateCode: next.templateCode ?? null,
+      });
+      return;
+    }
     world.notify(
       -1,
       `Next ${what.toLowerCase()} unlocked: ${event.title}`,
       `${label} is complete. ${what} ${stopIndex + 2}${next.title ? ` (${next.title})` : ""} is open now.`,
-      { location: { lat: next.lat ?? 0, lng: next.lng ?? 0, zoom: 12 }, templateCode: next.templateCode ?? null },
+      { location: { lat: next.lat ?? 0, lng: next.lng ?? 0, zoom: 12 }, templateCode: next.templateCode ?? null, eventId: event.id },
     );
   }
 }
@@ -508,12 +544,12 @@ function inTiles(tiles: GameEventTile[], tileKey: string): boolean {
   return tiles.some((t) => `${t.x},${t.y}` === tileKey);
 }
 
-/** Pixels of one colour standing in the area, painted during the event, per painter. */
-function colorPixels(world: MockEventWorld, event: MockEventRecord, colorId: number): Map<number, number> {
+/** Pixels in these colours standing in the area, painted during the event, per painter. */
+function colorPixels(world: MockEventWorld, event: MockEventRecord, colorIds: number[]): Map<number, number> {
   const byUser = new Map<number, number>();
   for (const tile of event.tiles) {
     for (const pixel of Object.values(world.pixelsByTile[`${tile.x},${tile.y}`] ?? {})) {
-      if (pixel.colorId !== colorId || pixel.paintedAt < event.startsAt || pixel.paintedAt > event.endsAt) continue;
+      if (!colorIds.includes(pixel.colorId) || pixel.paintedAt < event.startsAt || pixel.paintedAt > event.endsAt) continue;
       byUser.set(pixel.userId, (byUser.get(pixel.userId) ?? 0) + 1);
     }
   }
@@ -522,7 +558,7 @@ function colorPixels(world: MockEventWorld, event: MockEventRecord, colorId: num
 
 function clashScores(world: MockEventWorld, event: MockEventRecord): number[] {
   return (event.config as ClashEventConfig).teams.map((team) =>
-    [...colorPixels(world, event, team.colorId).values()].reduce((sum, n) => sum + n, 0),
+    [...colorPixels(world, event, clashTeamColors(team)).values()].reduce((sum, n) => sum + n, 0),
   );
 }
 
@@ -533,29 +569,39 @@ function clashSizes(event: MockEventRecord): number[] {
 }
 
 /** Smallest team, a random one among equals; joining again answers the same team. */
-export function joinMockClash(event: MockEventRecord, userId: number, random: () => number = Math.random): { team: number; teamColorId: number } {
+export function joinMockClash(
+  event: MockEventRecord,
+  userId: number,
+  random: () => number = Math.random,
+): { team: number; teamColorId: number; teamColors: number[]; teamName: string } {
   const config = event.config as ClashEventConfig;
   const members = (event.members ??= []);
   const existing = members.find((m) => m.userId === userId);
-  if (existing) return { team: existing.team, teamColorId: config.teams[existing.team].colorId };
+  const answer = (team: number) => ({
+    team,
+    teamColorId: config.teams[team].colorId,
+    teamColors: clashTeamColors(config.teams[team]),
+    teamName: clashTeamName(config.teams[team], team),
+  });
+  if (existing) return answer(existing.team);
   const sizes = clashSizes(event);
   const smallest = Math.min(...sizes);
   const open = sizes.flatMap((size, team) => (size === smallest ? [team] : []));
   const team = open[Math.floor(random() * open.length)] ?? open[0];
   members.push({ userId, team });
   (event.state as ClashState).sizes = clashSizes(event);
-  return { team, teamColorId: config.teams[team].colorId };
+  return answer(team);
 }
 
 /**
  * The clash rule for a paint in this tile: null when no clash runs there;
- * otherwise the only colour this player may use (null until they join).
+ * otherwise the only colours this player may use (null until they join).
  */
-export function mockClashRule(events: MockEventRecord[], userId: number, tileX: number, tileY: number): { colorId: number | null } | null {
+export function mockClashRule(events: MockEventRecord[], userId: number, tileX: number, tileY: number): { colors: number[] | null } | null {
   const event = runningEvents(events).find((e) => e.type === "clash" && inTiles(e.tiles, `${tileX},${tileY}`));
   if (!event) return null;
   const member = event.members?.find((m) => m.userId === userId);
-  return { colorId: member ? (event.config as ClashEventConfig).teams[member.team].colorId : null };
+  return { colors: member ? clashTeamColors((event.config as ClashEventConfig).teams[member.team]) : null };
 }
 
 /* ---------------- Treasure ---------------- */
@@ -658,8 +704,8 @@ export function settleMockEvent(world: MockEventWorld, event: MockEventRecord): 
     const best = Math.max(...scores);
     const winners = best > 0 ? scores.flatMap((score, team) => (score === best ? [team] : [])) : [];
     const awards: MockEventAward[] = [];
-    config.teams.forEach(({ colorId }, team) => {
-      for (const [userId, n] of colorPixels(world, event, colorId)) {
+    config.teams.forEach((entry, team) => {
+      for (const [userId, n] of colorPixels(world, event, clashTeamColors(entry))) {
         if (event.members?.find((m) => m.userId === userId)?.team !== team) continue;
         pixels.set(userId, n);
         if (n < config.minPixels) continue;
@@ -673,7 +719,7 @@ export function settleMockEvent(world: MockEventWorld, event: MockEventRecord): 
     clashLine =
       winners.length === 0
         ? " No team scored."
-        : ` ${winners.length > 1 ? "Teams" : "Team"} ${winners.map((team) => team + 1).join(" and ")} won with ${best.toLocaleString()} pixel(s).`;
+        : ` ${winners.map((team) => clashTeamName(config.teams[team], team)).join(" and ")} won with ${best.toLocaleString()} pixel(s).`;
   } else {
     for (const award of event.awards ?? []) pixels.set(award.userId, (pixels.get(award.userId) ?? 0) + award.pixels);
   }
@@ -693,6 +739,7 @@ export function settleMockEvent(world: MockEventWorld, event: MockEventRecord): 
     })
     .sort((a, b) => b.droplets - a.droplets || b.pixels - a.pixels || a.userId - b.userId);
   event.payouts = { totalPixels, participants };
+  world.clearNotices(event.id);
   for (const p of participants) {
     world.notify(
       p.userId,

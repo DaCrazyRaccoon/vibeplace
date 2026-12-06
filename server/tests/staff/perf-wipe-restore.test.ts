@@ -1,6 +1,6 @@
 // @module-tag slow (about 20 s: skip it locally with --tags-filter="!slow", audit T-31)
 import { Prisma } from "@prisma/client";
-import { createCanvas } from "@napi-rs/canvas";
+import sharp from "sharp";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import {
 	adjustLeaderboardStats,
@@ -15,6 +15,7 @@ import {
 } from "../../src/services/pixel-moderation.js";
 import { batchPreviewBounds, renderBinPreview } from "../../src/services/moderation-log.js";
 import { COLOR_PALETTE } from "../../src/utils/colors.js";
+import { encodePng } from "../helpers/png.js";
 import { createUser, ensureTile, paintPixels, prisma, setupDb, staffAgent, UserRole } from "./helpers.js";
 
 /*
@@ -323,16 +324,26 @@ describe("bin preview (P-38)", () => {
 		const height = maxY - minY + 1;
 		if (width > 512 || height > 512) return null;
 		const scale = Math.max(1, Math.floor(256 / Math.max(width, height)));
-		const canvas = createCanvas(width * scale, height * scale);
-		const ctx = canvas.getContext("2d");
+		const rgba = new Uint8Array(width * scale * height * scale * 4);
 		for (const r of rows) {
 			const color = COLOR_PALETTE[r.colorId];
 			if (!color || r.colorId === 0) continue;
-			const [red, green, blue] = color.rgb;
-			ctx.fillStyle = `rgb(${red},${green},${blue})`;
-			ctx.fillRect((r.tileX * 1000 + r.x - minX) * scale, (r.tileY * 1000 + r.y - minY) * scale, scale, scale);
+			const left = (r.tileX * 1000 + r.x - minX) * scale;
+			const top = (r.tileY * 1000 + r.y - minY) * scale;
+			for (let dy = 0; dy < scale; dy++) {
+				for (let dx = 0; dx < scale; dx++) rgba.set([...color.rgb, 255], ((top + dy) * width * scale + left + dx) * 4);
+			}
 		}
-		return canvas.toBuffer("image/png");
+		return encodePng(rgba, width * scale, height * scale);
+	}
+
+	/** Width, height and every RGBA value of a PNG. */
+	async function pixelsOf(png: Buffer): Promise<{ width: number; height: number; data: Buffer }> {
+		const { data, info } = await sharp(png)
+			.ensureAlpha()
+			.raw()
+			.toBuffer({ resolveWithObject: true });
+		return { width: info.width, height: info.height, data };
 	}
 
 	async function binBatch(batchId: string, pixels: { tileX: number; tileY: number; x: number; y: number; colorId: number }[]) {
@@ -341,7 +352,7 @@ describe("bin preview (P-38)", () => {
 		});
 	}
 
-	it("draws the same PNG, byte for byte, for small, wide and tile-crossing batches", async () => {
+	it("draws the same picture, pixel for pixel, for small, wide and tile-crossing batches", async () => {
 		const next = random(38);
 		const cases: [string, { tileX: number; tileY: number; x: number; y: number; colorId: number }[]][] = [
 			["single", [{ tileX: 10, tileY: 10, x: 5, y: 5, colorId: 7 }]],
@@ -358,9 +369,13 @@ describe("bin preview (P-38)", () => {
 			const where = Prisma.sql`batchId = ${`p38-${name}`}`;
 			const expected = await referencePreview(where);
 			expect(expected).not.toBeNull();
-			expect((await renderBinPreview(prisma, where))!.equals(expected!)).toBe(true);
+			const reference = await pixelsOf(expected!);
+			const drawn = await pixelsOf((await renderBinPreview(prisma, where))!);
+			expect([drawn.width, drawn.height]).toEqual([reference.width, reference.height]);
+			expect(drawn.data.equals(reference.data)).toBe(true);
 			// With a box that holds the rows (the batch summary) the image is the same.
-			expect((await renderBinPreview(prisma, where, { minX: 0, minY: 0, maxX: 99_999_999, maxY: 99_999_999, exact: false }))!.equals(expected!)).toBe(true);
+			const boxed = await pixelsOf((await renderBinPreview(prisma, where, { minX: 0, minY: 0, maxX: 99_999_999, maxY: 99_999_999, exact: false }))!);
+			expect(boxed.data.equals(reference.data)).toBe(true);
 		}
 	});
 

@@ -1,4 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
+import { pixelResampling } from "./constants";
 
 /** Maps whose "remove" event has fired (see trackMapRemoval). */
 const removedMaps = new WeakSet<maplibregl.Map>();
@@ -24,6 +25,19 @@ export function trackMapRemoval(map: maplibregl.Map): void {
  */
 export function isMapUsable(map: maplibregl.Map): boolean {
   return !removedMaps.has(map);
+}
+
+/**
+ * Keep a pixel raster layer's filter in step with the zoom (see
+ * pixelResampling). Cheap to call on every zoom frame: the paint property
+ * is written only when the filter changes.
+ */
+export function applyPixelResampling(map: maplibregl.Map, layerId: string): void {
+  if (!map.getLayer(layerId)) return;
+  const wanted = pixelResampling(map.getZoom());
+  if (map.getPaintProperty(layerId, "raster-resampling") !== wanted) {
+    map.setPaintProperty(layerId, "raster-resampling", wanted);
+  }
 }
 
 /** The player asked the OS for less motion: camera moves jump instead of fly. */

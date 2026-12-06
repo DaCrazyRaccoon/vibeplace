@@ -638,6 +638,20 @@ describe("AdminUsersPage role select (audit B-72)", () => {
   });
 });
 
+describe("AdminUsersPage email verified pill", () => {
+  it("shows the pill only for a verified email", async () => {
+    await openUser(makeAdminUser({ email_verified: true }));
+    expect(screen.getByText("Verified")).toBeInTheDocument();
+    expect(screen.getByText("Email verified")).toBeInTheDocument();
+  });
+
+  it("shows no pill without a verified email", async () => {
+    await openUser(makeAdminUser());
+    expect(screen.queryByText("Verified")).not.toBeInTheDocument();
+    expect(screen.queryByText("Email verified")).not.toBeInTheDocument();
+  });
+});
+
 describe("AdminUsersPage login name", () => {
   it("shows the current login name, asks first, sends the name and reloads", async () => {
     await openUser(makeAdminUser({ login_name: "alice_login" }));

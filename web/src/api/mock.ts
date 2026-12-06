@@ -21,6 +21,7 @@
  * adapter-contract.test.ts runs one assertion set on this adapter and on the
  * real client.
  */
+import { clashTeamColors, clashTeamName, type ClashTeam } from "@/game/clash";
 import {
   ApiError,
   BAN_REASON_MESSAGES,
@@ -130,6 +131,20 @@ function unpackTargetPixels(runs: string): Record<string, number> {
 type MockDataset = "demo" | "worst" | "empty" | "one" | "huge";
 const MOCK_DATASETS: readonly MockDataset[] = ["demo", "worst", "empty", "one", "huge"];
 const DATASET_KEY = "openplace:mock:dataset";
+
+/**
+ * How the mock server links Discord: "oauth" (the Link Discord button, the
+ * default), "code" (link codes for the Discord bot, no OAuth) or "off".
+ * In the dev server `?discord=code` in the URL picks one and is remembered.
+ */
+export type MockDiscordMode = "oauth" | "code" | "off";
+const MOCK_DISCORD_MODES: readonly MockDiscordMode[] = ["oauth", "code", "off"];
+const DISCORD_MODE_KEY = "openplace:mock:discord";
+/** The mock "bot" links the account this long after a code was made. */
+export const MOCK_LINK_AFTER_MS = 8000;
+const LINK_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const LINK_CODE_TTL_MS = 10 * 60 * 1000;
+const LINK_CODES_PER_HOUR = 5;
 const LONG_URL =
   "https://cdn.discordapp.com/attachments/1184729304857219072/1310928374650192938/Screenshot_2026-11-30_at_23.41.17_evidence_of_griefing_final_v2.png?ex=6751a3f2&is=67505272&hm=9c1f0f5a7d3b";
 const LONG_NOTE =
@@ -552,7 +567,7 @@ function seedDB(): MockDB {
     seedUser({ id: 8, username: "botfarm1", nickname: "Bot Farm 1", country: "US", pixelsPainted: 30_000, droplets: 10 }),
     seedUser({ id: 9, username: "botfarm2", nickname: "Bot Farm 2", country: "US", pixelsPainted: 28_500, droplets: 10 }),
     seedUser({ id: 10, username: "newbie", nickname: "Newbie", country: "IN", pixelsPainted: 5, droplets: 1_000 }),
-    seedUser({ id: 11, username: "owner", nickname: "Site Owner", role: "owner", verified: true, country: "CA", pixelsPainted: 7_000, droplets: 50_000 }),
+    seedUser({ id: 11, username: "owner", nickname: "Site Owner", role: "owner", verified: true, email: "owner@example.com", emailVerified: true, country: "CA", pixelsPainted: 7_000, droplets: 50_000 }),
   ];
 
   const alliances: MockAlliance[] = [
@@ -848,8 +863,39 @@ export function subscribeMockPixelChanges(listener: () => void): () => void {
   return () => pixelListeners.delete(listener);
 }
 
+/** ?discord=code in the URL wins and is remembered; otherwise the stored choice (dev server only). */
+function readDiscordMode(): MockDiscordMode {
+  if (!import.meta.env.DEV || import.meta.env.MODE === "test") return "oauth";
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get("discord") as MockDiscordMode | null;
+    if (fromUrl && MOCK_DISCORD_MODES.includes(fromUrl)) {
+      window.localStorage.setItem(DISCORD_MODE_KEY, fromUrl);
+      return fromUrl;
+    }
+    const stored = window.localStorage.getItem(DISCORD_MODE_KEY) as MockDiscordMode | null;
+    if (stored && MOCK_DISCORD_MODES.includes(stored)) return stored;
+  } catch {
+    /* storage blocked */
+  }
+  return "oauth";
+}
+
+let discordMode: MockDiscordMode = readDiscordMode();
+/** Account id -> times (epoch ms) of its link codes in the last hour. Not persisted, like the server's. */
+const linkCodeTimes = new Map<number, number[]>();
+/** Account id -> the pending "bot links the account" timer. */
+const linkCodeTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+/** Tests: choose how the mock server links Discord. */
+export function setMockDiscordMode(mode: MockDiscordMode): void {
+  discordMode = mode;
+}
+
 /** Dev/reset helper: wipe the persisted mock world and reseed. */
 export function resetMockDB() {
+  for (const timer of linkCodeTimers.values()) clearTimeout(timer);
+  linkCodeTimers.clear();
+  linkCodeTimes.clear();
   db = applyDataset(seedDB());
   flushDB();
   bumpPixelsVersion();
@@ -946,6 +992,18 @@ function eventWorld(): MockEventWorld {
         ...(attach?.templateCode ? { templateCode: attach.templateCode } : {}),
         ...(attach?.eventId ? { eventId: attach.eventId } : {}),
       });
+    },
+    moveStartNotice: (eventId, stop, stops, attach) => {
+      const notice = db.notifications.find((n) => n.eventId === eventId && n.title.startsWith("Event started: "));
+      if (!notice) return;
+      const line = `<p>Tile ${stop + 1} of ${stops} is open now.</p>`;
+      notice.message = notice.message.replace(/<p>Tile \d+ of \d+ is open now\.<\/p>$/, "") + line;
+      notice.location = attach.location;
+      notice.templateCode = attach.templateCode;
+      notice.read = false;
+    },
+    clearNotices: (eventId) => {
+      db.notifications = db.notifications.filter((n) => n.eventId !== eventId);
     },
   };
 }
@@ -1627,17 +1685,17 @@ export function createMockClient(): OpenplaceApi {
       const clashRule = isAdminRole(user.role) ? null : mockClashRule(db.gameEvents ?? [], user.id, tileX, tileY);
       if (clashRule) {
         const text =
-          clashRule.colorId === null
+          clashRule.colors === null
             ? "Join the colour clash to paint in its area."
-            : colors.some((c) => c !== clashRule.colorId)
-              ? "Only your team colour can be painted in the colour clash area."
+            : colors.some((c) => !clashRule.colors!.includes(c))
+              ? "Only your team colours can be painted in the colour clash area."
               : null;
         if (text) throw new ApiError(400, text, { error: text, status: 400 });
       }
 
       // Paid-color gating (32..63 need the extraColorsBitmap bit; 0 eraser free).
       for (const color of colors) {
-        if (clashRule && color === clashRule.colorId) continue;
+        if (clashRule?.colors?.includes(color)) continue;
         if (color >= PAID_PALETTE_INDEX) {
           const mask = 1 << (color - PAID_PALETTE_INDEX);
           if ((user.extraColorsBitmap & mask) === 0) {
@@ -2949,7 +3007,52 @@ export function createMockClient(): OpenplaceApi {
     /* ---------------- Discord ---------------- */
     getDiscordConfigured: async () => {
       await delay();
+      // The server answers 503 when OAuth is not set up (routes/discord.ts).
+      if (discordMode !== "oauth") {
+        throw new ApiError(503, "Discord OAuth is not configured", { error: "Discord OAuth is not configured", status: 503 });
+      }
       return { configured: true };
+    },
+
+    getDiscordBotLink: async () => {
+      await delay();
+      currentUser();
+      return { enabled: discordMode === "code" };
+    },
+
+    createDiscordLinkCode: async () => {
+      await delay();
+      const user = currentUser();
+      if (discordMode !== "code") {
+        throw new ApiError(503, "Discord linking is not configured", { error: "Discord linking is not configured", status: 503 });
+      }
+      if (user.discordUserId) {
+        throw new ApiError(400, "Discord account is already linked", { error: "Discord account is already linked", status: 400 });
+      }
+      const now = Date.now();
+      const recent = (linkCodeTimes.get(user.id) ?? []).filter((at) => at > now - 60 * 60 * 1000);
+      if (recent.length >= LINK_CODES_PER_HOUR) {
+        throw new ApiError(429, "Too many codes. Try again in an hour.", { error: "Too many codes. Try again in an hour.", status: 429 });
+      }
+      linkCodeTimes.set(user.id, [...recent, now]);
+      let raw = "";
+      for (let i = 0; i < 8; i++) raw += LINK_CODE_ALPHABET[Math.floor(Math.random() * LINK_CODE_ALPHABET.length)];
+      // Mock: the "bot" links a synthetic Discord account a few seconds later,
+      // as if the player had typed /link in Discord.
+      const userId = user.id;
+      clearTimeout(linkCodeTimers.get(userId));
+      linkCodeTimers.set(
+        userId,
+        setTimeout(() => {
+          linkCodeTimers.delete(userId);
+          const target = db.users.find((u) => u.id === userId);
+          if (!target || target.discordUserId) return;
+          target.discordUserId = `mock-discord-${target.id}`;
+          target.discord = `${target.username}_dc`;
+          saveDB();
+        }, MOCK_LINK_AFTER_MS),
+      );
+      return { code: `${raw.slice(0, 4)}-${raw.slice(4)}`, expiresAt: new Date(now + LINK_CODE_TTL_MS).toISOString() };
     },
 
     getDiscordAuthUrl: async () => {
@@ -3301,11 +3404,14 @@ export function createMockClient(): OpenplaceApi {
           .filter((e) => (e.type ?? "classic") !== "classic")
           .map((e) => {
             const member = e.members?.find((m) => m.userId === user.id);
-            const config = e.config as { teams?: Array<{ colorId: number }> } | null;
+            const config = e.config as { teams?: ClashTeam[] } | null;
+            const team = member && e.type === "clash" ? config?.teams?.[member.team] : undefined;
             return {
               id: e.id,
               team: member?.team ?? null,
-              teamColorId: member && e.type === "clash" ? (config?.teams?.[member.team]?.colorId ?? null) : null,
+              teamColorId: team?.colorId ?? null,
+              teamColors: team ? clashTeamColors(team) : null,
+              teamName: team && member ? clashTeamName(team, member.team) : null,
               droplets: (e.awards ?? []).filter((a) => a.userId === user.id).reduce((sum, a) => sum + a.droplets, 0),
             };
           }),
@@ -3471,12 +3577,13 @@ export function createMockClient(): OpenplaceApi {
       }
       events.push(event);
       // Every player hears the event is on, with the location attached.
-      const firstCode = type === "tour" ? ((config as { stops: Array<{ templateCode?: string | null }> }).stops[0].templateCode ?? null) : event.templateCode;
+      const firstCode = type === "tour" || type === "tilebuild" ? ((config as { stops: Array<{ templateCode?: string | null }> }).stops[0].templateCode ?? null) : event.templateCode;
       const parts = [
         event.message,
         ...mockStartLines(type, config, reward),
         event.lowerCooldown ? "Pixel recharge is boosted to 2 seconds for everyone while the event runs!" : null,
         `Ends ${ends.toLocaleString()}.`,
+        type === "tilebuild" ? `Tile 1 of ${(config as { stops: unknown[] }).stops.length} is open now.` : null,
       ].filter((part): part is string => !!part);
       db.notifications.push({
         id: db.nextIds.notification++,
@@ -3557,6 +3664,7 @@ export function createMockClient(): OpenplaceApi {
         if (event.endsAt > endTime) event.endsAt = endTime;
         event.endedAt = endTime;
         event.payouts = { totalPixels: 0, participants: [], noRewards: true };
+        eventWorld().clearNotices(id);
         addAudit(admin, "event.end", "system", id, event.title);
         saveDB();
         return { success: true };
@@ -3575,6 +3683,7 @@ export function createMockClient(): OpenplaceApi {
       if (event.endsAt > now) event.endsAt = now;
       event.endedAt = now;
       event.payouts = { totalPixels: 0, participants: [] };
+      eventWorld().clearNotices(id);
       addAudit(admin, "event.end", "system", id, event.title);
       saveDB();
       return { success: true };
@@ -4094,6 +4203,7 @@ function toAdminUserDetail(user: MockUser): AdminUserDetail {
     id: user.id,
     name: user.nickname || user.username,
     login_name: user.username,
+    email_verified: Boolean(user.email) && user.emailVerified === true,
     droplets: user.droplets,
     picture: user.picture,
     role: user.role,
@@ -4265,6 +4375,12 @@ function applyDataset(seed: MockDB): MockDB {
       pixelsPainted: 2_147_483_647,
     });
     Object.assign(seed.alliances[1], { name: "WWWWWWWWWWWWWWWW", description: "", pixelsPainted: 1 });
+    // Alliance dialog: every worst name in one member list, two removed players.
+    for (const id of [4, 5, 6, 7, 8]) {
+      Object.assign(user(id), { allianceId: 1, allianceRole: id === 6 ? "admin" : "member", allianceJoinedAt: iso(10) });
+    }
+    for (const id of [9, 10]) Object.assign(user(id), { allianceId: null, allianceRole: "member" });
+    seed.alliances[0].bannedUserIds = [9, 10];
     seed.tickets[0].notes = LONG_NOTE.repeat(6).slice(0, 2000); // report limit: 2000
     seed.tickets[1].notes = "Hi";
     seed.tickets[2].notes = LONG_URL;

@@ -6,7 +6,7 @@ import { api, ApiError } from "@/api";
 import type { MeProfile } from "@/api/types";
 import { translate as t } from "@/i18n";
 import { useAuthStore } from "@/stores/auth";
-import AccountPage from "@/pages/AccountPage";
+import AccountPage, { LINK_POLL_MS } from "@/pages/AccountPage";
 import { deferred, makeUser, renderAt, resetMockApi, stubLocation, type MockApi } from "./helpers";
 
 vi.mock("@/api", async () => {
@@ -35,6 +35,11 @@ describe("AccountPage", () => {
     useAuthStore.setState(useAuthStore.getInitialState(), true);
     refreshMock.mockResolvedValue(makeUser());
     mockApi.getDiscordConfigured.mockResolvedValue({ configured: false });
+    mockApi.getDiscordBotLink.mockResolvedValue({ enabled: false });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("renders nothing without a signed-in user (the discord probe still fires)", async () => {
@@ -52,28 +57,57 @@ describe("AccountPage", () => {
       withUser();
       renderAt(<AccountPage />, "/account");
       expect(screen.getByRole("heading", { name: t("account.title") })).toBeInTheDocument();
-      expect(screen.getByText(t("account.noRecovery"))).toBeInTheDocument();
+      expect(screen.getByText(t("account.noRecoveryEmail"))).toBeInTheDocument();
       expect(await screen.findByText(t("account.discord.unavailable"))).toBeInTheDocument();
     });
 
     it("keeps the warning while the linked email is unverified and hides it once verified (Batch 4, BUG-42)", async () => {
       withUser({ email: "rac@example.com", emailVerified: false });
       const view = renderAt(<AccountPage />, "/account");
-      expect(screen.getByText(t("account.noRecovery"))).toBeInTheDocument();
+      expect(screen.getByText(t("account.noRecoveryEmail"))).toBeInTheDocument();
       view.unmount();
       withUser({ email: "rac@example.com", emailVerified: true });
       renderAt(<AccountPage />, "/account");
-      expect(screen.queryByText(t("account.noRecovery"))).not.toBeInTheDocument();
+      expect(screen.queryByText(t("account.noRecoveryEmail"))).not.toBeInTheDocument();
       expect(await screen.findByText(t("account.discord.unavailable"))).toBeInTheDocument();
     });
 
 
-    it("hides the warning when Discord is linked", async () => {
+    it("hides the warning when Discord is linked and the server has Discord OAuth", async () => {
       withUser({ discordUserId: "123" });
+      mockApi.getDiscordConfigured.mockResolvedValue({ configured: true });
       renderAt(<AccountPage />, "/account");
       expect(screen.queryByText(t("account.noRecovery"))).not.toBeInTheDocument();
       // A linked account does not show the probe's answer: flush it.
       await act(async () => {});
+      expect(screen.queryByText(t("account.noRecovery"))).not.toBeInTheDocument();
+      expect(screen.queryByText(t("account.noRecoveryEmail"))).not.toBeInTheDocument();
+    });
+
+    it("a Discord link made with a code is no recovery method: the warning stays and names email only", async () => {
+      withUser({ discordUserId: "123" });
+      mockApi.getDiscordBotLink.mockResolvedValue({ enabled: true });
+      renderAt(<AccountPage />, "/account");
+      // No flash before the probe answers.
+      expect(screen.queryByText(t("account.noRecoveryEmail"))).not.toBeInTheDocument();
+      expect(await screen.findByText(t("account.noRecoveryEmail"))).toBeInTheDocument();
+      expect(screen.queryByText(t("account.noRecovery"))).not.toBeInTheDocument();
+    });
+
+    it("a verified email still counts where Discord is linked with a code", async () => {
+      withUser({ discordUserId: "123", email: "rac@example.com", emailVerified: true });
+      mockApi.getDiscordBotLink.mockResolvedValue({ enabled: true });
+      renderAt(<AccountPage />, "/account");
+      expect(await screen.findByText(t("account.discord.bodyBotLinked"))).toBeVisible();
+      expect(screen.queryByText(t("account.noRecoveryEmail"))).not.toBeInTheDocument();
+      expect(screen.queryByText(t("account.noRecovery"))).not.toBeInTheDocument();
+    });
+
+    it("names Discord in the warning only where the server has Discord OAuth", async () => {
+      withUser();
+      mockApi.getDiscordConfigured.mockResolvedValue({ configured: true });
+      renderAt(<AccountPage />, "/account");
+      expect(await screen.findByText(t("account.noRecovery"))).toBeInTheDocument();
     });
   });
 
@@ -183,6 +217,7 @@ describe("AccountPage", () => {
     it("B-72: says nothing about availability until the probe answers (no 'not configured' flash)", () => {
       withUser();
       mockApi.getDiscordConfigured.mockReturnValue(new Promise(() => {}));
+      mockApi.getDiscordBotLink.mockReturnValue(new Promise(() => {}));
       renderAt(<AccountPage />, "/account");
       expect(screen.queryByText(t("account.discord.unavailable"))).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: t("account.discord.link") })).not.toBeInTheDocument();
@@ -292,6 +327,243 @@ describe("AccountPage", () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Unlink failed"));
       expect(screen.getByRole("alertdialog")).toBeInTheDocument();
       expect(refreshMock).not.toHaveBeenCalled();
+    });
+
+    describe("link code (Discord bot, no OAuth)", () => {
+      const CODE = { code: "ABCD-EFGH", expiresAt: "" };
+      const inTenMinutes = () => new Date(Date.now() + 10 * 60 * 1000).toISOString();
+
+      beforeEach(() => {
+        mockApi.getDiscordBotLink.mockResolvedValue({ enabled: true });
+        refreshMock.mockResolvedValue(makeUser());
+      });
+
+      async function showCode(expiresAt = inTenMinutes()) {
+        mockApi.createDiscordLinkCode.mockResolvedValue({ ...CODE, expiresAt });
+        renderAt(<AccountPage />, "/account");
+        await userEvent.click(await screen.findByRole("button", { name: t("account.discord.getCode") }));
+        return screen.findByRole("button", { name: `${t("account.discord.copyCode")}: A B C D E F G H` });
+      }
+
+      it("offers one button, the role text, and neither the OAuth button nor the unavailable note", async () => {
+        withUser();
+        renderAt(<AccountPage />, "/account");
+        expect(await screen.findByRole("button", { name: t("account.discord.getCode") })).toBeEnabled();
+        expect(screen.getByText(t("account.discord.bodyBot"))).toBeVisible();
+        expect(screen.queryByText(t("account.discord.body"))).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: t("account.discord.link") })).not.toBeInTheDocument();
+        expect(screen.queryByText(t("account.discord.unavailable"))).not.toBeInTheDocument();
+        expect(mockApi.createDiscordLinkCode).not.toHaveBeenCalled();
+      });
+
+      it("keeps today's behaviour where OAuth is available: no code button, the reset-DM text", async () => {
+        withUser();
+        mockApi.getDiscordConfigured.mockResolvedValue({ configured: true });
+        renderAt(<AccountPage />, "/account");
+        expect(await screen.findByRole("button", { name: t("account.discord.link") })).toBeEnabled();
+        expect(screen.getByText(t("account.discord.body"))).toBeVisible();
+        expect(screen.queryByRole("button", { name: t("account.discord.getCode") })).not.toBeInTheDocument();
+        expect(screen.queryByText(t("account.discord.bodyBot"))).not.toBeInTheDocument();
+      });
+
+      it("keeps today's text where neither is available, also when the bot-link probe fails", async () => {
+        withUser();
+        mockApi.getDiscordBotLink.mockRejectedValue(new Error("down"));
+        renderAt(<AccountPage />, "/account");
+        expect(await screen.findByText(t("account.discord.unavailable"))).toBeInTheDocument();
+        expect(screen.getByText(t("account.discord.body"))).toBeVisible();
+        expect(screen.queryByRole("button", { name: t("account.discord.getCode") })).not.toBeInTheDocument();
+      });
+
+      it("says nothing until both probes have answered", async () => {
+        withUser();
+        const probe = deferred<{ enabled: boolean }>();
+        mockApi.getDiscordBotLink.mockReturnValue(probe.promise);
+        renderAt(<AccountPage />, "/account");
+        await act(async () => {});
+        expect(screen.getByText(t("common.loading"))).toBeInTheDocument();
+        expect(screen.queryByText(t("account.discord.unavailable"))).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: t("account.discord.getCode") })).not.toBeInTheDocument();
+        expect(screen.queryByText(t("account.discord.body"))).not.toBeInTheDocument();
+        probe.resolve({ enabled: true });
+        expect(await screen.findByRole("button", { name: t("account.discord.getCode") })).toBeEnabled();
+      });
+
+      describe("server invite link", () => {
+        afterEach(() => vi.unstubAllEnvs());
+
+        it("links to the Discord server next to the button and under the code when an invite is set", async () => {
+          vi.stubEnv("VITE_DISCORD_INVITE_URL", "https://discord.gg/example");
+          withUser();
+          await showCode();
+          const link = screen.getByRole("link", { name: t("account.discord.openServer") });
+          expect(link).toHaveAttribute("href", "https://discord.gg/example");
+          expect(link).toHaveAttribute("target", "_blank");
+          expect(link.getAttribute("rel")).toContain("noopener");
+        });
+
+        it("shows the link before a code is asked for too", async () => {
+          vi.stubEnv("VITE_DISCORD_INVITE_URL", "https://discord.com/invite/abc-123");
+          withUser();
+          renderAt(<AccountPage />, "/account");
+          await screen.findByRole("button", { name: t("account.discord.getCode") });
+          expect(screen.getByRole("link", { name: t("account.discord.openServer") })).toHaveAttribute("href", "https://discord.com/invite/abc-123");
+        });
+
+        it.each(["", "javascript:alert(1)", "http://discord.gg/x", "https://evil.test/discord.gg/x", "https://discord.gg/a b"])(
+          "shows no link for %j",
+          async (value) => {
+            vi.stubEnv("VITE_DISCORD_INVITE_URL", value);
+            withUser();
+            renderAt(<AccountPage />, "/account");
+            await screen.findByRole("button", { name: t("account.discord.getCode") });
+            expect(screen.queryByRole("link", { name: t("account.discord.openServer") })).not.toBeInTheDocument();
+          },
+        );
+      });
+
+      it("shows the code as the copy control with one line of help, and no second button", async () => {
+        withUser();
+        const writeText = vi.fn().mockResolvedValue(undefined);
+        Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+        const code = await showCode();
+        expect(code).toHaveTextContent("ABCD-EFGH");
+        expect(screen.getByText(t("account.discord.codeHint"))).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: t("account.discord.getCode") })).not.toBeInTheDocument();
+        expect(mockApi.createDiscordLinkCode).toHaveBeenCalledTimes(1);
+        // The card holds the code and nothing else to press.
+        const card = code.closest("[data-slot='card']") as HTMLElement;
+        expect(within(card).getAllByRole("button")).toEqual([code]);
+        await userEvent.click(code);
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("account.discord.codeCopied")));
+        expect(writeText).toHaveBeenCalledWith("ABCD-EFGH");
+      });
+
+      it("disables the button while the code is requested", async () => {
+        withUser();
+        const request = deferred<{ code: string; expiresAt: string }>();
+        mockApi.createDiscordLinkCode.mockReturnValue(request.promise);
+        renderAt(<AccountPage />, "/account");
+        const button = await screen.findByRole("button", { name: t("account.discord.getCode") });
+        await userEvent.click(button);
+        expect(button).toBeDisabled();
+        request.resolve({ ...CODE, expiresAt: inTenMinutes() });
+        expect(await screen.findByText("ABCD-EFGH")).toBeInTheDocument();
+      });
+
+      it("toasts the server's reason when the code request fails (429) and keeps the button", async () => {
+        withUser();
+        mockApi.createDiscordLinkCode.mockRejectedValue(new ApiError(429, "Too many codes. Try again in an hour."));
+        renderAt(<AccountPage />, "/account");
+        const button = await screen.findByRole("button", { name: t("account.discord.getCode") });
+        await userEvent.click(button);
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Too many codes. Try again in an hour."));
+        expect(button).toBeEnabled();
+        expect(screen.queryByText(t("account.discord.codeHint"))).not.toBeInTheDocument();
+      });
+
+      it("toasts the generic error when the request fails without a reason", async () => {
+        withUser();
+        mockApi.createDiscordLinkCode.mockRejectedValue(new Error("offline"));
+        renderAt(<AccountPage />, "/account");
+        await userEvent.click(await screen.findByRole("button", { name: t("account.discord.getCode") }));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t("common.error.title")));
+        expect(screen.getByRole("button", { name: t("account.discord.getCode") })).toBeEnabled();
+      });
+
+      it("reads the profile every few seconds while the code is shown, and shows the linked state when the link arrives", async () => {
+        withUser();
+        await showCode();
+        expect(refreshMock).not.toHaveBeenCalled();
+        vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+        // The effect's interval was made with the real timer: remount it under the fake one.
+        fireEvent(window, new Event("focus"));
+        await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+        expect(toast.success).not.toHaveBeenCalled();
+        expect(screen.getByText("ABCD-EFGH")).toBeInTheDocument();
+
+        // The bot linked the account: the next read brings it.
+        refreshMock.mockImplementation(async () => {
+          const linkedUser = makeUser({ discordUserId: "123456789012345678", discord: "rac" });
+          useAuthStore.setState({ user: linkedUser });
+          return linkedUser;
+        });
+        fireEvent(window, new Event("focus"));
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("account.discord.linked")));
+        expect(toast.success).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText("ABCD-EFGH")).not.toBeInTheDocument();
+        expect(screen.getByText(t("account.linked"))).toBeInTheDocument();
+        expect(screen.getByText(t("account.discord.bodyBotLinked"))).toBeInTheDocument();
+        expect(screen.getByText("rac")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: t("account.unlink") })).toBeEnabled();
+        // The polling stopped with the code.
+        const reads = refreshMock.mock.calls.length;
+        fireEvent(window, new Event("focus"));
+        await act(async () => {});
+        expect(refreshMock).toHaveBeenCalledTimes(reads);
+      });
+
+      it("polls on a timer", async () => {
+        withUser();
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        mockApi.createDiscordLinkCode.mockResolvedValue({ ...CODE, expiresAt: inTenMinutes() });
+        renderAt(<AccountPage />, "/account");
+        fireEvent.click(await screen.findByRole("button", { name: t("account.discord.getCode") }));
+        expect(await screen.findByText("ABCD-EFGH")).toBeInTheDocument();
+        expect(refreshMock).not.toHaveBeenCalled();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(LINK_POLL_MS);
+        });
+        expect(refreshMock).toHaveBeenCalledTimes(1);
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(2 * LINK_POLL_MS);
+        });
+        expect(refreshMock).toHaveBeenCalledTimes(3);
+        // A failed read changes nothing.
+        refreshMock.mockRejectedValue(new Error("offline"));
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(LINK_POLL_MS);
+        });
+        expect(screen.getByText("ABCD-EFGH")).toBeInTheDocument();
+        expect(toast.error).not.toHaveBeenCalled();
+      });
+
+      it("goes back to the button when the code expires", async () => {
+        withUser();
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        mockApi.createDiscordLinkCode.mockResolvedValue({ ...CODE, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+        renderAt(<AccountPage />, "/account");
+        fireEvent.click(await screen.findByRole("button", { name: t("account.discord.getCode") }));
+        expect(await screen.findByText("ABCD-EFGH")).toBeInTheDocument();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(59_000);
+        });
+        expect(screen.getByText("ABCD-EFGH")).toBeInTheDocument();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1500);
+        });
+        expect(screen.queryByText("ABCD-EFGH")).not.toBeInTheDocument();
+        expect(screen.queryByText(t("account.discord.codeHint"))).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: t("account.discord.getCode") })).toBeEnabled();
+        // No more reads once the code is gone.
+        const reads = refreshMock.mock.calls.length;
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3 * LINK_POLL_MS);
+        });
+        expect(refreshMock).toHaveBeenCalledTimes(reads);
+      });
+
+      it("a linked account shows the linked state, and unlinking does not talk about recovery", async () => {
+        withUser({ discordUserId: "123", discord: "rac" });
+        renderAt(<AccountPage />, "/account");
+        expect(await screen.findByText(t("account.discord.bodyBotLinked"))).toBeVisible();
+        expect(screen.queryByText(t("account.discord.bodyBot"))).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: t("account.discord.getCode") })).not.toBeInTheDocument();
+        await userEvent.click(screen.getByRole("button", { name: t("account.unlink") }));
+        const dialog = await screen.findByRole("alertdialog");
+        expect(dialog).toHaveTextContent(t("account.discord.unlink.bodyBot"));
+        expect(dialog).not.toHaveTextContent("recover");
+      });
     });
 
     it("disables the dialog buttons while the unlink is pending", async () => {

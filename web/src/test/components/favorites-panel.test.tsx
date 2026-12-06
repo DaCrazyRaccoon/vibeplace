@@ -33,6 +33,62 @@ beforeEach(() => {
   resetMapContext();
   resetToastMock();
   mobileState.value = false;
+  apiMock.getActiveGameEvents.mockResolvedValue({ events: [] });
+});
+
+const EVENT = {
+  id: 7,
+  title: "Mona Lisa",
+  message: null,
+  tiles: [],
+  locationLat: 48.86,
+  locationLng: 2.34,
+  templateCode: null,
+  rewardDroplets: 0,
+  lowerCooldown: false,
+  startsAt: "2026-12-01T00:00:00.000Z",
+  endsAt: "2026-12-09T00:00:00.000Z",
+};
+const STOPS = { stop: 1, stops: 5, stopTitle: null, stopReward: 0, percent: 0, correct: 0, total: 10, completePercent: 95, doneTiles: [] };
+
+describe("FavoritesPanel running events", () => {
+  it("pins each running event above the favourites, with its tile count and no rename or delete", async () => {
+    apiMock.getActiveGameEvents.mockResolvedValue({
+      events: [
+        { ...EVENT, type: "tilebuild", play: STOPS },
+        { ...EVENT, id: 8, title: "Classic night" },
+        { ...EVENT, id: 9, title: "Hunt", type: "treasure" },
+      ],
+    });
+    openWithUser();
+    render(<FavoritesPanel />);
+    const list = await screen.findByRole("list", { name: "Running events" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByRole("button", { name: "Fly to Mona Lisa" })).toHaveTextContent("Mona Lisa2/5");
+    expect(within(rows[1]).getByRole("button", { name: "Fly to Classic night" })).toHaveTextContent("Classic nightEvent");
+    expect(within(list).getAllByRole("button")).toHaveLength(2);
+    // The saved rows are untouched below it.
+    expect(within(screen.getByRole("list", { name: "Favourite locations" })).getAllByRole("listitem")).toHaveLength(2);
+    expect(list.compareDocumentPosition(screen.getByRole("list", { name: "Favourite locations" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    await userEvent.click(within(rows[0]).getByRole("button"));
+    expect(mapContext.flyTo).toHaveBeenCalledWith({ lng: 2.34, lat: 48.86 }, 12);
+    expect(useMapUi.getState().favoritesOpen).toBe(false);
+  });
+
+  it("shows an event without the empty state when nothing is saved, and no list when no event runs", async () => {
+    apiMock.getActiveGameEvents.mockResolvedValue({ events: [EVENT] });
+    openWithUser({ favoriteLocations: [] });
+    const view = render(<FavoritesPanel />);
+    await screen.findByRole("list", { name: "Running events" });
+    expect(screen.queryByText("No favourites yet")).toBeNull();
+    view.unmount();
+    apiMock.getActiveGameEvents.mockRejectedValue(new Error("net"));
+    render(<FavoritesPanel />);
+    expect(await screen.findByText("No favourites yet")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Running events" })).toBeNull();
+  });
 });
 
 describe("FavoritesPanel rendering", () => {

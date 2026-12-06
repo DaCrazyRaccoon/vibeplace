@@ -3,11 +3,14 @@
  * sheet mobile). Rows fly the map to the saved spot; rename edits inline;
  * deletion syncs through the api + /me refresh. Server cap
  * (maxFavoriteLocations: 10 + 1 per 10 levels) is shown in the header.
+ * Running events sit pinned above the list: they are not saved rows, so
+ * they cannot be renamed or deleted and leave when the event ends.
  */
-import { useState } from "react";
-import { Check, Heart, Loader2, MapPin, Pencil, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Heart, Loader2, MapPin, PartyPopper, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/api";
+import type { ActiveGameEvent } from "@/api/types";
 import { useAuthStore } from "@/stores/auth";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +26,13 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useMapUi } from "./map-ui-store";
 import { useT } from "@/i18n";
 
+/** "2/5" for the events played one tile or stop at a time. */
+function eventStep(event: ActiveGameEvent): { n: number; total: number } | null {
+  const play = event.play;
+  if ((event.type !== "tilebuild" && event.type !== "tour") || !play || !("stops" in play)) return null;
+  return { n: Math.min(play.stop + 1, play.stops), total: play.stops };
+}
+
 export function FavoritesPanel() {
   const t = useT();
   const isMobile = useIsMobile();
@@ -34,6 +44,25 @@ export function FavoritesPanel() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [draftName, setDraftName] = useState("");
+
+  const [events, setEvents] = useState<ActiveGameEvent[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    let stale = false;
+    api
+      .getActiveGameEvents()
+      // A treasure hunt has no place to fly to.
+      .then((result) => {
+        const running = (result?.events ?? []).filter((event) => event.type !== "treasure");
+        // Same empty list: no update, so nothing re-renders.
+        if (!stale) setEvents((shown) => (shown.length === 0 && running.length === 0 ? shown : running));
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [open]);
 
   const favorites = user?.favoriteLocations ?? [];
   const max = user?.maxFavoriteLocations ?? 10;
@@ -82,8 +111,36 @@ export function FavoritesPanel() {
           <SheetDescription>{t("favs.count", { count: favorites.length, max })}</SheetDescription>
         </SheetHeader>
 
-        <div className="flex-1 overflow-y-auto">
-          {favorites.length === 0 ? (
+        <div className="flex-1 overflow-y-auto px-4 pb-4">
+          {events.length > 0 ? (
+            <ul className="space-y-1.5" aria-label={t("favs.events")}>
+              {events.map((event) => {
+                const step = eventStep(event);
+                return (
+                  <li key={event.id} className="rounded-lg border border-primary/40 bg-surface-sunken p-1.5">
+                    <Button
+                      variant="ghost"
+                      className="h-9 w-full min-w-0 justify-start gap-2 px-2"
+                      onClick={() => {
+                        flyTo({ lng: event.locationLng, lat: event.locationLat }, 12);
+                        setOpen(false);
+                      }}
+                      aria-label={t("common.flyTo", { name: event.title })}
+                    >
+                      <PartyPopper className="size-4 shrink-0 text-primary" aria-hidden />
+                      <span className="min-w-0 flex-1 truncate text-left text-sm" title={event.title}>
+                        {event.title}
+                      </span>
+                      <span className="shrink-0 text-xs font-medium tabular-nums text-text-muted">
+                        {step ? `${step.n}/${step.total}` : t("favs.event")}
+                      </span>
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : null}
+          {favorites.length === 0 && events.length > 0 ? null : favorites.length === 0 ? (
             <EmptyState
               icon={<Heart className="size-6" aria-hidden />}
               title={t("favs.empty")}

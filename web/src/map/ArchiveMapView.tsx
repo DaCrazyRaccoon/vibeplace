@@ -16,8 +16,8 @@ import { useSearchParams } from "react-router";
 import { useTheme } from "@/lib/theme";
 import { translate } from "@/i18n";
 import { registerPixelProtocol } from "./pixel-protocol";
-import { trackMapRemoval } from "./map-utils";
-import { DEFAULT_VIEW, MAP_STYLE_DARK, MAP_STYLE_LIGHT, PIXEL_TILES } from "./constants";
+import { applyPixelResampling, trackMapRemoval } from "./map-utils";
+import { DEFAULT_VIEW, MAP_STYLE_DARK, MAP_STYLE_LIGHT, PIXEL_TILES, pixelResampling } from "./constants";
 import { ARCHIVE_TILES, archiveSourceTiles } from "./archive";
 
 /** A finite number from a URL parameter, or null (Number(null) is 0: audit B-59). */
@@ -57,7 +57,7 @@ function ensureArchiveLayer(map: maplibregl.Map, snapshotId: string) {
       id: ARCHIVE_TILES.layerId,
       type: "raster",
       source: ARCHIVE_TILES.sourceId,
-      paint: { "raster-resampling": "nearest", "raster-fade-duration": 0 },
+      paint: { "raster-resampling": pixelResampling(map.getZoom()), "raster-fade-duration": 0 },
     });
   }
 }
@@ -117,6 +117,8 @@ export default function ArchiveMapView({ snapshotId }: { snapshotId: string }) {
     };
     map.on("load", ensure);
     map.on("styledata", ensure);
+    // Same filter rule as the live map (applyPixelResampling).
+    map.on("zoom", () => applyPixelResampling(map, ARCHIVE_TILES.layerId));
 
     // Position write-back (debounced), next to the page's own ?date.
     let writeTimer: number | null = null;

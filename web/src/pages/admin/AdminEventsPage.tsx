@@ -11,7 +11,7 @@
  * the payout runs. Creating an event broadcasts a notification to every
  * player, so it waits for a confirmation (audit B-46).
  */
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   ChevronDown,
@@ -45,6 +45,7 @@ import {
   type TypedDrafts,
   poolsTotal,
   uploadWithRetry,
+  withShareCodes,
 } from "./events/TypedEventForms";
 import { TileBackdrop } from "./events/TilePreview";
 import { EditEventDialog } from "./events/EditEventDialog";
@@ -60,7 +61,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
 import { cn } from "@/lib/utils";
 import { parseWholeNumber } from "@/lib/parse";
+import { createTemplateShareCode, ShareServiceError } from "@/lib/template-share";
 import { useT } from "@/i18n";
+
+/** A share code could not be made: the check was cancelled or the service failed. */
+class ShareFailed extends Error {
+  /** The share service's own words, when it refused. */
+  readonly reason: string | null;
+  constructor(reason: string | null) {
+    super("share failed");
+    this.reason = reason;
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /* Tile picker                                                        */
@@ -298,7 +310,8 @@ export default function AdminEventsPage() {
     setDrafts((current) => ({ ...current, [key]: value }));
   const picksTiles = type === "classic" || type === "clash";
   const hasReward = type !== "clash" && type !== "treasure";
-  const hasCode = type === "classic" || type === "mosaic";
+  // The types with an uploaded template get their share code made from it.
+  const hasCode = type === "classic";
   const pools = poolsTotal(type, drafts);
 
   const [title, setTitle] = useState("");
@@ -309,10 +322,14 @@ export default function AdminEventsPage() {
   const [lowerCooldown, setLowerCooldown] = useState(false);
   const [selected, setSelected] = useState<Map<string, GameEventTile>>(new Map());
 
+  /** True when the server makes template share codes itself: no check in the browser. */
+  const serverCodes = useRef(false);
+
   const load = useCallback(() => {
     api
       .getAdminGameEvents()
-      .then(({ events }) => {
+      .then(({ events, shareCodes }) => {
+        serverCodes.current = shareCodes === "server";
         setEvents(events);
         setFailed(false);
       })
@@ -394,22 +411,49 @@ export default function AdminEventsPage() {
         toast.dismiss(progress);
       }
     };
-    sendTemplate()
-      .then(() =>
+    // One share code per uploaded image, made before anything is sent: the
+    // share service shows its check for each, and cancelling it stops here.
+    const makeCodes = async () => {
+      if (!built || built.shares.length === 0 || serverCodes.current) return built?.request;
+      const codes: (string | null)[] = [];
+      // The check takes the screen: the confirmation has done its part.
+      setConfirmCreate(null);
+      for (const [index, share] of built.shares.entries()) {
+        const name = share.label ? `${title.trim()}: ${share.label}` : title.trim();
+        const labels = { title: t("admin.events.share.creating", { done: index + 1, total: built.shares.length }), cancel: t("common.cancel") };
+        const busy = () => toast.loading(t("admin.events.share.busy"), { id: "share-busy" });
+        try {
+          codes.push(await createTemplateShareCode(name, share.tiles, labels, busy));
+        } catch (error) {
+          throw new ShareFailed(error instanceof ShareServiceError ? error.message : null);
+        } finally {
+          toast.dismiss("share-busy");
+        }
+      }
+      if (codes.includes(null)) toast.info(t("admin.events.share.tooLarge"));
+      return withShareCodes(built.request, built.shares, codes);
+    };
+    makeCodes()
+      .then(async (request) => {
+        await sendTemplate();
+        return request;
+      })
+      .then((request) =>
         api.createGameEvent({
           type,
           title: title.trim(),
           message: message.trim() || undefined,
-          ...(built ? built.request : { tiles: [...selected.values()] }),
-          endsAt: draft.endsAt,
           templateCode: hasCode ? templateCode.trim() || undefined : undefined,
+          ...(request ?? { tiles: [...selected.values()] }),
+          endsAt: draft.endsAt,
           rewardDroplets: draft.rewardDroplets,
           lowerCooldown,
           ...(uploadId ? { uploadId } : {}),
         }),
       )
-      .then(() => {
+      .then(({ shareCodes }) => {
         setConfirmCreate(null);
+        if (shareCodes && shareCodes.made < shareCodes.wanted) toast.info(t("admin.events.share.partial"));
         toast.success(t(type === "treasure" ? "admin.events.create.successPlain" : "admin.events.create.success"));
         setTitle("");
         setMessage("");
@@ -421,7 +465,14 @@ export default function AdminEventsPage() {
         setDrafts(emptyDrafts());
         load();
       })
-      .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
+      .catch((e: unknown) =>
+        toast.error(
+          e instanceof ShareFailed
+            ? e.reason
+              ? t("admin.events.share.refused", { reason: e.reason })
+              : t("admin.events.share.failed")
+            : e instanceof ApiError ? e.message : t("common.error.title")),
+      )
       .finally(() => setBusy(false));
   };
 

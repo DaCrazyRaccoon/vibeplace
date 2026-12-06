@@ -1,6 +1,6 @@
 /** pages/admin/events/EditEventDialog.tsx: changing a running event. */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { AdminGameEvent } from "@/api/types";
 
@@ -114,5 +114,26 @@ describe("EditEventDialog", () => {
     expect(toastInfo).toHaveBeenCalledWith("Nothing was changed.");
     expect(toastError).not.toHaveBeenCalled();
     expect(editGameEvent).not.toHaveBeenCalled();
+  });
+
+  it("clash: lists the teams with their colours (palettes and one-colour teams)", () => {
+    const clash = event({
+      type: "clash",
+      rewardDroplets: 0,
+      config: {
+        teams: [{ colorId: 7, colors: [6, 7, 33], name: "Red" }, { colorId: 12 }],
+        prize: 100,
+        participation: 10,
+        minPixels: 1,
+      },
+      state: { scores: [0, 0], sizes: [0, 0] },
+    });
+    render(<EditEventDialog event={clash} onClose={vi.fn()} onSaved={vi.fn()} />);
+    const list = screen.getByText("Teams").parentElement!;
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows.map((row) => row.textContent)).toEqual(["Red", "Dark Green"]);
+    expect(within(rows[0]).getAllByRole("img").map((img) => img.getAttribute("aria-label"))).toEqual(["Deep Red", "Red", "Dark Red"]);
+    expect(within(rows[1]).getAllByRole("img")).toHaveLength(1);
+    expect(screen.getByLabelText("Prize per winner (droplets)")).toHaveValue("100");
   });
 });

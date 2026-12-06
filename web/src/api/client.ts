@@ -425,6 +425,8 @@ export function createRealClient(): OpenplaceApi {
     getDiscordConfigured: () => get("/discord/configured"),
     getDiscordAuthUrl: () => post("/discord/auth-url"),
     unlinkDiscord: () => post("/discord/unlink"),
+    getDiscordBotLink: () => get("/discord/bot-link"),
+    createDiscordLinkCode: () => post("/discord/bot-link/code"),
 
     /* Misc */
     health: () => get("/health"),

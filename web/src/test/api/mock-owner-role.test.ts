@@ -81,6 +81,8 @@ describe("mock: the owner role", () => {
     await expectError(api.setAdminUserLoginName(2, "demo"), 400, "That is already the login name");
     expect(await api.setAdminUserLoginName(2, "demo_two")).toEqual({ success: true, loginName: "demo_two" });
     expect((await api.getAdminUser(2)).login_name).toBe("demo_two");
+    expect((await api.getAdminUser(11)).email_verified).toBe(true);
+    expect((await api.getAdminUser(10)).email_verified).toBe(false);
     await api.logout();
     await expectError(api.login({ username: "demo", password: "x" }), 401);
     await api.login({ username: "demo_two", password: "x" });

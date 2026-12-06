@@ -10,6 +10,7 @@
  */
 import type { RegionInfo } from "./types";
 import type {
+  DiscordLinkCode,
   ActiveGameEvent,
   ArchiveSnapshot,
   AdminGameEvent,
@@ -285,8 +286,10 @@ export interface OpenplaceApi {
   /* ---------------- Site events (tile events with droplet rewards) ---------------- */
   /** Public: running events, for the map outlines. */
   getActiveGameEvents(): Promise<{ events: ActiveGameEvent[] }>;
-  getAdminGameEvents(): Promise<{ events: AdminGameEvent[] }>;
-  createGameEvent(req: CreateGameEventRequest): Promise<{ success: true; id: number }>;
+  /** `shareCodes` "server": the server makes template share codes itself, the browser sends none. */
+  getAdminGameEvents(): Promise<{ events: AdminGameEvent[]; shareCodes?: "server" | "browser" }>;
+  /** `shareCodes`: how many of the wanted codes the server made, when it makes them. */
+  createGameEvent(req: CreateGameEventRequest): Promise<{ success: true; id: number; shareCodes?: { made: number; wanted: number } }>;
   /** Admin: change a running event (texts, end time, droplet amounts). */
   editGameEvent(id: number, changes: EditGameEventRequest): Promise<SuccessResponse>;
   /** Ends now and settles the payout immediately; with `rewards: false` it ends without paying anything. */
@@ -294,7 +297,7 @@ export interface OpenplaceApi {
   /** The signed-in player's part in the running typed events (clash team, droplets earned). */
   getMyGameEvents(): Promise<{ events: MyGameEvent[] }>;
   /** Colour clash: get a team. Joining again answers the same team. */
-  joinGameEvent(id: number): Promise<{ success: true; team: number; teamColorId: number }>;
+  joinGameEvent(id: number): Promise<{ success: true; team: number; teamColorId: number; teamColors?: number[]; teamName?: string }>;
   /**
    * Admin: the template of ONE tile of one stop, sent before createGameEvent.
    * `grid` is 1000x1000 colour ids, row by row, 0 = no target.
@@ -323,6 +326,10 @@ export interface OpenplaceApi {
   getDiscordConfigured(): Promise<{ configured: boolean }>;
   getDiscordAuthUrl(): Promise<{ url: string }>;
   unlinkDiscord(): Promise<{ success: true; message: string }>;
+  /** Link codes for the Discord bot (`/link` in Discord). Always answers; `enabled` false = off. */
+  getDiscordBotLink(): Promise<{ enabled: boolean }>;
+  /** A new link code such as "ABCD-EFGH". 503 when off, 400 when already linked, 429 after 5 codes an hour. */
+  createDiscordLinkCode(): Promise<DiscordLinkCode>;
 
   /* ---------------- Misc ---------------- */
   health(): Promise<Record<string, never>>;

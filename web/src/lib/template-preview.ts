@@ -9,7 +9,7 @@
  * a notification without a preview is fine, a broken one is not.
  */
 
-const SHARE_SERVICE_ORIGIN = "https://share.example.invalid";
+export const SHARE_SERVICE_ORIGIN = "https://share.example.invalid";
 const SHORT_CODE = /^[A-Za-z0-9]{10}$/;
 const FULL_CODE = /^OPTT1([GJ])\.([A-Za-z0-9_-]+)$/;
 

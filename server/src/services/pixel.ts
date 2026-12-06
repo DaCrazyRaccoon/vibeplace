@@ -768,19 +768,20 @@ export class PixelService {
 		}
 
 		// Colour clash (services/game-event.ts): inside its area a player paints
-		// only their team colour, owned or not. Admins are not bound (clean-up).
+		// only the colours of their team, owned or not. Admins are not bound (clean-up).
 		const clashRule = isAdminRole(user.role) ? null : await clashRuleFor(this.prisma, userId, tileX, tileY);
 		if (clashRule) {
-			if (clashRule.colorId === null) {
+			const allowed = clashRule.colors;
+			if (allowed === null) {
 				throw new ValidationError("Join the colour clash to paint in its area.");
 			}
-			if (colors.some(colorId => colorId !== clashRule.colorId)) {
-				throw new ValidationError("Only your team colour can be painted in the colour clash area.");
+			if (colors.some(colorId => !allowed.includes(colorId))) {
+				throw new ValidationError("Only your team colours can be painted in the colour clash area.");
 			}
 		}
 
 		for (const colorId of colors) {
-			if (clashRule && colorId === clashRule.colorId) continue;
+			if (clashRule?.colors?.includes(colorId)) continue;
 			if (!checkColorUnlocked(colorId, user.extraColorsBitmap)) {
 				throw new Error("attempted to paint with a colour that was not purchased.");
 			}

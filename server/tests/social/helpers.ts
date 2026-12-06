@@ -1,8 +1,8 @@
-import { createCanvas } from "@napi-rs/canvas";
 import type TestAgent from "supertest/lib/agent.js";
 import { agent } from "../helpers/app.js";
 import { createUser, prisma, TestUserInput } from "../helpers/db.js";
 import { login } from "../helpers/session.js";
+import { solidPng } from "../helpers/png.js";
 
 /**
  * Truncates the named tables only (the file-level resetDb already ran).
@@ -119,13 +119,9 @@ export async function paintPixel(userId: number, input: PaintInput = {}) {
 	});
 }
 
-/** A small valid PNG (solid red) that @napi-rs/canvas can decode. */
+/** A small valid PNG (solid red). */
 export function pngBuffer(width = 4, height = 4): Buffer {
-	const canvas = createCanvas(width, height);
-	const ctx = canvas.getContext("2d");
-	ctx.fillStyle = "#ff0000";
-	ctx.fillRect(0, 0, width, height);
-	return canvas.toBuffer("image/png");
+	return solidPng(width, height, [255, 0, 0, 255]);
 }
 
 /** UTC midnight `daysAgo` days back, plus `offsetMs` — mirrors the services' date filters (UTC since Batch 3, D30). */

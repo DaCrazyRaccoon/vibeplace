@@ -5,6 +5,7 @@ import { authMiddleware } from "../middleware/auth.js";
 import { handleServiceError } from "../middleware/errorHandler.js";
 import { adminMiddleware } from "./admin.js";
 import { AuthenticatedRequest } from "../types/index.js";
+import { makeEventShareCodes, shareKey } from "../services/event-share.js";
 import { logModAction } from "../services/moderation-log.js";
 import { NotificationService } from "../services/notification.js";
 
@@ -14,10 +15,12 @@ import {
 	editRunningEvent,
 	endEventWithoutRewards,
 	EventEdit,
+	firstOpenStop,
 	getActiveEvents,
 	invalidateEventCache,
 	joinClash,
 	MAX_TARGET_UPLOAD_BYTES,
+	PLAY_TX,
 	renderTargetPng,
 	serialize,
 	settleDueEvents,
@@ -27,13 +30,18 @@ import {
 import {
 	ClashConfig,
 	EventConfig,
+	EventState,
 	EventTile,
 	EventType,
 	initialState,
 	isEventType,
 	MosaicConfig,
+	openTileLine,
 	publicEventView,
 	StopsConfig,
+	StopsState,
+	teamColors,
+	teamName,
 	tilesCenter,
 	TreasureConfig,
 	usesTargets,
@@ -91,16 +99,16 @@ function startLines(type: EventType, config: EventConfig, reward: number): (stri
 		const what = type === "tour" ? "stop" : "tile";
 		const pool = stops.reduce((sum, stop) => sum + stop.reward, 0);
 		return [
-			`${stops.length} ${what}s, one at a time. The next ${what} opens when the current one is complete.`,
-			pool > 0 ? `Each ${what} has its own droplet pool, split by correct pixels.` : null,
-			reward > 0 ? `Completion bonus: ${reward.toLocaleString()} droplets.` : null
+			`Finish the open ${what} to unlock the next one.`,
+			pool > 0 ? `Each ${what} pays droplets to the players who built it.` : null,
+			reward > 0 ? `Finish them all for ${reward.toLocaleString()} bonus droplets.` : null
 		];
 	}
 	case "clash": {
 		const clash = config as ClashConfig;
 		return [
-			`${clash.teams.length} teams, one colour each. Join from the event panel to get your team.`,
-			`The colour holding the most pixels at the end wins ${clash.prize.toLocaleString()} droplets per player.`
+			`${clash.teams.length} teams, ${clash.teams.some(team => teamColors(team).length > 1) ? "a few colours each" : "one colour each"}. Join from the event panel to get your team.`,
+			`The team holding the most pixels at the end wins ${clash.prize.toLocaleString()} droplets per player.`
 		];
 	}
 	case "treasure": {
@@ -110,13 +118,17 @@ function startLines(type: EventType, config: EventConfig, reward: number): (stri
 	}
 }
 
+/** Rolls back the creation of a tour or tile build with nothing left to paint. */
+const ALREADY_PAINTED = new Error("already painted");
+
 /** The text of the "Event started" notice. */
-function startNotice(event: { message: string | null; type: EventType; config: EventConfig; rewardDroplets: number; lowerCooldown: boolean; endsAt: Date }): string {
+function startNotice(event: { message: string | null; type: EventType; config: EventConfig; state: EventState; rewardDroplets: number; lowerCooldown: boolean; endsAt: Date }): string {
 	return [
 		event.message,
 		...startLines(event.type, event.config, event.rewardDroplets),
 		event.lowerCooldown ? "Pixel recharge is boosted to 2 seconds for everyone while the event runs!" : null,
-		`Ends ${event.endsAt.toLocaleString()}.`
+		`Ends ${event.endsAt.toLocaleString()}.`,
+		event.type === "tilebuild" ? openTileLine((event.state as StopsState).stop, (event.config as StopsConfig).stops.length) : null
 	].filter(Boolean)
 		.join("\n\n");
 }
@@ -172,6 +184,8 @@ export default function (app: App) {
 							id: event.id,
 							team: member?.team ?? null,
 							teamColorId: member && event.type === "clash" ? (event.config as ClashConfig).teams[member.team]?.colorId ?? null : null,
+							teamColors: member && event.type === "clash" ? teamColors((event.config as ClashConfig).teams[member.team]) : null,
+							teamName: member && event.type === "clash" ? teamName((event.config as ClashConfig).teams[member.team], member.team) : null,
 							droplets: awards.filter(a => a.eventId === event.id)
 								.reduce((sum, a) => sum + a.droplets, 0)
 						};
@@ -194,7 +208,7 @@ export default function (app: App) {
 					.json({ error: "Suspended accounts cannot join events", status: 403 });
 			}
 			const joined = await joinClash(prisma, id, req.user!.id);
-			return res.json({ success: true, team: joined.team, teamColorId: joined.colorId });
+			return res.json({ success: true, team: joined.team, teamColorId: joined.colorId, teamColors: joined.colors, teamName: joined.name });
 		} catch (error) {
 			return handleServiceError(error as Error, res);
 		}
@@ -230,7 +244,8 @@ export default function (app: App) {
 				orderBy: { createdAt: "desc" },
 				take: 50
 			});
-			return res.json({ events: rows.map(serialize) });
+			// "server": this server makes template share codes itself; "browser": the admin page does.
+			return res.json({ events: rows.map(serialize), shareCodes: shareKey() ? "server" : "browser" });
 		} catch (error) {
 			console.error("Error listing events:", error);
 			return res.status(500)
@@ -373,27 +388,52 @@ export default function (app: App) {
 				config: config ? JSON.stringify(config) : null,
 				state: type === "classic" ? null : JSON.stringify(initialState(type, config, firstStopTotal))
 			};
-			// The event and its template rows commit together.
+			// The event and its template rows commit together. A tour or tile
+			// build starts at its first stop that is not painted yet.
+			let firstStop = 0;
 			const event = await prisma.$transaction(async (tx) => {
 				const created = await tx.gameEvent.create({ data });
 				if (usesTargets(type)) {
 					await tx.gameEventTarget.updateMany({ where: { uploadId: String(uploadId), eventId: null }, data: { eventId: created.id } });
 				}
+				if (type === "tour" || type === "tilebuild") {
+					const open = await firstOpenStop(tx, created.id, config as StopsConfig, created.startsAt);
+					if (!open) throw ALREADY_PAINTED;
+					firstStop = open.stop;
+					if (open.stop > 0) {
+						await tx.gameEvent.update({ where: { id: created.id }, data: { state: JSON.stringify({ stop: open.stop, correct: 0, total: open.total, percent: 0 }) } });
+					}
+				}
 				return created;
-			});
+			}, PLAY_TX)
+				.catch((error: unknown) => {
+					if (error === ALREADY_PAINTED) return null;
+					throw error;
+				});
+			if (!event) return bad("This template is already painted on the canvas");
+			// With the share service's key the server makes the codes the request left out.
+			let eventCode = event.templateCode;
+			let shareCodes: { made: number; wanted: number } | null = null;
+			if (shareKey() && usesTargets(type)) {
+				const shared = await makeEventShareCodes(prisma, event, type, type === "mosaic" ? null : config as StopsConfig, firstStop, invalidateEventCache);
+				eventCode = shared.templateCode;
+				shareCodes = { made: shared.made, wanted: shared.wanted };
+			}
 			invalidateEventCache();
 			// Tell every player the event is on — with the location attached so
 			// the notification's "Open event location" button jumps them there.
 			try {
 				const notifications = new NotificationService(prisma);
-				const firstCode = type === "tour" ? (config as StopsConfig).stops[0]!.templateCode : event.templateCode;
+				const stops = type === "tour" || type === "tilebuild" ? (config as StopsConfig).stops : null;
+				const firstCode = stops ? stops[firstStop]!.templateCode : eventCode;
+				const place = stops && firstStop > 0 ? { lat: stops[firstStop]!.lat, lng: stops[firstStop]!.lng } : center;
 				await notifications.createSystemNotification(
 					"event",
 					`Event started: ${event.title}`,
-					startNotice({ message: event.message, type, config, rewardDroplets: reward, lowerCooldown: cooldown, endsAt: ends }),
+					startNotice({ message: event.message, type, config, state: { stop: firstStop, correct: 0, total: 0, percent: 0 }, rewardDroplets: reward, lowerCooldown: cooldown, endsAt: ends }),
 					{
 						// A treasure hunt has no place to jump to.
-						...(type === "treasure" ? {} : { location: { lat: center.lat, lng: center.lng, zoom: 12 } }),
+						...(type === "treasure" ? {} : { location: { lat: place.lat, lng: place.lng, zoom: 12 } }),
 						...(firstCode ? { templateCode: firstCode } : {}),
 						eventId: event.id
 					}
@@ -414,7 +454,7 @@ export default function (app: App) {
 					endsAt: ends.toISOString()
 				}
 			});
-			return res.json({ success: true, id: event.id });
+			return res.json({ success: true, id: event.id, ...(shareCodes ? { shareCodes } : {}) });
 		} catch (error) {
 			console.error("Error creating event:", error);
 			return res.status(500)
@@ -488,7 +528,7 @@ export default function (app: App) {
 			try {
 				await prisma.systemNotification.updateMany({
 					where: { eventId: id, title: { startsWith: "Event started: " } },
-					data: { title: `Event started: ${event.title}`, message: startNotice(event), ...(event.type === "tour" ? {} : { templateCode: event.templateCode }) }
+					data: { title: `Event started: ${event.title}`, message: startNotice(event), ...(event.type === "tour" || event.type === "tilebuild" ? {} : { templateCode: event.templateCode }) }
 				});
 			} catch (notifyError) {
 				console.error("[GameEvent] start notice update failed:", notifyError);

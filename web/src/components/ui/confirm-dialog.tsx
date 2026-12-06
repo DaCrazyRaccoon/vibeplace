@@ -54,10 +54,10 @@ export function ConfirmDialog({
         </AlertDialogHeader>
         {children}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>{cancelLabel}</AlertDialogCancel>
+          <AlertDialogCancel className="max-sm:h-11" disabled={busy}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
             disabled={busy}
-            className={cn(destructive && buttonVariants({ variant: "destructive" }))}
+            className={cn(destructive && buttonVariants({ variant: "destructive" }), "max-sm:h-11")}
             onClick={(event) => {
               event.preventDefault();
               onConfirm();

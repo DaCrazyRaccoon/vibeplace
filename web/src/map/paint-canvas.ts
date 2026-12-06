@@ -8,11 +8,12 @@
  * nearest-neighbour). Updates are O(changed pixels): a stroke segment only
  * touches the pixels it added/removed.
  *
- * The canvas covers the queue's bounding box plus a growth margin; it is
- * reallocated (and fully redrawn) only when a stroke escapes the covered
- * region. Selections whose bounding box exceeds MAX_DIM (spread over more
- * than two tiles, or straddling the antimeridian) set `overflow` — PaintLayer
- * falls back to the GeoJSON path for those rare cases.
+ * The canvas covers the queue's bounding box plus a growth margin, with its
+ * edges on the GRID (see there: off the grid the preview is drawn slightly
+ * beside the tile pixels). It is reallocated (and fully redrawn) only when a
+ * stroke escapes the covered region. Selections that do not fit MAX_DIM
+ * (spread over more than two tiles, or straddling the antimeridian) set
+ * `overflow` — PaintLayer falls back to the GeoJSON path for those rare cases.
  */
 import { WORLD_PIXELS, edgeLat, edgeLng } from "@/game/coords";
 import { PALETTE, TRANSPARENT_INDEX } from "@/game/palette";
@@ -24,9 +25,36 @@ import type { QueuedPixel } from "./paint-queue";
  * also the per-frame upload cap; it was 4096 (64 MB per frame, above what
  * iOS Safari allows for one canvas) until audit P-29.
  */
-export const MAX_DIM = 2048;
-/** Growth margin so ordinary strokes rarely force a reallocation. */
-const MARGIN = 256;
+export const MAX_DIM = 2000;
+/**
+ * The canvas edges lie on multiples of this many world pixels.
+ *
+ * MapLibre places an image/canvas source by its four corners, and rounds
+ * each corner to a whole unit of the tile that holds the source: 1/8192 of a
+ * tile whose zoom follows from the source's size (ImageSource.setCoordinates,
+ * `getTilePoint(coord)._round()`). A corner between two units moves, each
+ * corner on its own, so the whole preview was shifted and stretched against
+ * the pixel tiles: up to 0.06 game pixel for a small queue and 0.25 for a
+ * wide one (that zoom-9 tile has 2 units per game pixel), which at zoom 15
+ * on a phone is several device pixels. Players saw queued pixels "slightly
+ * off the grid".
+ *
+ * The world is 125 × 2^14 pixels wide and a tile has 2^13 units, so a
+ * multiple of 125 world pixels is a whole unit at every tile zoom from 1 up:
+ * the rounding then changes nothing and the preview sits exactly on the
+ * tile pixels.
+ */
+export const GRID = 125;
+/**
+ * Growth margin so ordinary strokes rarely force a reallocation. Kept small:
+ * the canvas is one texture, and the fragment shader of a phone GPU has
+ * about 10 bits of precision across it (mediump), so a smaller canvas is
+ * also a more exact one (see PIXEL_TILES.maxzoom for the same limit).
+ */
+const MARGIN = 64;
+
+const gridFloor = (value: number) => Math.floor(value / GRID) * GRID;
+const gridCeil = (value: number) => Math.ceil(value / GRID) * GRID;
 
 /** Eraser marks: translucent danger red (the dashed outline's colour). */
 export const ERASER_FILL = "rgba(194, 39, 48, 0.55)";
@@ -40,6 +68,13 @@ export type CanvasSyncResult =
   | "geometry";
 
 const key = (p: { globalX: number; globalY: number }) => p.globalX * WORLD_PIXELS + p.globalY;
+
+/** The grid-aligned span [from, to) of one axis for a bbox min..max (inclusive). */
+function allocate(min: number, max: number): [number, number] {
+  const from = gridFloor(Math.max(0, min - MARGIN));
+  const to = gridCeil(Math.min(WORLD_PIXELS, max + 1 + MARGIN));
+  return to - from <= MAX_DIM ? [from, to] : [gridFloor(min), gridCeil(max + 1)];
+}
 
 export class PaintQueueCanvas {
   readonly canvas: HTMLCanvasElement;
@@ -110,7 +145,8 @@ export class PaintQueueCanvas {
       if (gy > maxY) maxY = gy;
     }
 
-    if (maxX - minX + 1 > MAX_DIM || maxY - minY + 1 > MAX_DIM) {
+    // The smallest grid-aligned region that holds the bbox must fit.
+    if (gridCeil(maxX + 1) - gridFloor(minX) > MAX_DIM || gridCeil(maxY + 1) - gridFloor(minY) > MAX_DIM) {
       const entered = !this.overflow;
       this.reset();
       this.overflow = true;
@@ -126,16 +162,18 @@ export class PaintQueueCanvas {
       maxY < this.originY + this.canvas.height;
 
     if (!fits) {
-      // (Re)allocate around the bbox with margin, clamped to world bounds and
-      // MAX_DIM. The origin moves east/south when needed so the far edge of
-      // the bbox always fits: a bbox 3,841–4,096 px wide used to lose its far
-      // pixels off the canvas (audit B-51). Setting width/height clears the
-      // canvas, so redraw everything.
+      // (Re)allocate around the bbox with margin, on the grid, clamped to
+      // world bounds and MAX_DIM. When the margin does not fit, the region is
+      // the bbox alone, so the far edge of the bbox always fits: a bbox
+      // 3,841–4,096 px wide used to lose its far pixels off the canvas (audit
+      // B-51). Setting width/height clears the canvas, so redraw everything.
       this.overflow = false;
-      this.originX = Math.max(0, minX - MARGIN, maxX + 1 - MAX_DIM);
-      this.originY = Math.max(0, minY - MARGIN, maxY + 1 - MAX_DIM);
-      this.canvas.width = Math.min(MAX_DIM, Math.min(WORLD_PIXELS, maxX + 1 + MARGIN) - this.originX);
-      this.canvas.height = Math.min(MAX_DIM, Math.min(WORLD_PIXELS, maxY + 1 + MARGIN) - this.originY);
+      const [x0, x1] = allocate(minX, maxX);
+      const [y0, y1] = allocate(minY, maxY);
+      this.originX = x0;
+      this.originY = y0;
+      this.canvas.width = x1 - x0;
+      this.canvas.height = y1 - y0;
       for (const [k, colorIndex] of current) this.draw(k, colorIndex);
       this.mirror = current;
       return "geometry";

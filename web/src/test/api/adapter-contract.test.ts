@@ -324,6 +324,22 @@ const cases: ContractCase[] = [
     },
   },
   {
+    name: "link codes for the Discord bot are off where the server has no bot key",
+    as: "demo",
+    server: [
+      // src/routes/bot.ts GET /discord/bot-link: always 200; enabled only with BOT_API_KEY.
+      { method: "GET", path: "/discord/bot-link", status: 200, body: { enabled: false } },
+      // src/routes/bot.ts POST /discord/bot-link/code: 503 while off, before any other check.
+      { method: "POST", path: "/discord/bot-link/code", status: 503, body: { error: "Discord linking is not configured", status: 503 } },
+    ],
+    run: async (api) => {
+      expect(await api.getDiscordBotLink()).toEqual({ enabled: false });
+      const error = await rejection(api.createDiscordLinkCode());
+      expect(error.status).toBe(503);
+      expect(error.message).toBe("Discord linking is not configured");
+    },
+  },
+  {
     name: "signup refuses a password shorter than 8 characters",
     server: [
       // src/routes/auth.ts POST /register: password.length < 8 → 400.

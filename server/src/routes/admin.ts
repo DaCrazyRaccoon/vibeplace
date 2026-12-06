@@ -185,6 +185,7 @@ export default function (app: App) {
 					droplets: user.droplets,
 					picture: user.picture,
 					login_name: user.name,
+					email_verified: Boolean(user.email) && user.emailVerified,
 					role: user.role,
 					timeout_until: user.timeoutUntil,
 

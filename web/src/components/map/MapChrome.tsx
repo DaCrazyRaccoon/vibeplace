@@ -59,6 +59,7 @@ import { FavoritesPanel } from "./FavoritesPanel";
 import { FavoritesMarkers } from "./FavoritesMarkers";
 import { NotificationsPanel } from "./NotificationsPanel";
 import { LeaderboardDialog } from "./LeaderboardDialog";
+import { AllianceDialog } from "./AllianceDialog";
 import { AboutDialog } from "./AboutDialog";
 import { MeasureTool } from "./MeasureTool";
 import { KeyboardPan } from "./KeyboardPan";
@@ -82,6 +83,7 @@ function useEscapePrecedence() {
         s.favoritesOpen ||
         s.notificationsOpen ||
         s.leaderboardOpen ||
+        s.allianceOpen ||
         s.aboutOpen ||
         s.paletteOpen ||
         s.reportTarget != null ||
@@ -294,6 +296,7 @@ export default function MapChrome() {
       <FavoritesPanel />
       <NotificationsPanel />
       <LeaderboardDialog />
+      <AllianceDialog />
       <AboutDialog />
     </>
   );

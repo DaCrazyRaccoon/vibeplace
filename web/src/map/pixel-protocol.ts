@@ -6,8 +6,8 @@
  * NO {z} (native z11) plus an overview pyramid for lower zooms. We therefore
  * register a custom protocol "opx://" and declare a raster source with
  * tileSize 1000 for zooms 4–11: z11 maps to one native tile per 1000px game
- * tile, z < 11 to overview level 11 − z (nearest-neighbour ≥ z11, linear
- * below, toggled in MapView on zoom).
+ * tile, z < 11 to overview level 11 − z (nearest-neighbour on native tiles,
+ * linear on overview tiles: applyPixelResampling in map-utils.ts).
  *
  * The protocol handler:
  *   1. real API mode → the HTTP tile; a failed fetch gives a transparent

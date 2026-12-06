@@ -12,7 +12,8 @@
  */
 import { useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { ArchiveRestore, Ban, Clock3, Droplets, Eraser, KeyRound, Search, StickyNote } from "lucide-react";
+import { ArchiveRestore, Ban, Clock3, Droplets, Eraser, KeyRound, MailCheck, Search, StickyNote } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { api, ApiError } from "@/api";
 import { trackPixelOpProgress, withPixelOpProgress } from "@/components/staff/pixel-op-progress";
 import { useAuthStore } from "@/stores/auth";
@@ -409,6 +410,17 @@ export default function AdminUsersPage() {
                 <div className="flex flex-wrap items-center gap-2">
                   <StatusBadge kind="info">{roleLabel ? t(roleLabel) : user.role}</StatusBadge>
                   <AccountStandingBadge banned={banned} timeoutUntil={user.timeout_until} />
+                  {user.email_verified ? (
+                    <Badge
+                      variant="outline"
+                      className="gap-1.5 border-transparent bg-success-bg font-medium text-success"
+                      title={t("admin.users.emailVerified.title")}
+                    >
+                      <MailCheck className="size-3.5" aria-hidden />
+                      <span aria-hidden>{t("admin.users.emailVerified")}</span>
+                      <span className="sr-only">{t("admin.users.emailVerified.title")}</span>
+                    </Badge>
+                  ) : null}
                   {banned && user.ban_reason ? (
                     <StatusBadge kind="danger">
                       {BAN_REASON_MESSAGES[user.ban_reason as BanReason] ?? user.ban_reason}

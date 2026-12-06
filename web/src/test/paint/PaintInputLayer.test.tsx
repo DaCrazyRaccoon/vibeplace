@@ -660,3 +660,145 @@ describe("PaintInputLayer touch strokes", () => {
     expect(queued()).toEqual([]);
   });
 });
+
+describe("PaintInputLayer eraser on queued pixels", () => {
+  it("an eraser drag takes queued pixels out of the queue and queues transparent elsewhere", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    moveTo(2, 0);
+    release();
+    act(() => usePaintQueue.getState().setSelectedColor(0));
+    press(1, 0);
+    moveTo(4, 0);
+    release();
+    // 1,0 and 2,0 left the queue; 3,0 and 4,0 were never queued: transparent.
+    expect(usePaintQueue.getState().queue.map((q) => [q.globalX - ORIGIN.gx, q.colorIndex])).toEqual([
+      [0, 7],
+      [3, 0],
+      [4, 0],
+    ]);
+    expect(usePaintQueue.getState().queueCost).toBe(3);
+  });
+
+  it("a slow eraser drag does not queue transparent where it just took a pixel out", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    moveTo(1, 0);
+    release();
+    act(() => usePaintQueue.getState().setSelectedColor(0));
+    // Each move starts on the pixel the last one ended on.
+    press(0, 0);
+    moveTo(1, 0);
+    moveTo(0, 0);
+    release();
+    expect(queued()).toEqual([]);
+    // A second stroke over the same (now empty) place does queue transparent.
+    press(0, 0);
+    release();
+    expect(usePaintQueue.getState().queue).toEqual([
+      { globalX: ORIGIN.gx, globalY: ORIGIN.gy, colorIndex: 0, cost: 1 },
+    ]);
+  });
+
+  it("an eraser tap on a phone takes the queued pixel out", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    touchStart(0, 0);
+    windowEvent("touchend");
+    act(() => usePaintQueue.getState().setSelectedColor(0));
+    touchStart(0, 0);
+    windowEvent("touchend");
+    expect(queued()).toEqual([]);
+  });
+});
+
+describe("PaintInputLayer undo steps", () => {
+  const undo = () => act(() => void usePaintQueue.getState().undo());
+  const depth = () => usePaintQueue.getState().undoStack.length;
+
+  it("a whole mouse drag is one step", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    release();
+    press(2, 0);
+    moveTo(5, 0);
+    moveTo(5, 3);
+    release();
+    expect(depth()).toBe(2);
+    undo();
+    expect(queued()).toEqual(["0,0"]);
+    undo();
+    expect(queued()).toEqual([]);
+  });
+
+  it("a tap and a finger drag are one step each", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    touchStart(0, 0);
+    windowEvent("touchend");
+    touchStart(2, 0);
+    windowEvent("touchmove", [{ clientX: 4, clientY: 0 }]);
+    windowEvent("touchmove", [{ clientX: 6, clientY: 0 }]);
+    windowEvent("touchend");
+    expect(depth()).toBe(2);
+    undo();
+    expect(queued()).toEqual(["0,0"]);
+  });
+
+  it("a pinch (no paint) is no step", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    touchStart(0, 0);
+    touchStart(0, 0, 2);
+    expect(depth()).toBe(0);
+    expect(usePaintQueue.getState().strokeBase).toBeNull();
+  });
+
+  it("a line drag is one step, however far the preview moved", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 5);
+    release();
+    act(() => usePaintQueue.getState().setLineTool(true));
+    press(0, 0);
+    moveTo(6, 0);
+    moveTo(3, 0);
+    release();
+    expect(queued()).toEqual([...row(0, 3), "0,5"].sort());
+    expect(depth()).toBe(2);
+    undo();
+    expect(queued()).toEqual(["0,5"]);
+  });
+
+  it("a right-button removal is one step", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    moveTo(3, 0);
+    release();
+    press(1, 0, 2);
+    moveTo(2, 0);
+    release();
+    expect(queued()).toEqual(["0,0", "3,0"]);
+    undo();
+    expect(queued()).toEqual(row(0, 3));
+  });
+
+  it("a stroke cut short (blur, paint mode off) still ends its step", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    moveTo(2, 0);
+    act(() => {
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(depth()).toBe(1);
+    press(5, 0);
+    act(() => useMapUi.getState().setPaintMode(false));
+    expect(depth()).toBe(2);
+    expect(usePaintQueue.getState().strokeBase).toBeNull();
+  });
+});

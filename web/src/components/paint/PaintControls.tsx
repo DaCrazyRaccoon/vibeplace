@@ -2,13 +2,14 @@
  * PaintControls — the persistent bottom-left paint cluster:
  * charges count/max + live recharge countdown, paint-mode toggle, palette
  * (popover on desktop, bottom sheet on mobile), eraser, queued-pixel count,
- * discard and submit. Submit maps API failures to actionable toasts and the
+ * undo, discard and submit. Undo sits in the action row on desktop; on a
+ * phone that row is full, so it sits beside the counters. Submit maps API failures to actionable toasts and the
  * 451 suspension state to a dedicated dialog; the queue is never lost on
  * failure (paint-queue rollback semantics).
  */
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { Check, Eraser, Eye, Lock, Paintbrush, Palette, Slash, X, Zap } from "lucide-react";
+import { Check, Eraser, Eye, Lock, Paintbrush, Palette, Slash, Undo2, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { toggleBrushTool, toggleEraserTool, toggleLineTool, usePaintQueue } from "@/map";
 import { ApiError, BAN_REASON_MESSAGES, type PaintSuspension } from "@/api";
@@ -62,6 +63,8 @@ export function PaintControls() {
   const committing = usePaintQueue((s) => s.committing);
   const commit = usePaintQueue((s) => s.commit);
   const clear = usePaintQueue((s) => s.clear);
+  const undo = usePaintQueue((s) => s.undo);
+  const canUndo = usePaintQueue((s) => s.undoStack.length > 0);
   const eraser = usePaintQueue((s) => s.eraser);
   const lineTool = usePaintQueue((s) => s.lineTool);
   const selectedColor = usePaintQueue((s) => s.selectedColor);
@@ -174,6 +177,21 @@ export function PaintControls() {
     </button>
   );
 
+  const undoButton = (
+    <Button
+      variant="outline"
+      size="icon"
+      // On a phone it stands alone beside the counters: a full 40 px target.
+      className={cn(isMobile && "size-10 rounded-xl bg-map-control-bg text-map-control-text shadow-panel")}
+      disabled={!canUndo || committing}
+      onClick={undo}
+      aria-label={t("paint.undo")}
+      title={t("paint.undo")}
+    >
+      <Undo2 className="size-4" aria-hidden />
+    </Button>
+  );
+
   return (
     <div className="pointer-events-auto flex flex-col items-start gap-2" aria-label={t("paint.controls")}>
       {/* Status hints ABOVE the counters — text, not colour-only */}
@@ -190,47 +208,51 @@ export function PaintControls() {
 
       {/* Charges + queue summary. Plain numerals — the pixel font renders
           5/S nearly identically, so counters stay in the UI font. */}
-      <div className={cn("flex items-center gap-3 px-3 py-2 text-sm", CONTROL_BG)}>
-        <span
-          className="flex items-center gap-1.5 tabular-nums"
-          aria-label={
-            charges ? t("paint.charges.aria", { count: charges.available, max: charges.max }) : undefined
-          }
-          title={charges ? t("paint.charges.aria", { count: charges.available, max: charges.max }) : undefined}
-          // Machine-readable hook for community userscripts (template overlay).
-          data-openplace-charges={charges ? charges.available : undefined}
-          data-openplace-charges-max={charges ? charges.max : undefined}
-        >
-          <Zap className="size-4 text-warning" aria-hidden />
-          <span className="font-semibold">
-            {charges ? `${charges.available}/${charges.max}` : "…"}
+      {/* Undo first: it keeps its place when the countdown comes and goes. */}
+      <div className="flex items-center gap-2">
+        {isMobile ? undoButton : null}
+        <div className={cn("flex items-center gap-3 px-3 py-2 text-sm", CONTROL_BG)}>
+          <span
+            className="flex items-center gap-1.5 tabular-nums"
+            aria-label={
+              charges ? t("paint.charges.aria", { count: charges.available, max: charges.max }) : undefined
+            }
+            title={charges ? t("paint.charges.aria", { count: charges.available, max: charges.max }) : undefined}
+            // Machine-readable hook for community userscripts (template overlay).
+            data-openplace-charges={charges ? charges.available : undefined}
+            data-openplace-charges-max={charges ? charges.max : undefined}
+          >
+            <Zap className="size-4 text-warning" aria-hidden />
+            <span className="font-semibold">
+              {charges ? `${charges.available}/${charges.max}` : "…"}
+            </span>
+            {charges && !charges.full ? (
+              <span className="text-xs text-text-muted">
+                {t("paint.charges.next", { time: formatCountdown(charges.secondsToNext) })}
+              </span>
+            ) : null}
           </span>
-          {charges && !charges.full ? (
-            <span className="text-xs text-text-muted">
-              {t("paint.charges.next", { time: formatCountdown(charges.secondsToNext) })}
-            </span>
-          ) : null}
-        </span>
-        <span
-          className={cn(
-            "flex items-center gap-1.5 tabular-nums",
-            tooExpensive && "text-danger",
-          )}
-          aria-live="polite"
-          aria-label={t("paint.queued", { count: queueLength })}
-          title={t("paint.queued", { count: queueLength })}
-        >
-          <Paintbrush className="size-4" aria-hidden />
-          <span className="font-semibold">{queueLength}</span>
-          {flagBonusActive ? (
-            <span
-              className="text-xs font-medium text-success"
-              title={t("paint.flagBonus.title")}
-            >
-              {t("paint.flagBonus", { cost: costDisplay })}
-            </span>
-          ) : null}
-        </span>
+          <span
+            className={cn(
+              "flex items-center gap-1.5 tabular-nums",
+              tooExpensive && "text-danger",
+            )}
+            aria-live="polite"
+            aria-label={t("paint.queued", { count: queueLength })}
+            title={t("paint.queued", { count: queueLength })}
+          >
+            <Paintbrush className="size-4" aria-hidden />
+            <span className="font-semibold">{queueLength}</span>
+            {flagBonusActive ? (
+              <span
+                className="text-xs font-medium text-success"
+                title={t("paint.flagBonus.title")}
+              >
+                {t("paint.flagBonus", { cost: costDisplay })}
+              </span>
+            ) : null}
+          </span>
+        </div>
       </div>
 
       {/* Action row — brush and eraser are mutually exclusive tools. */}
@@ -315,6 +337,8 @@ export function PaintControls() {
             />
           ) : null}
         </Button>
+
+        {isMobile ? null : undoButton}
 
         <Button
           variant="outline"

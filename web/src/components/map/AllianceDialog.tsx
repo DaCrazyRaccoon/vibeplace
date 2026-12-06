@@ -1,0 +1,832 @@
+/**
+ * Alliance dialog for players: my alliance with its stats and member
+ * ranking, create one, join with an invite, leave. A leader also gets the
+ * invite link, the description, the headquarters, the member list (make
+ * leader, remove) and the list of removed players (allow back).
+ *
+ * Only what the server routes do (src/routes/alliance.ts): there is no
+ * rename for players, a removed player is on the alliance ban list until a
+ * leader allows them back, and the member list is for leaders only (members
+ * see the ranking, which lists members who painted since they joined).
+ */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import { toast } from "sonner";
+import { MapPin, Pencil, UsersRound } from "lucide-react";
+import {
+  api,
+  ApiError,
+  type Alliance,
+  type AllianceBannedMember,
+  type AllianceLeaderboardEntry,
+  type AllianceMember,
+  type LeaderboardMode,
+  type Page,
+} from "@/api";
+import { useAuthStore } from "@/stores/auth";
+import { useMap } from "@/map";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { CopyValue } from "@/components/ui/copy-value";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState, ErrorState } from "@/components/ui/state";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { cn } from "@/lib/utils";
+import { useT, type TranslationKey } from "@/i18n";
+import { parseInvite, unescapeDescription } from "@/game/alliance";
+import { useMapUi } from "./map-ui-store";
+import { Flag } from "./Flag";
+
+/** Server limits (AllianceService): name 1-16 characters, description 500. */
+export const ALLIANCE_NAME_MAX = 16;
+export const ALLIANCE_DESCRIPTION_MAX = 500;
+
+const PERIODS: LeaderboardMode[] = ["today", "week", "month", "all-time"];
+const PERIOD_KEYS: Record<LeaderboardMode, TranslationKey> = {
+  today: "lb.period.today",
+  week: "lb.period.week",
+  month: "lb.period.month",
+  "all-time": "lb.period.all-time",
+};
+
+/** Server error texts (kept for legacy clients) as sentences. */
+const ERROR_KEYS: Record<string, TranslationKey> = {
+  empty_name: "alliance.error.name",
+  max_characters: "alliance.error.name",
+  name_taken: "alliance.error.taken",
+  "Already in alliance": "alliance.error.already",
+  "Already Reported": "alliance.error.already",
+  "Invalid invite": "alliance.error.invite",
+  "Not Found": "alliance.error.invite",
+};
+
+function errorKey(error: unknown, fallback: TranslationKey): TranslationKey {
+  return (error instanceof ApiError ? ERROR_KEYS[error.message] : undefined) ?? fallback;
+}
+
+const ROW = "flex items-center gap-2.5 rounded-lg border border-border bg-surface-sunken px-3 py-2";
+
+function RowSkeleton() {
+  const t = useT();
+  return (
+    <div className="space-y-2" aria-label={t("common.loading")}>
+      {Array.from({ length: 4 }, (_, i) => (
+        <Skeleton key={i} className="h-10 w-full" />
+      ))}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* No alliance: create or join                                         */
+/* ------------------------------------------------------------------ */
+
+function NoAlliance({ onJoined }: { onJoined: () => void }) {
+  const t = useT();
+  const [name, setName] = useState("");
+  const [invite, setInvite] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const run = (request: Promise<unknown>, done: TranslationKey, failed: TranslationKey) => {
+    setBusy(true);
+    request
+      .then(() => {
+        toast.success(t(done));
+        onJoined();
+      })
+      .catch((e: unknown) => {
+        const forbidden = e instanceof ApiError && e.status === 403;
+        toast.error(t(forbidden ? "alliance.error.banned" : errorKey(e, failed)));
+      })
+      .finally(() => setBusy(false));
+  };
+
+  const create = (event: FormEvent) => {
+    event.preventDefault();
+    run(api.createAlliance(name.trim()), "alliance.created", "alliance.error.create");
+  };
+  const join = (event: FormEvent) => {
+    event.preventDefault();
+    run(api.joinAlliance(parseInvite(invite)), "join.success", "join.error");
+  };
+
+  return (
+    <div className="space-y-5">
+      <p className="text-sm text-text-muted">{t("alliance.none")}</p>
+      <form onSubmit={join} className="space-y-1.5">
+        <Label htmlFor="alliance-invite">{t("alliance.join.label")}</Label>
+        <div className="flex gap-2">
+          <Input
+            id="alliance-invite"
+            value={invite}
+            onChange={(e) => setInvite(e.target.value)}
+            placeholder={t("alliance.join.placeholder")}
+            autoComplete="off"
+            className="h-10 min-w-0 flex-1"
+          />
+          <Button type="submit" className="h-10" disabled={busy || parseInvite(invite).length === 0}>
+            {t("alliance.join")}
+          </Button>
+        </div>
+      </form>
+      <form onSubmit={create} className="space-y-1.5">
+        <Label htmlFor="alliance-name">{t("alliance.create.label")}</Label>
+        <div className="flex gap-2">
+          <Input
+            id="alliance-name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={ALLIANCE_NAME_MAX}
+            placeholder={t("alliance.create.placeholder")}
+            autoComplete="off"
+            className="h-10 min-w-0 flex-1"
+          />
+          <Button type="submit" variant="outline" className="h-10" disabled={busy || name.trim().length === 0}>
+            {t("alliance.create")}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Ranking (every member)                                              */
+/* ------------------------------------------------------------------ */
+
+function Ranking({ onFly }: { onFly: (lat: number, lng: number) => void }) {
+  const t = useT();
+  const [mode, setMode] = useState<LeaderboardMode>("all-time");
+  const [loaded, setLoaded] = useState<{ mode: LeaderboardMode; rows: AllianceLeaderboardEntry[] } | null>(null);
+  const [failed, setFailed] = useState<LeaderboardMode | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  // While another period loads, the rows of the last one stay (dimmed): a
+  // skeleton of another height made the dialog, and the toggle under the
+  // finger, jump.
+  const rows = loaded?.rows ?? null;
+  const busy = loaded != null && loaded.mode !== mode && failed !== mode;
+
+  useEffect(() => {
+    let stale = false;
+    api
+      .getAllianceLeaderboard(mode)
+      .then((entries) => {
+        if (stale) return;
+        setLoaded({ mode, rows: entries });
+        setFailed(null);
+      })
+      .catch(() => {
+        if (!stale) setFailed(mode);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [mode, attempt]);
+
+  return (
+    <div className="space-y-3">
+      <ToggleGroup
+        type="single"
+        value={mode}
+        onValueChange={(value) => value && setMode(value as LeaderboardMode)}
+        aria-label={t("lb.period")}
+        variant="outline"
+        size="sm"
+        className="grid w-full grid-cols-4"
+      >
+        {PERIODS.map((period) => (
+          <ToggleGroupItem key={period} value={period} className="px-0.5 text-xs max-sm:h-10 max-[359px]:text-[11px] sm:px-1 sm:text-sm">
+            {t(PERIOD_KEYS[period])}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {failed === mode ? (
+        <ErrorState
+          description={t("lb.error")}
+          onRetry={() => setAttempt((n) => n + 1)}
+          retryLabel={t("common.retry")}
+        />
+      ) : rows == null ? (
+        <RowSkeleton />
+      ) : rows.length === 0 ? (
+        <EmptyState title={t("alliance.ranking.empty")} />
+      ) : (
+        <ol className={cn("space-y-1 transition-opacity", busy && "pointer-events-none opacity-50")} aria-busy={busy}>
+          {rows.map((row, i) => {
+            const canFly = row.lastLatitude != null && row.lastLongitude != null;
+            return (
+              <li key={row.userId} className={cn(ROW, "max-[359px]:flex-wrap")}>
+                <span
+                  className="w-7 shrink-0 text-center text-sm font-semibold tabular-nums text-text-muted"
+                  aria-label={t("lb.rank", { rank: i + 1 })}
+                >
+                  {i + 1}
+                </span>
+                {row.equippedFlag ? <Flag id={row.equippedFlag} /> : null}
+                <span dir="auto" className="min-w-0 flex-1 text-left text-sm font-medium [overflow-wrap:anywhere]">
+                  {row.name}
+                </span>
+                {/* On the narrowest phones the count goes under the name: neither is cut. */}
+                <span className="shrink-0 text-sm font-semibold tabular-nums max-[359px]:order-last max-[359px]:basis-full max-[359px]:text-right">
+                  {t("common.pixelCount", { count: row.pixelsPainted.toLocaleString() })}
+                </span>
+                {canFly ? (
+                  <button
+                    type="button"
+                    onClick={() => onFly(row.lastLatitude!, row.lastLongitude!)}
+                    aria-label={t("common.flyTo", { name: row.name })}
+                    title={t("common.flyTo", { name: row.name })}
+                    className="flex size-8 shrink-0 max-sm:size-10 items-center justify-center rounded-md text-primary active:bg-surface-raised [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-raised touch-manipulation select-none transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97]"
+                  >
+                    <MapPin className="size-4" aria-hidden />
+                  </button>
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Leader lists: members and removed players                           */
+/* ------------------------------------------------------------------ */
+
+function PageNav({ page, hasNext, onPage }: { page: number; hasNext: boolean; onPage: (page: number) => void }) {
+  const t = useT();
+  if (page === 0 && !hasNext) return null;
+  return (
+    <div className="flex items-center justify-between pt-2">
+      <Button variant="outline" size="sm" className="max-sm:h-10" disabled={page === 0} onClick={() => onPage(page - 1)}>
+        {t("common.previous")}
+      </Button>
+      <Button variant="outline" size="sm" className="max-sm:h-10" disabled={!hasNext} onClick={() => onPage(page + 1)}>
+        {t("common.next")}
+      </Button>
+    </div>
+  );
+}
+
+/** One page of a leader list, reloaded after every action. */
+function usePagedList<T>(fetchPage: (page: number) => Promise<Page<T>>) {
+  const [page, setPage] = useState(0);
+  const [loaded, setLoaded] = useState<{ page: number; data: Page<T> } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let stale = false;
+    fetchPage(page)
+      .then((data) => {
+        if (stale) return;
+        setLoaded({ page, data });
+        setFailed(false);
+      })
+      .catch(() => {
+        if (!stale) setFailed(true);
+      });
+    return () => {
+      stale = true;
+    };
+  }, [fetchPage, page, attempt]);
+
+  return {
+    page,
+    setPage,
+    data: loaded?.page === page ? loaded.data : null,
+    failed,
+    reload: () => setAttempt((n) => n + 1),
+  };
+}
+
+type MemberAction = { kind: "promote" | "remove"; member: AllianceMember };
+
+const fetchMembers = (page: number) => api.getAllianceMembers(page);
+const fetchRemoved = (page: number) => api.getAllianceBannedMembers(page);
+
+function Members({ myId, onChanged }: { myId: number; onChanged: () => void }) {
+  const t = useT();
+  const list = usePagedList<AllianceMember>(fetchMembers);
+  const [action, setAction] = useState<MemberAction | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const confirm = () => {
+    if (!action) return;
+    const { kind, member } = action;
+    setBusy(true);
+    (kind === "promote" ? api.giveAllianceAdmin(member.id) : api.banAllianceMember(member.id))
+      .then(() => {
+        toast.success(t(kind === "promote" ? "alliance.promote.done" : "alliance.remove.done", { name: member.name }));
+        setAction(null);
+        list.reload();
+        onChanged();
+      })
+      .catch(() => toast.error(t("alliance.error.action")))
+      .finally(() => setBusy(false));
+  };
+
+  if (list.failed) {
+    return <ErrorState description={t("alliance.error.load")} onRetry={list.reload} retryLabel={t("common.retry")} />;
+  }
+  if (list.data == null) return <RowSkeleton />;
+
+  return (
+    <>
+      <ul className="space-y-1">
+        {list.data.data.map((member) => (
+          <li key={member.id} className={cn(ROW, "flex-wrap")}>
+            <span dir="auto" className="min-w-32 flex-1 text-left text-sm font-medium [overflow-wrap:anywhere]">{member.name}</span>
+            {member.role === "admin" ? <Badge variant="secondary">{t("alliance.role.leader")}</Badge> : null}
+            {member.id !== myId ? (
+              <div className="ml-auto flex gap-2">
+                {member.role !== "admin" ? (
+                  <Button
+                    variant="outline"
+                    size="sm" className="max-sm:h-10"
+                    aria-label={t("alliance.promote.label", { name: member.name })}
+                    onClick={() => setAction({ kind: "promote", member })}
+                  >
+                    {t("alliance.promote")}
+                  </Button>
+                ) : null}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-danger max-sm:h-10"
+                  aria-label={t("alliance.remove.label", { name: member.name })}
+                  onClick={() => setAction({ kind: "remove", member })}
+                >
+                  {t("alliance.remove")}
+                </Button>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+      <PageNav page={list.page} hasNext={list.data.hasNext} onPage={list.setPage} />
+      <ConfirmDialog
+        open={action != null}
+        onOpenChange={(open) => !open && setAction(null)}
+        title={t(action?.kind === "promote" ? "alliance.promote.title" : "alliance.remove.title", {
+          name: action?.member.name ?? "",
+        })}
+        description={t(action?.kind === "promote" ? "alliance.promote.body" : "alliance.remove.body")}
+        confirmLabel={t(action?.kind === "promote" ? "alliance.promote" : "alliance.remove")}
+        destructive={action?.kind === "remove"}
+        busy={busy}
+        onConfirm={confirm}
+      />
+    </>
+  );
+}
+
+function Removed() {
+  const t = useT();
+  const list = usePagedList<AllianceBannedMember>(fetchRemoved);
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const allowBack = (player: AllianceBannedMember) => {
+    setBusyId(player.id);
+    api
+      .unbanAllianceMember(player.id)
+      .then(() => {
+        toast.success(t("alliance.allow.done", { name: player.name }));
+        list.reload();
+      })
+      .catch(() => toast.error(t("alliance.error.action")))
+      .finally(() => setBusyId(null));
+  };
+
+  if (list.failed) {
+    return <ErrorState description={t("alliance.error.load")} onRetry={list.reload} retryLabel={t("common.retry")} />;
+  }
+  if (list.data == null) return <RowSkeleton />;
+  if (list.data.data.length === 0 && list.page === 0) {
+    return <EmptyState title={t("alliance.removed.empty")} />;
+  }
+
+  return (
+    <>
+      <ul className="space-y-1">
+        {list.data.data.map((player) => (
+          <li key={player.id} className={ROW}>
+            <span dir="auto" className="min-w-0 flex-1 text-left text-sm font-medium [overflow-wrap:anywhere]">{player.name}</span>
+            <Button
+              variant="outline"
+              size="sm" className="max-sm:h-10"
+              disabled={busyId === player.id}
+              aria-label={t("alliance.allow.label", { name: player.name })}
+              onClick={() => allowBack(player)}
+            >
+              {t("alliance.allow")}
+            </Button>
+          </li>
+        ))}
+      </ul>
+      <PageNav page={list.page} hasNext={list.data.hasNext} onPage={list.setPage} />
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* My alliance                                                         */
+/* ------------------------------------------------------------------ */
+
+function DescriptionEditor({
+  value,
+  onSaved,
+  onCancel,
+}: {
+  value: string;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const t = useT();
+  const [text, setText] = useState(value);
+  const [busy, setBusy] = useState(false);
+
+  const save = (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    api
+      .updateAllianceDescription(text)
+      .then(() => {
+        toast.success(t("alliance.description.saved"));
+        onSaved();
+      })
+      .catch(() => toast.error(t("alliance.error.description")))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <form onSubmit={save} className="space-y-2">
+      <Textarea
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        maxLength={ALLIANCE_DESCRIPTION_MAX}
+        rows={3}
+        aria-label={t("alliance.description")}
+      />
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" size="sm" className="max-sm:h-10" onClick={onCancel} disabled={busy}>
+          {t("common.cancel")}
+        </Button>
+        <Button type="submit" size="sm" className="max-sm:h-10" disabled={busy}>
+          {t("alliance.save")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function InviteLink() {
+  const t = useT();
+  const [code, setCode] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let stale = false;
+    api
+      .getAllianceInvites()
+      .then((codes) => {
+        if (stale) return;
+        setCode(codes[0] ?? null);
+        setFailed(codes.length === 0);
+      })
+      .catch(() => {
+        if (!stale) setFailed(true);
+      });
+    return () => {
+      stale = true;
+    };
+  }, []);
+
+  // The block has its final height while the code loads (two lines of link
+  // on a phone, one on desktop): the tabs under it do not move when it arrives.
+  if (failed) return null;
+  return (
+    <div className="space-y-1">
+      <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{t("alliance.invite")}</h3>
+      {code ? (
+        <CopyValue
+          value={`${window.location.origin}/join?invite=${encodeURIComponent(code)}`}
+          label={t("alliance.invite.copy")}
+          copiedMessage={t("alliance.invite.copied")}
+          className="min-h-[46px] w-full text-xs sm:min-h-9"
+        />
+      ) : (
+        <Skeleton className="h-[46px] w-full sm:h-9" />
+      )}
+    </div>
+  );
+}
+
+function MyAlliance({
+  alliance,
+  myId,
+  reload,
+  onLeft,
+  close,
+}: {
+  alliance: Alliance;
+  myId: number;
+  reload: () => void;
+  onLeft: () => void;
+  close: () => void;
+}) {
+  const t = useT();
+  const { map, flyTo } = useMap();
+  const leader = alliance.role === "admin";
+  const [editing, setEditing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const descriptionRef = useRef<HTMLParagraphElement>(null);
+  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const description = unescapeDescription(alliance.description);
+
+  const fly = (lat: number, lng: number) => {
+    flyTo({ lng, lat }, 12);
+    close();
+  };
+
+  const setHeadquarters = () => {
+    const center = map?.getCenter();
+    if (!center) return;
+    setBusy(true);
+    api
+      .updateAllianceHeadquarters(center.lat, center.lng)
+      .then(() => {
+        toast.success(t("alliance.hq.saved"));
+        reload();
+      })
+      .catch(() => toast.error(t("alliance.error.action")))
+      .finally(() => setBusy(false));
+  };
+
+  const leave = () => {
+    setBusy(true);
+    api
+      .leaveAlliance()
+      .then(() => {
+        toast.success(t("alliance.left"));
+        setLeaveOpen(false);
+        onLeft();
+      })
+      .catch(() => toast.error(t("alliance.error.action")))
+      .finally(() => setBusy(false));
+  };
+
+  // "More" shows only when the four-line clamp really cuts the text (measured:
+  // a character count is wrong for short lines and for narrow phones).
+  useLayoutEffect(() => {
+    const el = descriptionRef.current;
+    if (!el || expanded) return;
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [description, expanded, editing]);
+
+  return (
+    <div className="-ml-1 -mr-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pb-1 pl-1 pr-2">
+      <div className="flex items-start gap-2">
+        <h2 dir="auto" className="min-w-0 flex-1 text-lg font-semibold [overflow-wrap:anywhere]">{alliance.name}</h2>
+        <Badge variant="secondary">{t(leader ? "alliance.role.leader" : "alliance.role.member")}</Badge>
+      </div>
+
+      <dl className="grid grid-cols-2 gap-2">
+        <div className="min-w-0 rounded-lg border border-border bg-surface-sunken px-3 py-2">
+          <dt className="text-xs text-text-muted">{t("alliance.members")}</dt>
+          <dd className="text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{alliance.members.toLocaleString()}</dd>
+        </div>
+        <div className="min-w-0 rounded-lg border border-border bg-surface-sunken px-3 py-2">
+          <dt className="text-xs text-text-muted">{t("alliance.pixels")}</dt>
+          <dd className="text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{alliance.pixelsPainted.toLocaleString()}</dd>
+        </div>
+      </dl>
+
+      {editing ? (
+        <DescriptionEditor
+          value={description}
+          onCancel={() => setEditing(false)}
+          onSaved={() => {
+            setEditing(false);
+            reload();
+          }}
+        />
+      ) : description || leader ? (
+        <div className="flex items-start gap-2">
+          <div className="min-w-0 flex-1">
+            <p
+              ref={descriptionRef}
+              dir="auto"
+              className={cn("whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", !expanded && "line-clamp-4")}
+            >
+              {description || <span className="text-text-muted">{t("alliance.description.none")}</span>}
+            </p>
+            {overflows || expanded ? (
+              <button
+                type="button"
+                onClick={() => setExpanded(!expanded)}
+                aria-expanded={expanded}
+                className="text-left text-sm font-medium text-primary max-sm:min-w-10 sm:mt-1 touch-manipulation select-none active:underline [@media(hover:hover)_and_(pointer:fine)]:hover:underline max-sm:min-h-10"
+              >
+                {t(expanded ? "alliance.description.less" : "alliance.description.more")}
+              </button>
+            ) : null}
+          </div>
+          {leader ? (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              aria-label={t("alliance.description.edit")}
+              title={t("alliance.description.edit")}
+              className="flex size-8 shrink-0 max-sm:size-10 items-center justify-center rounded-md text-text-muted active:bg-surface-sunken active:text-text [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-sunken [@media(hover:hover)_and_(pointer:fine)]:hover:text-text touch-manipulation select-none transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97]"
+            >
+              <Pencil className="size-4" aria-hidden />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {alliance.hq || leader ? (
+        <div className="flex flex-wrap gap-2">
+          {alliance.hq ? (
+            <Button
+              variant="outline"
+              size="sm" className="max-sm:h-10"
+              onClick={() => fly(alliance.hq!.latitude, alliance.hq!.longitude)}
+            >
+              <MapPin className="size-4" aria-hidden />
+              {t("alliance.hq.go")}
+            </Button>
+          ) : null}
+          {leader ? (
+            <Button variant="outline" size="sm" className="max-sm:h-10" onClick={setHeadquarters} disabled={busy || !map}>
+              {t("alliance.hq.set")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {leader ? <InviteLink /> : null}
+
+      {leader ? (
+        <Tabs defaultValue="ranking" className="gap-3">
+          <TabsList className="grid w-full grid-cols-3 max-sm:h-12">
+            <TabsTrigger value="ranking">{t("alliance.tab.ranking")}</TabsTrigger>
+            <TabsTrigger value="members">{t("alliance.members")}</TabsTrigger>
+            <TabsTrigger value="removed">{t("alliance.tab.removed")}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="ranking" className="mt-0">
+            <Ranking onFly={fly} />
+          </TabsContent>
+          <TabsContent value="members" className="mt-0">
+            <Members myId={myId} onChanged={reload} />
+          </TabsContent>
+          <TabsContent value="removed" className="mt-0">
+            <Removed />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        <section aria-label={t("alliance.tab.ranking")} className="space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+            {t("alliance.tab.ranking")}
+          </h3>
+          <Ranking onFly={fly} />
+        </section>
+      )}
+
+      <div className="flex justify-end border-t border-border pt-3">
+        <Button variant="outline" size="sm" className="text-danger max-sm:h-10" onClick={() => setLeaveOpen(true)}>
+          {t("alliance.leave")}
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={leaveOpen}
+        onOpenChange={setLeaveOpen}
+        title={t("alliance.leave.title", { name: alliance.name })}
+        description={t(
+          alliance.members <= 1 ? "alliance.leave.last" : leader ? "alliance.leave.leader" : "alliance.leave.body",
+        )}
+        confirmLabel={t("alliance.leave")}
+        destructive
+        busy={busy}
+        onConfirm={leave}
+      />
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Dialog                                                              */
+/* ------------------------------------------------------------------ */
+
+function AllianceBody({ userId, close }: { userId: number; close: () => void }) {
+  const t = useT();
+  // undefined: loading. null: in no alliance.
+  const [alliance, setAlliance] = useState<Alliance | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const reload = useCallback(() => setAttempt((n) => n + 1), []);
+
+  useEffect(() => {
+    let stale = false;
+    api
+      .getMyAlliance()
+      .then((mine) => {
+        if (stale) return;
+        setAlliance(mine);
+        setFailed(false);
+      })
+      .catch((e: unknown) => {
+        if (stale) return;
+        // 404 "No Alliance" is the answer for a player in none.
+        if (e instanceof ApiError && e.status === 404) {
+          setAlliance(null);
+          setFailed(false);
+        } else {
+          setFailed(true);
+        }
+      });
+    return () => {
+      stale = true;
+    };
+  }, [attempt]);
+
+  // The profile carries the alliance too (pixel info, leaderboards).
+  const membershipChanged = () => {
+    void useAuthStore.getState().refresh();
+    reload();
+  };
+
+  if (failed) {
+    return <ErrorState description={t("alliance.error.load")} onRetry={reload} retryLabel={t("common.retry")} />;
+  }
+  if (alliance === undefined) return <RowSkeleton />;
+  if (alliance === null) return <NoAlliance onJoined={membershipChanged} />;
+  return (
+    <MyAlliance
+      // A new alliance starts from a clean view (editor closed, first tab).
+      key={alliance.id}
+      alliance={alliance}
+      myId={userId}
+      reload={reload}
+      onLeft={membershipChanged}
+      close={close}
+    />
+  );
+}
+
+export function AllianceDialog() {
+  const t = useT();
+  const open = useMapUi((s) => s.allianceOpen);
+  const setOpen = useMapUi((s) => s.setAllianceOpen);
+  const userId = useAuthStore((s) => s.user?.id);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent
+        // Hung from the top, not centred: the content loads in steps and
+        // changes with the tab, and a centred box moves its title, its
+        // tabs and the control under the finger each time its height changes.
+        className="top-[7dvh] flex max-h-[86dvh] max-w-lg translate-y-0 flex-col"
+      >
+        <DialogHeader>
+          <DialogTitle>{t("alliance.title")}</DialogTitle>
+          <DialogDescription className="sr-only">{t("alliance.title")}</DialogDescription>
+        </DialogHeader>
+        {userId == null ? (
+          <EmptyState
+            icon={<UsersRound />}
+            title={t("alliance.signedOut")}
+            action={
+              <Button asChild>
+                <Link to="/login">{t("common.signIn")}</Link>
+              </Button>
+            }
+          />
+        ) : open ? (
+          <AllianceBody userId={userId} close={() => setOpen(false)} />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}

@@ -1,7 +1,7 @@
 /** pages/admin/events/TypedEventForms.tsx: turning a draft into the request. */
 import { describe, expect, it } from "vitest";
 import type { TemplateTile } from "@/game/event-template";
-import { buildTypedEvent, emptyDrafts, parsePixelInput, type TemplateDraft } from "@/pages/admin/events/TypedEventForms";
+import { buildTypedEvent, emptyDrafts, parsePixelInput, type TemplateDraft, withShareCodes } from "@/pages/admin/events/TypedEventForms";
 
 const tile = (tileX: number, tileY: number): TemplateTile => ({ tileX, tileY, grid: new Uint8Array(1), total: 1 });
 const template = (...tiles: TemplateTile[]): TemplateDraft => ({ files: [], position: "", usePaid: false, tiles, problem: null });
@@ -32,6 +32,7 @@ describe("buildTypedEvent", () => {
       ok: true,
       request: { config: { milestones: [{ percent: 25, droplets: 100 }], minPixels: 10 } },
       uploads: [{ stop: 0, tile: drafts.mosaic.template.tiles![0] }],
+      shares: [{ tiles: drafts.mosaic.template.tiles, label: null, stops: null }],
     });
     drafts.mosaic.milestones = [
       { percent: "25", droplets: "100" },
@@ -66,41 +67,92 @@ describe("buildTypedEvent", () => {
     expect(buildTypedEvent("tilebuild", drafts, [])).toEqual({ ok: false, problem: "admin.events.problem.completePercent" });
   });
 
-  it("tour: each stop keeps its own template, name, code and pool", () => {
+  it("tour: each stop keeps its own template, name and pool, and gets its own share code", () => {
     const drafts = emptyDrafts();
     drafts.tour.stops = [
-      { title: " Paris ", code: "ABC123XYZ0", reward: "100", template: template(tile(5, 5)) },
-      { title: "", code: "", reward: "", template: template(tile(9, 9), tile(10, 9)) },
+      { title: " Paris ", reward: "100", template: template(tile(5, 5)) },
+      { title: "", reward: "", template: template(tile(9, 9), tile(10, 9)) },
     ];
     const built = buildTypedEvent("tour", drafts, []);
     if (!built.ok) throw new Error(built.problem);
     expect(built.request).toEqual({
       config: {
         stops: [
-          { title: "Paris", templateCode: "ABC123XYZ0", reward: 100 },
-          { title: null, templateCode: null, reward: 0 },
+          { title: "Paris", reward: 100 },
+          { title: null, reward: 0 },
         ],
         completePercent: 95,
       },
     });
     expect(built.uploads.map((u) => u.stop)).toEqual([0, 1, 1]);
-    drafts.tour.stops[0].code = "no!";
-    expect(buildTypedEvent("tour", drafts, [])).toEqual({ ok: false, problem: "admin.events.problem.code" });
+    expect(built.shares.map((s) => [s.label, s.stops, s.tiles.length])).toEqual([
+      ["Paris", [0], 1],
+      ["2", [1], 2],
+    ]);
+    expect(withShareCodes(built.request, built.shares, ["AAAAAAAAAA", null])).toEqual({
+      config: {
+        stops: [
+          { title: "Paris", reward: 100, templateCode: "AAAAAAAAAA" },
+          { title: null, reward: 0 },
+        ],
+        completePercent: 95,
+      },
+    });
   });
 
-  it("clash: needs tiles, two colours and a prize", () => {
+  it("share codes: one for a mosaic on the event, one per tile of a tile build", () => {
+    const drafts = emptyDrafts();
+    drafts.mosaic.template = template(tile(5, 5), tile(6, 5));
+    const mosaic = buildTypedEvent("mosaic", drafts, []);
+    if (!mosaic.ok) throw new Error(mosaic.problem);
+    expect(mosaic.shares).toEqual([{ tiles: drafts.mosaic.template.tiles, label: null, stops: null }]);
+    expect(withShareCodes(mosaic.request, mosaic.shares, ["AAAAAAAAAA"])).toEqual({ ...mosaic.request, templateCode: "AAAAAAAAAA" });
+    expect(withShareCodes(mosaic.request, mosaic.shares, [null])).toEqual(mosaic.request);
+
+    drafts.tilebuild.template = template(tile(1, 1), tile(2, 1));
+    drafts.tilebuild.reward = "50";
+    const build = buildTypedEvent("tilebuild", drafts, []);
+    if (!build.ok) throw new Error(build.problem);
+    expect(build.shares.map((s) => [s.label, s.stops, s.tiles.map((t) => t.tileX)])).toEqual([
+      ["1", [0], [1]],
+      ["2", [1], [2]],
+    ]);
+    expect(withShareCodes(build.request, build.shares, ["BBBBBBBBBB", "CCCCCCCCCC"])).toEqual({
+      config: {
+        stops: [
+          { reward: 50, templateCode: "BBBBBBBBBB" },
+          { reward: 50, templateCode: "CCCCCCCCCC" },
+        ],
+        completePercent: 95,
+      },
+    });
+    expect(buildTypedEvent("clash", drafts, [])).not.toHaveProperty("shares");
+  });
+
+  it("clash: needs tiles, two teams and a prize; sends the picked palettes", () => {
     const drafts = emptyDrafts();
     const tiles = [{ x: 1, y: 2 }];
     expect(buildTypedEvent("clash", drafts, [])).toEqual({ ok: false, problem: "admin.events.problem.tiles" });
-    drafts.clash.colors = [5];
+    drafts.clash.presets = ["blue"];
     expect(buildTypedEvent("clash", drafts, tiles)).toEqual({ ok: false, problem: "admin.events.problem.teams" });
-    drafts.clash.colors = [5, 9];
+    drafts.clash.presets = ["blue", "red"];
     expect(buildTypedEvent("clash", drafts, tiles)).toEqual({ ok: false, problem: "admin.events.problem.reward" });
     drafts.clash.prize = "400";
     expect(buildTypedEvent("clash", drafts, tiles)).toEqual({
       ok: true,
-      request: { tiles, config: { teams: [{ colorId: 5 }, { colorId: 9 }], prize: 400, participation: 0, minPixels: 25 } },
+      request: { tiles, config: {
+          // In the order of the preset list, with the colours for a reader of the request.
+          teams: [
+            { preset: "red", colorId: 7, colors: [6, 7, 33] },
+            { preset: "blue", colorId: 19, colors: [18, 19, 20] },
+          ],
+          prize: 400,
+          participation: 0,
+          minPixels: 25,
+        },
+      },
       uploads: [],
+      shares: [],
     });
   });
 
@@ -116,6 +168,7 @@ describe("buildTypedEvent", () => {
       ok: true,
       request: { config: { spots: [{ tileX: 1, tileY: 2, x: 3, y: 4, radius: 0, clue: "x", winners: 2, droplets: 5 }] } },
       uploads: [],
+      shares: [],
     });
   });
 });

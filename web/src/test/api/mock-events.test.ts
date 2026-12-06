@@ -107,8 +107,11 @@ describe("tile build", () => {
       type: "tilebuild",
       uploadId: "up-2",
       rewardDroplets: 300,
-      config: { stops: [{ reward: 200 }, { reward: 50 }], completePercent: 100 },
+      config: { stops: [{ reward: 200, templateCode: "ABC123XYZ0" }, { reward: 50, templateCode: "ABC123XYZ0" }], completePercent: 100 },
     });
+    const notices = async () => (await api.getNotificationPage()).notifications.filter((n) => n.eventId === id);
+    expect(await notices()).toEqual([expect.objectContaining({ title: "Event started: Event", templateCode: "ABC123XYZ0" })]);
+    expect((await notices())[0].message).toContain("Tile 1 of 2 is open now.");
     let event = await activeEvent();
     expect(event.activeTiles).toEqual([{ x: 400, y: 400 }]);
     expect(event.play).toMatchObject({ stop: 0, stops: 2, stopReward: 200, completePercent: 100 });
@@ -123,10 +126,17 @@ describe("tile build", () => {
     expect(event.play).toMatchObject({ stop: 1, stopReward: 50, doneTiles: [{ x: 400, y: 400 }] });
     expect(event.activeTiles).toEqual([{ x: 401, y: 400 }]);
     expect(await myDroplets()).toBe(200);
+    // One notice for the whole build: it now names the open tile.
+    const moved = await notices();
+    expect(moved).toHaveLength(1);
+    expect(moved[0].message).toContain("Tile 2 of 2 is open now.");
+    expect(moved[0].message).not.toContain("Tile 1 of 2");
+    expect(moved[0].read).toBe(false);
 
     // Ended before the last tile is done: no completion bonus.
     await signIn("admin");
     await api.endGameEvent(id);
+    expect(await notices()).toEqual([]);
     const [ended] = (await api.getAdminGameEvents()).events;
     expect(ended.payouts?.participants).toEqual([expect.objectContaining({ name: "Demo Painter", droplets: 200 })]);
   });
@@ -166,11 +176,11 @@ describe("colour clash", () => {
     const joined = await api.joinGameEvent(id);
     expect([5, 9]).toContain(joined.teamColorId);
     expect((await api.getMyGameEvents()).events).toEqual([
-      { id, team: joined.team, teamColorId: joined.teamColorId, droplets: 0 },
+      { id, team: joined.team, teamColorId: joined.teamColorId, teamColors: [joined.teamColorId], teamName: `Team ${joined.team + 1}`, droplets: 0 },
     ]);
     const other = joined.teamColorId === 5 ? 9 : 5;
     expect(await refusal(paint(500, 500, [[0, 0]], other))).toBe(
-      "Only your team colour can be painted in the colour clash area.",
+      "Only your team colours can be painted in the colour clash area.",
     );
     await paint(500, 500, [[0, 0], [1, 0]], joined.teamColorId);
     // Outside the area the rule does not apply.
@@ -182,6 +192,60 @@ describe("colour clash", () => {
     await api.endGameEvent(id);
     const [ended] = (await api.getAdminGameEvents()).events;
     expect(ended.payouts?.participants).toEqual([expect.objectContaining({ name: "Demo Painter", pixels: 2, droplets: 400 })]);
+  });
+
+  it("team palettes: any of the three colours paints, scores and qualifies; other colours are refused", async () => {
+    await signIn("admin");
+    const { id } = await api.createGameEvent({
+      ...base,
+      type: "clash",
+      tiles: [{ x: 500, y: 500 }],
+      rewardDroplets: 0,
+      config: { teams: [{ preset: "red", colorId: 7 }, { preset: "indigo", colorId: 21 }], prize: 400, participation: 40, minPixels: 3 },
+    });
+    const teams = ((await activeEvent()).play as ClashPlay).teams;
+    expect(teams.map((team) => [team.name, team.colorId, team.colors])).toEqual([
+      ["Red", 7, [6, 7, 33]],
+      ["Indigo", 21, [21, 22, 46]],
+    ]);
+    await signIn("demo");
+    const joined = await api.joinGameEvent(id);
+    const mine = joined.team === 0 ? [6, 7, 33] : [21, 22, 46];
+    const other = joined.team === 0 ? [21, 22, 46] : [6, 7, 33];
+    expect(joined).toEqual({ success: true, team: joined.team, teamColorId: mine[joined.team === 0 ? 1 : 0], teamColors: mine, teamName: joined.team === 0 ? "Red" : "Indigo" });
+    expect((await api.getMyGameEvents()).events[0]).toMatchObject({ teamColors: mine, teamName: joined.teamName });
+    // One pixel of each colour, the paid one included (owned or not).
+    await api.paint("s0", 500, 500, { colors: mine, coords: [0, 0, 1, 0, 2, 0] });
+    for (const colorId of other) {
+      expect(await refusal(paint(500, 500, [[5, 5]], colorId))).toBe("Only your team colours can be painted in the colour clash area.");
+    }
+    expect(await refusal(api.paint("s0", 500, 500, { colors: [mine[0], 5], coords: [6, 6, 7, 6] }))).toBe(
+      "Only your team colours can be painted in the colour clash area.",
+    );
+    expect(((await activeEvent()).play as ClashPlay).teams[joined.team]).toMatchObject({ score: 3, size: 1 });
+    await signIn("admin");
+    await api.endGameEvent(id);
+    const [ended] = (await api.getAdminGameEvents()).events;
+    // Three pixels in three colours reach the minimum of 3 together.
+    expect(ended.payouts?.participants).toEqual([expect.objectContaining({ name: "Demo Painter", pixels: 3, droplets: 400 })]);
+  });
+
+  it("team palettes: no colour in two teams, unknown palettes refused", async () => {
+    await signIn("admin");
+    const create = (teams: Array<Record<string, unknown>>) =>
+      refusal(
+        api.createGameEvent({
+          ...base,
+          type: "clash",
+          tiles: [{ x: 1, y: 1 }],
+          rewardDroplets: 0,
+          config: { teams: teams as never, prize: 1, participation: 0, minPixels: 1 },
+        }),
+      );
+    expect(await create([{ preset: "red" }, { preset: "red" }])).toBe("Two teams have the same colour");
+    expect(await create([{ preset: "red" }, { colorId: 33 }])).toBe("Two teams have the same colour");
+    expect(await create([{ preset: "red" }, { preset: "mauve" }])).toBe("A team palette is not known");
+    expect(await create([{ colors: [1, 2, 3, 4] }, { colorId: 9 }])).toBe("A team has between 1 and 3 colours");
   });
 
   it("refuses fewer than two teams", async () => {

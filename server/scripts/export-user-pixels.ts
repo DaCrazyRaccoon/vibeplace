@@ -1,7 +1,7 @@
 #!/usr/bin/env tsx
 
 import { PrismaClient } from "@prisma/client";
-import { createCanvas } from "@napi-rs/canvas";
+import sharp from "sharp";
 import fs from "fs";
 import path from "path";
 import inquirer from "inquirer";
@@ -89,9 +89,7 @@ async function main() {
 	// Draw each tile
 	let i = 0;
 	for (const [key, tilePixels] of tileMap.entries()) {
-		const canvas = createCanvas(1000, 1000);
-		const ctx = canvas.getContext("2d");
-		const imageData = ctx.createImageData(1000, 1000);
+		const data = Buffer.alloc(1000 * 1000 * 4);
 
 		for (const pixel of tilePixels) {
 			const color = COLOR_PALETTE[pixel.colorId];
@@ -100,14 +98,15 @@ async function main() {
 
 			const [r, g, b] = color.rgb;
 			const index = (pixel.y * 1000 + pixel.x) * 4;
-			imageData.data[index + 0] = r;
-			imageData.data[index + 1] = g;
-			imageData.data[index + 2] = b;
-			imageData.data[index + 3] = 255;
+			data[index + 0] = r;
+			data[index + 1] = g;
+			data[index + 2] = b;
+			data[index + 3] = 255;
 		}
-		ctx.putImageData(imageData, 0, 0);
 
-		const buffer = canvas.toBuffer("image/png");
+		const buffer = await sharp(data, { raw: { width: 1000, height: 1000, channels: 4 } })
+			.png()
+			.toBuffer();
 		fs.writeFileSync(path.join(outDir, `user${user.id}_tile_${key}.png`), buffer);
 
 		i++;

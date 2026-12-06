@@ -22,7 +22,8 @@ import {
   usesPaidColors,
   type TemplateTile,
 } from "@/game/event-template";
-import { PAID_PALETTE_INDEX, PALETTE, TRANSPARENT_INDEX } from "@/game/palette";
+import { PAID_PALETTE_INDEX, PALETTE } from "@/game/palette";
+import { CLASH_PRESETS } from "@/game/clash";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -434,7 +435,6 @@ export function MosaicForm({ value, onChange }: { value: MosaicDraft; onChange: 
 
 export interface TourStopDraft {
   title: string;
-  code: string;
   reward: string;
   template: TemplateDraft;
 }
@@ -444,7 +444,7 @@ export interface TourDraft {
   completePercent: string;
 }
 
-const emptyStop = (): TourStopDraft => ({ title: "", code: "", reward: "", template: emptyTemplate() });
+const emptyStop = (): TourStopDraft => ({ title: "", reward: "", template: emptyTemplate() });
 
 export const emptyTour = (): TourDraft => ({ stops: [emptyStop(), emptyStop()], completePercent: "95" });
 
@@ -465,7 +465,7 @@ export function TourForm({ value, onChange }: { value: TourDraft; onChange: (nex
               />
             ) : null}
           </legend>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`event-stop-title-${index}`}>{t("admin.events.tour.stopTitle")}</Label>
               <Input
@@ -482,15 +482,6 @@ export function TourForm({ value, onChange }: { value: TourDraft; onChange: (nex
               onChange={(reward) => setStop(index, { reward })}
               placeholder="10000"
             />
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`event-stop-code-${index}`}>{t("admin.events.field.template")}</Label>
-              <Input
-                id={`event-stop-code-${index}`}
-                placeholder="ABC123XYZ0"
-                value={stop.code}
-                onChange={(e) => setStop(index, { code: e.target.value })}
-              />
-            </div>
           </div>
           <TemplateInput idPrefix={`event-stop-${index}`} value={stop.template} onChange={(template) => setStop(index, { template })} />
         </fieldset>
@@ -591,52 +582,61 @@ export function TileBuildForm({ value, onChange }: { value: TileBuildDraft; onCh
 /* ------------------------------------------------------------------ */
 
 export interface ClashDraft {
-  colors: number[];
+  /** Keys of the picked team palettes (game/clash.ts CLASH_PRESETS), in pick order. */
+  presets: string[];
   prize: string;
   participation: string;
   minPixels: string;
 }
 
-export const emptyClash = (): ClashDraft => ({ colors: [], prize: "", participation: "", minPixels: "25" });
+export const emptyClash = (): ClashDraft => ({ presets: [], prize: "", participation: "", minPixels: "25" });
 
 export const MAX_CLASH_TEAMS = 8;
 
 export function ClashForm({ value, onChange }: { value: ClashDraft; onChange: (next: ClashDraft) => void }) {
   const t = useT();
   const labelId = useId();
-  const toggle = (index: number) =>
+  const toggle = (key: string) =>
     onChange({
       ...value,
-      colors: value.colors.includes(index)
-        ? value.colors.filter((c) => c !== index)
-        : value.colors.length < MAX_CLASH_TEAMS
-          ? [...value.colors, index]
-          : value.colors,
+      presets: value.presets.includes(key)
+        ? value.presets.filter((k) => k !== key)
+        : value.presets.length < MAX_CLASH_TEAMS
+          ? [...value.presets, key]
+          : value.presets,
     });
-  const paidPicked = value.colors.filter((c) => c >= PAID_PALETTE_INDEX);
+  const paidPicked = CLASH_PRESETS.filter((preset) => value.presets.includes(preset.key)).flatMap((preset) =>
+    preset.colors.filter((c) => c >= PAID_PALETTE_INDEX),
+  );
   return (
     <>
       <div className="flex flex-col gap-1.5">
-        <Label id={labelId}>{t("admin.events.clash.colors", { count: value.colors.length, max: MAX_CLASH_TEAMS })}</Label>
-        <div role="group" aria-labelledby={labelId} className="flex flex-wrap gap-1.5">
-          {PALETTE.filter((color) => color.index !== TRANSPARENT_INDEX).map((color) => {
-            const picked = value.colors.includes(color.index);
-            const paid = color.index >= PAID_PALETTE_INDEX;
-            const name = paid ? t("admin.events.clash.premiumColor", { name: color.name }) : color.name;
+        <Label id={labelId}>{t("admin.events.clash.colors", { count: value.presets.length, max: MAX_CLASH_TEAMS })}</Label>
+        {/* One button per team palette: its three colours and its name. */}
+        <div role="group" aria-labelledby={labelId} className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+          {CLASH_PRESETS.map((preset) => {
+            const picked = value.presets.includes(preset.key);
+            const paid = preset.colors.some((c) => c >= PAID_PALETTE_INDEX);
+            const colorNames = preset.colors.map((c) => PALETTE[c]?.name ?? String(c)).join(", ");
             return (
               <button
-                key={color.index}
+                key={preset.key}
                 type="button"
                 aria-pressed={picked}
-                aria-label={name}
-                title={name}
-                onClick={() => toggle(color.index)}
+                aria-label={paid ? t("admin.events.clash.premiumColor", { name: preset.name }) : preset.name}
+                title={colorNames}
+                onClick={() => toggle(preset.key)}
                 className={cn(
-                  "relative size-10 rounded-md border transition-shadow sm:size-8",
+                  "relative flex h-11 items-center gap-2 rounded-md border px-2 text-sm transition-shadow sm:h-10",
                   picked ? "border-primary ring-2 ring-primary ring-offset-1 ring-offset-surface" : "border-border",
                 )}
-                style={{ backgroundColor: color.hex }}
               >
+                <span className="flex shrink-0 gap-0.5" aria-hidden>
+                  {preset.colors.map((c) => (
+                    <span key={c} className="size-4 rounded-sm border border-text/20" style={{ backgroundColor: PALETTE[c]?.hex }} />
+                  ))}
+                </span>
+                <span className="min-w-0 truncate">{preset.name}</span>
                 {paid ? (
                   <span className="absolute -right-1 -top-1 size-2.5 rounded-full border border-surface bg-warning" aria-hidden />
                 ) : null}
@@ -799,12 +799,22 @@ export interface TemplateUpload {
   tile: TemplateTile;
 }
 
+/** One uploaded image that gets a share code when the event starts. */
+export interface TemplateShare {
+  tiles: TemplateTile[];
+  /** Added to the event title in the share's name. */
+  label: string | null;
+  /** Stops whose notices carry the code; null puts it on the event itself. */
+  stops: number[] | null;
+}
+
 export type BuiltEvent =
   | {
       ok: true;
       request: Pick<CreateGameEventRequest, "config" | "tiles">;
       /** Template tiles to upload before the event is created. */
       uploads: TemplateUpload[];
+      shares: TemplateShare[];
     }
   | { ok: false; problem: TranslationKey };
 
@@ -843,26 +853,26 @@ export function buildTypedEvent(type: Exclude<GameEventType, "classic">, drafts:
     }
     const minPixels = amount(draft.minPixels, 1, 1_000_000, 1);
     if (minPixels === null) return fail("admin.events.problem.minPixels");
-    return { ok: true, request: { config: { milestones, minPixels } }, uploads: tiles.map((tile) => ({ stop: 0, tile })) };
+    return { ok: true, request: { config: { milestones, minPixels } }, uploads: tiles.map((tile) => ({ stop: 0, tile })), shares: [{ tiles, label: null, stops: null }] };
   }
   if (type === "tour") {
     const draft = drafts.tour;
     const uploads: TemplateUpload[] = [];
+    const shares: TemplateShare[] = [];
     const stops = [];
     for (const [index, stop] of draft.stops.entries()) {
       const tiles = templateTiles(stop.template);
       if (typeof tiles === "string") return fail(tiles);
       const reward = amount(stop.reward, 0, MAX_DROPLETS, 0);
       if (reward === null) return fail("admin.events.problem.reward");
-      const code = stop.code.trim();
-      if (code !== "" && !/^[\dA-Za-z]{6,20}$/.test(code)) return fail("admin.events.problem.code");
-      stops.push({ title: stop.title.trim() || null, templateCode: code || null, reward });
+      stops.push({ title: stop.title.trim() || null, reward });
       uploads.push(...tiles.map((tile) => ({ stop: index, tile })));
+      shares.push({ tiles, label: stop.title.trim() || String(index + 1), stops: [index] });
     }
     if (uploads.length > 100) return fail("admin.events.template.tooManyTiles");
     const completePercent = amount(draft.completePercent, 1, 100, 95);
     if (completePercent === null) return fail("admin.events.problem.completePercent");
-    return { ok: true, request: { config: { stops, completePercent } }, uploads };
+    return { ok: true, request: { config: { stops, completePercent } }, uploads, shares };
   }
   if (type === "tilebuild") {
     const draft = drafts.tilebuild;
@@ -877,12 +887,14 @@ export function buildTypedEvent(type: Exclude<GameEventType, "classic">, drafts:
       ok: true,
       request: { config: { stops: ordered.map(() => ({ reward })), completePercent } },
       uploads: ordered.map((tile, stop) => ({ stop, tile })),
+      // One code per tile: the notice of the open tile carries that tile's template.
+      shares: ordered.map((tile, stop) => ({ tiles: [tile], label: String(stop + 1), stops: [stop] })),
     };
   }
   if (type === "clash") {
     const draft = drafts.clash;
     if (pickedTiles.length === 0) return fail("admin.events.problem.tiles");
-    if (draft.colors.length < 2) return fail("admin.events.problem.teams");
+    if (draft.presets.length < 2) return fail("admin.events.problem.teams");
     const prize = amount(draft.prize, 0, MAX_DROPLETS);
     const participation = amount(draft.participation, 0, MAX_DROPLETS, 0);
     if (prize === null || participation === null) return fail("admin.events.problem.reward");
@@ -890,8 +902,13 @@ export function buildTypedEvent(type: Exclude<GameEventType, "classic">, drafts:
     if (minPixels === null) return fail("admin.events.problem.minPixels");
     return {
       ok: true,
-      request: { tiles: pickedTiles, config: { teams: draft.colors.map((colorId) => ({ colorId })), prize, participation, minPixels } },
+      request: { tiles: pickedTiles, config: { teams: CLASH_PRESETS.filter((preset) => draft.presets.includes(preset.key)).map((preset) => ({
+            preset: preset.key,
+            colorId: preset.colorId,
+            colors: [...preset.colors],
+          })), prize, participation, minPixels } },
       uploads: [],
+      shares: [],
     };
   }
   const spots: TreasureSpotConfig[] = [];
@@ -908,7 +925,7 @@ export function buildTypedEvent(type: Exclude<GameEventType, "classic">, drafts:
     if (droplets === null) return fail("admin.events.problem.reward");
     spots.push({ ...place, radius, clue, winners, droplets });
   }
-  return { ok: true, request: { config: { spots } }, uploads: [] };
+  return { ok: true, request: { config: { spots } }, uploads: [], shares: [] };
 }
 
 /**
@@ -928,6 +945,28 @@ export function poolsTotal(type: GameEventType, drafts: TypedDrafts): number | n
  * (a restart answers 502 to 504 for a few seconds, or drops the connection).
  * The upload replaces the same tile, so sending it twice is harmless.
  */
+/** The request with the share codes put where their notices read them. */
+export function withShareCodes(
+  request: Pick<CreateGameEventRequest, "config" | "tiles">,
+  shares: TemplateShare[],
+  codes: (string | null)[],
+): Pick<CreateGameEventRequest, "config" | "tiles" | "templateCode"> {
+  let templateCode: string | undefined;
+  const config = request.config as { stops?: object[] } | undefined;
+  const stops = config?.stops?.map((stop) => ({ ...stop }));
+  for (const [index, share] of shares.entries()) {
+    const code = codes[index];
+    if (!code) continue;
+    if (share.stops === null) templateCode = code;
+    else if (stops) for (const stop of share.stops) stops[stop] = { ...stops[stop], templateCode: code };
+  }
+  return {
+    ...request,
+    ...(stops ? { config: { ...config, stops } as CreateGameEventRequest["config"] } : {}),
+    ...(templateCode ? { templateCode } : {}),
+  };
+}
+
 export async function uploadWithRetry(send: () => Promise<unknown>, waits: number[] = [1500, 4000, 8000]): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {

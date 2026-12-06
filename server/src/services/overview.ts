@@ -1,9 +1,8 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import { createCanvas } from "@napi-rs/canvas";
 import sharp, { type PngOptions } from "sharp";
-import { COLOR_PALETTE } from "../utils/colors.js";
 import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { envNumber } from "../config/env.js";
+import { EMPTY_TILE_PNG_BYTES } from "./empty-tile-png.js";
 
 /**
  * Overview tiles — the zoomed-out pixel pyramid.
@@ -13,9 +12,9 @@ import { envNumber } from "../config/env.js";
  * viewport of tiles burst-loaded at the reveal threshold. Overview level k
  * (1..MAX_OVERVIEW_LEVEL) covers 2^k × 2^k native tiles in one 1000×1000
  * PNG; an output pixel is painted when ANY world pixel of its 2^k × 2^k
- * block is painted, with the highest palette index of the block, so even
- * single pixels stay visible from far away instead of averaging into
- * nothing.
+ * block is painted, in the average colour of the painted pixels (linear
+ * light), so art keeps its shading and even single pixels stay visible
+ * from far away instead of fading into the empty map.
  *
  * Since Batch 6 (audit P6) level 1 is built from the four native tile PNGs
  * and every higher level from its four children; the Pixel table is read
@@ -44,29 +43,26 @@ export const OVERVIEW_TTL_MS = envNumber("OVERVIEW_TTL_MS", 3_600_000, 1);
 export const TILE_PNG_OPTIONS: Readonly<PngOptions> ={ palette: true, quality: 100, colors: 256, dither: 0, compressionLevel: 8, effort: 4 };
 
 /** A fully transparent TILE_SIZE² PNG, shared by the empty native tile and empty overview tiles (audit S-3). */
-export const EMPTY_TILE_PNG: Buffer = (() => {
-	const canvas = createCanvas(TILE_SIZE, TILE_SIZE);
-	canvas.getContext("2d")
-		.clearRect(0, 0, TILE_SIZE, TILE_SIZE);
-	return canvas.toBuffer("image/png");
-})();
+export const EMPTY_TILE_PNG: Buffer = EMPTY_TILE_PNG_BYTES;
 
 const HALF = TILE_SIZE / 2;
 const RGBA = 4;
 
 /**
- * Palette index by packed RGB (0 = not a palette colour), so PNG pixels keep
- * the MAX(colorId) rule. A 16 MB table instead of a Map (audit P-1): the
- * downsample looks up one entry per opaque pixel, up to 10^6 per child.
- * Built in the same order as the Map it replaces, so a colour listed twice
- * keeps its highest index.
+ * Colour averaging happens in linear light: averaging the stored sRGB
+ * values makes mixed blocks too dark. SRGB_TO_LINEAR maps a channel byte to
+ * 0..LINEAR_MAX, LINEAR_TO_SRGB maps a linear average back to a byte.
  */
-const paletteIndexByRgb = new Uint8Array(1 << 24);
-for (const [key, color] of Object.entries(COLOR_PALETTE)) {
-	const index = Number(key);
-	if (!color || index === 0) continue;
-	const [r, g, b] = color.rgb;
-	paletteIndexByRgb[(r << 16) | (g << 8) | b] = index;
+const LINEAR_MAX = 4095;
+const SRGB_TO_LINEAR = new Uint16Array(256);
+const LINEAR_TO_SRGB = new Uint8Array(LINEAR_MAX + 1);
+for (let value = 0; value < 256; value++) {
+	const c = value / 255;
+	SRGB_TO_LINEAR[value] = Math.round((c <= 0.040_45 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4) * LINEAR_MAX);
+}
+for (let value = 0; value <= LINEAR_MAX; value++) {
+	const c = value / LINEAR_MAX;
+	LINEAR_TO_SRGB[value] = Math.round((c <= 0.003_130_8 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055) * 255);
 }
 
 export function validateOverviewCoords(level: number, x: number, y: number): boolean {
@@ -196,28 +192,46 @@ async function decodeTile(png: Buffer): Promise<RawImage | null> {
 /**
  * Writes the 2× downsample of `child` into quadrant (qx, qy) of `out`
  * (both RGBA, TILE_SIZE²). A block is painted when any of its four pixels
- * is opaque; it takes the highest palette index of the block.
+ * is opaque; its colour is the average of its painted pixels, so art keeps
+ * its shading from far away instead of turning into speckles, and a lone
+ * pixel still shows at full strength. A block of one colour keeps exactly
+ * that colour.
  */
 function downsampleInto(out: Buffer, child: RawImage, qx: number, qy: number): boolean {
 	let painted = false;
 	const { data } = child;
 	for (let y = 0; y < HALF; y++) {
 		for (let x = 0; x < HALF; x++) {
-			let best = 0;
+			let count = 0;
+			let first = 0;
+			let same = true;
+			let r = 0;
+			let g = 0;
+			let b = 0;
 			for (let dy = 0; dy < 2; dy++) {
 				for (let dx = 0; dx < 2; dx++) {
 					const i = ((y * 2 + dy) * TILE_SIZE + (x * 2 + dx)) * RGBA;
 					if (data[i + 3] === 0) continue;
-					const index = paletteIndexByRgb[(data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!]!;
-					if (index > best) best = index;
+					const rgb = (data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!;
+					if (count === 0) first = rgb;
+					else if (rgb !== first) same = false;
+					r += SRGB_TO_LINEAR[data[i]!]!;
+					g += SRGB_TO_LINEAR[data[i + 1]!]!;
+					b += SRGB_TO_LINEAR[data[i + 2]!]!;
+					count++;
 				}
 			}
-			if (best === 0) continue;
-			const [r, g, b] = COLOR_PALETTE[best]!.rgb;
+			if (count === 0) continue;
 			const o = ((qy * HALF + y) * TILE_SIZE + (qx * HALF + x)) * RGBA;
-			out[o] = r;
-			out[o + 1] = g;
-			out[o + 2] = b;
+			if (same) {
+				out[o] = first >> 16;
+				out[o + 1] = (first >> 8) & 0xFF;
+				out[o + 2] = first & 0xFF;
+			} else {
+				out[o] = LINEAR_TO_SRGB[Math.round(r / count)]!;
+				out[o + 1] = LINEAR_TO_SRGB[Math.round(g / count)]!;
+				out[o + 2] = LINEAR_TO_SRGB[Math.round(b / count)]!;
+			}
 			out[o + 3] = 255;
 			painted = true;
 		}

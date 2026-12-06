@@ -9,6 +9,7 @@ import { Check, Eraser, Lock, Pipette } from "lucide-react";
 import { usePaintQueue } from "@/map";
 import { useAuthStore } from "@/stores/auth";
 import { useMapUi } from "@/components/map/map-ui-store";
+import { useClashTeam } from "@/stores/clash-team";
 import {
   FREE_INDICES,
   PAID_INDICES,
@@ -126,6 +127,7 @@ function SwatchGrid({
   onLockedPick,
   onPicked,
   extra,
+  teamColors,
 }: {
   title: string;
   indices: readonly number[];
@@ -135,6 +137,8 @@ function SwatchGrid({
   onPicked?: () => void;
   /** Rendered as the grid's final cell (the transparent swatch). */
   extra?: React.ReactNode;
+  /** Colours of the player's clash team: usable in the clash area without owning them. */
+  teamColors?: readonly number[];
 }) {
   return (
     <section aria-label={title} className="space-y-1.5">
@@ -145,7 +149,7 @@ function SwatchGrid({
             key={index}
             index={index}
             selected={selectedColor === index}
-            locked={!isColorUnlocked(index, extraColorsBitmap)}
+            locked={!isColorUnlocked(index, extraColorsBitmap) && !teamColors?.includes(index)}
             onLockedPick={onLockedPick}
             onPicked={onPicked}
           />
@@ -165,6 +169,9 @@ export function PalettePanel({ onPicked }: { onPicked?: () => void }) {
   const selectedColor = usePaintQueue((s) => s.selectedColor);
   const setColorPickerActive = useMapUi((s) => s.setColorPickerActive);
   const setPaletteOpen = useMapUi((s) => s.setPaletteOpen);
+
+  // While the player is in a colour clash team its colours come first.
+  const teamColors = useClashTeam((s) => s.team?.colors);
 
   const goToStore = useCallback(() => navigate("/store?tab=colours"), [navigate]);
 
@@ -191,6 +198,17 @@ export function PalettePanel({ onPicked }: { onPicked?: () => void }) {
         </kbd>
       </button>
 
+      {teamColors && teamColors.length > 0 ? (
+        <SwatchGrid
+          title={t("paint.team")}
+          indices={teamColors}
+          selectedColor={selectedColor}
+          extraColorsBitmap={extraColorsBitmap}
+          onLockedPick={goToStore}
+          onPicked={onPicked}
+          teamColors={teamColors}
+        />
+      ) : null}
       <SwatchGrid
         title={t("paint.free")}
         indices={FREE_INDICES}
@@ -198,6 +216,7 @@ export function PalettePanel({ onPicked }: { onPicked?: () => void }) {
         extraColorsBitmap={extraColorsBitmap}
         onLockedPick={goToStore}
         onPicked={onPicked}
+        teamColors={teamColors}
         extra={<TransparentSwatch selected={selectedColor === TRANSPARENT_INDEX} onPicked={onPicked} />}
       />
       <SwatchGrid
@@ -207,6 +226,7 @@ export function PalettePanel({ onPicked }: { onPicked?: () => void }) {
         extraColorsBitmap={extraColorsBitmap}
         onLockedPick={goToStore}
         onPicked={onPicked}
+        teamColors={teamColors}
       />
     </div>
   );

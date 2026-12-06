@@ -7,11 +7,15 @@ import { toast } from "sonner";
 import { EventChips } from "@/components/map/EventChip";
 import { useEventGhost } from "@/map/event-ghost";
 import { useAuthStore } from "@/stores/auth";
-import type { ActiveGameEvent } from "@/api/types";
+import type { ActiveGameEvent, MyGameEvent } from "@/api/types";
+import { PALETTE } from "@/game/palette";
+import { useClashTeam } from "@/stores/clash-team";
 import { apiMock, resetApiMock } from "./helpers/api-mock";
 import { resetStores } from "./helpers/stores";
 
 vi.mock("@/api", async () => (await import("./helpers/api-mock")).apiModule());
+const importTemplateCode = vi.hoisted(() => vi.fn(() => Promise.resolve()));
+vi.mock("@/components/map/template-tool", () => ({ importTemplateCode }));
 vi.mock("sonner", async () => (await import("./helpers/ui-mocks")).sonnerModule());
 
 const base = {
@@ -85,7 +89,7 @@ function Where() {
   return <output data-testid="where">{location.pathname + location.search}</output>;
 }
 
-function renderChips(events: ActiveGameEvent[], mine: Array<{ id: number; team: number | null; teamColorId: number | null; droplets: number }> = []) {
+function renderChips(events: ActiveGameEvent[], mine: MyGameEvent[] = []) {
   apiMock.getActiveGameEvents.mockResolvedValue({ events });
   apiMock.getMyGameEvents.mockResolvedValue({ events: mine });
   return render(
@@ -141,6 +145,22 @@ describe("EventChips", () => {
     expect(screen.getByTestId("where")).toHaveTextContent("/?lat=10&lng=20&zoom=12");
   });
 
+  it("imports the template of what is open now: the open tile's code, or the event's", async () => {
+    const user = userEvent.setup();
+    const open = { ...build, templateCode: "TILE000002" };
+    renderChips([open, { ...mosaic, templateCode: "MOSAIC0001" }, clash]);
+    await user.click(await screen.findByRole("button", { name: "Event: Herobrine" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Import template" }));
+    expect(importTemplateCode).toHaveBeenLastCalledWith("TILE000002");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Event: Big picture" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Import template" }));
+    expect(importTemplateCode).toHaveBeenLastCalledWith("MOSAIC0001");
+    // No code, no button.
+    await user.click(screen.getByRole("button", { name: "Event: Red v Blue" }));
+    expect(within(await screen.findByRole("dialog")).queryByRole("button", { name: "Import template" })).toBeNull();
+  });
+
   it("tile build: names the open tile and the rule", async () => {
     const user = userEvent.setup();
     renderChips([build]);
@@ -170,6 +190,57 @@ describe("EventChips", () => {
     expect(await screen.findByText(/\(your team\)$/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Join (team is picked for you)" })).toBeNull();
     expect(screen.getByRole("dialog")).toHaveTextContent("40 px, team of 3");
+  });
+
+  it("clash with palettes: every team shows its three colours and name; a member sees their colours and the palette gets them", async () => {
+    const user = userEvent.setup();
+    signIn();
+    const palettes: ActiveGameEvent = {
+      ...clash,
+      play: {
+        teams: [
+          { colorId: 7, colors: [6, 7, 33], name: "Red", score: 40, size: 3 },
+          { colorId: 21, colors: [21, 22, 46], name: "Indigo", score: 12, size: 2 },
+        ],
+        prize: 400,
+        participation: 40,
+        minPixels: 25,
+      },
+    };
+    renderChips([palettes], [{ id: 3, team: 1, teamColorId: 21, teamColors: [21, 22, 46], teamName: "Indigo", droplets: 0 }]);
+    await user.click(await screen.findByRole("button", { name: "Event: Red v Blue" }));
+    const panel = await screen.findByRole("dialog");
+    expect(await within(panel).findByText("Indigo (your team)")).toBeInTheDocument();
+    expect(within(panel).getByText("Red")).toBeInTheDocument();
+    // Team rows: three swatches each, named for a pointer and a screen reader.
+    for (const name of ["Deep Red", "Red", "Dark Red", "Indigo", "Light Indigo", "Dark Indigo"]) {
+      expect(within(panel).getAllByRole("img", { name }).length).toBeGreaterThan(0);
+    }
+    const own = within(panel).getByText("Your colours").parentElement!;
+    expect(within(own).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Indigo", "Light Indigo", "Dark Indigo"]);
+    expect(panel).toHaveTextContent("Inside the area you can only paint your team colours.");
+    expect(within(panel).queryByRole("button", { name: "Join (team is picked for you)" })).toBeNull();
+    await waitFor(() => expect(useClashTeam.getState().team).toEqual({ eventId: 3, name: "Indigo", colors: [21, 22, 46] }));
+  });
+
+  it("clash: a player without a team has no colours list, and the palette gets no team", async () => {
+    const user = userEvent.setup();
+    signIn();
+    useClashTeam.getState().setTeam({ eventId: 3, name: "Old", colors: [1] });
+    renderChips([clash], [{ id: 3, team: null, teamColorId: null, droplets: 0 }]);
+    await user.click(await screen.findByRole("button", { name: "Event: Red v Blue" }));
+    await screen.findByRole("button", { name: "Join (team is picked for you)" });
+    expect(screen.queryByText("Your colours")).toBeNull();
+    await waitFor(() => expect(useClashTeam.getState().team).toBeNull());
+  });
+
+  it("clash from an older server (one colour, no palette fields): the colour name is the team name", async () => {
+    const user = userEvent.setup();
+    signIn();
+    renderChips([clash], [{ id: 3, team: 0, teamColorId: 5, droplets: 0 }]);
+    await user.click(await screen.findByRole("button", { name: "Event: Red v Blue" }));
+    expect(await screen.findByText(`${PALETTE[5].name} (your team)`)).toBeInTheDocument();
+    await waitFor(() => expect(useClashTeam.getState().team).toEqual({ eventId: 3, name: PALETTE[5].name, colors: [5] }));
   });
 
   it("treasure: shows clues, finders, and the place of a found spot only", async () => {
