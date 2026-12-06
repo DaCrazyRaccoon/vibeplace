@@ -337,6 +337,30 @@ cmd_install() {
 	printf '\nOpen the address and create your account. Then make yourself the owner:\n\n    '
 	paint 33 './vibeplace.sh promote YOUR_NAME owner'
 	printf '\n\nMore: README.md and the docs folder.\n'
+	offer_regions "$@"
+}
+
+# City names (GeoNames) feed the regional leaderboards and the region shown under the map.
+# They are an optional download, so the install asks once and never on an unattended run.
+offer_regions() {
+	local answer=""
+	case " $* " in *" --defaults "*) answer=skip ;; esac
+	[ -n "${VIBEPLACE_ANSWERS:-}" ] && answer=skip
+	{ [ -t 0 ] && [ -t 1 ]; } || answer=skip
+	if [ -z "$answer" ]; then
+		printf '\nDownload city names for the regional leaderboards now? It asks which size next. (y/N) '
+		read -r answer || answer=""
+	fi
+	case "$answer" in
+		y | Y | yes | Yes | YES)
+			docker compose run --rm tools npx tsx scripts/setup.ts || warn "City names were not added. Try again with ./vibeplace.sh regions"
+			;;
+		*)
+			printf '\nCity names for the regional leaderboards are not installed. Add them any time:\n\n    '
+			paint 33 './vibeplace.sh regions'
+			printf '\n'
+			;;
+	esac
 }
 
 cmd_update() {

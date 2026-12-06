@@ -321,6 +321,27 @@ function Do-Install($extra) {
 	Write-Host "    vibeplace.cmd promote YOUR_NAME owner" -ForegroundColor Yellow
 	Write-Host ""
 	Write-Host "More: README.md and the docs folder."
+	Show-RegionsOffer $extra
+}
+
+# City names (GeoNames) feed the regional leaderboards and the region shown under the map.
+# They are an optional download, so the install asks once and never on an unattended run.
+function Show-RegionsOffer($extra) {
+	$answer = ""
+	if ($extra -contains "--defaults" -or $env:VIBEPLACE_ANSWERS -or [Console]::IsInputRedirected) { $answer = "skip" }
+	if (-not $answer) {
+		Write-Host ""
+		$answer = Read-Host "Download city names for the regional leaderboards now? It asks which size next. (y/N)"
+	}
+	if ($answer -match '^(y|yes)$') {
+		docker compose run --rm tools npx tsx scripts/setup.ts
+		if ($LASTEXITCODE -ne 0) { Warn "City names were not added. Try again with vibeplace.cmd regions" }
+	} else {
+		Write-Host ""
+		Write-Host "City names for the regional leaderboards are not installed. Add them any time:"
+		Write-Host ""
+		Write-Host "    vibeplace.cmd regions" -ForegroundColor Yellow
+	}
 }
 
 function Do-Backup {

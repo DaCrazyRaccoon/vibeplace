@@ -48,6 +48,13 @@ you see **vibeplace is running**, open the address it shows, normally <http://lo
 3. Run `vibeplace.cmd promote YOUR_NAME owner` with the name you just created.
 4. Reload the site. Your avatar menu now has **Administration** and **Moderation**.
 
+## City names (optional)
+
+The install ends by asking whether to download city names (GeoNames). They feed the regional
+leaderboards and the region shown under the map. You can skip it and add them later, also on a
+site that is already running: run `vibeplace.cmd regions`. It asks which list to use:
+`cities500` (most places, largest), `cities1000` or `cities5000`.
+
 ## Day to day
 
 Double-click `vibeplace.cmd` for a numbered menu: start, stop, restart, backup, update.

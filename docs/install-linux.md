@@ -55,6 +55,18 @@ Create your account on the site, then:
 ./vibeplace.sh promote YOUR_NAME owner
 ```
 
+## 4. City names (optional)
+
+The install ends by asking whether to download city names (GeoNames). They feed the regional
+leaderboards and the region shown under the map. You can skip it and add them later, also on a
+site that is already running:
+
+```sh
+./vibeplace.sh regions
+```
+
+It asks which list to use: `cities500` (most places, largest), `cities1000` or `cities5000`.
+
 ## Day to day
 
 ```sh
