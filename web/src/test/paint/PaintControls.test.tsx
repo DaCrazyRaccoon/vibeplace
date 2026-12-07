@@ -528,6 +528,26 @@ describe("palette button", () => {
     expect(screen.getByRole("dialog")).toHaveAttribute("data-map-panel");
   });
 
+  it("desktop: the palette opens with paint mode, survives map clicks and closes with it", () => {
+    signIn();
+    renderControls();
+    expect(useMapUi.getState().paletteOpen).toBe(false);
+    act(() => useMapUi.setState({ paintMode: true }));
+    expect(useMapUi.getState().paletteOpen).toBe(true);
+    fireEvent.pointerDown(document.body);
+    expect(useMapUi.getState().paletteOpen).toBe(true);
+    act(() => useMapUi.setState({ paintMode: false }));
+    expect(useMapUi.getState().paletteOpen).toBe(false);
+  });
+
+  it("mobile: paint mode does not open the palette sheet", () => {
+    isMobile.mockReturnValue(true);
+    signIn();
+    renderControls();
+    act(() => useMapUi.setState({ paintMode: true }));
+    expect(useMapUi.getState().paletteOpen).toBe(false);
+  });
+
   it("mobile: icon-only actions and a bottom sheet that closes after a pick", () => {
     isMobile.mockReturnValue(true);
     signIn({ charges: { count: 10, max: 10, cooldownMs: 30_000, boost: null } });

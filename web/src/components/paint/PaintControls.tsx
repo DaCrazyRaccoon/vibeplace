@@ -94,6 +94,16 @@ export function PaintControls() {
   const toolbar = useRef<HTMLDivElement>(null);
   useToolHotkeys(toolbar);
 
+  // Desktop: the palette opens with paint mode and stays beside the map until
+  // paint mode ends. A phone's palette is a sheet over the map, so it keeps
+  // closing on a pick.
+  const wasPainting = useRef(paintMode);
+  useEffect(() => {
+    if (wasPainting.current === paintMode) return;
+    wasPainting.current = paintMode;
+    if (!isMobile) setPaletteOpen(paintMode);
+  }, [paintMode, isMobile, setPaletteOpen]);
+
   // Warn before leaving with an unsubmitted queue. Keyed on "has a queue",
   // not the length: a stroke used to re-register the listener on every
   // segment (audit P-52n).
@@ -372,7 +382,20 @@ export function PaintControls() {
           <Popover open={paletteOpen} onOpenChange={setPaletteOpen}>
             <PopoverTrigger asChild>{paletteButton}</PopoverTrigger>
             {/* Non-modal popover: map shortcuts keep working inside it (hotkeys.ts). */}
-            <PopoverContent side="top" align="start" className="w-[17rem] p-3" data-map-panel="">
+            <PopoverContent
+              side="top"
+              align="start"
+              className="w-[17rem] p-3"
+              data-map-panel=""
+              // Painting on the map is not a reason to close it.
+              onInteractOutside={(event) => {
+                if (paintMode) event.preventDefault();
+              }}
+              // Opening with paint mode leaves the focus where it was.
+              onOpenAutoFocus={(event) => {
+                if (paintMode) event.preventDefault();
+              }}
+            >
               <PalettePanel compact />
             </PopoverContent>
           </Popover>
