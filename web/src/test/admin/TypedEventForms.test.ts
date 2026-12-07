@@ -205,3 +205,22 @@ describe("uploadWithRetry", () => {
     expect(calls).toBe(1);
   });
 });
+
+describe("evenPercents", () => {
+  it("spreads the milestones evenly and always ends at 100", async () => {
+    const { evenPercents } = await import("@/pages/admin/events/TypedEventForms");
+    expect(evenPercents(5)).toEqual([20, 40, 60, 80, 100]);
+    expect(evenPercents(3)).toEqual([33, 67, 100]);
+    expect(evenPercents(1)).toEqual([100]);
+    expect(evenPercents(0)).toEqual([]);
+  });
+});
+
+describe("share code position", () => {
+  it("writes a world pixel the way the position field reads it", async () => {
+    const { positionText } = await import("@/pages/admin/events/share-import");
+    const { parsePixelInput } = await import("@/pages/admin/events/TypedEventForms");
+    expect(positionText(1463214, 854055)).toBe("[1463, 854] · 214, 55");
+    expect(parsePixelInput(positionText(1463214, 854055))).toEqual({ tileX: 1463, tileY: 854, x: 214, y: 55 });
+  });
+});

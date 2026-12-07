@@ -127,6 +127,7 @@ export class UserService {
 				email: true,
 				emailVerified: true,
 				name: true,
+				usernameChangedAt: true,
 				nickname: true,
 				discord: true,
 				discordUserId: true,
@@ -200,6 +201,9 @@ export class UserService {
 			email: decryptEmail(user.email),
 			emailVerified: user.emailVerified,
 			name: user.nickname || user.name,
+			/** The login name; `name` is what other players see. */
+			username: user.name,
+			usernameChangedAt: user.usernameChangedAt,
 			discord: user.discord ?? "",
 			discordUserId: user.discordUserId,
 			country: user.country,

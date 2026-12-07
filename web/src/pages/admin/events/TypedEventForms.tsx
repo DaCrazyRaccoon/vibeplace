@@ -34,6 +34,8 @@ import { parseWholeNumber } from "@/lib/parse";
 import { cn } from "@/lib/utils";
 import { useT, type TranslationKey } from "@/i18n";
 import { SpotPreview, TemplatePreview } from "./TilePreview";
+import { ShareCodeError, isShareCode, shareCodeFromText } from "@/templates/share";
+import { readSharedEventTemplate } from "./share-import";
 
 /* ------------------------------------------------------------------ */
 /* Type picker                                                        */
@@ -210,6 +212,56 @@ export function TemplateInput({
   });
   const { files, position, usePaid } = value;
 
+  // A share code in place of a file: its image becomes the file and its
+  // place fills the position.
+  const [code, setCode] = useState("");
+  const [codeState, setCodeState] = useState<
+    { kind: "idle" } | { kind: "reading" } | { kind: "done"; placed: boolean } | { kind: "error"; key: TranslationKey }
+  >({ kind: "idle" });
+  const shareCode = shareCodeFromText(code);
+  useEffect(() => {
+    if (!isShareCode(shareCode)) return;
+    let stale = false;
+    Promise.resolve()
+      .then(() => {
+        if (!stale) setCodeState({ kind: "reading" });
+        return readSharedEventTemplate(shareCode);
+      })
+      .then((shared) => {
+        if (stale) return;
+        const current = latest.current.value;
+        latest.current.onChange({
+          ...current,
+          files: [shared.file],
+          position: shared.position ?? current.position,
+          tiles: null,
+          problem: null,
+        });
+        setCodeState({ kind: "done", placed: shared.position !== null });
+      })
+      .catch((error: unknown) => {
+        if (stale) return;
+        const reason = error instanceof ShareCodeError ? error.reason : "image";
+        setCodeState({ kind: "error", key: `tpl.import.error.${reason}` });
+      });
+    return () => {
+      stale = true;
+    };
+  }, [shareCode]);
+  const codeNote =
+    code.trim() === ""
+      ? null
+      : !isShareCode(shareCode)
+        ? t("tpl.import.error.invalid")
+        : codeState.kind === "reading"
+          ? t("tpl.import.reading")
+          : codeState.kind === "error"
+            ? t(codeState.key)
+            : codeState.kind === "done"
+              ? t(codeState.placed ? "admin.events.template.code.placed" : "admin.events.template.code.noPlace")
+              : null;
+  const codeFailed = code.trim() !== "" && (!isShareCode(shareCode) || codeState.kind === "error");
+
   // Re-cut the image whenever a file, the position or the colour set changes.
   useEffect(() => {
     let stale = false;
@@ -262,10 +314,38 @@ export function TemplateInput({
             type="file"
             accept="image/png,image/webp,image/gif,image/jpeg"
             multiple={multiple}
-            onChange={(e) => onChange({ ...value, files: [...(e.target.files ?? [])], tiles: null, problem: null })}
+            onChange={(e) => {
+              // A picked file replaces the image of a share code.
+              setCode("");
+              setCodeState({ kind: "idle" });
+              onChange({ ...value, files: [...(e.target.files ?? [])], tiles: null, problem: null });
+            }}
           />
         </div>
-        <div className="flex flex-col gap-1.5">
+        {multiple ? null : (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${idPrefix}-code`}>{t("admin.events.template.code")}</Label>
+            <Input
+              id={`${idPrefix}-code`}
+              placeholder={t("tpl.import.field")}
+              value={code}
+              autoComplete="off"
+              spellCheck={false}
+              aria-invalid={codeFailed}
+              aria-describedby={codeNote ? `${idPrefix}-code-note` : undefined}
+              onChange={(e) => {
+                setCode(e.target.value);
+                setCodeState({ kind: "idle" });
+              }}
+            />
+            {codeNote ? (
+              <p id={`${idPrefix}-code-note`} role="status" className={cn("text-xs", codeFailed ? "text-danger" : "text-text-muted")}>
+                {codeNote}
+              </p>
+            ) : null}
+          </div>
+        )}
+        <div className={cn("flex flex-col gap-1.5", !multiple && "sm:col-span-2")}>
           <Label htmlFor={`${idPrefix}-position`}>
             {t(snapToTile ? "admin.events.template.firstTile" : "admin.events.template.position")}
           </Label>
@@ -380,6 +460,11 @@ export const emptyMosaic = (): MosaicDraft => ({
   minPixels: "50",
 });
 
+/** Even steps up to 100 for `count` milestones: 5 gives 20, 40, 60, 80, 100. */
+export function evenPercents(count: number): number[] {
+  return Array.from({ length: count }, (_, index) => Math.round(((index + 1) * 100) / count));
+}
+
 export function MosaicForm({ value, onChange }: { value: MosaicDraft; onChange: (next: MosaicDraft) => void }) {
   const t = useT();
   const setMilestone = (index: number, patch: Partial<MosaicDraft["milestones"][number]>) =>
@@ -412,11 +497,27 @@ export function MosaicForm({ value, onChange }: { value: MosaicDraft; onChange: 
             />
           </div>
         ))}
-        <AddButton
-          label={t("admin.events.milestones.add")}
-          disabled={value.milestones.length >= 10}
-          onClick={() => onChange({ ...value, milestones: [...value.milestones, { percent: "", droplets: "" }] })}
-        />
+        <div className="flex flex-wrap gap-2">
+          <AddButton
+            label={t("admin.events.milestones.add")}
+            disabled={value.milestones.length >= 10}
+            onClick={() => onChange({ ...value, milestones: [...value.milestones, { percent: "", droplets: "" }] })}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-fit"
+            disabled={value.milestones.length === 0}
+            title={t("admin.events.milestones.auto.title")}
+            onClick={() => {
+              const percents = evenPercents(value.milestones.length);
+              onChange({ ...value, milestones: value.milestones.map((m, i) => ({ ...m, percent: String(percents[i]) })) });
+            }}
+          >
+            {t("admin.events.milestones.auto")}
+          </Button>
+        </div>
       </fieldset>
       <NumberField
         id="event-mosaic-min"

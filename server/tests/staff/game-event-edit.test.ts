@@ -45,7 +45,7 @@ describe("editing a running event", () => {
 		const notice = await prisma.systemNotification.findFirstOrThrow({ where: { eventId: id } });
 		expect(notice.title).toBe("Event started: After");
 		expect(notice.message).toContain("New words");
-		expect(notice.message).toContain("Reward pool: 250 droplets");
+		expect(notice.message).toContain("**Reward pool** 250 droplets");
 		expect(notice.templateCode).toBe("ABC123XYZ0");
 		// Players see it at once.
 		const active = (await (await agent()).get("/event/active")).body.events.find((e: { id: number }) => e.id === id);

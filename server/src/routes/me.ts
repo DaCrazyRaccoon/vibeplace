@@ -1,4 +1,5 @@
 import { App } from "@tinyhttp/app";
+import bcrypt from "bcryptjs";
 import multer from "multer";
 import { authMiddleware } from "../middleware/auth.js";
 import { handleServiceError, singleUpload } from "../middleware/errorHandler.js";
@@ -8,6 +9,7 @@ import { setChargesFullDm } from "../services/charges-full.js";
 import { rateLimiter } from "../services/rate-limiter.js";
 import { canonicalEmailTaken, setCanonicalEmail } from "../services/antibot.js";
 import { validateUpdateUser } from "../validators/user.js";
+import { NotificationService } from "../services/notification.js";
 import { createErrorResponse, HTTP_STATUS } from "../utils/response.js";
 import { prisma } from "../config/database.js";
 import { AuthenticatedRequest } from "../types/index.js";
@@ -47,6 +49,72 @@ function validateImageContent(buffer: Buffer, mimeType: string): boolean {
 }
 
 const userService = new UserService(prisma);
+const notifications = new NotificationService(prisma);
+
+/**
+ * Username, password and account deletion ask for the current password, so a
+ * borrowed or stolen session cannot take the account over or remove it.
+ * Attempts count per address; wrong passwords also count per account, and
+ * that lock holds whatever address the guesses come from.
+ */
+const SENSITIVE_RATE_LIMIT_ATTEMPTS = 10;
+const SENSITIVE_RATE_LIMIT_MS = 15 * 60 * 1000;
+const SENSITIVE_FAILURES_PER_ACCOUNT = 5;
+const SENSITIVE_FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const SENSITIVE_SCOPE = "account-change";
+/** A login name can change once in this long: a name is how players and staff know an account. */
+export const USERNAME_CHANGE_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+/** bcrypt reads the first 72 bytes only; a longer password would be cut without a word. */
+const MAX_PASSWORD_BYTES = 72;
+
+type Res = Parameters<typeof handleServiceError>[1];
+
+function deny(res: Res, status: number, message: string) {
+	return res.status(status)
+		.json(createErrorResponse(message, status));
+}
+
+/**
+ * The current-password gate of a sensitive change. Answers the request and
+ * returns null when it may not go on; the account row otherwise.
+ */
+async function confirmPassword(req: AuthenticatedRequest, res: Res, password: unknown) {
+	const limit = rateLimiter.checkRateLimit(req.ip!, SENSITIVE_RATE_LIMIT_ATTEMPTS, SENSITIVE_RATE_LIMIT_MS, SENSITIVE_SCOPE);
+	const failureKey = `user:${req.user!.id}`;
+	if (!limit.allowed || rateLimiter.isLocked(failureKey, SENSITIVE_FAILURES_PER_ACCOUNT, SENSITIVE_SCOPE)) {
+		deny(res, 429, "Too many attempts. Please try again later.");
+		return null;
+	}
+	if (typeof password !== "string" || !password) {
+		deny(res, HTTP_STATUS.BAD_REQUEST, "Your current password is required");
+		return null;
+	}
+	const user = await prisma.user.findUnique({
+		where: { id: req.user!.id },
+		select: {
+			id: true, name: true, passwordHash: true, banned: true, timeoutUntil: true,
+			emailVerified: true, discordUserId: true, usernameChangedAt: true
+		}
+	});
+	if (!user) {
+		deny(res, HTTP_STATUS.NOT_FOUND, "User not found");
+		return null;
+	}
+	if (!await bcrypt.compare(password, user.passwordHash ?? "")) {
+		rateLimiter.recordAttempt(req.ip!, false, SENSITIVE_SCOPE);
+		rateLimiter.recordFailure(failureKey, SENSITIVE_FAILURE_WINDOW_MS, SENSITIVE_SCOPE);
+		deny(res, HTTP_STATUS.FORBIDDEN, "Your current password is not correct");
+		return null;
+	}
+	return user;
+}
+
+/** Username and password changes need a verified email or a linked Discord account. */
+function isVerifiedAccount(user: { emailVerified: boolean; discordUserId: string | null }): boolean {
+	return user.emailVerified || user.discordUserId !== null;
+}
+
+const NOT_VERIFIED = "Verify your email or link Discord first";
 
 /** The 413 text for a picture over MAX_PICTURE_FILE_BYTES (audit B-33). */
 const PICTURE_TOO_LARGE = `Image file too large (max ${Math.floor(MAX_PICTURE_FILE_BYTES / 1024)} KB)`;
@@ -453,6 +521,106 @@ export default function (app: App) {
 		}
 	});
 
+	/** Change the login name. Body: { username, password }. */
+	app.post("/me/username", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const { username, password } = req.body ?? {};
+			if (typeof username !== "string") {
+				return deny(res, HTTP_STATUS.BAD_REQUEST, "Username required");
+			}
+			const user = await confirmPassword(req, res, password);
+			if (!user) {
+				return;
+			}
+			if (!isVerifiedAccount(user)) {
+				return deny(res, HTTP_STATUS.FORBIDDEN, NOT_VERIFIED);
+			}
+			// A suspended account keeps the name it was suspended under (audit X-18).
+			if (req.user!.suspended) {
+				return deny(res, HTTP_STATUS.FORBIDDEN, new SuspendedProfileChangeError("name").message);
+			}
+			if (!UserService.isValidUsername(username)) {
+				return deny(res, HTTP_STATUS.BAD_REQUEST, "Username must be between 3 and 16 characters and cannot contain special characters.");
+			}
+			if (!UserService.isAcceptableUsername(username)) {
+				return deny(res, HTTP_STATUS.BAD_REQUEST, "This username is not allowed");
+			}
+			if (username === user.name) {
+				return deny(res, HTTP_STATUS.BAD_REQUEST, "That is already your username");
+			}
+			const nextChange = user.usernameChangedAt ? user.usernameChangedAt.getTime() + USERNAME_CHANGE_COOLDOWN_MS : 0;
+			if (nextChange > Date.now()) {
+				return res.status(429)
+					.json({
+						...createErrorResponse("You changed your username recently", 429), nextChangeAt: new Date(nextChange)
+							.toISOString() 
+					});
+			}
+			// The column is unique under a case-insensitive collation: a new
+			// spelling of the own name finds the own row and is fine.
+			const taken = await prisma.user.findFirst({ where: { name: username, id: { not: user.id } }, select: { id: true } });
+			if (taken) {
+				return deny(res, 409, "Username already exists");
+			}
+			try {
+				await prisma.user.update({ where: { id: user.id }, data: { name: username, usernameChangedAt: new Date() } });
+			} catch (error) {
+				// Two requests for one free name: the unique index decides.
+				if ((error as { code?: string }).code === "P2002") {
+					return deny(res, 409, "Username already exists");
+				}
+				throw error;
+			}
+			rateLimiter.recordAttempt(req.ip!, true, SENSITIVE_SCOPE);
+			console.log(`[${new Date()
+				.toISOString()}] [${req.ip}] Username changed: ${user.name} -> ${username} (#${user.id})`);
+			await notifications.create(user.id, "🔑", "Username changed", `Your username is now ${username}. You sign in with it from now on. If this was not you, change your password and contact staff.`)
+				.catch((error: unknown) => console.error("Account change notice failed:", error instanceof Error ? error.message : error));
+			return res.json({ success: true, username });
+		} catch (error) {
+			return handleServiceError(error as Error, res);
+		}
+	});
+
+	/** Change the password. Body: { currentPassword, newPassword }. Every other device is signed out. */
+	app.post("/me/password", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const { currentPassword, newPassword } = req.body ?? {};
+			if (typeof newPassword !== "string" || newPassword.length < 8) {
+				return deny(res, HTTP_STATUS.BAD_REQUEST, "Password must be at least 8 characters long");
+			}
+			if (Buffer.byteLength(newPassword, "utf8") > MAX_PASSWORD_BYTES) {
+				return deny(res, HTTP_STATUS.BAD_REQUEST, "Password is too long");
+			}
+			const user = await confirmPassword(req, res, currentPassword);
+			if (!user) {
+				return;
+			}
+			if (!isVerifiedAccount(user)) {
+				return deny(res, HTTP_STATUS.FORBIDDEN, NOT_VERIFIED);
+			}
+			if (newPassword === currentPassword) {
+				return deny(res, HTTP_STATUS.BAD_REQUEST, "The new password is the same as the current one");
+			}
+			const passwordHash = await bcrypt.hash(newPassword, 10);
+			await prisma.$transaction([
+				prisma.user.update({ where: { id: user.id }, data: { passwordHash } }),
+				// A reset link asked for before the change must not undo it.
+				prisma.passwordResetToken.deleteMany({ where: { userId: user.id } }),
+				// This device stays signed in; every other session ends.
+				prisma.session.deleteMany({ where: { userId: user.id, id: { not: req.user!.sessionId } } })
+			]);
+			rateLimiter.recordAttempt(req.ip!, true, SENSITIVE_SCOPE);
+			console.log(`[${new Date()
+				.toISOString()}] [${req.ip}] Password changed for ${user.name}#${user.id}`);
+			await notifications.create(user.id, "🔑", "Password changed", "Your password was changed and your other devices were signed out. If this was not you, reset your password and contact staff.")
+				.catch((error: unknown) => console.error("Account change notice failed:", error instanceof Error ? error.message : error));
+			return res.json({ success: true });
+		} catch (error) {
+			return handleServiceError(error as Error, res);
+		}
+	});
+
 	app.delete("/me/sessions", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const result = await userService.logoutFromAllDevices(req.user!.id);
@@ -464,7 +632,11 @@ export default function (app: App) {
 
 	app.delete("/me", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
-			const { confirmText } = req.body ?? {};
+			const { confirmText, password } = req.body ?? {};
+			// The password first: a stolen session must not remove the account.
+			if (!await confirmPassword(req, res, password)) {
+				return;
+			}
 			const currentNickname = await userService.getNickname(req.user!.id);
 			// An account that never set a nickname confirms with its login name;
 			// before this it could not delete itself at all (audit, unlisted).

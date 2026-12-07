@@ -502,7 +502,7 @@ describe("game events", () => {
 				const broadcast = await prisma.systemNotification.findFirst({ where: { title: "Event started: Paint the sea" } });
 				expect(broadcast).toMatchObject({ icon: "event", sticky: false, locationZoom: 12, templateCode: "ABC123" });
 				expect(broadcast!.locationLat).toBeCloseTo(center.lat, 9);
-				expect(broadcast!.message).toContain("Come paint!\n\nReward pool: 1,000 droplets, split by pixels painted in the event area.\n\nPixel recharge is boosted to 2 seconds for everyone while the event runs!\n\nEnds ");
+				expect(broadcast!.message).toContain("Come paint!\n\n**Reward pool** 1,000 droplets, split by pixels painted in the event area.\n\n**Boost** Pixel recharge is 2 seconds for everyone while the event runs.\n\n**Ends** ");
 
 				// Filter on THIS event's id: an earlier test in this describe also
 				// logged an event-create row for the same admin, and the audit write
@@ -530,7 +530,7 @@ describe("game events", () => {
 				const row = await prisma.gameEvent.findUnique({ where: { id: res.body.id } });
 				expect(row).toMatchObject({ message: null, templateCode: null, lowerCooldown: false, rewardDroplets: 0 });
 				const broadcast = await prisma.systemNotification.findFirst({ where: { title: "Event started: Paint the sea" }, orderBy: { id: "desc" } });
-				expect(broadcast!.message).toMatch(/^Ends /);
+				expect(broadcast!.message.startsWith("**Ends** ")).toBe(true);
 				expect(broadcast!.templateCode).toBeNull();
 			});
 

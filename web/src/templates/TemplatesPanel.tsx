@@ -402,10 +402,7 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
           </Button>
           {isStaff ? <TemplateRestore template={template} /> : null}
           <div>
-            <p className="mb-1.5 flex items-baseline justify-between gap-2 text-xs text-text-muted">
-              <span className="font-medium">{t("tpl.colors")}</span>
-              <span className="min-w-0 truncate">{t("tpl.colors.hint")}</span>
-            </p>
+            <p className="mb-1.5 text-xs font-medium text-text-muted">{t("tpl.colors")}</p>
             <ColorList template={template} progress={progress} />
           </div>
         </div>

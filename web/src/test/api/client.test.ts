@@ -87,12 +87,12 @@ describe("request init", () => {
 
   it("DELETE with a body serializes it as JSON", async () => {
     fetchMock.mockResolvedValue(json({ success: true }));
-    await api.deleteMe("DELETE");
+    await api.deleteMe("DELETE", "pw");
     const { url, init } = lastCall();
     expect(url).toBe("/me");
     expect(init.method).toBe("DELETE");
     expect(init.headers).toEqual({ "content-type": "application/json" });
-    expect(init.body).toBe(JSON.stringify({ confirmText: "DELETE" }));
+    expect(init.body).toBe(JSON.stringify({ confirmText: "DELETE", password: "pw" }));
   });
 
   it("DELETE without a body sends no body and no content-type", async () => {

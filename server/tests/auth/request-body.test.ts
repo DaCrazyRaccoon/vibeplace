@@ -62,7 +62,7 @@ describe("requests without a body (req.body undefined)", () => {
 		expect(email.body).toEqual({ error: "Invalid email address", status: 400 });
 		const del = await a.delete("/me");
 		expect(del.status).toBe(400);
-		expect(del.body).toEqual({ error: "Invalid confirm text", status: 400 });
+		expect(del.body).toEqual({ error: "Your current password is required", status: 400 });
 	});
 
 	it("signed in: an empty POST /me/profile-picture/change CLEARS the current picture", async () => {

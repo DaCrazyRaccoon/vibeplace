@@ -142,7 +142,12 @@ export interface OpenplaceApi {
   resendEmailVerification(): Promise<SuccessResponse>;
   /** Admin: set (or clear with "") a user's email — restarts verification. */
   setAdminUserEmail(userId: number, email: string): Promise<SuccessResponse>;
-  deleteMe(confirmText: string): Promise<SuccessResponse>;
+  /** Typed display name plus the current password. */
+  deleteMe(confirmText: string, password: string): Promise<SuccessResponse>;
+  /** Verified accounts only, once per 30 days; 429 carries `nextChangeAt`. */
+  changeUsername(username: string, password: string): Promise<SuccessResponse & { username: string }>;
+  /** Verified accounts only; signs every other device out. */
+  changePassword(currentPassword: string, newPassword: string): Promise<SuccessResponse>;
 
   /* ---------------- Pixel / map ---------------- */
   getRandomTile(season: Season): Promise<RandomTileResponse>;

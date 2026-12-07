@@ -43,6 +43,8 @@ describe("GET /me", () => {
 			email: null,
 			emailVerified: false,
 			name: user.name,
+			username: user.name,
+			usernameChangedAt: null,
 			discord: "",
 			discordUserId: null,
 			country: "XX",
@@ -427,9 +429,9 @@ describe("DELETE /me", () => {
 		const { user, agent: a } = await loggedIn();
 		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBeNull();
 		expect((await a.delete("/me")
-			.send({ confirmText: "something else" })).status).toBe(400);
+			.send({ confirmText: "something else", password: user.password })).status).toBe(400);
 		const res = await a.delete("/me")
-			.send({ confirmText: user.name });
+			.send({ confirmText: user.name, password: user.password });
 		expect(res.status).toBe(200);
 		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).role).toBe("deleted");
 	});
@@ -439,7 +441,7 @@ describe("DELETE /me", () => {
 		await prisma.user.update({ where: { id: user.id }, data: { nickname: "Nick" } });
 		for (const body of [{}, { confirmText: "nick" }, { confirmText: " Nick" }]) {
 			const res = await a.delete("/me")
-				.send(body);
+				.send({ ...body, password: user.password });
 			expect(res.status).toBe(400);
 			expect(res.body).toEqual({ error: "Invalid confirm text", status: 400 });
 		}
@@ -451,11 +453,11 @@ describe("DELETE /me", () => {
 		expect((await a.post("/me/update")
 			.send({ name: "Tom & Jerry" })).status).toBe(200);
 		const escaped = await a.delete("/me")
-			.send({ confirmText: "Tom &amp; Jerry" });
+			.send({ confirmText: "Tom &amp; Jerry", password: user.password });
 		expect(escaped.status).toBe(400);
 		expect(escaped.body).toEqual({ error: "Invalid confirm text", status: 400 });
 		const typed = await a.delete("/me")
-			.send({ confirmText: "Tom & Jerry" });
+			.send({ confirmText: "Tom & Jerry", password: user.password });
 		expect(typed.status).toBe(200);
 		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).role).toBe("deleted");
 	});
@@ -480,7 +482,7 @@ describe("DELETE /me", () => {
 		await prisma.profilePicture.create({ data: { userId: user.id, url: "data:image/png;base64,AAAA" } });
 
 		const res = await a.delete("/me")
-			.send({ confirmText: "Nick" });
+			.send({ confirmText: "Nick", password: user.password });
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual({ success: true });
 

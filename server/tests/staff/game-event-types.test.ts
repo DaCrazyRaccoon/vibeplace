@@ -214,7 +214,7 @@ describe("event types", () => {
 			expect(await prisma.gameEventTarget.count({ where: { eventId: id } })).toBe(1);
 			const notice = await prisma.systemNotification.findFirst({ where: { title: "Event started: Mosaic" } });
 			expect(notice).toMatchObject({ eventId: id });
-			expect(notice!.message).toContain("50% pays 100 droplets");
+			expect(notice!.message).toContain("- 50%: 100 droplets");
 
 			// 1 early + a 3 + b 1 = 5 of 10; c paints the wrong colour.
 			await paintPixels({ userId: a.id, tileX: tile.x, tileY: tile.y, pixels: [1, 2, 3].map(x => ({ x, y: 0, colorId: 7 })) });
@@ -296,7 +296,7 @@ describe("event types", () => {
 			expect((await anyone.get(`/event/${id}/template/0/${tiles[1]!.x}/${tiles[1]!.y}`)).status).toBe(404);
 
 			const started = await prisma.systemNotification.findFirstOrThrow({ where: { eventId: id } });
-			expect(started.message.endsWith("\n\nTile 1 of 2 is open now.")).toBe(true);
+			expect(started.message.endsWith("\n\n**Open now** Tile 1 of 2")).toBe(true);
 			await prisma.systemNotificationRead.create({ data: { systemNotificationId: started.id, userId: a.id } });
 
 			let view = await activeEvent(id);
@@ -321,8 +321,8 @@ describe("event types", () => {
 			const moved = await prisma.systemNotification.findMany({ where: { eventId: id } });
 			expect(moved).toHaveLength(1);
 			expect(moved[0]!.title).toBe("Event started: Build");
-			expect(moved[0]!.message.endsWith("\n\nTile 2 of 2 is open now.")).toBe(true);
-			expect(moved[0]!.message).not.toContain("Tile 1 of 2 is open now.");
+			expect(moved[0]!.message.endsWith("\n\n**Open now** Tile 2 of 2")).toBe(true);
+			expect(moved[0]!.message).not.toContain("Tile 1 of 2");
 			const second = (await eventRow(id)).config.stops[1];
 			expect({ lat: moved[0]!.locationLat, lng: moved[0]!.locationLng }).toEqual({ lat: second.lat, lng: second.lng });
 			expect(await prisma.systemNotificationRead.count({ where: { systemNotificationId: moved[0]!.id } })).toBe(0);

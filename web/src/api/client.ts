@@ -270,7 +270,9 @@ export function createRealClient(): OpenplaceApi {
         timeoutMs: UPLOAD_TIMEOUT_MS,
       }),
     getGameEventTemplateImage: async (id, stop, tileX, tileY) => `${API_BASE}/event/${id}/template/${stop}/${tileX}/${tileY}`,
-    deleteMe: (confirmText) => del("/me", { confirmText }),
+    deleteMe: (confirmText, password) => del("/me", { confirmText, password }),
+    changeUsername: (username, password) => post("/me/username", { username, password }),
+    changePassword: (currentPassword, newPassword) => post("/me/password", { currentPassword, newPassword }),
 
     /* Pixel / map */
     getRandomTile: (season: Season) => get(`/${season}/tile/random`),

@@ -87,6 +87,10 @@ export interface MeProfile {
   emailVerified?: boolean;
   /** nickname || name */
   name: string;
+  /** The login name. Absent on servers that do not send it. */
+  username?: string;
+  /** ISO time of the last username change by the owner; null: never. */
+  usernameChangedAt?: string | null;
   /** "" when null */
   discord: string;
   discordUserId: string | null;

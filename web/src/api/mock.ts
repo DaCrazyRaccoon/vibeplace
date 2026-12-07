@@ -69,6 +69,7 @@ import {
   joinMockClash,
   mockClashRule,
   mockPublicView,
+  mockNoticeHtml,
   mockStartLines,
   mockTreasurePaint,
   runningEvents,
@@ -167,6 +168,7 @@ interface MockUser {
   id: number;
   /** login name */
   username: string;
+  usernameChangedAt?: string | null;
   nickname: string | null;
   country: string;
   discord: string | null;
@@ -1258,8 +1260,8 @@ function eventWorld(): MockEventWorld {
     moveStartNotice: (eventId, stop, stops, attach) => {
       const notice = db.notifications.find((n) => n.eventId === eventId && n.title.startsWith("Event started: "));
       if (!notice) return;
-      const line = `<p>Tile ${stop + 1} of ${stops} is open now.</p>`;
-      notice.message = notice.message.replace(/<p>Tile \d+ of \d+ is open now\.<\/p>$/, "") + line;
+      const line = `<p><strong>Open now</strong> Tile ${stop + 1} of ${stops}</p>`;
+      notice.message = notice.message.replace(/<p>(?:Tile \d+ of \d+ is open now\.|<strong>Open now<\/strong> Tile \d+ of \d+)<\/p>$/, "") + line;
       notice.location = attach.location;
       notice.templateCode = attach.templateCode;
       notice.read = false;
@@ -1419,6 +1421,8 @@ function toMeProfile(user: MockUser): MeProfile {
     email: user.email ?? null,
     emailVerified: user.emailVerified ?? false,
     name: user.nickname || user.username,
+    username: user.username,
+    usernameChangedAt: user.usernameChangedAt ?? null,
     discord: user.discord ?? "",
     discordUserId: user.discordUserId,
     country: user.country,
@@ -1851,9 +1855,43 @@ export function createMockClient(): OpenplaceApi {
       return { success: true };
     },
 
-    deleteMe: async (confirmText) => {
+    changeUsername: async (username, password) => {
       await delay();
       const user = currentUser();
+      const fail = (status: number, error: string, extra: Record<string, unknown> = {}) => new ApiError(status, error, { error, status, ...extra });
+      // The mock accepts any password except this one (see login).
+      if (!password) throw fail(400, "Your current password is required");
+      if (password === "wrong") throw fail(403, "Your current password is not correct");
+      if (!user.emailVerified && !user.discordUserId) throw fail(403, "Verify your email or link Discord first");
+      if (!/^[\w-]{3,16}$/.test(username)) throw fail(400, "Username must be between 3 and 16 characters and cannot contain special characters.");
+      if (username === user.username) throw fail(400, "That is already your username");
+      const last = user.usernameChangedAt ? Date.parse(user.usernameChangedAt) : 0;
+      const next = last + 30 * 24 * 60 * 60 * 1000;
+      if (last && next > Date.now()) throw fail(429, "You changed your username recently", { nextChangeAt: new Date(next).toISOString() });
+      if (db.users.some((u) => u.id !== user.id && u.username.toLowerCase() === username.toLowerCase())) throw fail(409, "Username already exists");
+      user.username = username;
+      user.usernameChangedAt = new Date().toISOString();
+      saveDB();
+      return { success: true, username };
+    },
+
+    changePassword: async (currentPassword, newPassword) => {
+      await delay();
+      const user = currentUser();
+      const fail = (status: number, error: string) => new ApiError(status, error, { error, status });
+      if (newPassword.length < 8) throw fail(400, "Password must be at least 8 characters long");
+      if (!currentPassword) throw fail(400, "Your current password is required");
+      if (currentPassword === "wrong") throw fail(403, "Your current password is not correct");
+      if (!user.emailVerified && !user.discordUserId) throw fail(403, "Verify your email or link Discord first");
+      if (newPassword === currentPassword) throw fail(400, "The new password is the same as the current one");
+      return { success: true };
+    },
+
+    deleteMe: async (confirmText, password) => {
+      await delay();
+      const user = currentUser();
+      if (!password) throw new ApiError(400, "Your current password is required", { error: "Your current password is required", status: 400 });
+      if (password === "wrong") throw new ApiError(403, "Your current password is not correct", { error: "Your current password is not correct", status: 403 });
       if (confirmText !== (user.nickname || user.username)) {
         throw new ApiError(400, "Invalid confirm text", { error: "Invalid confirm text", status: 400 });
       }
@@ -4094,9 +4132,9 @@ export function createMockClient(): OpenplaceApi {
       const parts = [
         event.message,
         ...mockStartLines(type, config, reward),
-        event.lowerCooldown ? "Pixel recharge is boosted to 2 seconds for everyone while the event runs!" : null,
-        `Ends ${ends.toLocaleString()}.`,
-        type === "tilebuild" ? `Tile 1 of ${(config as { stops: unknown[] }).stops.length} is open now.` : null,
+        event.lowerCooldown ? "**Boost** Pixel recharge is 2 seconds for everyone while the event runs." : null,
+        `**Ends** ${ends.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`,
+        type === "tilebuild" ? `**Open now** Tile 1 of ${(config as { stops: unknown[] }).stops.length}` : null,
       ].filter((part): part is string => !!part);
       db.notifications.push({
         id: db.nextIds.notification++,
@@ -4106,7 +4144,7 @@ export function createMockClient(): OpenplaceApi {
         type: "report_feedback",
         icon: "event",
         title: `Event started: ${event.title}`,
-        message: parts.map((part) => `<p>${escapeHtml(part)}</p>`).join(""),
+        message: mockNoticeHtml(parts, escapeHtml),
         sendingUser: { id: -1, name: "System" },
         isSystem: true,
         // A treasure hunt has no place to jump to.

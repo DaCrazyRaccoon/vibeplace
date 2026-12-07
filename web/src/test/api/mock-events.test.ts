@@ -111,7 +111,7 @@ describe("tile build", () => {
     });
     const notices = async () => (await api.getNotificationPage()).notifications.filter((n) => n.eventId === id);
     expect(await notices()).toEqual([expect.objectContaining({ title: "Event started: Event", templateCode: "ABC123XYZ0" })]);
-    expect((await notices())[0].message).toContain("Tile 1 of 2 is open now.");
+    expect((await notices())[0].message).toContain("<strong>Open now</strong> Tile 1 of 2");
     let event = await activeEvent();
     expect(event.activeTiles).toEqual([{ x: 400, y: 400 }]);
     expect(event.play).toMatchObject({ stop: 0, stops: 2, stopReward: 200, completePercent: 100 });
@@ -129,7 +129,7 @@ describe("tile build", () => {
     // One notice for the whole build: it now names the open tile.
     const moved = await notices();
     expect(moved).toHaveLength(1);
-    expect(moved[0].message).toContain("Tile 2 of 2 is open now.");
+    expect(moved[0].message).toContain("<strong>Open now</strong> Tile 2 of 2");
     expect(moved[0].message).not.toContain("Tile 1 of 2");
     expect(moved[0].read).toBe(false);
 

@@ -77,7 +77,7 @@ describe("sign-in and suspensions (routes/auth.ts, routes/pixel.ts, services/use
 
   it("still refuses a deleted account with 403", async () => {
     await signIn("demo");
-    await api.deleteMe("Demo Painter");
+    await api.deleteMe("Demo Painter", "pw");
     await expectError(
       api.login({ username: "demo", password: "any-password" }),
       403,

@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
 import { useMapUi } from "./map-ui-store";
+import { NotificationBody } from "./NotificationBody";
 import { useStableNavigate } from "@/lib/use-stable-navigate";
 
 /**
@@ -346,9 +347,7 @@ export function NotificationsPanel() {
                 </span>
                 <RelativeTime iso={selected.createdAt} />
               </div>
-              <p className="whitespace-pre-line text-sm leading-relaxed">
-                {htmlToText(selected.message)}
-              </p>
+              <NotificationBody html={selected.message} />
               {selected.location || selected.templateCode ? (
                 <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                   {selected.templateCode ? (

@@ -276,35 +276,54 @@ export function initialMockState(type: GameEventType, config: GameEventConfig | 
 export function mockStartLines(type: GameEventType, config: GameEventConfig | null, reward: number): string[] {
   const lines: Array<string | null> = [];
   if (type === "classic") {
-    lines.push(reward > 0 ? `Reward pool: ${reward.toLocaleString()} droplets, split by pixels painted in the event area.` : null);
+    lines.push(reward > 0 ? `**Reward pool** ${reward.toLocaleString()} droplets, split by pixels painted in the event area.` : null);
   } else if (type === "mosaic") {
     const milestones = (config as MosaicEventConfig).milestones;
     lines.push(
       "Build the template together and watch the progress bar.",
       milestones.length > 0
-        ? `Milestones: ${milestones.map((m) => `${m.percent}% pays ${m.droplets.toLocaleString()} droplets`).join(", ")} to everyone who helped.`
+        ? `**Milestones** Paid to everyone who helped.\n\n${milestones.map((m) => `- ${m.percent}%: ${m.droplets.toLocaleString()} droplets`).join("\n")}`
         : null,
-      reward > 0 ? `Final pool: ${reward.toLocaleString()} droplets, split by correct pixels.` : null,
+      reward > 0 ? `**Final pool** ${reward.toLocaleString()} droplets, split by correct pixels.` : null,
     );
   } else if (type === "tour" || type === "tilebuild") {
     const stops = (config as StopsEventConfig).stops;
     const what = type === "tour" ? "stop" : "tile";
     lines.push(
       `Finish the open ${what} to unlock the next one.`,
-      stops.some((s) => s.reward > 0) ? `Each ${what} pays droplets to the players who built it.` : null,
-      reward > 0 ? `Finish them all for ${reward.toLocaleString()} bonus droplets.` : null,
+      stops.some((s) => s.reward > 0) ? `**Each ${what}** Pays droplets to the players who built it.` : null,
+      reward > 0 ? `**Bonus** ${reward.toLocaleString()} droplets for finishing them all.` : null,
     );
   } else if (type === "clash") {
     const clash = config as ClashEventConfig;
     lines.push(
-      `${clash.teams.length} teams, ${clash.teams.some((team) => clashTeamColors(team).length > 1) ? "a few colours each" : "one colour each"}. Join from the event panel to get your team.`,
-      `The team holding the most pixels at the end wins ${clash.prize.toLocaleString()} droplets per player.`,
+      `**Teams** ${clash.teams.length}, ${clash.teams.some((team) => clashTeamColors(team).length > 1) ? "a few colours each" : "one colour each"}. Join from the event panel to get your team.`,
+      `**Prize** ${clash.prize.toLocaleString()} droplets per player for the team holding the most pixels at the end.`,
     );
   } else {
     const spots = (config as TreasureEventConfig).spots;
-    lines.push(`${spots.length} hidden ${spots.length === 1 ? "spot" : "spots"}. Read the clues in the event panel and paint there first.`);
+    lines.push(`**Hidden spots** ${spots.length}. Read the clues in the event panel and paint there first.`);
   }
   return lines.filter((line): line is string => !!line);
+}
+
+/**
+ * The notice parts as the server's markdown renders them: a paragraph per
+ * part, a bold label at its start, "- " lines as a list.
+ */
+export function mockNoticeHtml(parts: string[], escape: (text: string) => string): string {
+  const inline = (text: string) => escape(text).replace(/^\*\*(.+?)\*\*/, "<strong>$1</strong>");
+  return parts
+    .flatMap((part) => part.split("\n\n"))
+    .map((block) =>
+      block.startsWith("- ")
+        ? `<ul>${block
+            .split("\n")
+            .map((line) => `<li>${escape(line.slice(2))}</li>`)
+            .join("")}</ul>`
+        : `<p>${inline(block)}</p>`,
+    )
+    .join("");
 }
 
 /* ---------------- What a player sees ---------------- */

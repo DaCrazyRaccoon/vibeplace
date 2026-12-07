@@ -26,6 +26,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { AccountSettings } from "@/components/account/AccountSettings";
 
 /** While a link code is shown, the profile is read again this often to see the link arrive. */
 export const LINK_POLL_MS = 4000;
@@ -345,6 +346,8 @@ export default function AccountPage() {
           ) : null}
         </CardContent>
       </Card>
+
+      <AccountSettings key={user.id} user={user} />
 
       <ConfirmDialog
         open={unlinkTarget !== null}

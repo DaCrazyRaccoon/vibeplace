@@ -17,6 +17,16 @@ import { useT } from "@/i18n";
 const BTN =
   "flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-map-control-bg text-map-control-text shadow-panel transition-colors hover:bg-surface-sunken";
 
+const MORE_OPEN_KEY = "openplace:nav:more";
+
+function readMoreOpen(): boolean {
+  try {
+    return window.localStorage.getItem(MORE_OPEN_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export function NavControls() {
   const t = useT();
   const { flyTo } = useMap();
@@ -31,31 +41,24 @@ export function NavControls() {
   const templatesOpen = useTemplates((s) => s.panelOpen);
   const setTemplatesOpen = useTemplates((s) => s.setPanelOpen);
   const openEditor = useTemplates((s) => s.openEditor);
-  const [moreOpen, setMoreOpen] = useState(false);
+  // More stays the way the player left it, also on the next visit.
+  const [moreOpen, setMoreOpenState] = useState(readMoreOpen);
+  const setMoreOpen = (open: boolean) => {
+    setMoreOpenState(open);
+    try {
+      window.localStorage.setItem(MORE_OPEN_KEY, open ? "1" : "0");
+    } catch {
+      /* private mode: it lasts for this visit only */
+    }
+  };
   const isMobile = useIsMobile();
   const rail = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
-  // A tap anywhere else folds More again.
   useEffect(() => {
-    if (!moreOpen) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!rail.current?.contains(event.target as Node)) setMoreOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setMoreOpen(false);
-      moreButton.current?.focus();
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
     // The revealed buttons come first in the rail: start the keyboard there.
-    if (moreButton.current === document.activeElement) {
+    if (moreOpen && moreButton.current === document.activeElement) {
       rail.current?.querySelector<HTMLElement>("#nav-more button")?.focus();
     }
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
   }, [moreOpen]);
 
   const locate = () => {
@@ -128,7 +131,10 @@ export function NavControls() {
       {/* The lesser buttons wait behind More, so the rail covers less of the map. They open above the
           rail, which hangs from the bottom: the main buttons stay where they are. */}
       {moreOpen ? (
-        <div id="nav-more" className="flex flex-col items-end gap-1.5 [@media(max-height:520px)]:contents" onClick={() => setMoreOpen(false)}>
+        <div
+          id="nav-more"
+          className="flex flex-col items-end gap-1.5 duration-150 ease-out animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none [@media(max-height:520px)]:contents"
+        >
           {secondary}
         </div>
       ) : null}
@@ -188,7 +194,7 @@ export function NavControls() {
         title={t("mapx.more")}
         className={cn(BTN, moreOpen && "border-primary bg-surface-sunken")}
       >
-        <Ellipsis className="size-5" aria-hidden />
+        <Ellipsis className={cn("size-5 transition-transform duration-150 ease-out motion-reduce:transition-none", moreOpen && "rotate-90")} aria-hidden />
       </button>
     </div>
   );

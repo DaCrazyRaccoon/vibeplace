@@ -320,7 +320,7 @@ export function initialState(type: EventType, config: EventConfig, firstStopTota
 
 /** The last line of a tile build's start notice: which tile is open. */
 export function openTileLine(stop: number, count: number): string {
-	return `Tile ${Math.min(stop + 1, count)} of ${count} is open now.`;
+	return `**Open now** Tile ${Math.min(stop + 1, count)} of ${count}`;
 }
 
 /** Percent with one decimal, rounded down: 100 only when every pixel is right. */

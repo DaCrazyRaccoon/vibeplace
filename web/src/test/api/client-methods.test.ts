@@ -53,7 +53,9 @@ const rows: Row[] = [
   { name: "verifyEmail", call: (a) => a.verifyEmail("tok"), method: "POST", path: "/me/email/verify", body: { token: "tok" } },
   { name: "resendEmailVerification", call: (a) => a.resendEmailVerification(), method: "POST", path: "/me/email/resend-verification" },
   { name: "setAdminUserEmail", call: (a) => a.setAdminUserEmail(4, ""), method: "POST", path: "/admin/users/set-email", body: { userId: 4, email: "" } },
-  { name: "deleteMe", call: (a) => a.deleteMe("DELETE"), method: "DELETE", path: "/me", body: { confirmText: "DELETE" } },
+  { name: "deleteMe", call: (a) => a.deleteMe("DELETE", "pw"), method: "DELETE", path: "/me", body: { confirmText: "DELETE", password: "pw" } },
+  { name: "changeUsername", call: (a) => a.changeUsername("panda", "pw"), method: "POST", path: "/me/username", body: { username: "panda", password: "pw" } },
+  { name: "changePassword", call: (a) => a.changePassword("old", "new-pass-1"), method: "POST", path: "/me/password", body: { currentPassword: "old", newPassword: "new-pass-1" } },
 
   /* Site events */
   { name: "getActiveGameEvents", call: (a) => a.getActiveGameEvents(), method: "GET", path: "/event/active" },

@@ -77,20 +77,23 @@ function intParam(value: unknown, min: number, max: number): number | null {
 	return typeof value === "string" && /^\d+$/.test(value) && n >= min && n <= max ? n : null;
 }
 
-/** The lines of the "Event started" notice that depend on the event type. */
+/**
+ * The parts of the "Event started" notice that depend on the event type. A
+ * part that starts with a bold label is shown as its own labelled block.
+ */
 function startLines(type: EventType, config: EventConfig, reward: number): (string | null)[] {
 	switch (type) {
 	case "classic":
-		return [reward > 0 ? `Reward pool: ${reward.toLocaleString()} droplets, split by pixels painted in the event area.` : null];
+		return [reward > 0 ? `**Reward pool** ${reward.toLocaleString()} droplets, split by pixels painted in the event area.` : null];
 	case "mosaic": {
 		const milestones = (config as MosaicConfig).milestones;
 		return [
 			"Build the template together and watch the progress bar.",
 			milestones.length > 0
-				? `Milestones: ${milestones.map(m => `${m.percent}% pays ${m.droplets.toLocaleString()} droplets`)
-					.join(", ")} to everyone who helped.`
+				? `**Milestones** Paid to everyone who helped.\n\n${milestones.map(m => `- ${m.percent}%: ${m.droplets.toLocaleString()} droplets`)
+					.join("\n")}`
 				: null,
-			reward > 0 ? `Final pool: ${reward.toLocaleString()} droplets, split by correct pixels.` : null
+			reward > 0 ? `**Final pool** ${reward.toLocaleString()} droplets, split by correct pixels.` : null
 		];
 	}
 	case "tour":
@@ -100,20 +103,20 @@ function startLines(type: EventType, config: EventConfig, reward: number): (stri
 		const pool = stops.reduce((sum, stop) => sum + stop.reward, 0);
 		return [
 			`Finish the open ${what} to unlock the next one.`,
-			pool > 0 ? `Each ${what} pays droplets to the players who built it.` : null,
-			reward > 0 ? `Finish them all for ${reward.toLocaleString()} bonus droplets.` : null
+			pool > 0 ? `**Each ${what}** Pays droplets to the players who built it.` : null,
+			reward > 0 ? `**Bonus** ${reward.toLocaleString()} droplets for finishing them all.` : null
 		];
 	}
 	case "clash": {
 		const clash = config as ClashConfig;
 		return [
-			`${clash.teams.length} teams, ${clash.teams.some(team => teamColors(team).length > 1) ? "a few colours each" : "one colour each"}. Join from the event panel to get your team.`,
-			`The team holding the most pixels at the end wins ${clash.prize.toLocaleString()} droplets per player.`
+			`**Teams** ${clash.teams.length}, ${clash.teams.some(team => teamColors(team).length > 1) ? "a few colours each" : "one colour each"}. Join from the event panel to get your team.`,
+			`**Prize** ${clash.prize.toLocaleString()} droplets per player for the team holding the most pixels at the end.`
 		];
 	}
 	case "treasure": {
 		const spots = (config as TreasureConfig).spots;
-		return [`${spots.length} hidden ${spots.length === 1 ? "spot" : "spots"}. Read the clues in the event panel and paint there first.`];
+		return [`**Hidden spots** ${spots.length}. Read the clues in the event panel and paint there first.`];
 	}
 	}
 }
@@ -126,8 +129,8 @@ function startNotice(event: { message: string | null; type: EventType; config: E
 	return [
 		event.message,
 		...startLines(event.type, event.config, event.rewardDroplets),
-		event.lowerCooldown ? "Pixel recharge is boosted to 2 seconds for everyone while the event runs!" : null,
-		`Ends ${event.endsAt.toLocaleString()}.`,
+		event.lowerCooldown ? "**Boost** Pixel recharge is 2 seconds for everyone while the event runs." : null,
+		`**Ends** ${event.endsAt.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`,
 		event.type === "tilebuild" ? openTileLine((event.state as StopsState).stop, (event.config as StopsConfig).stops.length) : null
 	].filter(Boolean)
 		.join("\n\n");

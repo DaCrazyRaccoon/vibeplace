@@ -5,6 +5,9 @@ import { NavControls } from "@/components/map/NavControls";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { useTemplates } from "@/templates/store";
 import { mapContext, resetMapContext } from "./helpers/map-mock";
+import { installLocalStorage } from "./helpers/dom";
+
+installLocalStorage();
 import { resetToastMock, toastMock } from "./helpers/ui-mocks";
 import { resetStores } from "./helpers/stores";
 
@@ -33,6 +36,7 @@ function renderNav(path = "/") {
 }
 
 beforeEach(() => {
+  window.localStorage.clear();
   resetStores();
   resetMapContext();
   resetToastMock();
@@ -155,8 +159,8 @@ describe("NavControls launchers", () => {
     act(() => useTemplates.getState().closeEditor());
   });
 
-  it("the lesser buttons wait behind More, which closes after a pick or a tap elsewhere", () => {
-    renderNav();
+  it("the lesser buttons wait behind More, which stays as the player left it", () => {
+    const { unmount } = renderNav();
     expect(screen.queryByRole("button", { name: "Leaderboards" })).toBeNull();
     expect(
       [...document.querySelectorAll("button, a")].map((b) => b.getAttribute("aria-label")),
@@ -166,12 +170,18 @@ describe("NavControls launchers", () => {
     expect(screen.getByRole("link", { name: "Archive" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "About & help" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Alliance" })).toBeInTheDocument();
+    // A pick or a tap elsewhere leaves it open.
     fireEvent.click(screen.getByRole("button", { name: "Leaderboards" }));
     expect(useMapUi.getState().leaderboardOpen).toBe(true);
-    expect(screen.queryByRole("button", { name: "Leaderboards" })).toBeNull();
-    openMore();
     fireEvent.pointerDown(document.body);
+    expect(screen.getByRole("button", { name: "Leaderboards" })).toBeInTheDocument();
+    // The next visit opens it the same way.
+    unmount();
+    renderNav();
+    expect(screen.getByRole("button", { name: "Leaderboards" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.queryByRole("button", { name: "Leaderboards" })).toBeNull();
+    expect(window.localStorage.getItem("openplace:nav:more")).toBe("0");
   });
 
   it("links to the archive at the place the player is looking at", () => {
