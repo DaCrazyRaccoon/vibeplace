@@ -138,12 +138,25 @@ describe("GET /live", () => {
 		p.close();
 	});
 
-	it("uses the shared staff list: a global_moderator receives staff signals (audit X-1, B-21)", async () => {
-		const gm = await createUser({ role: UserRole.GlobalModerator });
-		const stream = await openStream(await sessionCookie(gm.name, gm.password));
+	it("uses the shared staff list: an admin receives staff signals (audit X-1, B-21)", async () => {
+		const admin = await createUser({ role: UserRole.Admin });
+		const stream = await openStream(await sessionCookie(admin.name, admin.password));
 		await stream.waitFor("event: hello");
 		emitToStaff("appeal");
 		expect(await stream.waitFor("event: appeal")).toContain("event: appeal\ndata: {}\n\n");
+		stream.close();
+	});
+
+	it("an account with a role string that is not on the staff list (the removed global_moderator) gets no staff signals", async () => {
+		const former = await createUser();
+		const cookie = await sessionCookie(former.name, former.password);
+		await prisma.user.update({ where: { id: former.id }, data: { role: "global_moderator" } });
+		const stream = await openStream(cookie);
+		await stream.waitFor("event: hello");
+		await emitToStaff("ticket");
+		emitToUser(former.id, "probe");
+		await stream.waitFor("event: probe");
+		expect(stream.chunks.join("")).not.toContain("event: ticket");
 		stream.close();
 	});
 

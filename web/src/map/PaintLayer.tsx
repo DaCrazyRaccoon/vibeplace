@@ -23,7 +23,7 @@ import { useEffect } from "react";
 import type * as maplibregl from "maplibre-gl";
 import { useMap } from "./MapProvider";
 import { isMapUsable } from "./map-utils";
-import { isKeyboardBusy, shouldHandleShortcut } from "./hotkeys";
+import { isKeyboardBusy, shouldHandleShortcut, FOCUS_KEYS, isFocusByPointer, setFocusByPointer } from "./hotkeys";
 import { removeStyleLayers, watchStyleLayers } from "./style-layers";
 import { onPaintEvent, toggleBrushTool, toggleEraserTool, usePaintQueue, type QueuedPixel } from "./paint-queue";
 import { isSuspended, useMapUi } from "@/components/map/map-ui-store";
@@ -31,6 +31,7 @@ import { ERASER_FILL, PaintQueueCanvas } from "./paint-canvas";
 import { PAINT_PREVIEW_SOURCE } from "./paint-preview-source";
 import { PALETTE } from "@/game/palette";
 import { lngLatToGlobalPixel, pixelRectPolygon } from "@/game/coords";
+import { queueContour } from "./queue-contour";
 
 const CANVAS_SOURCE_ID = "openplace-paint-queue-canvas";
 const CANVAS_LAYER_ID = "openplace-paint-queue-canvas-fill";
@@ -45,6 +46,7 @@ const LAYER_IDS = [CANVAS_LAYER_ID, FILL_LAYER_ID, OUTLINE_LAYER_ID, ERASER_LAYE
 const DETAIL_LIMIT = 1500;
 /** Max detail features when scoped to the viewport (large queues). */
 const VISIBLE_DETAIL_LIMIT = 4000;
+// Above it the view gets the contour of the queued area (queue-contour.ts).
 /** How long the canvas source keeps re-uploading after the last change. */
 const PAUSE_AFTER_MS = 150;
 /**
@@ -110,20 +112,30 @@ export function PaintLayer() {
         if (ui.paintMode) {
           ui.setPaintMode(false);
           usePaintQueue.getState().setLineTool(false);
+          usePaintQueue.getState().setBucketTool(false);
         }
         return;
       }
       const brushKey = event.key === " ";
       if (!brushKey && event.key !== "e" && event.key !== "E") return;
-      // Don't steal Space from a focused control (keyboard activation).
+      // Space activates a control the KEYBOARD moved to. A control that only
+      // holds the focus because it was clicked (a tool button, a swatch)
+      // gives Space to the brush: it used to press that button again.
       const target = event.target instanceof Element ? event.target : null;
-      if (brushKey && target?.closest("button, a, select, [role='button'], [role='menuitem'], [role='option']")) return;
+      const control = brushKey
+        ? target?.closest<HTMLElement>("button, a, select, [role='button'], [role='menuitem'], [role='option']")
+        : null;
+      if (control && !isFocusByPointer()) return;
       // Tools are for signed-in players only (audit BUG-50a): a visitor could
       // queue pixels it can never submit.
       const { status, user } = useAuthStore.getState();
       if (status !== "authenticated") return;
       // preventDefault so the page/map doesn't scroll.
-      if (brushKey) event.preventDefault();
+      if (brushKey) {
+        event.preventDefault();
+        // Without the focus, the key-up cannot click the control either.
+        control?.blur();
+      }
       // Suspended players get the appeal prompt, like the click gate (audit B-58).
       if (isSuspended(user)) {
         useMapUi.getState().setSuspendedPrompt(true);
@@ -132,8 +144,21 @@ export function PaintLayer() {
       if (brushKey) toggleBrushTool();
       else toggleEraserTool();
     };
+    // Capture: a control that stops its own pointer events is still seen.
+    const onPointerDown = () => {
+      setFocusByPointer(true);
+    };
+    const onFocusKey = (event: KeyboardEvent) => {
+      if (FOCUS_KEYS.has(event.key)) setFocusByPointer(false);
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onFocusKey, true);
+    window.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onFocusKey, true);
+      window.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, []);
 
   // Sources + layers + queue→map sync. One effect: the renderer's canvas is
@@ -235,7 +260,6 @@ export function PaintLayer() {
     // P21). null = a new source or fill layer, nothing uploaded yet.
     let detailUploaded: {
       queue: QueuedPixel[];
-      lineDragging: boolean;
       vectorFill: boolean;
       erasersFilled: boolean;
       /** The features depend on the viewport (large queue, audit P-28). */
@@ -247,7 +271,7 @@ export function PaintLayer() {
     const sync = () => {
       raf = 0;
       if (!isMapUsable(map)) return;
-      const { queue, lineDragging } = usePaintQueue.getState();
+      const { queue } = usePaintQueue.getState();
 
       // FILL tier: incremental canvas update + short texture-upload window.
       const change = renderer.sync(queue);
@@ -273,23 +297,19 @@ export function PaintLayer() {
         // The fill layer stands in for the canvas: eraser marks get the
         // canvas' eraser fill too, so the preview looks the same (audit P-29).
         const erasersFilled = renderer.overflow && !zoomedIn;
-        // While a line drag is in flight the outline layer would trail the
-        // moving line (setData round-trips through a worker while the canvas
-        // updates synchronously) — suppress it until release. EXCEPT in
-        // vector-fill territory, where these features ARE the preview.
-        const suppressed = lineDragging && !vectorFill;
+        // A line drag keeps its outlines, like a freehand stroke: hiding them
+        // until release took the outline off every queued pixel.
         // Only large queues ship viewport-scoped features; for the others a
         // camera move changes nothing (audit P-28).
-        const viewportScoped = !suppressed && !renderer.overflow && queue.length > DETAIL_LIMIT;
+        const viewportScoped = !renderer.overflow && queue.length > DETAIL_LIMIT;
         const unchanged =
           detailUploaded !== null &&
           detailUploaded.queue === queue &&
-          detailUploaded.lineDragging === lineDragging &&
           detailUploaded.vectorFill === vectorFill &&
           detailUploaded.erasersFilled === erasersFilled &&
           !(cameraMoved && viewportScoped);
         if (!unchanged) {
-          const features = suppressed ? EMPTY : detailFeatures(queue);
+          const features = detailFeatures(queue);
           const empty = features.features.length === 0;
           // An empty source stays empty: skip the worker round trip.
           if (!(empty && detailUploaded?.empty)) detailSource.setData(features);
@@ -299,7 +319,7 @@ export function PaintLayer() {
               map.setFilter(FILL_LAYER_ID, erasersFilled ? null : NO_ERASERS);
             }
           }
-          detailUploaded = { queue, lineDragging, vectorFill, erasersFilled, viewportScoped, empty };
+          detailUploaded = { queue, vectorFill, erasersFilled, viewportScoped, empty };
           cameraMoved = false;
         }
       }
@@ -331,11 +351,11 @@ export function PaintLayer() {
         const inX = wraps ? p.globalX >= minX || p.globalX <= maxX : p.globalX >= minX && p.globalX <= maxX;
         if (!inX) continue;
         visible.push(p);
-        // A fully painted viewport at outline zoom can exceed what line
-        // tessellation handles smoothly — drop outlines rather than jank.
-        if (visible.length > cap) return EMPTY;
       }
-      return queueToGeoJSON(visible);
+      // A crowded viewport at outline zoom exceeds what one outline a pixel
+      // handles smoothly. It gets the contour of the queued area: dropping
+      // the outlines made them come and go while the player selected more.
+      return visible.length > cap ? queueContour(visible) : queueToGeoJSON(visible);
     };
 
     const schedule = () => {
@@ -355,7 +375,7 @@ export function PaintLayer() {
     // preview blinks out between crossing VECTOR_FILL_ZOOM and moveend.
     map.on("zoom", schedule);
     const unsubscribe = usePaintQueue.subscribe((state, previous) => {
-      if (state.queue !== previous.queue || state.lineDragging !== previous.lineDragging) {
+      if (state.queue !== previous.queue) {
         schedule();
       }
     });

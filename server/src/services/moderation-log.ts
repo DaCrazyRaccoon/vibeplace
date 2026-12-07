@@ -49,7 +49,8 @@ export type ModerationAction =
 	| "password-reset"
 	| "recovery-code-check"
 	| "botflag-clear"
-	| "botflag-action";
+	| "botflag-action"
+	| "area-rollback";
 
 export interface ModLogInput {
 	/** Staff user id; 0 = automatic/system. */

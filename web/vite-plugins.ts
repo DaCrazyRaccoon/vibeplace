@@ -2,60 +2,7 @@
  * Build plugins and helpers for vite.config.ts (kept here so unit tests can
  * import them without running a build).
  */
-import { createHash } from "node:crypto"
-import { readFile, writeFile } from "node:fs/promises"
-import path from "node:path"
-import { esbuildVersion, transformWithEsbuild, version as viteVersion, type HtmlTagDescriptor, type Plugin, type Rollup } from "vite"
-
-/**
- * Build id of the template overlay: a hash of the overlay source and of the
- * tools that minify it. It pins the overlay URL (`?v=`) so a changed overlay
- * never comes from a stale cache (audit BUG-59), and it is the same for every
- * build of the same source, so a deploy that does not touch the overlay keeps
- * the map chunk's file name (audit P-25; it used to be Date.now()).
- */
-export function overlayBuildId(overlaySource: string | Uint8Array): string {
-  return createHash("sha256")
-    .update(overlaySource)
-    .update(`\0vite ${viteVersion}\0esbuild ${esbuildVersion}`)
-    .digest("hex")
-    .slice(0, 12)
-}
-
-/**
- * The template overlay (public/template-overlay.js) is a byte copy of the
- * userscript, so Vite would ship it unminified. After the build this step
- * rewrites the copy in the output folder with esbuild's minifier (Vite's
- * own dependency), keeping the `// ==UserScript==` header block (name,
- * version, licence). The source file in public/ is not changed (audit P-27a).
- */
-export function minifyTemplateOverlay(): Plugin {
-  let outDir = ""
-  let publicDir = ""
-  let target: string | string[] = "es2020"
-  return {
-    name: "openplace:minify-template-overlay",
-    apply: "build",
-    configResolved(config) {
-      outDir = path.resolve(config.root, config.build.outDir)
-      publicDir = config.publicDir
-      if (config.build.target) target = config.build.target
-    },
-    async closeBundle() {
-      if (!publicDir) return
-      const source = await readFile(path.join(publicDir, "template-overlay.js"), "utf8")
-      const header = /^\/\/ ==UserScript==[\s\S]*?^\/\/ ==\/UserScript==$/m.exec(source)?.[0]
-      if (!header) throw new Error("template-overlay.js: userscript header not found")
-      const { code } = await transformWithEsbuild(source, "template-overlay.js", {
-        loader: "js",
-        minify: true,
-        legalComments: "none",
-        target,
-      })
-      await writeFile(path.join(outDir, "template-overlay.js"), `${header}\n${code}`)
-    },
-  }
-}
+import type { HtmlTagDescriptor, Plugin, Rollup } from "vite"
 
 /** Source module of the lazy map route (App.tsx imports it at start). */
 const MAP_PAGE_MODULE = "/src/pages/MapPage.tsx"

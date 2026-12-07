@@ -633,7 +633,7 @@ export function findBursts(rows: { userId: number; key: string; at: number }[], 
 async function flaggableUsers(prisma: PrismaClient, ids: number[]): Promise<Set<number>> {
 	if (ids.length === 0) return new Set();
 	const rows = await prisma.user.findMany({
-		where: { id: { in: ids }, role: { notIn: ["admin", "moderator", "global_moderator", "owner"] } },
+		where: { id: { in: ids }, role: { notIn: ["admin", "moderator", "owner"] } },
 		select: { id: true }
 	});
 	return new Set(rows.filter(row => row.id > 0)

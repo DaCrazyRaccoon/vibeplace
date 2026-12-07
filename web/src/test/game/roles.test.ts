@@ -7,7 +7,6 @@ const ALL_ROLES: readonly UserRole[] = [
   "admin",
   "owner",
   "moderator",
-  "global_moderator",
   "deleted",
 ];
 
@@ -17,9 +16,8 @@ describe("roleSatisfies(required = 'admin')", () => {
     expect(roleSatisfies("owner", "admin")).toBe(true);
   });
 
-  it("rejects moderators, global moderators, users and deleted accounts", () => {
+  it("rejects moderators, users and deleted accounts", () => {
     expect(roleSatisfies("moderator", "admin")).toBe(false);
-    expect(roleSatisfies("global_moderator", "admin")).toBe(false);
     expect(roleSatisfies("user", "admin")).toBe(false);
     expect(roleSatisfies("deleted", "admin")).toBe(false);
   });
@@ -31,9 +29,9 @@ describe("roleSatisfies(required = 'admin')", () => {
 });
 
 describe("roleSatisfies(required = 'moderator')", () => {
-  it("accepts moderator, global_moderator and admin", () => {
+  it("accepts moderator, admin and owner", () => {
     expect(roleSatisfies("moderator", "moderator")).toBe(true);
-    expect(roleSatisfies("global_moderator", "moderator")).toBe(true);
+    expect(roleSatisfies("owner", "moderator")).toBe(true);
     expect(roleSatisfies("admin", "moderator")).toBe(true);
   });
 
@@ -47,6 +45,9 @@ describe("roleSatisfies(required = 'moderator')", () => {
 
   it("rejects unknown and non-staff role strings: the gate is an allow-list (audit X-1)", () => {
     expect(roleSatisfies("superadmin" as UserRole, "moderator")).toBe(false);
+    // The removed role: an account that still has the string is not staff.
+    expect(roleSatisfies("global_moderator" as UserRole, "moderator")).toBe(false);
+    expect(roleSatisfies("global_moderator" as UserRole, "admin")).toBe(false);
     expect(roleSatisfies("disabled" as UserRole, "moderator")).toBe(false);
     expect(roleSatisfies("" as UserRole, "moderator")).toBe(false);
   });
@@ -65,7 +66,6 @@ describe("roleSatisfies hierarchy", () => {
       admin: [true, true],
       owner: [true, true],
       moderator: [true, false],
-      global_moderator: [true, false],
       deleted: [false, false],
     };
     for (const role of ALL_ROLES) {

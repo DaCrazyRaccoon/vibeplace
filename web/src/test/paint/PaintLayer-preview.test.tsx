@@ -131,7 +131,7 @@ describe("PaintLayer preview on the map", () => {
     expect(map.setLayoutProperty).toHaveBeenLastCalledWith(FILL_LAYER_ID, "visibility", "visible");
   });
 
-  it("below vector-fill zoom a crowded view still drops the outlines (the canvas carries the fill)", () => {
+  it("below vector-fill zoom a crowded view keeps an outline: the contour of the queued area", () => {
     map = createPreviewMap(14);
     resetMapContext(map);
     render(<PaintLayer />);
@@ -139,8 +139,30 @@ describe("PaintLayer preview on the map", () => {
       usePaintQueue.getState().enqueueMany(block());
     });
     frame();
-    expect(detailData().features).toHaveLength(0);
+    // One feature: the four sides of the 200 x 81 block, not 16,200 squares and not nothing.
+    const features = detailData().features;
+    expect(features).toHaveLength(1);
+    expect(features[0].properties).toEqual({ eraser: false });
+    expect(features[0].geometry.type).toBe("MultiLineString");
+    expect((features[0].geometry as GeoJSON.MultiLineString).coordinates).toHaveLength(4);
     expect(map.setLayoutProperty).toHaveBeenLastCalledWith(FILL_LAYER_ID, "visibility", "none");
+  });
+
+  it("bug 8: the outline does not go off and on while a large queue grows", () => {
+    map = createPreviewMap(14);
+    resetMapContext(map);
+    render(<PaintLayer />);
+    const pixels = block();
+    const counts: number[] = [];
+    // 3,000 then 4,500 then 6,000 ... pixels in view: across the 4,000 limit.
+    for (let n = 3000; n <= 16_200; n += 1500) {
+      act(() => {
+        usePaintQueue.getState().enqueueMany(pixels.slice(0, n));
+      });
+      frame();
+      counts.push(detailData().features.length);
+    }
+    expect(counts.every((count) => count > 0)).toBe(true);
   });
 
   it("P-28: a camera move does not re-upload a small queue or an empty source", () => {

@@ -20,12 +20,11 @@ import {
   liveHandlerCount,
   mobileState,
   resetLiveMock,
-  resetTemplateToolMock,
   resetToastMock,
-  templateToolMock,
   toastMock,
 } from "./helpers/ui-mocks";
 import { resetStores } from "./helpers/stores";
+import { useTemplates } from "@/templates/store";
 import type { NotificationPage, SuccessResponse } from "@/api/types";
 
 vi.mock("@/api", async () => (await import("./helpers/api-mock")).apiModule());
@@ -37,9 +36,6 @@ vi.mock("@/hooks/use-mobile", async () =>
 );
 vi.mock("@/lib/live", async () =>
   (await import("./helpers/ui-mocks")).liveModule(),
-);
-vi.mock("@/components/map/template-tool", async () =>
-  (await import("./helpers/ui-mocks")).templateToolModule(),
 );
 
 const preview = vi.hoisted(() => ({
@@ -79,7 +75,6 @@ beforeEach(() => {
   resetApiMock();
   resetToastMock();
   resetLiveMock();
-  resetTemplateToolMock();
   preview.getTemplatePreview.mockReset().mockResolvedValue(null);
   mobileState.value = false;
   writeText = installClipboard();
@@ -751,32 +746,17 @@ describe("NotificationsPanel event attachments", () => {
     await act(async () => {});
   });
 
-  it("imports the template through the overlay tool and closes the panel", async () => {
+  it("opens the template import dialog on the code and closes the panel", async () => {
     const user = userEvent.setup();
     apiMock.getNotificationPage.mockResolvedValueOnce(page(withAttachments()));
     open();
     renderPanel();
     await screen.findByText("Event with extras");
     await user.click(rowButton("Event with extras"));
+    expect(useTemplates.getState().importCode).toBeNull();
     await user.click(screen.getByRole("button", { name: "Import template" }));
     expect(useMapUi.getState().notificationsOpen).toBe(false);
-    expect(templateToolMock.importTemplateCode).toHaveBeenCalledWith(
-      "ABCDEFGHIJ",
-    );
-  });
-
-  it("swallows an import failure", async () => {
-    const user = userEvent.setup();
-    templateToolMock.importTemplateCode.mockRejectedValueOnce(
-      new Error("no tool"),
-    );
-    apiMock.getNotificationPage.mockResolvedValueOnce(page(withAttachments()));
-    open();
-    renderPanel();
-    await screen.findByText("Event with extras");
-    await user.click(rowButton("Event with extras"));
-    await user.click(screen.getByRole("button", { name: "Import template" }));
-    await act(async () => {});
+    expect(useTemplates.getState().importCode).toBe("ABCDEFGHIJ");
     expect(toastMock.error).not.toHaveBeenCalled();
   });
 

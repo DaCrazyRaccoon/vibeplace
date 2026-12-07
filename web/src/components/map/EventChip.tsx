@@ -31,7 +31,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { EVENT_TYPE_ICONS } from "./event-icons";
-import { importTemplateCode } from "./template-tool";
+import { useTemplates } from "@/templates/store";
 
 const REFRESH_MS = 60_000;
 const CHIP =
@@ -391,7 +391,7 @@ export function EventChips() {
                       className="min-w-0 flex-auto px-2.5 max-sm:h-11"
                       onClick={() => {
                         setOpenId(null);
-                        void importTemplateCode(code).catch(() => {});
+                        useTemplates.getState().openImport(code);
                       }}
                     >
                       <Puzzle className="size-3.5" aria-hidden />

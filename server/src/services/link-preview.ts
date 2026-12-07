@@ -5,8 +5,10 @@ import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { COUNTRIES } from "../utils/country.js";
 import { escapeHtmlAndTrim } from "../utils/html.js";
 import { getActiveEvents } from "./game-event.js";
+import { percentOf } from "./game-event-types.js";
 import { EMPTY_TILE_PNG, getOverviewTile, MAX_OVERVIEW_LEVEL } from "./overview.js";
 import { RegionService } from "./region.js";
+import { resetTemplateProgress, type TemplateProgress, templateProgress } from "./template-progress.js";
 
 /**
  * Link previews: what a chat app shows when a link to the site is pasted.
@@ -21,7 +23,7 @@ import { RegionService } from "./region.js";
  * What the preview shows depends on the link:
  *
  *   /?lat&lng&zoom                 the place and a live picture of its pixels
- *   /?lat&lng&zoom&template=CODE   the same, as a template to open
+ *   /?lat&lng&zoom&template=CODE   the same, as a template to open, with how much of it is painted
  *   /join?invite=ID                the alliance behind the invite
  *   anything else                  the site, a running event (else the busiest place), the totals
  *
@@ -210,6 +212,30 @@ export interface LinkPreview {
 	footnote: string | null;
 	/** A running event shown under the picture, or null. */
 	event: { title: string; endsAt: Date; rewardDroplets: number; url: string } | null;
+	/** How much of the linked template is painted, or null. */
+	progress: TemplateProgress | null;
+}
+
+/** How long a preview waits for a template's progress before it goes without. */
+const PROGRESS_WAIT_MS = 2500;
+
+/** A text bar like the Discord bot's: 16 blocks, filled by the percentage. */
+export function progressBar(percent: number, width = 16): string {
+	const filled = Math.round((Math.min(100, Math.max(0, percent)) / 100) * width);
+	return "█".repeat(filled) + "░".repeat(width - filled);
+}
+
+/** The progress of a template, or null when it is not there in time (it is then ready for the next preview). */
+async function progressInTime(prisma: PrismaClient, code: string): Promise<TemplateProgress | null> {
+	let timer: NodeJS.Timeout | undefined;
+	const late = new Promise<null>((resolve) => {
+		timer = setTimeout(() => resolve(null), PROGRESS_WAIT_MS);
+	});
+	try {
+		return await Promise.race([templateProgress(prisma, code), late]);
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 const TAGLINE = "A real-time pixel art canvas on the world map";
@@ -330,6 +356,7 @@ function siteStats(prisma: PrismaClient) {
 export function resetLinkPreviewCaches(): void {
 	stats = null;
 	pictures.clear();
+	resetTemplateProgress();
 }
 
 function spotImageUrl(origin: string, lat: number, lng: number, zoom: number): string {
@@ -365,7 +392,8 @@ export async function buildLinkPreview(prisma: PrismaClient, origin: string, pat
 					url: `${origin}/join?invite=${invite}`,
 					buttons: [{ label: "Join", url: `${origin}/join?invite=${invite}` }],
 					footnote: null,
-					event: null
+					event: null,
+					progress: null
 				};
 			}
 		}
@@ -375,9 +403,9 @@ export async function buildLinkPreview(prisma: PrismaClient, origin: string, pat
 	const lng = queryNumber(query.get("lng"));
 	if (path === "/" && lat !== null && lng !== null) {
 		const zoom = Math.min(22, Math.max(0, queryNumber(query.get("zoom")) ?? 11));
-		const place = await placeName(prisma, lat, lng);
 		const template = query.get("template") ?? "";
 		const isTemplate = SHARE_CODE.test(template);
+		const [place, progress] = await Promise.all([placeName(prisma, lat, lng), isTemplate ? progressInTime(prisma, template) : null]);
 		const url = mapUrl(origin, lat, lng, zoom, isTemplate ? template : undefined);
 		return {
 			title: place,
@@ -386,7 +414,8 @@ export async function buildLinkPreview(prisma: PrismaClient, origin: string, pat
 			url,
 			buttons: [{ label: isTemplate ? "Open template" : "Open map", url }],
 			footnote: null,
-			event: null
+			event: null,
+			progress
 		};
 	}
 
@@ -410,7 +439,8 @@ export async function buildLinkPreview(prisma: PrismaClient, origin: string, pat
 					rewardDroplets: event.rewardDroplets,
 					url: mapUrl(origin, event.locationLat, event.locationLng, EVENT_ZOOM)
 				}
-			: null
+			: null,
+		progress: null
 	};
 }
 
@@ -446,6 +476,14 @@ export function buildComponentEmbed(preview: LinkPreview): { component: Componen
 	}
 	if (preview.footnote) {
 		components.push({ type: 10, content: `-# ${plainText(preview.footnote, 120)}` });
+	}
+	if (preview.progress) {
+		const { correct, total, at } = preview.progress;
+		const percent = percentOf(correct, total);
+		components.push({
+			type: 10,
+			content: `**Progress**\n\`${progressBar(percent)}\` **${percent}%**\n${correct.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} pixels, as of <t:${Math.floor(at.getTime() / 1000)}:R>`
+		});
 	}
 	if (preview.event) {
 		const { event } = preview;
@@ -487,11 +525,15 @@ const attribute = (text: string) => escapeHtmlAndTrim(text);
 
 /** The tags of a preview, to go right before `</head>`. */
 export function previewHeadTags(preview: LinkPreview): string {
+	// Apps that read Open Graph only have no bar: the number goes in the line of text.
+	const description = preview.progress
+		? `${preview.description} · ${percentOf(preview.progress.correct, preview.progress.total)}% painted`
+		: preview.description;
 	const tags = [
 		`<meta property="og:site_name" content="${attribute(brandName())}" />`,
 		`<meta property="og:type" content="website" />`,
 		`<meta property="og:title" content="${attribute(preview.title)}" />`,
-		`<meta property="og:description" content="${attribute(preview.description)}" />`,
+		`<meta property="og:description" content="${attribute(description)}" />`,
 		`<meta property="og:url" content="${attribute(preview.url)}" />`
 	];
 	if (preview.image) {

@@ -11,13 +11,20 @@
  *   reports the button is no longer held (a lost mouseup, audit B-43);
  * - right-click removes the queued pixel there; HOLDING right-click and
  *   dragging removes continuously (legacy-frontend parity);
- * - refuses input below native zoom 11 with a throttled hint toast.
+ * - refuses input below native zoom 11 with a throttled hint toast;
+ * - MOVES the map without leaving paint mode: a drag with the middle mouse
+ *   button, or a drag with two fingers (the pinch that zooms also moves).
  *
  * LINE TOOL (level-100 unlock, gated in the toolbar): while it's active a
  * left drag previews a straight pixel line from the press point to the
  * cursor — the queue live-updates as the endpoint moves, so the charge cap
  * applies exactly like normal painting. Holding SHIFT snaps the line to
  * the nearest 45°; lines are hard-capped at 500 pixels.
+ *
+ * PAINT BUCKET: while it's active, HOLDING a left press (or a finger) fills
+ * the connected area of the colour under it, nearest pixels first, slowly
+ * then faster, until release, the end of the area or the charge cap
+ * (map/bucket-fill.ts). Moving the pointer does not move the fill.
  *
  * Space, E and Escape are wired in PaintLayer (Escape leaves paint mode and
  * keeps the queue).
@@ -37,6 +44,9 @@ import {
 import { TRANSPARENT_INDEX } from "@/game/palette";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { easyPaintPixels } from "@/components/map/easy-paint";
+import { brushPoints, effectiveBrushSize, useBrush } from "@/map/brush";
+import { BucketFill, readBucketRegion } from "@/map/bucket-fill";
+import { useAuthStore } from "@/stores/auth";
 import { translate } from "@/i18n";
 
 export interface Point {
@@ -134,10 +144,18 @@ export function lineEndpoint(start: Point, cursor: Point, snap45: boolean): Poin
   return { gx: wrapGlobalX(start.gx + dx), gy: clampGlobalY(start.gy + dy) };
 }
 
+/** Paint bucket pace: one step every BUCKET_TICK_MS, from 1 pixel a step up to BUCKET_MAX_RATE (about 400 pixels a second after two seconds). */
+const BUCKET_TICK_MS = 50;
+const BUCKET_RATE_STEP = 0.5;
+const BUCKET_MAX_RATE = 20;
+/** A finger must rest this long before it fills: a pinch starts with one finger too. */
+const BUCKET_TOUCH_HOLD_MS = 200;
+
 /**
- * Pixels the eraser stroke in flight took out of the queue: the stroke does
- * not queue a transparent pixel there when it passes over them again (each
- * segment starts on the last pixel of the one before). Emptied on release.
+ * Pixels the eraser stroke in flight already acted on (took out of the queue
+ * or queued as transparent): it leaves them alone when it passes over them
+ * again (each segment starts on the last pixel of the one before). Emptied
+ * on release.
  */
 const strokeErased = new Set<number>();
 
@@ -159,8 +177,15 @@ function strokePixels(points: Point[], colorIndex: number, whole = false) {
   return easy;
 }
 
+/** The pixels the player's brush covers for a stroke segment (map/brush.ts). */
+function brushed(points: Point[]): Point[] {
+  const size = effectiveBrushSize(useBrush.getState().size, useAuthStore.getState().user?.pixelsPainted ?? 0);
+  return brushPoints(points, size);
+}
+
 /** Left-button stroke segment: ONE batched store update per input event. */
-function paintPoints(points: Point[]) {
+function paintPoints(segment: Point[]) {
+  const points = brushed(segment);
   const { selectedColor, enqueueMany, eraseMany } = usePaintQueue.getState();
   // Eraser: a pixel that is still queued leaves the queue; only a pixel
   // that is not queued gets a transparent pixel (paint-queue eraseMany).
@@ -172,8 +197,8 @@ function paintPoints(points: Point[]) {
 }
 
 /** Right-button stroke segment: batched dequeue of traversed pixels. */
-function unqueuePoints(points: Point[]) {
-  usePaintQueue.getState().removeMany(points.map((p) => ({ globalX: p.gx, globalY: p.gy })));
+function unqueuePoints(segment: Point[]) {
+  usePaintQueue.getState().removeMany(brushed(segment).map((p) => ({ globalX: p.gx, globalY: p.gy })));
 }
 
 export function PaintInputLayer() {
@@ -211,7 +236,8 @@ export function PaintInputLayer() {
       if (!lineStart || !lineBase) return;
       const base = lineBase;
       const end = lineEndpoint(lineStart, cursor, snap45);
-      const points = lineBetween(lineStart, end);
+      // The brush widens the line like a freehand stroke.
+      const points = brushed(lineBetween(lineStart, end));
       const queue = usePaintQueue.getState();
       const onLine = new Set(points.map(pointKey));
       const dropped = linePreview.filter((p) => !onLine.has(pointKey(p)));
@@ -239,6 +265,62 @@ export function PaintInputLayer() {
       linePreview = [];
       usePaintQueue.getState().setLineDragging(true);
       updateLinePreview(anchor, false);
+    };
+
+    /* Paint bucket hold: the fill in flight and its pace. */
+    let bucket: { fill: BucketFill | null; rate: number; timer: number } | null = null;
+    let bucketTouchTimer = 0;
+
+    const stopBucket = () => {
+      window.clearTimeout(bucketTouchTimer);
+      bucketTouchTimer = 0;
+      if (!bucket) return;
+      window.clearInterval(bucket.timer);
+      bucket = null;
+    };
+
+    const bucketStep = () => {
+      const hold = bucket;
+      if (!hold?.fill) return;
+      hold.rate = Math.min(hold.rate + BUCKET_RATE_STEP, BUCKET_MAX_RATE);
+      const points = hold.fill.next(Math.max(1, Math.round(hold.rate)));
+      if (points.length === 0) {
+        // The whole area is selected: nothing more until release.
+        window.clearInterval(hold.timer);
+        return;
+      }
+      const { selectedColor, enqueueMany, eraseMany } = usePaintQueue.getState();
+      const { rejected } =
+        selectedColor === TRANSPARENT_INDEX
+          ? eraseMany(points.map((p) => ({ globalX: p.gx, globalY: p.gy })), strokeErased)
+          : enqueueMany(strokePixels(points, selectedColor));
+      if (rejected > 0) {
+        hintCapReached();
+        window.clearInterval(hold.timer);
+      }
+    };
+
+    const startBucket = (origin: Point) => {
+      stopBucket();
+      const hold: NonNullable<typeof bucket> = { fill: null, rate: 0, timer: 0 };
+      bucket = hold;
+      void readBucketRegion(origin)
+        .then((region) => {
+          // Released, or another press, while the canvas was read.
+          if (bucket !== hold) return;
+          const fill = new BucketFill(region, origin);
+          const { selectedColor } = usePaintQueue.getState();
+          if (fill.source === selectedColor || (fill.source < 0 && selectedColor === TRANSPARENT_INDEX)) {
+            toast.info(translate("paint.bucket.same"), { id: "paint-bucket" });
+            return;
+          }
+          hold.fill = fill;
+          bucketStep();
+          hold.timer = window.setInterval(bucketStep, BUCKET_TICK_MS);
+        })
+        .catch(() => {
+          if (bucket === hold) toast.error(translate("paint.bucket.failed"), { id: "paint-bucket" });
+        });
     };
 
     const canPaint = (): boolean => {
@@ -270,6 +352,7 @@ export function PaintInputLayer() {
       strokeApply = null;
       strokeButtons = 0;
       pendingTouch = null;
+      stopBucket();
       if (lineStart) usePaintQueue.getState().setLineDragging(false);
       // The whole stroke is one undo step.
       usePaintQueue.getState().endStroke();
@@ -304,7 +387,8 @@ export function PaintInputLayer() {
       const start = pendingTouch;
       pendingTouch = null;
       usePaintQueue.getState().beginStroke();
-      if (usePaintQueue.getState().lineTool) startLine(toPoint(start));
+      if (usePaintQueue.getState().bucketTool) startBucket(toPoint(start));
+      else if (usePaintQueue.getState().lineTool) startLine(toPoint(start));
       else advanceTo(start);
     };
 
@@ -316,6 +400,8 @@ export function PaintInputLayer() {
         endStroke();
         return;
       }
+      // A bucket fill stays where it was pressed.
+      if (bucket) return;
       if (lineStart) {
         updateLinePreview(toPoint(lngLatFromClient(event.clientX, event.clientY)), event.shiftKey);
         return;
@@ -331,6 +417,8 @@ export function PaintInputLayer() {
         return;
       }
       const touch = event.touches[0];
+      // A bucket fill waits for the finger to rest (its timer); moves change nothing.
+      if (bucket || bucketTouchTimer) return;
       beginTouch();
       if (lineStart) {
         updateLinePreview(toPoint(lngLatFromClient(touch.clientX, touch.clientY)), false);
@@ -341,7 +429,8 @@ export function PaintInputLayer() {
     };
     // Lifting the finger without a move is a tap: it paints now.
     const onWindowTouchEnd = () => {
-      beginTouch();
+      // A tap with the bucket fills nothing: it needs a hold.
+      if (!bucket && !bucketTouchTimer) beginTouch();
       endStroke();
     };
     const onWindowTouchCancel = () => endStroke();
@@ -350,8 +439,58 @@ export function PaintInputLayer() {
     // would continue the old line (audit BUG-37, B-43).
     const onWindowBlur = () => endStroke();
 
+    /* Move the map while painting. Mouse: a middle-button drag. Touch: a
+       second finger gives the gesture to MapLibre's own pan (it moves with
+       the midpoint of the fingers) until all fingers are up. */
+    let panLast: { x: number; y: number } | null = null;
+    const endPan = () => {
+      if (!panLast) return;
+      panLast = null;
+      canvas.style.cursor = "crosshair";
+      window.removeEventListener("mousemove", onPanMove);
+      window.removeEventListener("mouseup", endPan);
+      window.removeEventListener("blur", endPan);
+    };
+    const onPanMove = (event: MouseEvent) => {
+      // Bit 4 is the middle button: a lost mouseup ends the move.
+      if (!panLast || (event.buttons & 4) === 0) {
+        endPan();
+        return;
+      }
+      const dx = panLast.x - event.clientX;
+      const dy = panLast.y - event.clientY;
+      if (dx === 0 && dy === 0) return;
+      panLast = { x: event.clientX, y: event.clientY };
+      map.panBy([dx, dy], { animate: false });
+    };
+    const startPan = (event: MouseEvent) => {
+      // No browser auto-scroll from the middle button.
+      event.preventDefault();
+      if (strokeButtons !== 0) return;
+      panLast = { x: event.clientX, y: event.clientY };
+      canvas.style.cursor = "grabbing";
+      window.addEventListener("mousemove", onPanMove);
+      window.addEventListener("mouseup", endPan);
+      window.addEventListener("blur", endPan);
+    };
+    let touchPanning = false;
+    const endTouchPan = () => {
+      if (!touchPanning) return;
+      touchPanning = false;
+      if (isMapUsable(map)) map.dragPan.disable();
+    };
+    const onTouchEnd = (event: maplibregl.MapTouchEvent) => {
+      if (event.originalEvent.touches.length === 0) endTouchPan();
+    };
+
     const onMouseDown = (event: maplibregl.MapMouseEvent) => {
       const button = event.originalEvent.button;
+      if (button === 1) {
+        startPan(event.originalEvent);
+        return;
+      }
+      // The map is moving under the middle button: no stroke starts now.
+      if (panLast) return;
       if ((button !== 0 && button !== 2) || !canPaint()) return;
       event.preventDefault();
       // DOM-level too: without it the browser can begin a NATIVE drag or
@@ -366,6 +505,10 @@ export function PaintInputLayer() {
       usePaintQueue.getState().beginStroke();
       // Line tool: left press anchors a straight-line preview instead of a
       // freehand stroke (right button keeps its remove behaviour).
+      if (button === 0 && usePaintQueue.getState().bucketTool) {
+        startBucket(toPoint(event.lngLat));
+        return;
+      }
       if (button === 0 && usePaintQueue.getState().lineTool) {
         startLine(toPoint(event.lngLat));
         return;
@@ -378,8 +521,17 @@ export function PaintInputLayer() {
       if (event.originalEvent.touches.length !== 1) {
         // A second finger: this is a pinch — the first touch never paints.
         endStroke();
+        // The two fingers now move the map too (the listener runs before
+        // MapLibre's pan handler reads this same event).
+        if (!touchPanning) {
+          touchPanning = true;
+          map.dragPan.enable();
+        }
         return;
       }
+      // A new single touch: the two-finger move is over, also when its last
+      // finger went up outside the map (on a control).
+      endTouchPan();
       if (!canPaint()) return;
       // Wait for a move or a lift before painting: a pinch starts with one
       // finger too (audit B-56).
@@ -388,6 +540,10 @@ export function PaintInputLayer() {
       window.addEventListener("touchend", onWindowTouchEnd);
       window.addEventListener("touchcancel", onWindowTouchCancel);
       window.addEventListener("blur", onWindowBlur);
+      if (usePaintQueue.getState().bucketTool) bucketTouchTimer = window.setTimeout(() => {
+        bucketTouchTimer = 0;
+        beginTouch();
+      }, BUCKET_TOUCH_HOLD_MS);
     };
 
     // Removal happens on right-button mousedown/drag; just keep the browser
@@ -404,6 +560,8 @@ export function PaintInputLayer() {
     map.on("mousedown", onMouseDown);
     map.on("touchstart", onTouchStart);
     map.on("contextmenu", onContextMenu);
+    map.on("touchend", onTouchEnd);
+    map.on("touchcancel", onTouchEnd);
 
     return () => {
       window.removeEventListener("dragstart", onDragStart);
@@ -412,6 +570,10 @@ export function PaintInputLayer() {
       map.off("mousedown", onMouseDown);
       map.off("touchstart", onTouchStart);
       map.off("contextmenu", onContextMenu);
+      map.off("touchend", onTouchEnd);
+      map.off("touchcancel", onTouchEnd);
+      endPan();
+      touchPanning = false;
       endStroke();
       canvas.style.cursor = "";
       canvas.style.touchAction = "";

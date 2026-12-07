@@ -24,6 +24,7 @@ import {
 import { ThemeSelector } from "@/components/ThemeSelector";
 import { useMapUi } from "./map-ui-store";
 import { useT } from "@/i18n";
+import { PlayerBadges } from "@/components/PlayerBadges";
 import { useStableNavigate } from "@/lib/use-stable-navigate";
 
 /** SVG progress ring around the avatar (progress toward next level). */
@@ -102,6 +103,8 @@ export function AccountMenu() {
     level: (progress.currentLevel + 1).toLocaleString(),
   });
 
+  const levelText = t("acct.level", { level: progress.currentLevel.toLocaleString() });
+
   const onLogout = () => {
     logout()
       .then(() => toast.success(t("acct.signedOut")))
@@ -127,6 +130,14 @@ export function AccountMenu() {
               </AvatarFallback>
             </Avatar>
             <LevelRing progress={progress.progress} label={levelLabel} />
+            {/* The level, on the avatar's lower right corner. */}
+            <span
+              className="absolute -bottom-2 left-1/2 flex h-4 min-w-4 -translate-x-1/2 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground ring-2 ring-map-control-bg"
+              title={levelText}
+            >
+              <span className="sr-only">{levelText}</span>
+              <span aria-hidden>{progress.currentLevel}</span>
+            </span>
           </span>
           {unread > 0 ? (
             <span
@@ -142,9 +153,12 @@ export function AccountMenu() {
 
       <DropdownMenuContent align="end" className="w-64">
         <DropdownMenuLabel className="flex flex-col gap-0.5">
-          <span className="font-medium">{user.name}</span>
+          <span className="flex flex-wrap items-center gap-1.5 font-medium">
+            <span className="min-w-0 [overflow-wrap:anywhere]">{user.name}</span>
+            <PlayerBadges milestone={user.milestone} topPainter={user.topPainter} />
+          </span>
           <span className="text-xs font-normal text-text-muted">
-            #{user.id} · {t("acct.level", { level: progress.currentLevel.toLocaleString() })} ·{" "}
+            #{user.id} · {levelText} ·{" "}
             {t("acct.pixelsPainted", { count: user.pixelsPainted.toLocaleString() })}
           </span>
           <span className="text-xs font-normal text-text-muted">

@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
+import { badgeFields, topPainterId } from "./badges.js";
 import { createHash, randomUUID } from "node:crypto";
 import { closeDeletionBatch, isLockConflict, openDeletionBatch, PIXEL_APPEAL_DAYS, settleWipeChunk } from "./pixel-moderation.js";
 import { EMPTY_TILE_PNG, markOverviewDirty, OVERVIEW_TTL_MS, TILE_PNG_OPTIONS } from "./overview.js";
@@ -78,7 +79,9 @@ const PAINTER_PROFILE_SELECT = {
 	equippedFlag: true,
 	picture: true,
 	discord: true,
-	discordUserId: true
+	discordUserId: true,
+	// Lifetime count: only for the badge fields, never sent.
+	pixelsPainted: true
 } satisfies Prisma.UserSelect;
 
 interface PixelCoord {
@@ -187,6 +190,8 @@ export interface PixelInfoResult {
 		discordUserId?: string | null;
 		verified?: boolean;
 		paintedAt?: Date;
+		milestone?: number;
+		topPainter?: true;
 	}[];
 	region: Region;
 }
@@ -303,7 +308,8 @@ export class PixelService {
 						// the painter's Discord profile with it.
 						discordUserId: pixel.user.discordUserId,
 						verified: pixel.user.verified,
-						paintedAt: pixel.paintedAt
+						paintedAt: pixel.paintedAt,
+						...badgeFields(pixel.user.id, pixel.user.pixelsPainted, await topPainterId())
 					});
 				}
 			} else {
@@ -344,6 +350,7 @@ export class PixelService {
 					select: PAINTER_PROFILE_SELECT
 				});
 			// One entry object per painter, shared by that painter's cells.
+			const topId = painters.length > 0 ? await topPainterId() : null;
 			const entries = new Map(painters.map(user => [user.id, {
 				id: user.id,
 				name: user.nickname || user.name,
@@ -352,7 +359,8 @@ export class PixelService {
 				equippedFlag: user.equippedFlag,
 				picture: user.picture,
 				discord: user.discord,
-				discordUserId: user.discordUserId
+				discordUserId: user.discordUserId,
+				...badgeFields(user.id, user.pixelsPainted, topId)
 			}]));
 
 			for (let cell = 0; cell < cells; cell++) {

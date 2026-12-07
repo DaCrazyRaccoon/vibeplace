@@ -102,13 +102,13 @@ describe("FavoritesMarkers", () => {
     expect(unnamed.lngLat).toEqual([151.2093, -33.8688]);
   });
 
-  it("clicking a marker flies there (never below zoom 13) and selects the pixel under the pin", () => {
+  it("clicking a marker flies there (never below zoom 15) and selects the pixel under the pin", () => {
     signIn(makeUser({ favoriteLocations: FAVS }));
     render(<FavoritesMarkers />);
     act(() => {
       markers.instances[0].opts.element.click();
     });
-    expect(map.flyTo).toHaveBeenCalledWith({ center: [4.35, 50.85], zoom: 13, essential: true });
+    expect(map.flyTo).toHaveBeenCalledWith({ center: [4.35, 50.85], zoom: 15, essential: true });
     const g = lngLatToGlobalPixel(4.35, 50.85);
     const globalX = wrapGlobalX(Math.floor(g.globalX));
     const globalY = clampGlobalY(Math.floor(g.globalY));
@@ -122,14 +122,14 @@ describe("FavoritesMarkers", () => {
     expect(useMapUi.getState().pixelInfoOpen).toBe(true);
   });
 
-  it("keeps the current zoom when already closer than 13", () => {
-    map.getZoom.mockReturnValue(15.5);
+  it("keeps the current zoom when already closer than 15", () => {
+    map.getZoom.mockReturnValue(16.5);
     signIn(makeUser({ favoriteLocations: FAVS }));
     render(<FavoritesMarkers />);
     act(() => {
       markers.instances[1].opts.element.click();
     });
-    expect(map.flyTo).toHaveBeenCalledWith({ center: [151.2093, -33.8688], zoom: 15.5, essential: true });
+    expect(map.flyTo).toHaveBeenCalledWith({ center: [151.2093, -33.8688], zoom: 16.5, essential: true });
   });
 
   it("B-63: jumps instead of flying when the player prefers reduced motion", () => {
@@ -142,7 +142,28 @@ describe("FavoritesMarkers", () => {
       markers.instances[0].opts.element.click();
     });
     matchMedia.mockRestore();
-    expect(map.flyTo).toHaveBeenCalledWith({ center: [4.35, 50.85], zoom: 13, essential: true, duration: 0 });
+    expect(map.flyTo).toHaveBeenCalledWith({ center: [4.35, 50.85], zoom: 15, essential: true, duration: 0 });
+  });
+
+  it("a click on a marker does not reach the map: the map would select the pixel under the cursor", () => {
+    signIn(makeUser({ favoriteLocations: FAVS }));
+    render(<FavoritesMarkers />);
+    const button = markers.instances[0].opts.element;
+    const container = document.createElement("div");
+    container.append(button);
+    document.body.append(container);
+    const seen: string[] = [];
+    for (const type of ["click", "dblclick", "mousedown", "pointerdown", "touchstart"]) {
+      container.addEventListener(type, () => seen.push(type));
+      act(() => {
+        button.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+      });
+    }
+    container.remove();
+    expect(seen).toEqual([]);
+    // The click itself still worked.
+    expect(map.flyTo).toHaveBeenCalledTimes(1);
+    expect(useMapUi.getState().pixelInfoOpen).toBe(true);
   });
 
   it("removes every marker on unmount", () => {

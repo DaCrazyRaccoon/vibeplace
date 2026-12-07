@@ -43,11 +43,17 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { BrandMark } from "@/components/Layout";
 import { PaintControls } from "@/components/paint/PaintControls";
 import { PaintInputLayer } from "@/components/paint/PaintInputLayer";
+import { BrushOutline } from "@/components/paint/BrushOutline";
 import { ColorPickerLayer } from "@/components/paint/ColorPickerLayer";
 import { MapModeToggle } from "@/map/MapModeToggle";
 import { shouldHandleShortcut } from "@/map/hotkeys";
 import { isSuspended, useMapUi } from "./map-ui-store";
-import { loadTemplateTool } from "./template-tool";
+import { useTemplates } from "@/templates/store";
+import { TemplateLayer } from "@/templates/TemplateLayer";
+import { TemplateDrop } from "@/templates/TemplateDrop";
+import { TemplatePlacement } from "@/templates/TemplatePlacement";
+import { TemplatesPanel } from "@/templates/TemplatesPanel";
+import { TemplateImportDialog, TemplateShareDialog } from "@/templates/TemplateDialogs";
 import { SearchBar } from "./SearchBar";
 import { RegionReadout } from "./RegionReadout";
 import { EventChips } from "./EventChip";
@@ -68,7 +74,7 @@ import { TemplateLink } from "./TemplateLink";
 const CONTROL_BG =
   "rounded-xl border border-border bg-map-control-bg text-map-control-text shadow-panel";
 
-/** Escape precedence: Radix layers first, then measure, then pixel panel, then the paint tool (PaintLayer). */
+/** Escape precedence: Radix layers first, then measure, then pixel panel, then the templates panel, then the paint tool (PaintLayer). */
 function useEscapePrecedence() {
   const isMobile = useIsMobile();
   useEffect(() => {
@@ -91,6 +97,10 @@ function useEscapePrecedence() {
       ) {
         return;
       }
+      // Template dialogs and the phone sheet are Radix layers too; placing a
+      // template owns Escape (it cancels the move).
+      const tpl = useTemplates.getState();
+      if (tpl.importCode != null || tpl.sharingId != null || tpl.placing != null || (tpl.panelOpen && isMobile)) return;
       if (s.measureActive) {
         event.stopImmediatePropagation();
         s.setMeasureActive(false);
@@ -99,6 +109,11 @@ function useEscapePrecedence() {
       if (s.pixelInfoOpen) {
         event.stopImmediatePropagation();
         s.closePixelInfo();
+        return;
+      }
+      if (tpl.panelOpen) {
+        event.stopImmediatePropagation();
+        tpl.setPanelOpen(false);
       }
       // Otherwise fall through: PaintLayer unequips the active tool.
     };
@@ -191,12 +206,9 @@ export default function MapChrome() {
     </>
   );
 
-  // Load the template tool shortly after the map settles so players' saved
-  // template overlays render without any interaction.
-  useEffect(() => {
-    const timer = window.setTimeout(() => void loadTemplateTool().catch(() => {}), 1500);
-    return () => window.clearTimeout(timer);
-  }, []);
+  // Placing a template takes the bottom of the screen: its own bar replaces
+  // the paint and nav clusters until Done or Cancel.
+  const placing = useTemplates((s) => s.placing != null);
 
   // Inspect mode only: clicking selects a pixel (paint/measure modes consume
   // clicks through their own layers).
@@ -210,9 +222,11 @@ export default function MapChrome() {
       <KeyboardPan />
       <TemplateLink />
       <PaintLayer />
+      <TemplateLayer />
       <RegionLinesLayer />
       <EventOutlineLayer />
       <PaintInputLayer />
+      <BrushOutline />
       <ColorPickerLayer />
       <PixelSelectionLayer
         enabled={!paintMode && !measureActive && !colorPickerActive}
@@ -260,9 +274,9 @@ export default function MapChrome() {
         </div>
 
         {/* Bottom row */}
-        <div className="flex items-end justify-between gap-2">
+        <div className={placing ? "hidden" : "flex items-end justify-between gap-2"}>
           {/* Paint cluster */}
-          <div className="mb-8 sm:mb-6" onClickCapture={guardSuspended}>
+          <div className="mb-8 min-w-0 sm:mb-6" onClickCapture={guardSuspended}>
             <PaintControls />
           </div>
           {/* Nav cluster — anchored to the corner (the built-in zoom/compass
@@ -291,6 +305,11 @@ export default function MapChrome() {
 
       {/* Panels, sheets & dialogs */}
       <PixelInfoPanel />
+      <TemplatePlacement />
+      <TemplateDrop />
+      <TemplatesPanel />
+      <TemplateImportDialog />
+      <TemplateShareDialog />
       <MeasureTool />
       <ReportDialog />
       <FavoritesPanel />

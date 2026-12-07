@@ -14,7 +14,7 @@ import { translate } from "@/i18n";
 /* Enums & shared primitives                                          */
 /* ------------------------------------------------------------------ */
 
-export type UserRole = "user" | "admin" | "owner" | "moderator" | "global_moderator" | "deleted";
+export type UserRole = "user" | "admin" | "owner" | "moderator" | "deleted";
 
 export type BanReason =
   | "inappropriate-content"
@@ -113,6 +113,9 @@ export interface MeProfile {
   /** data URL; "" when null */
   picture: string;
   pixelsPainted: number;
+  /** Badges (game/badges.ts): highest milestone of lifetime pixels, and the all-time number one. */
+  milestone?: number;
+  topPainter?: boolean;
   showLastPixel: boolean;
   allianceId: number | null;
   /** role INSIDE the alliance */
@@ -165,6 +168,9 @@ export interface PixelPainter {
   discord?: string | null;
   discordUserId?: string | null;
   verified?: boolean;
+  /** Badges (game/badges.ts): highest milestone of lifetime pixels, and the all-time number one. */
+  milestone?: number;
+  topPainter?: boolean;
   /** ISO-8601 */
   paintedAt?: string;
 }
@@ -347,6 +353,9 @@ export interface AllianceLeaderboardEntry {
   picture?: string;
   equippedFlag: number;
   pixelsPainted: number;
+  /** Badges (game/badges.ts): highest milestone of lifetime pixels, and the all-time number one. */
+  milestone?: number;
+  topPainter?: boolean;
   lastLatitude?: number;
   lastLongitude?: number;
 }
@@ -364,6 +373,9 @@ export interface LeaderboardEntry {
   equippedFlag?: number;
   picture?: string;
   discord?: string;
+  /** Badges (game/badges.ts): highest milestone of lifetime pixels, and the all-time number one. */
+  milestone?: number;
+  topPainter?: boolean;
   cityId?: number;
   number?: number;
   countryId?: number;
@@ -594,6 +606,37 @@ export interface ModeratorStats {
     timeout: number;
     suspensionRate: number;
   }>;
+}
+
+/** POST /admin/pixels/rollback/preview: what an area rollback would remove. */
+export interface AreaRollbackPreview {
+  /** Pixels painted in the window that are still there. */
+  painted: number;
+  painters: number;
+  /** Pixels of the owner in the selection: an admin's rollback keeps them. */
+  kept: number;
+  /** The most pixels one rollback may remove. */
+  max: number;
+}
+
+/** POST /admin/pixels/rollback. */
+export interface AreaRollbackResult {
+  removed: number;
+  /** The recycle-bin batch of the removed pixels; restoring it undoes the rollback. */
+  batchId: string | null;
+  kept: number;
+}
+
+/** GET /admin/stats/activity (admins and the owner): the staff activity page. */
+export interface AdminActivity {
+  generatedAt: string;
+  /** Painters per UTC day (YYYY-MM-DD), whole history; days nobody painted are left out. */
+  days: Array<{ date: string; painters: number; pixels: number }>;
+  /** Painters per UTC hour (ISO start), 30 days; empty when the paint log is off. */
+  hours: Array<{ hour: string; painters: number; pixels: number }>;
+  /** Highest five-minute sample of each UTC hour, 30 days. */
+  online: Array<{ hour: string; players: number; streams: number }>;
+  onlineNow: { players: number; streams: number };
 }
 
 /** GET /admin/count-all-tickets — keys use underscores (server quirk). */
@@ -1201,4 +1244,60 @@ export interface DiscordLinkCode {
   code: string;
   /** ISO time the code stops working (10 minutes after it was made). */
   expiresAt: string;
+}
+
+/* ---------------- Account templates ---------------- */
+
+/** A template saved to the account, without its image (GET /me/templates). */
+export interface TemplateMeta {
+  id: number;
+  name: string;
+  /** SHA-256 of the image bytes, hex. */
+  imageHash: string;
+  imageMime: string;
+  naturalW: number;
+  naturalH: number;
+  /** World pixel of the top-left corner. */
+  gx: number;
+  gy: number;
+  w: number;
+  h: number;
+  opacity: number;
+  visible: boolean;
+  locked: boolean;
+  aspectLock: boolean;
+  easyPaint: boolean;
+  /** Palette colours left out of the template. */
+  disabled: number[];
+  sortOrder: number;
+  updatedAt: string;
+}
+
+export interface TemplateLimits {
+  maxTemplates: number;
+  maxImageBytes: number;
+  maxImagePixels: number;
+  maxSide: number;
+}
+
+export interface TemplateListResponse {
+  templates: TemplateMeta[];
+  limits: TemplateLimits;
+}
+
+/** POST /me/templates body; PUT takes any part of it. `image` is a data URL. */
+export interface TemplateWriteRequest {
+  name: string;
+  image: string;
+  gx: number;
+  gy: number;
+  w: number;
+  h: number;
+  opacity: number;
+  visible: boolean;
+  locked: boolean;
+  aspectLock: boolean;
+  easyPaint: boolean;
+  disabled: number[];
+  sortOrder?: number;
 }

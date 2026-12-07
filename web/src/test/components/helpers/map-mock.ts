@@ -36,6 +36,8 @@ export interface FakeMap {
   panBy: Mock<(offset: [number, number], opts?: unknown) => void>;
   /** Screen point → lngLat. Default: x is the longitude, y the latitude. */
   unproject: Mock<(point: [number, number]) => { lng: number; lat: number }>;
+  /** lngLat → screen point, the inverse of the default unproject. */
+  project: Mock<(lngLat: [number, number]) => { x: number; y: number }>;
   dragPan: FakeHandler;
   doubleClickZoom: FakeHandler;
   /** Like map.remove(): fires "remove", after which isMapUsable() is false. */
@@ -112,6 +114,7 @@ export function createFakeMap(opts: { zoom?: number; center?: { lng: number; lat
     flyTo: vi.fn(),
     panBy: vi.fn(),
     unproject: vi.fn(([x, y]) => ({ lng: x, lat: y })),
+    project: vi.fn(([lng, lat]) => ({ x: lng, y: lat })),
     dragPan: createHandler(),
     doubleClickZoom: createHandler(),
     remove: () => map.emit("remove"),

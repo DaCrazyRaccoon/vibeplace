@@ -23,6 +23,7 @@ import {
 } from "@/game/coords";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { AreaRollback } from "./AreaRollback";
 import { useT } from "@/i18n";
 import { useMapUi } from "./map-ui-store";
 
@@ -89,6 +90,16 @@ function rectangleFeature(a: Corner, b: Corner): GeoJSON.Feature {
 const EMPTY_RECTANGLE: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const EMPTY_SELECTION: ReadonlySet<number> = new Set<number>();
 
+/**
+ * The panel sits above the paint bar. On a phone it also stays left of the
+ * tool rail and its controls are thumb-sized (44 px) on a touch screen.
+ */
+const PANEL =
+  "pointer-events-auto absolute bottom-40 left-2 right-14 z-20 max-h-[calc(100dvh-17.5rem)] " +
+  "sm:bottom-28 sm:left-1/2 sm:right-auto sm:max-h-[calc(100dvh-12rem)] sm:w-[26rem] sm:-translate-x-1/2 " +
+  "[@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_select]:min-h-11 " +
+  "[@media(pointer:coarse)]:[&_input:not([type=checkbox])]:min-h-11 [@media(pointer:coarse)]:[&_li>label]:min-h-11";
+
 export function MeasureTool() {
   const t = useT();
   const { map, refreshPixelTiles } = useMap();
@@ -101,6 +112,7 @@ export function MeasureTool() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const isStaff = !!user && roleSatisfies(user.role, "moderator");
+  const isAdmin = !!user && roleSatisfies(user.role, "admin");
   /** Staff: painters inside the rectangle + which of them to delete. The
    *  list is keyed by the rectangle it was fetched for, so a new rectangle
    *  shows the loading text without a synchronous reset. */
@@ -110,6 +122,8 @@ export function MeasureTool() {
   const [fetched, setFetched] = useState<{ key: string; painters: AreaPainter[] } | null>(null);
   const painters = rectKey !== null && fetched?.key === rectKey ? fetched.painters : null;
   const [selectedRaw, setSelected] = useState<Set<number>>(new Set());
+  /** Raised after a rollback: the painter list counts live pixels, so it is fetched again. */
+  const [reload, setReload] = useState(0);
   const selected = painters === null ? EMPTY_SELECTION : selectedRaw;
 
   // Staff: fetch the painter list whenever the rectangle settles.
@@ -131,7 +145,7 @@ export function MeasureTool() {
     return () => {
       stale = true;
     };
-  }, [isStaff, active, cornerA, cornerB, rectKey]);
+  }, [isStaff, active, cornerA, cornerB, rectKey, reload]);
 
   const stats = useMemo(() => {
     if (!cornerA || !cornerB) return null;
@@ -255,7 +269,7 @@ export function MeasureTool() {
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-auto absolute bottom-4 left-1/2 z-20 w-[min(26rem,calc(100vw-2rem))] -translate-x-1/2 rounded-xl border border-border bg-surface-raised p-3 shadow-panel"
+      className={PANEL + " overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface-raised p-3 shadow-panel"}
     >
       <div className="flex items-start justify-between gap-2">
         <h2 className="text-sm font-semibold">{t("measure.title")}</h2>
@@ -263,7 +277,7 @@ export function MeasureTool() {
           type="button"
           onClick={() => setMeasureActive(false)}
           aria-label={t("common.close")}
-          className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-surface-sunken hover:text-text"
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-sunken hover:text-text [@media(pointer:coarse)]:size-11"
         >
           <X className="size-4" aria-hidden />
         </button>
@@ -350,6 +364,18 @@ export function MeasureTool() {
                     : t("measure.admin.clear.selected", { users: selected.size })}
                 </span>
               </Button>
+              {isAdmin && cornerA && cornerB ? (
+                <AreaRollback
+                  key={rectKey}
+                  season={SEASON}
+                  boxes={serverBoxes(cornerA, cornerB)}
+                  painters={painters ?? []}
+                  onDone={() => {
+                    refreshPixelTiles();
+                    setReload((n) => n + 1);
+                  }}
+                />
+              ) : null}
             </div>
           ) : null}
         </div>

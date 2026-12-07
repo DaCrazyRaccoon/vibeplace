@@ -19,7 +19,7 @@ vi.mock("@/map", async () => {
   return { ...queue, ...constants, useMap: vi.fn() };
 });
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), dismiss: vi.fn() } }));
 vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: vi.fn(() => false) }));
 
 import { toast } from "sonner";
@@ -30,6 +30,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { usePaintQueue } from "@/map/paint-queue";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { useAuthStore } from "@/stores/auth";
+import { useTemplates } from "@/templates/store";
 import { encodeFlagsBitmap } from "@/game/flags";
 import { PaintControls } from "@/components/paint/PaintControls";
 import { makeUser, region, resetPaintStores } from "./helpers";
@@ -86,6 +87,7 @@ beforeEach(() => {
   toastMock.success.mockClear();
   toastMock.error.mockClear();
   toastMock.info.mockClear();
+  toastMock.dismiss.mockClear();
 });
 
 afterEach(() => {
@@ -102,13 +104,32 @@ describe("signed out", () => {
 });
 
 describe("charges HUD", () => {
-  it("shows an ellipsis until the first clock tick, then count/max and the countdown", () => {
+  it("shows count/max and the countdown at the first render (no ellipsis that the numbers push aside)", () => {
     signIn();
     renderControls();
-    expect(screen.getByText("…")).toBeInTheDocument();
+    expect(screen.queryByText("…")).toBeNull();
+    expect(screen.getByText("2/10")).toBeInTheDocument();
     tick();
     expect(screen.getByText("2/10")).toBeInTheDocument();
-    expect(screen.getByText("Next charge in 0:15")).toBeInTheDocument();
+    // The time until all 10 are back (7.5 charges at 30 s); the next charge is the tip.
+    expect(screen.getByText("Full in 4 min")).toHaveAttribute("title", "Next charge in 0:15");
+  });
+
+  it("shows the droplets beside the charges, short above 99,999", () => {
+    signIn({ droplets: 12_345 });
+    const view = renderControls();
+    const droplets = screen.getByTitle(`${(12_345).toLocaleString()} droplets`);
+    expect(droplets).toHaveTextContent((12_345).toLocaleString());
+    expect(droplets).toHaveAttribute("data-openplace-droplets", "12345");
+    view.unmount();
+    signIn({ droplets: 1 });
+    const one = renderControls();
+    expect(screen.getByTitle("1 droplet")).toHaveTextContent("1");
+    one.unmount();
+    signIn({ droplets: 1_234_567 });
+    renderControls();
+    const many = screen.getByTitle(`${(1_234_567).toLocaleString()} droplets`);
+    expect(many.textContent).toBe(new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(1_234_567));
   });
 
   it("exposes the machine-readable hooks and accessible label", () => {
@@ -126,7 +147,7 @@ describe("charges HUD", () => {
     renderControls();
     tick();
     expect(screen.getByText("10/10")).toBeInTheDocument();
-    expect(screen.queryByText(/Next charge in/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Full in/)).not.toBeInTheDocument();
   });
 });
 
@@ -216,11 +237,76 @@ describe("tool buttons", () => {
     renderControls();
     const brush = screen.getByRole("button", { name: "Toggle paint mode" });
     expect(brush).toHaveAttribute("aria-pressed", "false");
-    expect(brush).toHaveAttribute("title", "Inspect Mode");
+    expect(brush).toHaveAttribute("title", "Inspect Mode (B)");
     fireEvent.click(brush);
     expect(useMapUi.getState().paintMode).toBe(true);
     expect(brush).toHaveAttribute("aria-pressed", "true");
-    expect(brush).toHaveAttribute("title", "Painting Mode");
+    expect(brush).toHaveAttribute("title", "Painting Mode (B)");
+  });
+
+  describe("Easy paint (wand)", () => {
+    const IMAGE = "data:image/png;base64,iVBORw0KGgo=";
+    const addTemplate = (fields: { visible?: boolean; easyPaint?: boolean } = {}) =>
+      useTemplates.getState().add({ name: "Castle", image: IMAGE, naturalW: 4, naturalH: 4, ...fields });
+    const wand = () => screen.getByRole("button", { name: "Easy paint (T)" });
+
+    it("without a template it stays off and says to add one first", () => {
+      signIn();
+      renderControls();
+      expect(wand()).toHaveAttribute("aria-pressed", "false");
+      expect(wand()).toHaveAttribute("title", "Easy paint (T)");
+      fireEvent.click(wand());
+      expect(toastMock.info).toHaveBeenCalledTimes(1);
+      expect(toastMock.info).toHaveBeenCalledWith("Add a template first.", { id: "easy-paint" });
+      expect(wand()).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("a hidden template does not count: there is nothing to turn it on for", () => {
+      signIn();
+      const hidden = addTemplate({ visible: false });
+      renderControls();
+      fireEvent.click(wand());
+      expect(toastMock.info).toHaveBeenCalledWith("Add a template first.", { id: "easy-paint" });
+      expect(useTemplates.getState().templates.find((t) => t.id === hidden.id)!.easyPaint).toBe(false);
+      expect(wand()).toHaveAttribute("aria-pressed", "false");
+    });
+
+    it("turns Easy paint on for every shown template, then off, without a toast either way", () => {
+      signIn();
+      addTemplate();
+      addTemplate();
+      const hidden = addTemplate({ visible: false });
+      renderControls();
+      fireEvent.click(wand());
+      const after = useTemplates.getState().templates;
+      expect(after.filter((t) => t.visible).map((t) => t.easyPaint)).toEqual([true, true]);
+      expect(after.find((t) => t.id === hidden.id)!.easyPaint).toBe(false);
+      expect(wand()).toHaveAttribute("aria-pressed", "true");
+      expect(wand()).toHaveAttribute("title", "Easy paint on");
+      // The button shows the state: no toast, and an earlier "Add a template first." goes away.
+      expect(toastMock.info).not.toHaveBeenCalled();
+      expect(toastMock.dismiss).toHaveBeenCalledWith("easy-paint");
+
+      toastMock.dismiss.mockClear();
+      fireEvent.click(wand());
+      expect(useTemplates.getState().templates.every((t) => !t.easyPaint)).toBe(true);
+      expect(wand()).toHaveAttribute("aria-pressed", "false");
+      expect(wand()).toHaveAttribute("title", "Easy paint (T)");
+      expect(toastMock.info).not.toHaveBeenCalled();
+      expect(toastMock.dismiss).toHaveBeenCalledWith("easy-paint");
+    });
+
+    it("shows as on when a template's own switch (Templates panel) turned it on", () => {
+      signIn();
+      const template = addTemplate();
+      renderControls();
+      expect(wand()).toHaveAttribute("aria-pressed", "false");
+      act(() => useTemplates.getState().update(template.id, { easyPaint: true }));
+      expect(wand()).toHaveAttribute("aria-pressed", "true");
+      // Hiding the only template with Easy paint leaves nothing to select from.
+      act(() => useTemplates.getState().update(template.id, { visible: false }));
+      expect(wand()).toHaveAttribute("aria-pressed", "false");
+    });
   });
 
   it("eraser toggle turns the eraser on with paint mode", () => {
@@ -250,7 +336,7 @@ describe("tool buttons", () => {
   it("line tool unlocks at level 100 (pixels-derived) and toggles the line mode", () => {
     signIn({ pixelsPainted: 1_000_000 });
     renderControls();
-    const line = screen.getByRole("button", { name: "Line tool" });
+    const line = screen.getByRole("button", { name: "Line tool (L)" });
     expect(line).toHaveAttribute("aria-disabled", "false");
     fireEvent.click(line);
     expect(usePaintQueue.getState().lineTool).toBe(true);
@@ -259,18 +345,50 @@ describe("tool buttons", () => {
     expect(line).toHaveAttribute("title", "Line tool on");
   });
 
+  it("paint bucket is locked below level 500: dimmed, aria-disabled, toast on click", () => {
+    signIn({ pixelsPainted: 200_000 });
+    renderControls();
+    const bucket = screen.getByRole("button", { name: "Paint bucket unlocks at level 500" });
+    expect(bucket).toHaveAttribute("aria-disabled", "true");
+    expect(bucket).toHaveClass("opacity-50");
+    fireEvent.click(bucket);
+    expect(toastMock.info).toHaveBeenCalledWith("Paint bucket unlocks at level 500");
+    expect(usePaintQueue.getState().bucketTool).toBe(false);
+  });
+
+  it("paint bucket unlocks at level 500 and toggles the bucket", () => {
+    signIn({ pixelsPainted: 1_000_000 });
+    renderControls();
+    const bucket = screen.getByRole("button", { name: "Paint bucket (G)" });
+    expect(bucket).toHaveAttribute("aria-disabled", "false");
+    fireEvent.click(bucket);
+    expect(usePaintQueue.getState().bucketTool).toBe(true);
+    expect(bucket).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("discard is disabled with an empty queue and clears the queue otherwise", () => {
     signIn({ charges: { count: 10, max: 10, cooldownMs: 30_000, boost: null } });
     const { unmount } = renderControls();
-    expect(screen.getByRole("button", { name: "Discard queued pixels (Esc)" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Discard queued pixels (Del)" })).toBeDisabled();
     unmount();
     queuePixels(2);
     renderControls();
-    const discard = screen.getByRole("button", { name: "Discard queued pixels (Esc)" });
+    const discard = screen.getByRole("button", { name: "Discard queued pixels (Del)" });
     expect(discard).toBeEnabled();
     expect(discard).toHaveTextContent("Cancel");
     fireEvent.click(discard);
     expect(usePaintQueue.getState().queue).toEqual([]);
+  });
+
+  it("submit keeps room for the widest count, so the row and the palette above hold their width", () => {
+    signIn({ charges: { count: 1500, max: 1500, cooldownMs: 30_000, boost: null } });
+    queuePixels(2);
+    renderControls();
+    tick();
+    const submit = screen.getByRole("button", { name: "Paint 2 px" });
+    const sizer = within(submit).getByText("Paint 8888 px");
+    expect(sizer).toHaveClass("invisible");
+    expect(sizer).toHaveAttribute("aria-hidden", "true");
   });
 
   it("discard and submit are disabled while committing, and submit reads 'Painting…'", () => {
@@ -278,7 +396,7 @@ describe("tool buttons", () => {
     queuePixels(2);
     usePaintQueue.setState({ committing: true });
     renderControls();
-    expect(screen.getByRole("button", { name: "Discard queued pixels (Esc)" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Discard queued pixels (Del)" })).toBeDisabled();
     const submit = screen.getByRole("button", { name: "Paint 2 px" });
     expect(submit).toBeDisabled();
     expect(submit).toHaveTextContent("Painting…");
@@ -305,7 +423,7 @@ describe("tool buttons", () => {
     signIn({ charges: { count: 10, max: 10, cooldownMs: 30_000, boost: null } });
     queuePixels(3);
     renderControls();
-    fireEvent.click(screen.getByRole("button", { name: "Discard queued pixels (Esc)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard queued pixels (Del)" }));
     fireEvent.click(screen.getByRole("button", { name: "Undo (Ctrl+Z)" }));
     expect(usePaintQueue.getState().queue).toHaveLength(3);
   });
@@ -329,6 +447,41 @@ describe("tool buttons", () => {
     const phoneRow = screen.getByRole("group", { name: "Paint controls" });
     expect(within(phoneRow).queryByRole("button", { name: "Undo (Ctrl+Z)" })).toBeNull();
     expect(screen.getAllByRole("button", { name: "Undo (Ctrl+Z)" })).toHaveLength(1);
+  });
+
+  it("brush size sits in the action row on desktop and beside the counters on a phone", () => {
+    signIn();
+    const { unmount } = renderControls();
+    const row = screen.getByRole("group", { name: "Paint controls" });
+    expect(within(row).getByRole("button", { name: "Brush size: 1×1 ([ and ])" })).toBeInTheDocument();
+    unmount();
+    isMobile.mockReturnValue(true);
+    renderControls();
+    const phoneRow = screen.getByRole("group", { name: "Paint controls" });
+    expect(within(phoneRow).queryByRole("button", { name: "Brush size: 1×1 ([ and ])" })).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Brush size: 1×1 ([ and ])" })).toHaveLength(1);
+  });
+
+  it("the brush size button stays usable while the line tool is on", () => {
+    signIn({ pixelsPainted: 200_000 });
+    renderControls();
+    fireEvent.click(screen.getByRole("button", { name: "Line tool (L)" }));
+    const button = screen.getByRole("button", { name: /^Brush size/ });
+    expect(button).not.toHaveAttribute("aria-disabled");
+  });
+
+  it("a phone shows the same four values on two lines", () => {
+    isMobile.mockReturnValue(true);
+    signIn({ droplets: 321 });
+    renderControls();
+    tick();
+    const time = screen.getByText("Full in 4 min");
+    const droplets = screen.getByTitle("321 droplets");
+    // Line 2 holds the droplets and the time; line 1 the charges and the queue.
+    expect(droplets.parentElement).toBe(time.parentElement);
+    const charges = screen.getByTitle("Paint charges: 2 of 10");
+    expect(charges.parentElement).toBe(screen.getByTitle("0 queued").parentElement);
+    expect(charges.parentElement).not.toBe(time.parentElement);
   });
 
   it("submit is disabled with an empty queue", () => {
@@ -380,7 +533,7 @@ describe("palette button", () => {
     signIn({ charges: { count: 10, max: 10, cooldownMs: 30_000, boost: null } });
     queuePixels(1);
     renderControls();
-    expect(screen.getByRole("button", { name: "Discard queued pixels (Esc)" })).not.toHaveTextContent("Cancel");
+    expect(screen.getByRole("button", { name: "Discard queued pixels (Del)" })).not.toHaveTextContent("Cancel");
     expect(screen.getByRole("button", { name: "Paint 1 px" })).not.toHaveTextContent("Paint 1 px");
 
     fireEvent.click(screen.getByRole("button", { name: "Colour palette" }));

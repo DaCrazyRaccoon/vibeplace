@@ -13,7 +13,7 @@ import { installLocalStorage, installPointerPolyfills } from "./helpers/dom";
 import { makeUser, makeUserWithRole } from "./helpers/fixtures";
 import { emitLive, liveHandlerCount, resetLiveMock, resetToastMock, toastMock } from "./helpers/ui-mocks";
 import { resetStores, signIn } from "./helpers/stores";
-import type { MeProfile } from "@/api/types";
+import type { MeProfile, UserRole } from "@/api/types";
 
 vi.mock("@/api", async () => (await import("./helpers/api-mock")).apiModule());
 vi.mock("sonner", async () => (await import("./helpers/ui-mocks")).sonnerModule());
@@ -276,13 +276,14 @@ describe("AccountMenu items", () => {
 
   it.each([
     ["moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "Moderation", "Sign out"]],
-    ["global_moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "Moderation", "Sign out"]],
+    // A role string that is not on the staff list gets no staff entry.
+    ["global_moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "Sign out"]],
     ["admin", ["Notifications", "Favourite locations0", "Store", "Account & security", "Moderation", "Admin area", "Sign out"]],
     ["deleted", ["Notifications", "Favourite locations0", "Store", "Account & security", "Sign out"]],
   ] as const)("shows the staff entries for role %s", async (role, expected) => {
     const user = userEvent.setup();
     apiMock.getNotificationCount.mockResolvedValue({ count: 0 });
-    signIn(makeUserWithRole(role));
+    signIn(makeUserWithRole(role as UserRole));
     renderMenu();
     const menu = await openMenu(user);
     expect(within(menu).getAllByRole("menuitem").map((el) => el.textContent)).toEqual(expected);

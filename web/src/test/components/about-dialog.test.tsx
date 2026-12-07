@@ -76,7 +76,7 @@ describe("AboutDialog content and closing", () => {
       "Keyboard & mouse",
       "Inspect pixels",
       "Level up",
-      "Template overlays",
+      "Templates",
       "Community rules",
       "Credits & licences",
     ]) {
@@ -90,6 +90,10 @@ describe("AboutDialog content and closing", () => {
       "https://www.openstreetmap.org/copyright",
     );
     expect(dialog).toHaveTextContent("Satellite imagery © Google");
+    // The templates section describes the built-in Templates panel.
+    expect(dialog).toHaveTextContent(
+      "The Templates button beside the map pins an image on the map as a guide. Each template shows how much is left and which colours it needs. Easy paint fills only its pixels of your colour. Share one with a code or a link. Signed in, your templates follow your account.",
+    );
   });
 
   it("'Start painting' closes the dialog and stores the seen flag", () => {

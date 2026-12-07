@@ -38,6 +38,8 @@ import { trackMapRemoval } from "@/map/map-utils";
 import type * as maplibregl from "maplibre-gl";
 import { createFakeMap, resetMapContext, type FakeMap } from "../components/helpers/map-mock";
 import { makeUser, resetPaintStores } from "./helpers";
+import { useBrush } from "@/map/brush";
+import { pixelsForLevel } from "@/game/levels";
 
 const toastMock = vi.mocked(toast);
 
@@ -62,7 +64,7 @@ let map: FakeMap;
 function mapEvent(dx: number, dy: number, button = 0) {
   return {
     lngLat: at(ORIGIN.gx + dx, ORIGIN.gy + dy),
-    originalEvent: { button, preventDefault: vi.fn() },
+    originalEvent: { button, clientX: dx, clientY: dy, preventDefault: vi.fn() },
     preventDefault: vi.fn(),
   };
 }
@@ -112,6 +114,7 @@ function enterPaintMode() {
 
 beforeEach(() => {
   resetPaintStores();
+  useBrush.setState({ size: 1 });
   heldButtons = 0;
   map = createFakeMap({ zoom: 12 });
   map.unproject.mockImplementation(([x, y]) => at(ORIGIN.gx + x, ORIGIN.gy + y));
@@ -348,12 +351,59 @@ describe("PaintInputLayer mouse strokes", () => {
     expect(queued()).toEqual(["0,0", "10,0"]);
   });
 
-  it("ignores the middle button", () => {
+  it("a middle-button drag moves the map and paints nothing", () => {
     render(<PaintInputLayer />);
     enterPaintMode();
-    const event = press(0, 0, 1);
+    const event = press(10, 10, 1);
+    // No browser auto-scroll.
+    expect(event.originalEvent.preventDefault).toHaveBeenCalled();
+    expect(map.getCanvas().style.cursor).toBe("grabbing");
+    moveTo(14, 7);
+    moveTo(15, 7);
+    expect(map.panBy.mock.calls).toEqual([
+      [[-4, 3], { animate: false }],
+      [[-1, 0], { animate: false }],
+    ]);
+    release();
+    expect(map.getCanvas().style.cursor).toBe("crosshair");
+    moveTo(30, 30);
+    expect(map.panBy).toHaveBeenCalledTimes(2);
     expect(queued()).toEqual([]);
-    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+
+  it("a middle-button move ends when a move reports the button is up (lost mouseup)", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0, 1);
+    moveTo(5, 0, false, 0);
+    moveTo(9, 0, false, 4);
+    expect(map.panBy).not.toHaveBeenCalled();
+    expect(map.getCanvas().style.cursor).toBe("crosshair");
+  });
+
+  it("a middle press during a paint stroke does not move the map; the stroke goes on", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    act(() => map.emit("mousedown", mapEvent(0, 0, 1)));
+    moveTo(2, 0);
+    expect(map.panBy).not.toHaveBeenCalled();
+    expect(queued()).toEqual(row(0, 2));
+  });
+
+  it("a right drag still removes after a middle-button move", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    moveTo(3, 0);
+    release();
+    press(0, 5, 1);
+    moveTo(4, 5);
+    release();
+    press(1, 0, 2);
+    moveTo(2, 0);
+    release();
+    expect(queued()).toEqual(["0,0", "3,0"]);
   });
 
   it("ending paint mode mid-stroke ends the stroke", () => {
@@ -607,6 +657,46 @@ describe("PaintInputLayer touch strokes", () => {
     expect(queued()).toEqual([]);
   });
 
+  it("two fingers move the map (MapLibre's own pan) until all fingers are up", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    touchStart(0, 0);
+    expect(map.dragPan.enable).not.toHaveBeenCalled();
+    touchStart(0, 0, 2);
+    expect(map.dragPan.enable).toHaveBeenCalledTimes(1);
+    // One finger stays down: the pan goes on, nothing paints.
+    act(() => map.emit("touchend", { originalEvent: { touches: [{ clientX: 0, clientY: 0 }] } }));
+    expect(map.dragPan.disable).toHaveBeenCalledTimes(1);
+    act(() => map.emit("touchend", { originalEvent: { touches: [] } }));
+    expect(map.dragPan.disable).toHaveBeenCalledTimes(2);
+    expect(queued()).toEqual([]);
+    // The next single finger paints again.
+    touchStart(0, 0);
+    windowEvent("touchend");
+    expect(queued()).toEqual(["0,0"]);
+    expect(map.dragPan.enable).toHaveBeenCalledTimes(1);
+  });
+
+  it("a new single touch ends a two-finger move whose last finger went up outside the map", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    touchStart(0, 0, 2);
+    // The map finger goes up while another finger is on a control.
+    act(() => map.emit("touchend", { originalEvent: { touches: [{ clientX: 0, clientY: 0 }] } }));
+    expect(map.dragPan.disable).toHaveBeenCalledTimes(1);
+    touchStart(0, 0);
+    expect(map.dragPan.disable).toHaveBeenCalledTimes(2);
+  });
+
+  it("a left press during a middle-button move starts no stroke", () => {
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0, 1);
+    act(() => map.emit("mousedown", mapEvent(0, 0, 0)));
+    expect(queued()).toEqual([]);
+    release();
+  });
+
   it("B-56: a two-finger move cancels a pending touch and ends a stroke", () => {
     render(<PaintInputLayer />);
     enterPaintMode();
@@ -800,5 +890,95 @@ describe("PaintInputLayer undo steps", () => {
     act(() => useMapUi.getState().setPaintMode(false));
     expect(depth()).toBe(2);
     expect(usePaintQueue.getState().strokeBase).toBeNull();
+  });
+});
+
+describe("PaintInputLayer brush sizes", () => {
+  function signIn(level: number, charges = 100) {
+    act(() =>
+      useAuthStore.setState({
+        user: makeUser({ pixelsPainted: Math.ceil(pixelsForLevel(level)), charges: { cooldownMs: 30_000, count: charges, max: 100, boost: null } }),
+        status: "authenticated",
+      }),
+    );
+  }
+  const block = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => row(from, to, from + i)).flat().sort();
+
+  it("a 3×3 press queues nine pixels, each one charge", () => {
+    signIn(150);
+    useBrush.setState({ size: 3 });
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    expect(queued()).toEqual(block(-1, 1));
+    expect(usePaintQueue.getState().queueCost).toBe(9);
+  });
+
+  it("a 5×5 drag queues a band five pixels high", () => {
+    signIn(250);
+    useBrush.setState({ size: 5 });
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    moveTo(3, 0);
+    expect(queued()).toEqual([-2, -1, 0, 1, 2].flatMap((dy) => row(-2, 5, dy)).sort());
+  });
+
+  it("a saved size above the player's level paints the largest size the level allows", () => {
+    signIn(149);
+    useBrush.setState({ size: 5 });
+    const { unmount } = render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    expect(queued()).toEqual(["0,0"]);
+    release();
+    unmount();
+    act(() => usePaintQueue.getState().clear());
+    signIn(150);
+    render(<PaintInputLayer />);
+    press(0, 0);
+    expect(queued()).toEqual(block(-1, 1));
+  });
+
+  it("never queues more pixels than the charges allow", () => {
+    signIn(250, 7);
+    useBrush.setState({ size: 5 });
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    expect(usePaintQueue.getState().queue).toHaveLength(7);
+    expect(usePaintQueue.getState().queueCost).toBe(7);
+  });
+
+  it("the eraser and the right button use the brush size", () => {
+    signIn(150);
+    useBrush.setState({ size: 3 });
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    press(0, 0);
+    release();
+    press(10, 0);
+    release();
+    press(0, 0, 2);
+    release();
+    expect(queued()).toEqual([-1, 0, 1].flatMap((dy) => row(9, 11, dy)).sort());
+    act(() => usePaintQueue.getState().toggleEraser());
+    press(10, 0);
+    expect(queued()).toEqual([]);
+  });
+
+  it("the line tool paints as wide as the brush", () => {
+    signIn(250);
+    useBrush.setState({ size: 5 });
+    render(<PaintInputLayer />);
+    enterPaintMode();
+    act(() => usePaintQueue.getState().setLineTool(true));
+    press(0, 0);
+    moveTo(3, 0);
+    release();
+    // Four line pixels, each the centre of a 5×5 brush: columns -2..5, rows -2..2.
+    const pixels = queued();
+    expect(pixels).toHaveLength(8 * 5);
+    expect(pixels).toEqual(expect.arrayContaining(["-2,-2", "5,2", "0,0", "3,0"]));
   });
 });

@@ -1,13 +1,9 @@
-import { readFileSync } from "node:fs"
 import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig, loadEnv, type Plugin } from "vite"
-import { minifyTemplateOverlay, overlayBuildId, preloadFonts, preloadMapRoute, vendorChunk } from "./vite-plugins"
+import { preloadFonts, preloadMapRoute, vendorChunk } from "./vite-plugins"
 
 // https://vite.dev/config/
-/** Pins the template overlay URL (audit BUG-59); content-derived (audit P-25). */
-const BUILD_ID = overlayBuildId(readFileSync(path.resolve(__dirname, "public/template-overlay.js")));
-
 /** The site name and logo in index.html (__BRAND_NAME__, __BRAND_LOGO__); same rule as src/brand.ts. */
 function brandHtml(brand: string, logo: string): Plugin {
   return {
@@ -17,13 +13,11 @@ function brandHtml(brand: string, logo: string): Plugin {
 }
 
 export default defineConfig(({ mode }) => ({
-  define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
   // BrowserRouter + clean URLs need an absolute base (nested routes like
   // /admin/mods/reports-leaderboard must resolve /assets/* on hard refresh).
   base: '/',
   plugins: [
     react(),
-    minifyTemplateOverlay(),
     preloadMapRoute(),
     preloadFonts(),
     brandHtml(

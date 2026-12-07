@@ -13,6 +13,7 @@ import { RequireAuth, RequireRole } from "@/components/guards";
 import { LoadingState } from "@/components/ui/state";
 import { useAuthStore } from "@/stores/auth";
 import { onLive } from "@/lib/live";
+import { startAutoBuy } from "@/lib/auto-buy";
 import { translate, useT } from "@/i18n";
 import { isChunkLoadError } from "@/lib/chunk-reload";
 
@@ -58,6 +59,7 @@ const AdminModsReportsLeaderboardPage = lazy(() => import("@/pages/admin/AdminMo
 const AdminUsersPage = lazy(() => import("@/pages/admin/AdminUsersPage"));
 const AdminAlliancesPage = lazy(() => import("@/pages/admin/AdminAlliancesPage"));
 const AdminAuditLogsPage = lazy(() => import("@/pages/admin/AdminAuditLogsPage"));
+const AdminActivityPage = lazy(() => import("@/pages/admin/AdminActivityPage"));
 const AdminBanWavesPage = lazy(() => import("@/pages/admin/AdminBanWavesPage"));
 
 function PageFallback() {
@@ -147,6 +149,9 @@ export default function App() {
     if (!signedIn) return;
     return onLive("suspension", () => void refresh());
   }, [signedIn, refresh]);
+
+  // Auto buy (store): buys the upgrades the player picked when the droplets are there.
+  useEffect(() => startAutoBuy(), []);
 
   return (
     <AppErrorBoundary>
@@ -269,6 +274,7 @@ export default function App() {
           <Route path="users" element={page(AdminUsersPage)} />
           <Route path="alliances" element={page(AdminAlliancesPage)} />
           <Route path="moderation-logs" element={page(AdminModerationLogsPage)} />
+          <Route path="activity" element={page(AdminActivityPage)} />
           <Route path="audit-logs" element={page(AdminAuditLogsPage)} />
           <Route path="ban-waves" element={page(AdminBanWavesPage)} />
         </Route>

@@ -125,14 +125,14 @@ describe("RequireRole", () => {
   });
 
   it.each<[UserRole, "moderator" | "admin", boolean]>([
+    // A role string that is not on the staff list (the removed global_moderator) is not staff.
+    ["global_moderator" as UserRole, "moderator", false],
     ["user", "moderator", false],
     ["deleted", "moderator", false],
     ["moderator", "moderator", true],
-    ["global_moderator", "moderator", true],
     ["admin", "moderator", true],
     ["user", "admin", false],
     ["moderator", "admin", false],
-    ["global_moderator", "admin", false],
     ["admin", "admin", true],
   ])("role %s requesting %s → allowed=%s", (userRole, required, allowed) => {
     useAuthStore.setState({ status: "authenticated", user: makeUserWithRole(userRole) });

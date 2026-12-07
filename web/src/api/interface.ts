@@ -44,6 +44,9 @@ import type {
   CheckoutSession,
   CheckRobotsRules,
   FavoriteLocation,
+  TemplateListResponse,
+  TemplateMeta,
+  TemplateWriteRequest,
   LeaderboardEntry,
   LeaderboardMode,
   MeProfile,
@@ -69,6 +72,9 @@ import type {
   PurchaseRequest,
   RandomTileResponse,
   ReportCountsByReason,
+  AdminActivity,
+  AreaRollbackPreview,
+  AreaRollbackResult,
   ReportUserRequest,
   Season,
   SetTicketStatusRequest,
@@ -181,6 +187,14 @@ export interface OpenplaceApi {
   deleteFavoriteLocation(id: number): Promise<SuccessResponse>;
   renameFavoriteLocation(id: number, name: string): Promise<SuccessResponse>;
 
+  /* ---------------- Account templates ---------------- */
+  getTemplates(): Promise<TemplateListResponse>;
+  /** The image of an account template as a data URL (the exact bytes that were saved). */
+  getTemplateImage(template: Pick<TemplateMeta, "id" | "imageHash" | "imageMime">): Promise<string>;
+  createTemplate(req: TemplateWriteRequest): Promise<{ template: TemplateMeta }>;
+  updateTemplate(id: number, req: Partial<TemplateWriteRequest>): Promise<{ template: TemplateMeta }>;
+  deleteTemplate(id: number): Promise<SuccessResponse>;
+
   /* ---------------- Leaderboards (public) ---------------- */
   getRegionLeaderboard(mode: LeaderboardMode, country?: number, limit?: number): Promise<LeaderboardEntry[]>;
   getCountryLeaderboard(mode: LeaderboardMode): Promise<LeaderboardEntry[]>;
@@ -265,6 +279,14 @@ export interface OpenplaceApi {
   assignNewAdminTickets(): Promise<{ newTicketsIds: string[] }>;
   countAllTickets(): Promise<TicketCountsByReason>;
   countAllReports(): Promise<ReportCountsByReason>;
+  getAdminActivity(): Promise<AdminActivity>;
+  /** Area rollback (admins and the owner): `from` and `to` are ISO-8601 times. */
+  previewAreaRollback(
+    season: Season, x0: number, y0: number, x1: number, y1: number, from: string, to: string, userId?: number,
+  ): Promise<AreaRollbackPreview>;
+  rollbackArea(
+    season: Season, x0: number, y0: number, x1: number, y1: number, from: string, to: string, userId?: number,
+  ): Promise<AreaRollbackResult>;
   getAdminAlliance(id: number): Promise<AdminAllianceSummary>;
   getAdminAllianceFull(id: number): Promise<AdminAllianceFull>;
   searchAdminAlliances(q: string): Promise<{ results: AdminAllianceSummary[] }>;

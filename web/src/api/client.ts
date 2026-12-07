@@ -323,6 +323,20 @@ export function createRealClient(): OpenplaceApi {
     deleteFavoriteLocation: (id) => post("/favorite-location/delete", { id }),
     renameFavoriteLocation: (id, name) => post("/favorite-location/rename", { id, name }),
 
+    /* Account templates */
+    getTemplates: () => get("/me/templates"),
+    getTemplateImage: async (template) => {
+      const bytes = new Uint8Array(
+        await request<ArrayBuffer>(`/me/templates/${template.id}/image?h=${template.imageHash}`, { responseType: "arrayBuffer" }),
+      );
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+      return `data:${template.imageMime};base64,${btoa(binary)}`;
+    },
+    createTemplate: (req) => post("/me/templates", req),
+    updateTemplate: (id, req) => request(`/me/templates/${id}`, { method: "PUT", body: JSON.stringify(req) }),
+    deleteTemplate: (id) => request(`/me/templates/${id}`, { method: "DELETE" }),
+
     /* Leaderboards */
     getRegionLeaderboard: (mode, country = 0, limit = 50) =>
       get(withQuery(`/leaderboard/region/${mode}/${country}`, { limit })),
@@ -397,6 +411,11 @@ export function createRealClient(): OpenplaceApi {
     assignNewAdminTickets: () => post("/admin/assign-new-tickets"),
     countAllTickets: () => get("/admin/count-all-tickets"),
     countAllReports: () => get("/admin/count-all-reports"),
+    getAdminActivity: () => get("/admin/stats/activity"),
+    previewAreaRollback: (season, x0, y0, x1, y1, from, to, userId) =>
+      post("/admin/pixels/rollback/preview", { season, x0, y0, x1, y1, from, to, ...(userId ? { userId } : {}) }),
+    rollbackArea: (season, x0, y0, x1, y1, from, to, userId) =>
+      post("/admin/pixels/rollback", { season, x0, y0, x1, y1, from, to, ...(userId ? { userId } : {}) }),
     getAdminAlliance: (id) => get(`/admin/alliances/${id}`),
     getAdminAllianceFull: (id) => get(`/admin/alliances/${id}/full`),
     searchAdminAlliances: (q) => get(withQuery("/admin/alliances/search", { q })),

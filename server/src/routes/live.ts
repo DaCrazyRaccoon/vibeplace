@@ -13,7 +13,7 @@ export default function (app: App) {
 	app.get("/live", authMiddleware, (req: AuthenticatedRequest, res) => {
 		// The staff flag comes from the CURRENT stored role that authMiddleware
 		// read with the session, not the 30-day JWT claim (audit BUG-14), and
-		// uses the shared staff list (audit X-1, B-21: global_moderator too).
+		// uses the shared staff list (audit X-1, B-21).
 		// Suspended staff get no staff signals, like the staff gates (X-2).
 		// Each staff signal checks the role, the suspension and the session
 		// again (audit B-21), so a later change takes effect at once.

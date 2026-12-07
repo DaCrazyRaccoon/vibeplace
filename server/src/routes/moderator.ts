@@ -635,7 +635,7 @@ export default function (app: App) {
 					}
 				} else {
 					const staff = await prisma.user.findMany({
-						where: { role: { in: isAdminRole(req.user!.role) ? [UserRole.Owner] : [UserRole.Moderator, UserRole.GlobalModerator, UserRole.Admin, UserRole.Owner] } },
+						where: { role: { in: isAdminRole(req.user!.role) ? [UserRole.Owner] : [UserRole.Moderator, UserRole.Admin, UserRole.Owner] } },
 						select: { id: true, role: true }
 					});
 					excludeUserIds = staff.filter(account => !mayActOn(req.user!.role, account.role))

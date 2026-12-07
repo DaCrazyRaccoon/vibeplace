@@ -296,9 +296,7 @@ describe("appeals", () => {
 			expect((await mod.get("/appeal/pending-count")).body).toEqual({ count: 2 });
 		});
 
-		it("lets global moderators and admins through", async () => {
-			const { agent: gm } = await staffAgent(UserRole.GlobalModerator);
-			expect((await gm.get("/appeal/pending-count")).status).toBe(200);
+		it("lets admins through", async () => {
 			const { agent: admin } = await staffAgent(UserRole.Admin);
 			expect((await admin.get("/appeal/pending-count")).status).toBe(200);
 		});

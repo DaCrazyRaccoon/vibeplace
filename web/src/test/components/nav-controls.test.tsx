@@ -1,17 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { NavControls } from "@/components/map/NavControls";
 import { useMapUi } from "@/components/map/map-ui-store";
+import { useTemplates } from "@/templates/store";
 import { mapContext, resetMapContext } from "./helpers/map-mock";
-import { resetTemplateToolMock, resetToastMock, templateToolMock, toastMock } from "./helpers/ui-mocks";
+import { resetToastMock, toastMock } from "./helpers/ui-mocks";
 import { resetStores } from "./helpers/stores";
 
 vi.mock("@/map", async () => (await import("./helpers/map-mock")).mapModule());
 vi.mock("sonner", async () => (await import("./helpers/ui-mocks")).sonnerModule());
-vi.mock("@/components/map/template-tool", async () =>
-  (await import("./helpers/ui-mocks")).templateToolModule(),
-);
 
 type PositionCallback = (pos: { coords: { latitude: number; longitude: number } }) => void;
 type ErrorCallback = () => void;
@@ -35,7 +33,6 @@ beforeEach(() => {
   resetStores();
   resetMapContext();
   resetToastMock();
-  resetTemplateToolMock();
 });
 
 afterEach(() => {
@@ -100,19 +97,29 @@ describe("NavControls measure toggle", () => {
 });
 
 describe("NavControls launchers", () => {
-  it("opens the template tool panel", () => {
+  it("toggles the templates panel and says whether it is open", () => {
     renderNav();
-    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
-    expect(templateToolMock.toggleTemplatePanel).toHaveBeenCalledTimes(1);
+    const button = screen.getByRole("button", { name: "Templates" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(button).toHaveAttribute("aria-controls", "templates-panel");
+    expect(button).not.toHaveAttribute("aria-pressed");
+    expect(button).toHaveAttribute("title", "Templates");
+    fireEvent.click(button);
+    expect(useTemplates.getState().panelOpen).toBe(true);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(button);
+    expect(useTemplates.getState().panelOpen).toBe(false);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(toastMock.error).not.toHaveBeenCalled();
   });
 
-  it("toasts when the template tool fails to load", async () => {
-    templateToolMock.toggleTemplatePanel.mockRejectedValueOnce(new Error("nope"));
+  it("follows the panel when it is opened or closed elsewhere", () => {
     renderNav();
-    fireEvent.click(screen.getByRole("button", { name: "Templates" }));
-    await waitFor(() =>
-      expect(toastMock.error).toHaveBeenCalledWith("The template tool could not be loaded."),
-    );
+    const button = screen.getByRole("button", { name: "Templates" });
+    act(() => useTemplates.getState().setPanelOpen(true));
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    act(() => useTemplates.getState().setPanelOpen(false));
+    expect(button).toHaveAttribute("aria-expanded", "false");
   });
 
   it("opens the leaderboard dialog", () => {

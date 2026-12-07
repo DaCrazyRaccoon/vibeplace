@@ -1,21 +1,22 @@
 /**
  * PaintControls — the persistent bottom-left paint cluster:
- * charges count/max + live recharge countdown, paint-mode toggle, palette
+ * charges count/max + time until the charges are full, droplets, paint-mode toggle, palette
  * (popover on desktop, bottom sheet on mobile), eraser, queued-pixel count,
- * undo, discard and submit. Undo sits in the action row on desktop; on a
- * phone that row is full, so it sits beside the counters. Submit maps API failures to actionable toasts and the
+ * brush size, undo, discard and submit. Brush size and undo sit in the action
+ * row on desktop; on a phone that row is full, so they sit beside the counters. Submit maps API failures to actionable toasts and the
  * 451 suspension state to a dedicated dialog; the queue is never lost on
  * failure (paint-queue rollback semantics).
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { Check, Eraser, Eye, Lock, Paintbrush, Palette, Slash, Undo2, WandSparkles, X, Zap } from "lucide-react";
+import { Check, Droplets, Eraser, Eye, Lock, PaintBucket, Paintbrush, Palette, Slash, Undo2, WandSparkles, X, Zap } from "lucide-react";
 import { toast } from "sonner";
-import { toggleBrushTool, toggleEraserTool, toggleLineTool, usePaintQueue } from "@/map";
+import { toggleBrushTool, toggleBucketTool, toggleEraserTool, toggleLineTool, usePaintQueue } from "@/map";
 import { ApiError, BAN_REASON_MESSAGES, type PaintSuspension } from "@/api";
 import { useAuthStore } from "@/stores/auth";
 import { getColor } from "@/game/palette";
 import { levelProgress } from "@/game/levels";
+import { BUCKET_TOOL_LEVEL, LINE_TOOL_LEVEL } from "@/game/tool-unlocks";
 import { NATIVE_ZOOM } from "@/game/coords";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
@@ -45,13 +46,22 @@ import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { PalettePanel } from "./PalettePanel";
+import { BrushSizePicker } from "./BrushSizePicker";
 import { setEasyPaint, useEasyPaint } from "@/components/map/easy-paint";
-import { formatCountdown, useCharges } from "./use-charges";
+import { formatCountdown, formatWait, useCharges } from "./use-charges";
 import { HumanCheckDialog } from "./HumanCheckDialog";
+import { useToolHotkeys } from "./use-tool-hotkeys";
 import { getAntibotConfig } from "@/lib/antibot";
 
 const CONTROL_BG =
   "rounded-xl border border-border bg-map-control-bg text-map-control-text shadow-panel";
+
+const compactNumber = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+
+/** Droplets for the narrow status row: the full number up to 99,999, then "123K". */
+function formatDroplets(droplets: number): string {
+  return droplets < 100_000 ? droplets.toLocaleString() : compactNumber.format(droplets);
+}
 
 export function PaintControls() {
   const t = useT();
@@ -68,7 +78,8 @@ export function PaintControls() {
   const canUndo = usePaintQueue((s) => s.undoStack.length > 0);
   const eraser = usePaintQueue((s) => s.eraser);
   const lineTool = usePaintQueue((s) => s.lineTool);
-  const easyPaint = useEasyPaint((s) => s.enabled);
+  const bucketTool = usePaintQueue((s) => s.bucketTool);
+  const easyPaint = useEasyPaint();
   const selectedColor = usePaintQueue((s) => s.selectedColor);
   const paintMode = useMapUi((s) => s.paintMode);
   const paletteOpen = useMapUi((s) => s.paletteOpen);
@@ -80,6 +91,8 @@ export function PaintControls() {
   // Stable, so the once-a-second countdown render keeps the palette swatches
   // (memoised, audit P-52h) as they are.
   const closePalette = useCallback(() => setPaletteOpen(false), [setPaletteOpen]);
+  const toolbar = useRef<HTMLDivElement>(null);
+  useToolHotkeys(toolbar);
 
   // Warn before leaving with an unsubmitted queue. Keyed on "has a queue",
   // not the length: a stroke used to re-register the listener on every
@@ -143,24 +156,39 @@ export function PaintControls() {
   }
 
   const selected = getColor(selectedColor);
-  const brushActive = paintMode && !eraser && !lineTool;
+  const brushActive = paintMode && !eraser && !lineTool && !bucketTool;
+  const bucketActive = paintMode && bucketTool;
   const eraserActive = paintMode && eraser;
   const lineActive = paintMode && lineTool;
   // Line tool unlocks at DISPLAYED level 100 (pixels-derived, like the ring).
-  const lineUnlocked = levelProgress(user.pixelsPainted).currentLevel >= 100;
+  const level = levelProgress(user.pixelsPainted).currentLevel;
+  const lineUnlocked = level >= LINE_TOOL_LEVEL;
+  // Paint bucket unlocks at displayed level 500.
+  const bucketUnlocked = level >= BUCKET_TOOL_LEVEL;
   // Gate on charge COST, not count — the owned-flag bonus makes pixels 0.9.
   const tooExpensive = charges != null && queueCost > charges.available + 1e-9;
   const canSubmit = queueLength > 0 && !committing && !tooExpensive;
+  // The widest count the paint button is likely to show: as many digits as the
+  // charge maximum (at least three), all eights.
+  const widestCount = Number("8".repeat(Math.max(3, String(Math.max(queueLength, charges?.max ?? 0)).length)));
   /** Whole charges the queue will spend; shown when the flag bonus applies. */
   const costDisplay = Math.ceil(queueCost - 1e-9);
   const flagBonusActive = queueLength > 0 && costDisplay < queueLength;
 
+  const dropletsLabel =
+    user.droplets === 1 ? t("store.balance.one") : t("store.balance", { droplets: user.droplets.toLocaleString() });
+
   const paletteButton = (
     <button
       type="button"
+      data-hotkey="palette"
       aria-label={t("paint.palette")}
-      title={t("paint.palette")}
-      className="flex h-10 items-center gap-2 rounded-lg border border-border bg-surface-raised px-2.5 text-sm transition-colors hover:bg-surface-sunken"
+      title={t("paint.palette.key")}
+      className={cn(
+        "flex h-10 shrink-0 items-center rounded-lg border border-border bg-surface-raised text-sm transition-colors hover:bg-surface-sunken",
+        // A phone has seven tools on one line beside the map buttons: a tighter swatch button.
+        isMobile ? "gap-1 px-1.5" : "gap-2 px-2.5",
+      )}
     >
       <span
         aria-hidden
@@ -179,6 +207,63 @@ export function PaintControls() {
     </button>
   );
 
+  const chargesLabel = charges ? t("paint.charges.aria", { count: charges.available, max: charges.max }) : undefined;
+  // Plain numerals: the pixel font renders 5/S nearly identically, so counters stay in the UI font.
+  const chargesCount = (
+    <span
+      className="flex items-center gap-1.5 tabular-nums"
+      aria-label={chargesLabel}
+      title={chargesLabel}
+      // Machine-readable hook for community userscripts (template overlay).
+      data-openplace-charges={charges ? charges.available : undefined}
+      data-openplace-charges-max={charges ? charges.max : undefined}
+    >
+      <Zap className="size-4 text-warning" aria-hidden />
+      <span className="font-semibold">{charges ? `${charges.available}/${charges.max}` : "…"}</span>
+    </span>
+  );
+
+  // The time until all charges are back; the next single charge is in the tip.
+  const fullTime =
+    charges && !charges.full ? (
+      <span
+        className="whitespace-nowrap text-xs tabular-nums text-text-muted"
+        title={t("paint.charges.next", { time: formatCountdown(charges.secondsToNext) })}
+      >
+        {t("paint.charges.full", { time: formatWait(charges.secondsToFull) })}
+      </span>
+    ) : null;
+
+  const dropletsCount = (
+    <span
+      className="flex items-center gap-1.5 tabular-nums max-md:gap-1"
+      aria-label={dropletsLabel}
+      title={dropletsLabel}
+      // Machine-readable hook for community userscripts, like the charges.
+      data-openplace-droplets={user.droplets}
+    >
+      <Droplets className="size-4 text-primary max-md:size-3" aria-hidden />
+      <span className="font-semibold">{formatDroplets(user.droplets)}</span>
+    </span>
+  );
+
+  const queueCount = (
+    <span
+      className={cn("flex items-center gap-1.5 tabular-nums", tooExpensive && "text-danger")}
+      aria-live="polite"
+      aria-label={t("paint.queued", { count: queueLength })}
+      title={t("paint.queued", { count: queueLength })}
+    >
+      <Paintbrush className="size-4" aria-hidden />
+      <span className="font-semibold">{queueLength}</span>
+      {flagBonusActive ? (
+        <span className="text-xs font-medium text-success" title={t("paint.flagBonus.title")}>
+          {t("paint.flagBonus", { cost: costDisplay })}
+        </span>
+      ) : null}
+    </span>
+  );
+
   const undoButton = (
     <Button
       variant="outline"
@@ -195,7 +280,7 @@ export function PaintControls() {
   );
 
   return (
-    <div className="pointer-events-auto flex flex-col items-start gap-2" aria-label={t("paint.controls")}>
+    <div className="pointer-events-auto flex min-w-0 max-w-full flex-col items-start gap-2" aria-label={t("paint.controls")}>
       {/* Status hints ABOVE the counters — text, not colour-only */}
       {belowPaintZoom ? (
         <p className={cn("px-3 py-1.5 text-xs", CONTROL_BG)} role="status">
@@ -208,60 +293,56 @@ export function PaintControls() {
         </p>
       ) : null}
 
-      {/* Charges + queue summary. Plain numerals — the pixel font renders
-          5/S nearly identically, so counters stay in the UI font. */}
+      {/* Charges, droplets and queue summary. */}
       {/* Undo first: it keeps its place when the countdown comes and goes. */}
       <div className="flex items-center gap-2">
         {isMobile ? undoButton : null}
-        <div className={cn("flex items-center gap-3 px-3 py-2 text-sm", CONTROL_BG)}>
-          <span
-            className="flex items-center gap-1.5 tabular-nums"
-            aria-label={
-              charges ? t("paint.charges.aria", { count: charges.available, max: charges.max }) : undefined
-            }
-            title={charges ? t("paint.charges.aria", { count: charges.available, max: charges.max }) : undefined}
-            // Machine-readable hook for community userscripts (template overlay).
-            data-openplace-charges={charges ? charges.available : undefined}
-            data-openplace-charges-max={charges ? charges.max : undefined}
-          >
-            <Zap className="size-4 text-warning" aria-hidden />
-            <span className="font-semibold">
-              {charges ? `${charges.available}/${charges.max}` : "…"}
-            </span>
-            {charges && !charges.full ? (
-              <span className="text-xs text-text-muted">
-                {t("paint.charges.next", { time: formatCountdown(charges.secondsToNext) })}
-              </span>
-            ) : null}
-          </span>
-          <span
-            className={cn(
-              "flex items-center gap-1.5 tabular-nums",
-              tooExpensive && "text-danger",
-            )}
-            aria-live="polite"
-            aria-label={t("paint.queued", { count: queueLength })}
-            title={t("paint.queued", { count: queueLength })}
-          >
-            <Paintbrush className="size-4" aria-hidden />
-            <span className="font-semibold">{queueLength}</span>
-            {flagBonusActive ? (
-              <span
-                className="text-xs font-medium text-success"
-                title={t("paint.flagBonus.title")}
-              >
-                {t("paint.flagBonus", { cost: costDisplay })}
-              </span>
-            ) : null}
-          </span>
-        </div>
+        {isMobile ? (
+          <BrushSizePicker
+            pixelsPainted={user.pixelsPainted}
+            className="size-10 rounded-xl bg-map-control-bg text-map-control-text shadow-panel"
+          />
+        ) : null}
+        {isMobile ? (
+          // A phone has no room for all four on one line: two lines in the same 40 px.
+          <div className={cn("flex h-10 flex-col justify-center px-2.5 text-sm leading-tight", CONTROL_BG)}>
+            <div className="flex items-center gap-3">
+              {chargesCount}
+              {queueCount}
+            </div>
+            <div className="flex items-center gap-2 text-xs leading-tight text-text-muted">
+              {dropletsCount}
+              {fullTime}
+            </div>
+          </div>
+        ) : (
+          <div className={cn("flex items-center gap-3 px-3 py-2 text-sm", CONTROL_BG)}>
+            {chargesCount}
+            {dropletsCount}
+            {queueCount}
+            {/* Last: it comes and goes, and nothing after it moves. */}
+            {fullTime}
+          </div>
+        )}
       </div>
 
       {/* Action row — brush and eraser are mutually exclusive tools. */}
-      <div className={cn("flex items-center gap-1.5 p-1.5", CONTROL_BG)} role="group" aria-label={t("paint.controls")}>
+      <div
+        className={cn(
+          "flex max-w-full items-center",
+          // Phone: the row never pushes the map buttons off the screen; on a
+          // narrow one the tool buttons give up a little width instead.
+          isMobile ? "gap-1 p-1 [&>button]:min-w-0 [&>button]:shrink" : "gap-1.5 p-1.5",
+          CONTROL_BG,
+        )}
+        ref={toolbar}
+        role="group"
+        aria-label={t("paint.controls")}
+      >
         <Button
           variant={brushActive ? "default" : "outline"}
           size="icon"
+          data-hotkey="brush"
           onClick={toggleBrushTool}
           aria-pressed={brushActive}
           aria-label={t("paint.mode.toggle")}
@@ -272,7 +353,7 @@ export function PaintControls() {
 
         {isMobile ? (
           <>
-            <span onClick={() => setPaletteOpen(true)}>{paletteButton}</span>
+            <span className="flex shrink-0" onClick={() => setPaletteOpen(true)}>{paletteButton}</span>
             <Sheet open={paletteOpen} onOpenChange={setPaletteOpen}>
               <SheetContent side="bottom" className="max-h-[75dvh] overflow-y-auto">
                 <SheetHeader>
@@ -291,8 +372,8 @@ export function PaintControls() {
           <Popover open={paletteOpen} onOpenChange={setPaletteOpen}>
             <PopoverTrigger asChild>{paletteButton}</PopoverTrigger>
             {/* Non-modal popover: map shortcuts keep working inside it (hotkeys.ts). */}
-            <PopoverContent side="top" align="start" className="w-80" data-map-panel="">
-              <PalettePanel />
+            <PopoverContent side="top" align="start" className="w-[17rem] p-3" data-map-panel="">
+              <PalettePanel compact />
             </PopoverContent>
           </Popover>
         )}
@@ -308,10 +389,13 @@ export function PaintControls() {
           <Eraser className="size-4" aria-hidden />
         </Button>
 
+        {isMobile ? null : <BrushSizePicker pixelsPainted={user.pixelsPainted} />}
+
         {/* Line tool — level-100 unlock; below that it sits dimmed+locked. */}
         <Button
           variant={lineActive ? "default" : "outline"}
           size="icon"
+          data-hotkey="line"
           className={cn("relative", !lineUnlocked && "opacity-50")}
           onClick={() => {
             if (!lineUnlocked) {
@@ -340,21 +424,50 @@ export function PaintControls() {
           ) : null}
         </Button>
 
-        {/* Easy paint (template tool): strokes select only template pixels of the selected colour. */}
+        {/* Paint bucket: holding the press fills the connected area of one colour; level-500 unlock. */}
+        <Button
+          variant={bucketActive ? "default" : "outline"}
+          size="icon"
+          data-hotkey="bucket"
+          className={cn("relative", !bucketUnlocked && "opacity-50")}
+          onClick={() => {
+            if (!bucketUnlocked) {
+              toast.info(t("paint.bucket.locked"));
+              return;
+            }
+            toggleBucketTool();
+          }}
+          aria-pressed={bucketActive}
+          aria-disabled={!bucketUnlocked}
+          aria-label={bucketUnlocked ? t("paint.bucket") : t("paint.bucket.locked")}
+          title={t(!bucketUnlocked ? "paint.bucket.locked" : bucketActive ? "paint.bucket.on" : "paint.bucket")}
+        >
+          <PaintBucket className="size-4" aria-hidden />
+          {!bucketUnlocked ? (
+            <Lock
+              className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full bg-surface-raised p-px text-text-muted"
+              aria-hidden
+            />
+          ) : null}
+        </Button>
+
+        {/* Easy paint: strokes select only template pixels of the selected colour. */}
         <Button
           variant={easyPaint ? "default" : "outline"}
           size="icon"
           onClick={() => {
             const next = !easyPaint;
-            setEasyPaint(next).then(
-              // Only "on" explains itself: the button shows the state.
-              () => (next ? toast.info(t("paint.easy.on"), { id: "easy-paint" }) : toast.dismiss("easy-paint")),
-              () => toast.error(t("mapx.templates.error")),
-            );
+            if (!setEasyPaint(next)) {
+              toast.info(t("paint.easy.noTemplate"), { id: "easy-paint" });
+              return;
+            }
+            // The button shows the state.
+            toast.dismiss("easy-paint");
           }}
+          data-hotkey="easy"
           aria-pressed={easyPaint}
           aria-label={t("paint.easy")}
-          title={t(easyPaint ? "paint.easy.title.on" : "paint.easy.title")}
+          title={t(easyPaint ? "paint.easy.title.on" : "paint.easy")}
         >
           <WandSparkles className="size-4" aria-hidden />
         </Button>
@@ -365,6 +478,7 @@ export function PaintControls() {
           variant="outline"
           size={isMobile ? "icon" : "sm"}
           disabled={queueLength === 0 || committing}
+          data-hotkey="discard"
           onClick={clear}
           aria-label={t("paint.discard")}
           title={t("paint.discard")}
@@ -375,19 +489,27 @@ export function PaintControls() {
 
         <Button
           size={isMobile ? "icon" : "sm"}
+          data-hotkey="submit"
           disabled={!canSubmit}
           onClick={onCommit}
           aria-label={t("paint.submit", { count: queueLength })}
           title={
             tooExpensive
               ? t("paint.submit.disabled.charges", { need: costDisplay })
-              : t("paint.submit", { count: queueLength })
+              : t("paint.submit.title", { count: queueLength })
           }
         >
           <Check className="size-4" aria-hidden />
           {!isMobile ? (
-            <span className="ml-1">
-              {committing ? t("paint.submit.working") : t("paint.submit", { count: queueLength })}
+            // The label keeps one width while the count climbs: a growing button
+            // widened the tool row, and the quick palette above re-wrapped its colours.
+            <span className="ml-1 grid tabular-nums">
+              <span className="invisible col-start-1 row-start-1" aria-hidden>
+                {t("paint.submit", { count: widestCount })}
+              </span>
+              <span className="col-start-1 row-start-1">
+                {committing ? t("paint.submit.working") : t("paint.submit", { count: queueLength })}
+              </span>
             </span>
           ) : null}
         </Button>

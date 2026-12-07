@@ -154,7 +154,7 @@ describe("services/leaderboard on a tiny dataset", () => {
 	describe("getLeaderboard player", () => {
 		it("all-time reads User.pixelsPainted for role user only, alliance fields when present", async () => {
 			expect(await leaderboardService.getLeaderboard("player", "all-time")).toEqual([
-				{ id: alice.id, name: "lb_alice", allianceId: alpha.id, allianceName: "Alpha", pixelsPainted: 100 },
+				{ id: alice.id, name: "lb_alice", allianceId: alpha.id, allianceName: "Alpha", pixelsPainted: 100, topPainter: true },
 				{ id: carol.id, name: "lb_carol", pixelsPainted: 70 },
 				{ id: bob.id, name: "lb_bob", allianceId: alpha.id, allianceName: "Alpha", pixelsPainted: 50 },
 				{ id: dave.id, name: "lb_dave", allianceId: beta.id, allianceName: "Beta", pixelsPainted: 30 }
@@ -174,7 +174,7 @@ describe("services/leaderboard on a tiny dataset", () => {
 		it("today/week/month come from the view built on the UserRegionStats day buckets (timePeriod)", async () => {
 			const expected = [
 				{ id: carol.id, name: "lb_carol", pixelsPainted: 75 },
-				{ id: alice.id, name: "lb_alice", allianceId: alpha.id, allianceName: "Alpha", pixelsPainted: 60 },
+				{ id: alice.id, name: "lb_alice", allianceId: alpha.id, allianceName: "Alpha", pixelsPainted: 60, topPainter: true },
 				{ id: bob.id, name: "lb_bob", allianceId: alpha.id, allianceName: "Alpha", pixelsPainted: 50 }
 			];
 			expect(await leaderboardService.getLeaderboard("player", "today")).toEqual(expected);
@@ -273,7 +273,7 @@ describe("services/leaderboard on a tiny dataset", () => {
 	describe("getLeaderboard regionPlayers / regionAlliances (real-time)", () => {
 		it("lists players of a city from UserRegionStats with alliance fields always present", async () => {
 			expect(await leaderboardService.getLeaderboard("regionPlayers", "all-time", 10)).toEqual([
-				{ id: alice.id, name: "lb_alice", pixelsPainted: 60, allianceId: alpha.id, allianceName: "Alpha" },
+				{ id: alice.id, name: "lb_alice", pixelsPainted: 60, allianceId: alpha.id, allianceName: "Alpha", topPainter: true },
 				{ id: bob.id, name: "lb_bob", pixelsPainted: 50, allianceId: alpha.id, allianceName: "Alpha" }
 			]);
 			expect(await leaderboardService.getLeaderboard("regionPlayers", "all-time", 30)).toEqual([
@@ -283,7 +283,7 @@ describe("services/leaderboard on a tiny dataset", () => {
 
 		it("uses the day-bucketed UserRegionStats rows for today/week/month (Batch 6, D15)", async () => {
 			const expected = [
-				{ id: alice.id, name: "lb_alice", pixelsPainted: 60, allianceId: alpha.id, allianceName: "Alpha" },
+				{ id: alice.id, name: "lb_alice", pixelsPainted: 60, allianceId: alpha.id, allianceName: "Alpha", topPainter: true },
 				{ id: bob.id, name: "lb_bob", pixelsPainted: 50, allianceId: alpha.id, allianceName: "Alpha" }
 			];
 			expect(await leaderboardService.getLeaderboard("regionPlayers", "today", 10)).toEqual(expected);

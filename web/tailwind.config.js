@@ -90,5 +90,7 @@ export default {
       },
     },
   },
+  // A tap leaves no stuck hover style: hover: applies only where the device can hover.
+  future: { hoverOnlyWhenSupported: true },
   plugins: [animate],
 };

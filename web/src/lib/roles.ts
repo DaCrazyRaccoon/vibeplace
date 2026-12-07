@@ -1,7 +1,7 @@
 import type { UserRole } from "@/api/types";
 
 /** The staff roles (audit X-1: an allow-list, the same list as the server). */
-const STAFF_ROLES: ReadonlySet<string> = new Set(["moderator", "global_moderator", "admin", "owner"]);
+const STAFF_ROLES: ReadonlySet<string> = new Set(["moderator", "admin", "owner"]);
 
 /** Admin rights: admins and the owner (server utils/roles.ts isAdminRole). */
 export function isAdminRole(role: string | null | undefined): boolean {

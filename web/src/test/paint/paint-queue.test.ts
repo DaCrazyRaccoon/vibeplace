@@ -14,6 +14,7 @@ import { resetAntibotForTests } from "@/lib/antibot";
 import { getAvailableCharges } from "@/components/paint/use-charges";
 import {
   DEFAULT_PAINT_COLOR,
+  MAX_PIXELS_PER_REQUEST,
   PAINT_COLOR_STORAGE_KEY,
   UNDO_LIMIT,
   currentPixelCost,
@@ -236,12 +237,51 @@ describe("eraseMany (the eraser on queued pixels)", () => {
     expect(usePaintQueue.getState().queue).toEqual([{ globalX: 2, globalY: 1, colorIndex: 0, cost: 1 }]);
   });
 
-  it("leaves a queued transparent pixel as it is (the same array: nobody is notified)", () => {
+  it("a new stroke takes a queued transparent pixel out of the queue and gives its charge back", () => {
+    withCharges(10);
+    erase([[5, 5], [6, 5]]);
+    expect(erase([[5, 5]])).toEqual({ added: 0, rejected: 0 });
+    expect(usePaintQueue.getState().queue).toEqual([{ globalX: 6, globalY: 5, colorIndex: 0, cost: 1 }]);
+    expect(usePaintQueue.getState().queueCost).toBe(1);
+  });
+
+  it("a stroke leaves the transparent pixels it queued itself (the same array: nobody is notified)", () => {
+    withCharges(10);
+    const erased = new Set<number>();
+    erase([[5, 5]], erased);
+    const before = usePaintQueue.getState().queue;
+    erase([[5, 5]], erased);
+    expect(usePaintQueue.getState().queue).toBe(before);
+  });
+
+  it("a stroke does not queue a transparent pixel again where it just took one out", () => {
     withCharges(10);
     erase([[5, 5]]);
-    const before = usePaintQueue.getState().queue;
-    erase([[5, 5]]);
-    expect(usePaintQueue.getState().queue).toBe(before);
+    const erased = new Set<number>();
+    erase([[5, 5]], erased);
+    erase([[5, 5]], erased);
+    expect(usePaintQueue.getState().queue).toEqual([]);
+  });
+
+  it("a transparent pixel the charge cap refused is tried again later in the stroke", () => {
+    withCharges(1);
+    usePaintQueue.getState().enqueueMany([px(1, 1)]);
+    const erased = new Set<number>();
+    expect(erase([[9, 9]], erased)).toEqual({ added: 0, rejected: 1 });
+    erase([[1, 1]], erased);
+    expect(erase([[9, 9]], erased)).toEqual({ added: 1, rejected: 0 });
+  });
+
+  it("one undo brings back the transparent pixels an eraser stroke took out", () => {
+    withCharges(10);
+    erase([[5, 5], [6, 5]]);
+    const q = usePaintQueue.getState();
+    q.beginStroke();
+    erase([[5, 5], [6, 5]], new Set<number>());
+    usePaintQueue.getState().endStroke();
+    expect(usePaintQueue.getState().queue).toEqual([]);
+    expect(usePaintQueue.getState().undo()).toBe(true);
+    expect(coords()).toEqual([[5, 5], [6, 5]]);
   });
 
   it("a stroke does not queue a transparent pixel where it just took one out", () => {
@@ -1169,6 +1209,53 @@ describe("toggleEraserTool", () => {
     expect(usePaintQueue.getState().eraser).toBe(true);
   });
 
+  it("from the brush and back: the second toggle is the brush again with its colour", () => {
+    usePaintQueue.getState().setSelectedColor(12);
+    toggleBrushTool();
+    toggleEraserTool();
+    toggleEraserTool();
+    expect(useMapUi.getState().paintMode).toBe(true);
+    expect(usePaintQueue.getState()).toMatchObject({ eraser: false, lineTool: false, selectedColor: 12 });
+  });
+
+  it("from the line tool and back: the second toggle is the line tool again", () => {
+    toggleLineTool();
+    toggleEraserTool();
+    toggleEraserTool();
+    expect(useMapUi.getState().paintMode).toBe(true);
+    expect(usePaintQueue.getState()).toMatchObject({ eraser: false, lineTool: true });
+  });
+
+  it("the memory is of the last entry only: brush, eraser, Escape, eraser, eraser ends in inspect mode", () => {
+    toggleBrushTool();
+    toggleEraserTool();
+    useMapUi.getState().setPaintMode(false);
+    toggleEraserTool();
+    expect(useMapUi.getState().paintMode).toBe(true);
+    toggleEraserTool();
+    expect(useMapUi.getState().paintMode).toBe(false);
+  });
+
+  it("brush, eraser, brush, eraser, eraser: back to the brush", () => {
+    toggleBrushTool();
+    toggleEraserTool();
+    toggleBrushTool();
+    expect(usePaintQueue.getState().eraser).toBe(false);
+    toggleEraserTool();
+    toggleEraserTool();
+    expect(useMapUi.getState().paintMode).toBe(true);
+    expect(usePaintQueue.getState().eraser).toBe(false);
+  });
+
+  it("eraser picked as the transparent swatch while painting: the toggle goes back to the brush", () => {
+    toggleBrushTool();
+    usePaintQueue.getState().setSelectedColor(0);
+    expect(usePaintQueue.getState().eraser).toBe(true);
+    toggleEraserTool();
+    expect(useMapUi.getState().paintMode).toBe(true);
+    expect(usePaintQueue.getState()).toMatchObject({ eraser: false, selectedColor: 7 });
+  });
+
   it("from the line tool: line off, eraser on", () => {
     toggleLineTool();
     toggleEraserTool();
@@ -1273,5 +1360,42 @@ describe("commit — anti-bot paint ticket", () => {
     await usePaintQueue.getState().commit();
     expect(paint.mock.calls.map((call) => call[4]?.ticket)).toEqual(["old", "new"]);
     expect(usePaintQueue.getState().queue).toEqual([]);
+  });
+});
+
+describe("commit: a tile with more pixels than the server takes in one request", () => {
+  it("sends the tile in several requests, none above the cap, and paints every pixel once", async () => {
+    const total = MAX_PIXELS_PER_REQUEST * 2 + 336;
+    signIn({ charges: { count: total, max: total, cooldownMs: 30_000, boost: null } });
+    paint.mockImplementation((_season, _x, _y, body) => Promise.resolve({ painted: body.colors.length }));
+    const pixels: QueuedPixelInput[] = [];
+    for (let i = 0; i < total; i++) pixels.push(px(i % TILE_SIZE, Math.floor(i / TILE_SIZE)));
+    usePaintQueue.getState().enqueueMany(pixels);
+    expect(usePaintQueue.getState().queue).toHaveLength(total);
+
+    const events: number[] = [];
+    const off = onPaintEvent((type, detail) => { if (type === "committed") events.push(detail.tiles.length); });
+    const result = await usePaintQueue.getState().commit();
+    off();
+
+    expect(result.painted).toBe(total);
+    expect(paint.mock.calls.map((c) => c[3].colors.length)).toEqual([MAX_PIXELS_PER_REQUEST, MAX_PIXELS_PER_REQUEST, 336]);
+    expect(paint.mock.calls.every((c) => c[1] === 0 && c[2] === 0)).toBe(true);
+    const sent = new Set(paint.mock.calls.flatMap((c) => { const k: string[] = []; for (let i = 0; i < c[3].coords.length; i += 2) k.push(`${c[3].coords[i]},${c[3].coords[i + 1]}`); return k; }));
+    expect(sent.size).toBe(total);
+    expect(new Set(paint.mock.calls.map((c) => c[4]?.commitId)).size).toBe(1);
+    expect(usePaintQueue.getState().queue).toEqual([]);
+    expect(events).toEqual([1]);
+  });
+
+  it("a failure on a later request keeps only the pixels that were not sent", async () => {
+    const total = MAX_PIXELS_PER_REQUEST + 5;
+    signIn({ charges: { count: total, max: total, cooldownMs: 30_000, boost: null } });
+    paint.mockResolvedValueOnce({ painted: MAX_PIXELS_PER_REQUEST }).mockRejectedValueOnce(new ApiError(400, "Bad Request"));
+    const pixels: QueuedPixelInput[] = [];
+    for (let i = 0; i < total; i++) pixels.push(px(i % TILE_SIZE, Math.floor(i / TILE_SIZE)));
+    usePaintQueue.getState().enqueueMany(pixels);
+    await expect(usePaintQueue.getState().commit()).rejects.toBeInstanceOf(ApiError);
+    expect(usePaintQueue.getState().queue).toHaveLength(5);
   });
 });

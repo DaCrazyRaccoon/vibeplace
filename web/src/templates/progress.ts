@@ -1,0 +1,127 @@
+/**
+ * Template progress: which palette colour every template pixel wants, and
+ * how much of it the canvas already has. Pure functions over pixel arrays,
+ * no DOM: the same calculation serves the list (percent, pixels left), the
+ * colours still needed, Easy paint and the eyedropper, and can run on any
+ * template plus any canvas region (an alliance template, a restore check).
+ * The backend has the same idea for link previews (template-progress.ts).
+ */
+import { PALETTE, TRANSPARENT_INDEX } from "@/game/palette";
+
+/** Alpha at or below this is "no pixel", as everywhere in the game. */
+export const ALPHA_CUTOFF = 128;
+
+const BY_RGB = new Map<number, number>();
+for (const color of PALETTE) {
+  if (color.index !== TRANSPARENT_INDEX) BY_RGB.set((color.rgba[0] << 16) | (color.rgba[1] << 8) | color.rgba[2], color.index);
+}
+const MEMO_LIMIT = 65_536;
+
+/** Palette index of an opaque colour: exact when it is a palette colour, else the nearest. */
+export function paletteIndexOf(r: number, g: number, b: number, memo: Map<number, number>): number {
+  const key = (r << 16) | (g << 8) | b;
+  const exact = BY_RGB.get(key);
+  if (exact !== undefined) return exact;
+  let index = memo.get(key);
+  if (index === undefined) {
+    let best = Infinity;
+    index = -1;
+    for (const color of PALETTE) {
+      if (color.index === TRANSPARENT_INDEX) continue;
+      const dr = r - color.rgba[0];
+      const dg = g - color.rgba[1];
+      const db = b - color.rgba[2];
+      const d = dr * dr + dg * dg + db * db;
+      if (d < best) {
+        best = d;
+        index = color.index;
+      }
+    }
+    if (memo.size < MEMO_LIMIT) memo.set(key, index);
+  }
+  return index;
+}
+
+/** Palette index per pixel of an RGBA image; -1 where there is no pixel. */
+export function indicesFromRgba(rgba: Uint8ClampedArray | Uint8Array): Int16Array {
+  const n = rgba.length >> 2;
+  const indices = new Int16Array(n);
+  const memo = new Map<number, number>();
+  for (let p = 0, i = 0; p < n; p++, i += 4) {
+    indices[p] = rgba[i + 3]! <= ALPHA_CUTOFF ? -1 : paletteIndexOf(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!, memo);
+  }
+  return indices;
+}
+
+/** The pixels without the left-out colours (the same array when none are left out). */
+export function withoutColors(indices: Int16Array, disabled: readonly number[]): Int16Array {
+  if (disabled.length === 0) return indices;
+  const off = new Set(disabled);
+  const target = Int16Array.from(indices);
+  for (let p = 0; p < target.length; p++) if (target[p]! >= 0 && off.has(target[p]!)) target[p] = -1;
+  return target;
+}
+
+export interface ColorProgress {
+  /** Palette index. */
+  index: number;
+  total: number;
+  correct: number;
+}
+
+export interface TemplateProgress {
+  /** Template pixels that count (left-out colours excluded). */
+  total: number;
+  correct: number;
+  /** Nothing painted there yet. */
+  missing: number;
+  /** Painted in another colour. */
+  wrong: number;
+  /** Every colour of the template, most pixels left first. */
+  colors: ColorProgress[];
+  /** 1 where the canvas already has the wanted colour. */
+  correctMask: Uint8Array;
+}
+
+/**
+ * Compare a template with the canvas under it. `target` and `canvas` cover
+ * the same rectangle, row by row: `target` holds the wanted palette index
+ * per pixel (-1: none), `canvas` the canvas RGBA.
+ */
+export function computeProgress(target: Int16Array, canvas: Uint8ClampedArray | Uint8Array): TemplateProgress {
+  const n = target.length;
+  const correctMask = new Uint8Array(n);
+  const totals = new Int32Array(PALETTE.length);
+  const corrects = new Int32Array(PALETTE.length);
+  const memo = new Map<number, number>();
+  let correct = 0;
+  let missing = 0;
+  let wrong = 0;
+  for (let p = 0, i = 0; p < n; p++, i += 4) {
+    const want = target[p]!;
+    if (want < 0) continue;
+    totals[want]!++;
+    if (canvas[i + 3]! <= ALPHA_CUTOFF) {
+      missing++;
+    } else if (paletteIndexOf(canvas[i]!, canvas[i + 1]!, canvas[i + 2]!, memo) === want) {
+      correct++;
+      corrects[want]!++;
+      correctMask[p] = 1;
+    } else {
+      wrong++;
+    }
+  }
+  const colors: ColorProgress[] = [];
+  for (let index = 0; index < totals.length; index++) {
+    if (totals[index]! > 0) colors.push({ index, total: totals[index]!, correct: corrects[index]! });
+  }
+  colors.sort((a, b) => b.total - b.correct - (a.total - a.correct) || a.index - b.index);
+  return { total: correct + missing + wrong, correct, missing, wrong, colors, correctMask };
+}
+
+/** Whole percent painted, never 100 while a pixel is left. */
+export function progressPercent(progress: Pick<TemplateProgress, "total" | "correct">): number {
+  if (progress.total <= 0) return 0;
+  if (progress.correct >= progress.total) return 100;
+  return Math.min(99, Math.floor((progress.correct / progress.total) * 100));
+}

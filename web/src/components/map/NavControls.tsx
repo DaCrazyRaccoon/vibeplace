@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { useMap } from "@/map";
 import { cn } from "@/lib/utils";
 import { useMapUi } from "./map-ui-store";
-import { toggleTemplatePanel } from "./template-tool";
+import { useTemplates } from "@/templates/store";
 import { useT } from "@/i18n";
 
 const BTN =
@@ -27,6 +27,8 @@ export function NavControls() {
   const setLeaderboardOpen = useMapUi((s) => s.setLeaderboardOpen);
   const setAllianceOpen = useMapUi((s) => s.setAllianceOpen);
   const setAboutOpen = useMapUi((s) => s.setAboutOpen);
+  const templatesOpen = useTemplates((s) => s.panelOpen);
+  const setTemplatesOpen = useTemplates((s) => s.setPanelOpen);
 
   const locate = () => {
     if (!("geolocation" in navigator)) {
@@ -75,10 +77,12 @@ export function NavControls() {
       </button>
       <button
         type="button"
-        onClick={() => void toggleTemplatePanel().catch(() => toast.error(t("mapx.templates.error")))}
+        onClick={() => setTemplatesOpen(!templatesOpen)}
+        aria-expanded={templatesOpen}
+        aria-controls="templates-panel"
         aria-label={t("mapx.templates")}
         title={t("mapx.templates")}
-        className={BTN}
+        className={cn(BTN, templatesOpen && "bg-primary text-primary-foreground hover:bg-primary/90")}
       >
         <LayoutTemplate className="size-5" aria-hidden />
       </button>

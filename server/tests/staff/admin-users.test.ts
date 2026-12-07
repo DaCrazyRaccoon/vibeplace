@@ -40,8 +40,6 @@ describe("routes/admin — users", () => {
 			expect((await (await agent()).get("/admin/users?id=1")).body).toEqual({ error: "Unauthorized", status: 401 });
 			expect((await player.get("/admin/users?id=1")).body).toEqual({ error: "Forbidden", status: 403 });
 			expect((await mod.get("/admin/users?id=1")).body).toEqual({ error: "Forbidden", status: 403 });
-			const { agent: gm } = await staffAgent(UserRole.GlobalModerator);
-			expect((await gm.get("/admin/users?id=1")).status).toBe(403);
 		});
 
 		it("re-reads the role from the database: a demoted admin and a deleted user row both get 403", async () => {

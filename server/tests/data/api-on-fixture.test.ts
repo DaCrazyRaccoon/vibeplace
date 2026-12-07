@@ -554,7 +554,10 @@ describe("API on the preview sample", () => {
 					pixelsPainted: expectedPixels,
 					allianceId: player1.allianceId,
 					allianceName: player1Alliance.name,
-					picture
+					picture,
+					// Badge fields (services/badges.ts): player1 leads the all-time board of the sample.
+					milestone: 10_000,
+					topPainter: true
 				}]);
 			}
 		});

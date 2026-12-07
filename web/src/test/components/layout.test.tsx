@@ -155,6 +155,22 @@ describe("Layout account menu", () => {
 
 });
 
+describe("back to the map", () => {
+  it("the header has ONE link to the map (logo and button); without a place the map opens where the player was", async () => {
+    renderLayout("/store?tab=flags");
+    const back = screen.getByRole("link", { name: "Back to the map" });
+    expect(back).toHaveTextContent("Map");
+    expect(back.querySelector("img")).not.toBeNull();
+    expect(back).toHaveAttribute("href", "/");
+    expect(within(screen.getByRole("banner")).getAllByRole("link")).toHaveLength(1);
+    const randomUrl = vi.mocked(randomMajorCityUrl);
+    randomUrl.mockClear();
+    await userEvent.click(back);
+    expect(randomUrl).not.toHaveBeenCalled();
+    expect(screen.getByTestId("location")).toHaveTextContent(/^\/$/);
+  });
+});
+
 describe("BrandMark", () => {
   const randomUrl = vi.mocked(randomMajorCityUrl);
 
@@ -249,5 +265,39 @@ describe("BrandMark", () => {
     );
     await user.click(screen.getByRole("link", { name: "openplace" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/?lat=51.50720&lng=-0.12760&zoom=13");
+  });
+});
+
+describe("Layout account slot while the profile loads", () => {
+  // jsdom has no wide screen: the key of the narrow layout.
+  const KEY = "openplace:shell:account-chip-width:base";
+  beforeEach(() => window.localStorage.removeItem(KEY));
+
+  it("keeps the room of the account chip from the last visit", () => {
+    window.localStorage.setItem(KEY, "163");
+    useAuthStore.setState({ status: "loading", user: null });
+    renderLayout();
+    expect(screen.getByTestId("account-slot").style.width).toBe("163px");
+  });
+
+  it("keeps the default room without a stored width, or with a bad one", () => {
+    window.localStorage.setItem(KEY, "9999");
+    useAuthStore.setState({ status: "loading", user: null });
+    renderLayout();
+    const slot = screen.getByTestId("account-slot");
+    expect(slot.style.width).toBe("");
+    expect(slot.className).toContain("sm:w-20");
+  });
+
+  it("stores the chip width for a signed-in player and forgets it for a visitor", () => {
+    const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(141);
+    useAuthStore.setState({ status: "authenticated", user: makeUser() });
+    const view = renderLayout();
+    expect(window.localStorage.getItem(KEY)).toBe("141");
+    view.unmount();
+    useAuthStore.setState({ status: "unauthenticated", user: null });
+    renderLayout();
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+    width.mockRestore();
   });
 });

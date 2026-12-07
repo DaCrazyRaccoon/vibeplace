@@ -29,20 +29,4 @@ export default defineConfig([
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
     },
   },
-  {
-    // The template overlay: a classic script (also the published userscript),
-    // copied byte for byte from the sibling repo by scripts/sync-template-overlay.mjs
-    // (audit T-34).
-    files: ['public/template-overlay.js'],
-    extends: [js.configs.recommended],
-    languageOptions: {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-      globals: { ...globals.browser, GM: 'readonly', unsafeWindow: 'readonly' },
-    },
-    rules: {
-      'no-unused-vars': ['error', { args: 'none', caughtErrors: 'none' }],
-      'no-empty': ['error', { allowEmptyCatch: true }],
-    },
-  },
 ])

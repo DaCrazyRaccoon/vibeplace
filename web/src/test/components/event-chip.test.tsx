@@ -10,12 +10,11 @@ import { useAuthStore } from "@/stores/auth";
 import type { ActiveGameEvent, MyGameEvent } from "@/api/types";
 import { PALETTE } from "@/game/palette";
 import { useClashTeam } from "@/stores/clash-team";
+import { useTemplates } from "@/templates/store";
 import { apiMock, resetApiMock } from "./helpers/api-mock";
 import { resetStores } from "./helpers/stores";
 
 vi.mock("@/api", async () => (await import("./helpers/api-mock")).apiModule());
-const importTemplateCode = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-vi.mock("@/components/map/template-tool", () => ({ importTemplateCode }));
 vi.mock("sonner", async () => (await import("./helpers/ui-mocks")).sonnerModule());
 
 const base = {
@@ -151,11 +150,12 @@ describe("EventChips", () => {
     renderChips([open, { ...mosaic, templateCode: "MOSAIC0001" }, clash]);
     await user.click(await screen.findByRole("button", { name: "Event: Herobrine" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Import template" }));
-    expect(importTemplateCode).toHaveBeenLastCalledWith("TILE000002");
+    // The import dialog (rendered by the map chrome) opens on the code.
+    expect(useTemplates.getState().importCode).toBe("TILE000002");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.click(screen.getByRole("button", { name: "Event: Big picture" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Import template" }));
-    expect(importTemplateCode).toHaveBeenLastCalledWith("MOSAIC0001");
+    expect(useTemplates.getState().importCode).toBe("MOSAIC0001");
     // No code, no button.
     await user.click(screen.getByRole("button", { name: "Event: Red v Blue" }));
     expect(within(await screen.findByRole("dialog")).queryByRole("button", { name: "Import template" })).toBeNull();

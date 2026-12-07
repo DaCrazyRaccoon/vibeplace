@@ -28,6 +28,9 @@ import { PALETTE, TRANSPARENT_INDEX, isColorUnlocked } from "@/game/palette";
 import { isFlagOwned } from "@/game/flags";
 import { newCommitId, paintTicket } from "@/lib/antibot";
 
+/** The server's cap on pixels in one paint request (its MAX_PIXELS_PER_REQUEST default). */
+export const MAX_PIXELS_PER_REQUEST = 10_000;
+
 export interface QueuedPixel {
   /** Integer global pixel indices (0..2,047,999), see game/coords.ts. */
   globalX: number;
@@ -45,18 +48,25 @@ export interface QueuedPixel {
 /**
  * Tool toggles — brush, eraser and the line tool are mutually exclusive:
  * activating one enables paint input and deactivates the others;
- * re-activating the current tool exits paint input entirely (back to
- * inspect mode).
+ * re-activating the brush or the line tool exits paint input entirely (back
+ * to inspect mode); re-activating the eraser goes back to the tool it replaced.
  */
+/**
+ * The tool the eraser replaced, so a second eraser toggle goes back to it
+ * (brush, E, E is the brush again). null: the eraser came from inspect mode.
+ */
+let beforeEraser: "brush" | "line" | "bucket" | null = null;
+
 export function toggleBrushTool(): void {
   const ui = useMapUi.getState();
   const queue = usePaintQueue.getState();
-  const brushActive = ui.paintMode && !queue.eraser && !queue.lineTool;
+  const brushActive = ui.paintMode && !queue.eraser && !queue.lineTool && !queue.bucketTool;
   if (brushActive) {
     ui.setPaintMode(false);
   } else {
     if (queue.eraser) queue.toggleEraser();
     if (queue.lineTool) queue.setLineTool(false);
+    if (queue.bucketTool) queue.setBucketTool(false);
     ui.setPaintMode(true);
   }
 }
@@ -66,10 +76,21 @@ export function toggleEraserTool(): void {
   const queue = usePaintQueue.getState();
   const eraserActive = ui.paintMode && queue.eraser;
   if (eraserActive) {
-    ui.setPaintMode(false);
+    const back = beforeEraser;
+    beforeEraser = null;
+    if (back === null) {
+      ui.setPaintMode(false);
+    } else {
+      // Back to the tool the eraser replaced, with its colour.
+      queue.toggleEraser();
+      if (back === "line") queue.setLineTool(true);
+      if (back === "bucket") queue.setBucketTool(true);
+    }
   } else {
+    beforeEraser = !ui.paintMode ? null : queue.lineTool ? "line" : queue.bucketTool ? "bucket" : queue.eraser ? null : "brush";
     if (!queue.eraser) queue.toggleEraser();
     if (queue.lineTool) queue.setLineTool(false);
+    if (queue.bucketTool) queue.setBucketTool(false);
     ui.setPaintMode(true);
   }
 }
@@ -85,6 +106,20 @@ export function toggleLineTool(): void {
   } else {
     if (queue.eraser) queue.toggleEraser();
     queue.setLineTool(true);
+    ui.setPaintMode(true);
+  }
+}
+
+/** Paint bucket: holding the press fills the connected area of one colour. */
+export function toggleBucketTool(): void {
+  const ui = useMapUi.getState();
+  const queue = usePaintQueue.getState();
+  if (ui.paintMode && queue.bucketTool) {
+    ui.setPaintMode(false);
+    queue.setBucketTool(false);
+  } else {
+    if (queue.eraser) queue.toggleEraser();
+    queue.setBucketTool(true);
     ui.setPaintMode(true);
   }
 }
@@ -324,6 +359,8 @@ interface PaintQueueState {
   eraser: boolean;
   /** Straight-line drawing mode (drag start→end; unlocks at level 100). */
   lineTool: boolean;
+  /** Paint bucket mode (hold to fill a connected area). Never on with the line tool. */
+  bucketTool: boolean;
   /** True while a line drag is in flight — the preview renderer skips the
    *  (worker-round-tripped) outline layer until release so it can't trail
    *  behind the moving line. */
@@ -336,6 +373,7 @@ interface PaintQueueState {
   setSelectedColor: (index: number) => void;
   toggleEraser: () => void;
   setLineTool: (on: boolean) => void;
+  setBucketTool: (on: boolean) => void;
   setLineDragging: (on: boolean) => void;
   /** Dedupes by coordinate (last write wins). */
   enqueue: (pixel: QueuedPixelInput) => EnqueueResult;
@@ -353,11 +391,11 @@ interface PaintQueueState {
   enqueueMany: (pixels: QueuedPixelInput[]) => EnqueueResult;
   /**
    * Eraser stroke segment as ONE store update. A pixel that waits in the
-   * queue with a colour is taken out of the queue (its charge comes back);
-   * a pixel that is not queued gets a transparent pixel queued, as before.
-   * `erased` is the stroke's memory (pixel keys, see pixelKey): a pixel the
-   * stroke took out is not queued as transparent when the stroke passes
-   * over it again.
+   * queue, coloured or transparent, is taken out of the queue (its charge
+   * comes back); a pixel that is not queued gets a transparent pixel queued.
+   * `erased` is the stroke's memory (pixel keys, see pixelKey): the stroke
+   * acts on a pixel once, so one it took out is not queued as transparent,
+   * and one it queued is not taken out, when it passes over it again.
    */
   eraseMany: (coords: Array<{ globalX: number; globalY: number }>, erased?: Set<number>) => EnqueueResult;
   /** Input layers call this when a press starts a stroke... */
@@ -398,6 +436,7 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
   brushColor: readStoredPaintColor(),
   eraser: false,
   lineTool: false,
+  bucketTool: false,
   lineDragging: false,
   committing: false,
   undoStack: [],
@@ -412,7 +451,9 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
     });
   },
 
-  setLineTool: (on) => set({ lineTool: on, ...(on ? {} : { lineDragging: false }) }),
+  setLineTool: (on) => set({ lineTool: on, ...(on ? { bucketTool: false } : { lineDragging: false }) }),
+
+  setBucketTool: (on) => set({ bucketTool: on, ...(on ? { lineTool: false, lineDragging: false } : {}) }),
 
   setLineDragging: (on) => set({ lineDragging: on }),
 
@@ -455,13 +496,19 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
         const at = index.get(key);
         if (at === undefined) {
           transparent.push({ globalX: c.globalX, globalY: c.globalY, colorIndex: TRANSPARENT_INDEX });
-        } else if (state.queue[at].colorIndex !== TRANSPARENT_INDEX) {
+        } else {
           unqueue.push(c);
           erased.add(key);
         }
       }
       const trimmed = removeFrom(state, unqueue);
       const next = enqueueInto(trimmed, transparent);
+      // Only the ones that got in: one the charge cap refused may be tried again.
+      const queued = queueIndex(next.queue);
+      for (const t of transparent) {
+        const key = coordKey(t);
+        if (queued.has(key)) erased.add(key);
+      }
       added = next.added;
       rejected = next.rejected;
       return next.queue === state.queue ? state : queueUpdate(state, next);
@@ -534,6 +581,15 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
       list.push(pixel);
       byTile.set(key, list);
     }
+    // The server refuses a request above its per-request cap, so a tile
+    // with more queued pixels goes out in several requests.
+    const batches: { tileX: number; tileY: number; pixels: QueuedPixel[] }[] = [];
+    for (const [key, list] of byTile) {
+      const [tileX, tileY] = key.split(",").map(Number);
+      for (let i = 0; i < list.length; i += MAX_PIXELS_PER_REQUEST) {
+        batches.push({ tileX, tileY, pixels: list.slice(i, i + MAX_PIXELS_PER_REQUEST) });
+      }
+    }
 
     let painted = 0;
     // Anti-bot: one id for this press (the server groups its per-tile
@@ -547,8 +603,7 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
     const landed: PaintEventDetail["tiles"] = [];
     let spent = 0;
     try {
-      for (const [key, pixels] of byTile) {
-        const [tileX, tileY] = key.split(",").map(Number);
+      for (const { tileX, tileY, pixels } of batches) {
         const colors: number[] = [];
         const coords: number[] = [];
         for (const p of pixels) {
@@ -568,7 +623,7 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
         }
         painted += response.painted;
         for (const p of pixels) sent.add(p);
-        landed.push({ tileX, tileY });
+        if (!landed.some((t) => t.tileX === tileX && t.tileY === tileY)) landed.push({ tileX, tileY });
         spent += batchCost(pixels);
       }
     } catch (error) {
@@ -618,4 +673,12 @@ dropLockedColor(useAuthStore.getState().user?.extraColorsBitmap);
 useAuthStore.subscribe((state, previous) => {
   const bitmap = state.user?.extraColorsBitmap;
   if (bitmap !== previous.user?.extraColorsBitmap) dropLockedColor(bitmap);
+});
+
+// The eraser can also come on through the palette's transparent swatch: the
+// second eraser toggle then goes back to the tool that was on, too.
+usePaintQueue.subscribe((state, prev) => {
+  if (state.eraser && !prev.eraser) {
+    beforeEraser = !useMapUi.getState().paintMode ? null : prev.lineTool ? "line" : prev.bucketTool ? "bucket" : "brush";
+  }
 });

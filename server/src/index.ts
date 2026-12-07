@@ -1,6 +1,7 @@
 import dotenv from "dotenv";
 dotenv.config();
 
+import { ONLINE_SAMPLE_INTERVAL_MS, recordOnlineSample } from "./services/activity.js";
 import { createApp } from "./app.js";
 import { leaderboardService } from "./services/leaderboard.js";
 import { PIXEL_APPEAL_DAYS, purgeExpiredDeletions, resumeInterruptedBanOps } from "./services/pixel-moderation.js";
@@ -109,6 +110,12 @@ const server = app.listen(port, async () => {
 				.catch(error => console.error("Paint-log purge error:", error));
 		}, 60 * 60 * 1000));
 	}
+
+	// Players online over time for the staff activity page (services/activity.ts).
+	timers.push(setInterval(() => {
+		recordOnlineSample(prisma)
+			.catch(error => console.error("Online sample error:", error));
+	}, ONLINE_SAMPLE_INTERVAL_MS));
 
 	// Canvas archive (services/archive.ts): one snapshot per period of
 	// ARCHIVE_INTERVAL_HOURS. The check is cheap; the snapshot itself runs

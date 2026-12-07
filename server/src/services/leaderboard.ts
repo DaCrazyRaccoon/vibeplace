@@ -1,6 +1,7 @@
 import { prisma } from "../config/database.js";
 import { dayBucket, startOfUtcMonth, startOfUtcWeekWindow } from "../utils/day-bucket.js";
 import { moderationStatsVersion } from "./pixel-moderation.js";
+import { badgeFields, topPainterId } from "./badges.js";
 
 export type LeaderboardType = "player" | "alliance" | "country" | "region" | "regionPlayers" | "regionAlliances";
 export type LeaderboardMode = "today" | "week" | "month" | "all-time";
@@ -15,6 +16,9 @@ interface LeaderboardEntry {
 	equippedFlag?: number;
 	picture?: string;
 	discord?: string;
+	/** Player rows: badge fields from the LIFETIME count (services/badges.ts). */
+	milestone?: number;
+	topPainter?: true;
 	lastLatitude?: number;
 	lastLongitude?: number;
 	cityId?: number;
@@ -238,6 +242,7 @@ export class LeaderboardService {
 					allianceId: true,
 					equippedFlag: true,
 					discord: true,
+					pixelsPainted: true,
 					alliance: {
 						select: { name: true }
 					}
@@ -245,6 +250,7 @@ export class LeaderboardService {
 			});
 
 			const userMap = new Map(users.map(u => [u.id, u]));
+			const topId = await topPainterId();
 
 			const result = stats
 				.filter((stat: any) => (stat._sum.pixelsPainted || 0) > 0) // Filter out users with 0 pixels
@@ -261,7 +267,8 @@ export class LeaderboardService {
 						allianceName: user.alliance?.name || "",
 						...(user.picture && { picture: user.picture }),
 						...(user.equippedFlag && { equippedFlag: user.equippedFlag }),
-						...(user.discord && { discord: user.discord })
+						...(user.discord && { discord: user.discord }),
+						...badgeFields(user.id, user.pixelsPainted, topId)
 					};
 
 					// Validate entry has all required fields
@@ -371,7 +378,8 @@ export class LeaderboardService {
 					}
 				});
 
-				return users.map((user) => ({
+				const topId = await topPainterId();
+				return users.map(user => ({
 					id: user.id,
 					name: user.nickname || user.name, // Use nickname as name, fallback to name
 					...(user.picture && { picture: user.picture }),
@@ -379,7 +387,8 @@ export class LeaderboardService {
 					...(user.alliance?.name && { allianceName: user.alliance.name }),
 					...(user.equippedFlag && { equippedFlag: user.equippedFlag }),
 					...(user.discord && { discord: user.discord }),
-					pixelsPainted: user.pixelsPainted
+					pixelsPainted: user.pixelsPainted,
+					...badgeFields(user.id, user.pixelsPainted, topId)
 				}));
 			} else if (type === "alliance") {
 				const alliances = await prisma.alliance.findMany({
@@ -454,11 +463,14 @@ export class LeaderboardService {
 				equippedFlag: true,
 				picture: true,
 				discord: true,
+				// Lifetime count, for the badge fields; the row shows the period's count.
+				pixelsPainted: true,
 				alliance: { select: { name: true } }
 			}
 		});
 
 		const userMap = new Map(users.map(u => [u.id, u]));
+		const topId = await topPainterId();
 
 		return viewEntries.map(entry => {
 			const user = userMap.get(entry.entityId);
@@ -472,7 +484,8 @@ export class LeaderboardService {
 				...(user.alliance?.name && { allianceName: user.alliance.name }),
 				...(user.equippedFlag && { equippedFlag: user.equippedFlag }),
 				...(user.discord && { discord: user.discord }),
-				pixelsPainted: entry.pixelsPainted
+				pixelsPainted: entry.pixelsPainted,
+				...badgeFields(user.id, user.pixelsPainted, topId)
 			};
 		})
 			.filter(Boolean) as LeaderboardEntry[];

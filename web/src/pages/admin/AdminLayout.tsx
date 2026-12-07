@@ -16,6 +16,7 @@ const TAB_LINKS = [
   { to: "/admin/users", key: "admin.tabs.users" },
   { to: "/admin/alliances", key: "admin.tabs.alliances" },
   { to: "/admin/moderation-logs", key: "admin.tabs.moderationLogs" },
+  { to: "/admin/activity", key: "admin.tabs.activity" },
   // Audit logs & ban waves have no backend routes (the owner keeps the pages,
   // audit L-14) — the mock demonstrates them, so the tabs show in mock mode only.
   ...(API_MODE === "mock"

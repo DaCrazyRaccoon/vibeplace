@@ -14,6 +14,7 @@ vi.mock("@/api", async () => {
 vi.mock("@/map/MapProvider", async () => (await import("../components/helpers/map-mock")).mapModule());
 
 import { PaintLayer } from "@/map/PaintLayer";
+import { setFocusByPointer } from "@/map/hotkeys";
 import { usePaintQueue } from "@/map/paint-queue";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { useAuthStore } from "@/stores/auth";
@@ -35,6 +36,7 @@ const paintMode = () => useMapUi.getState().paintMode;
 const eraser = () => usePaintQueue.getState().eraser;
 
 beforeEach(() => {
+  setFocusByPointer(false);
   resetPaintStores();
   resetMapContext(null);
 });
@@ -94,7 +96,68 @@ describe("PaintLayer tool hotkeys", () => {
     expect(paintMode()).toBe(false);
   });
 
-  it("leaves Space to a focused button", () => {
+  it("leaves Space to a button the keyboard moved to", () => {
+    signIn(makeUser());
+    render(
+      <>
+        <PaintLayer />
+        <button type="button">Zoom in</button>
+      </>,
+    );
+    const button = document.querySelector("button")!;
+    // A click somewhere, then Tab to the button: the keyboard owns the focus.
+    fireEvent.pointerDown(document.body);
+    key("Tab");
+    button.focus();
+    key(" ", button);
+    expect(paintMode()).toBe(false);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("Space toggles the brush when a clicked button only holds the focus, and takes the focus off it", () => {
+    signIn(makeUser());
+    render(
+      <>
+        <PaintLayer />
+        <button type="button">Eraser</button>
+      </>,
+    );
+    const button = document.querySelector("button")!;
+    // A control that stops its own pointer events (a map marker) still counts.
+    button.addEventListener("pointerdown", (event) => event.stopPropagation());
+    fireEvent.pointerDown(button);
+    button.focus();
+    const event = new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true });
+    act(() => {
+      button.dispatchEvent(event);
+    });
+    expect(paintMode()).toBe(true);
+    // The key-up must not click the button: no default, no focus.
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.activeElement).not.toBe(button);
+    key(" ");
+    expect(paintMode()).toBe(false);
+  });
+
+  it("an arrow key (it moves the map) does not give Space back to a clicked button", () => {
+    signIn(makeUser());
+    render(
+      <>
+        <PaintLayer />
+        <button type="button">Eraser</button>
+      </>,
+    );
+    const button = document.querySelector("button")!;
+    fireEvent.pointerDown(button);
+    button.focus();
+    fireEvent.keyDown(button, { key: "ArrowLeft" });
+    act(() => {
+      button.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true }));
+    });
+    expect(paintMode()).toBe(true);
+  });
+
+  it("before any pointer or focus key, a focused control keeps its Space", () => {
     signIn(makeUser());
     render(
       <>
@@ -104,6 +167,18 @@ describe("PaintLayer tool hotkeys", () => {
     );
     key(" ", document.querySelector("button")!);
     expect(paintMode()).toBe(false);
+  });
+
+  it("E twice goes back to the tool that was on before: the brush stays the brush", () => {
+    signIn(makeUser());
+    render(<PaintLayer />);
+    key(" ");
+    key("e");
+    expect(eraser()).toBe(true);
+    key("e");
+    expect(paintMode()).toBe(true);
+    expect(eraser()).toBe(false);
+    expect(usePaintQueue.getState().selectedColor).toBe(7);
   });
 
   it("B-58 (fixed in Batch 7): Space does not enter paint mode for a banned player", () => {

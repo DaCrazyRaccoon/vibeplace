@@ -4,6 +4,7 @@ import { brandName } from "../config/env.js";
 import { discordBot } from "../discord/bot.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { listSnapshots } from "../services/archive.js";
+import { milestoneFor, MILESTONES, topPainterId } from "../services/badges.js";
 import { botLinkEnabled, createLinkCode, isBotAuthorization, peekLinkCode, takeLinkCode } from "../services/bot-link.js";
 import DiscordService from "../services/discord.js";
 import { serialize } from "../services/game-event.js";
@@ -11,7 +12,7 @@ import { ClashConfig, ClashState, publicEventView, teamColors, teamName } from "
 import { logModAction } from "../services/moderation-log.js";
 import { NotificationService } from "../services/notification.js";
 import { UserService } from "../services/user.js";
-import { AuthenticatedRequest } from "../types/index.js";
+import { AuthenticatedRequest, UserRole } from "../types/index.js";
 import { isBlockedRole, isOwnerRole, isStaffRole, OWNER_PROTECTED } from "../utils/roles.js";
 import { parsePositiveInt } from "../validators/common.js";
 import { resolveRefusal, suspensionChangedSince } from "./appeal.js";
@@ -38,6 +39,8 @@ const EVENTS_LIMIT = 50;
 /** Most participants of one ended event in the answer. */
 const PARTICIPANTS_LIMIT = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const BADGES_DEFAULT_LIMIT = 500;
+const BADGES_MAX_LIMIT = 1000;
 
 type Handler = (req: Request, res: Response) => unknown;
 
@@ -284,6 +287,79 @@ async function listEvents(req: Request, res: Response) {
 	}
 }
 
+/**
+ * Who may hold a badge role: not banned and not a blocked role. A timeout
+ * does not take a badge away.
+ */
+const BADGE_HOLDER = { banned: false, role: { notIn: [UserRole.Deleted, UserRole.Disabled] as string[] } };
+
+/** GET /bot/badges: the ladder, the top painter and the linked players with a milestone. */
+async function listBadges(req: Request, res: Response) {
+	try {
+		const rawAfter = req.query["after"];
+		const rawLimit = req.query["limit"];
+		const after = rawAfter === undefined ? 0 : parsePositiveInt(String(rawAfter));
+		const limit = rawLimit === undefined ? BADGES_DEFAULT_LIMIT : parsePositiveInt(String(rawLimit));
+		if (after === null || limit === null || limit > BADGES_MAX_LIMIT) return badRequest(res);
+
+		const topId = await topPainterId();
+		const [top, rows] = await Promise.all([
+			topId === null
+				? null
+				: prisma.user.findUnique({ where: { id: topId }, select: { id: true, name: true, nickname: true, pixelsPainted: true, discordUserId: true } }),
+			prisma.user.findMany({
+				where: { ...BADGE_HOLDER, id: { gt: after }, discordUserId: { not: null }, pixelsPainted: { gte: MILESTONES[0]! } },
+				orderBy: { id: "asc" },
+				take: limit + 1,
+				select: { id: true, discordUserId: true, pixelsPainted: true }
+			})
+		]);
+		const page = rows.slice(0, limit);
+		return res.json({
+			now: new Date()
+				.toISOString(),
+			milestones: MILESTONES,
+			topPainter: top
+				? { userId: top.id, name: top.nickname || top.name, pixelsPainted: top.pixelsPainted, discordUserId: top.discordUserId }
+				: null,
+			players: page.map(user => ({
+				userId: user.id,
+				discordUserId: user.discordUserId,
+				pixelsPainted: user.pixelsPainted,
+				milestone: milestoneFor(user.pixelsPainted)
+			})),
+			next: rows.length > limit ? page.at(-1)!.id : null
+		});
+	} catch (error) {
+		return serverError(res, "badges", error);
+	}
+}
+
+/** GET /bot/badges/:discordUserId: the badges of one linked player. */
+async function playerBadges(req: Request, res: Response) {
+	try {
+		const discordUserId = req.params["discordUserId"];
+		if (typeof discordUserId !== "string" || !DISCORD_ID.test(discordUserId)) return badRequest(res);
+		const user = await prisma.user.findFirst({
+			where: { ...BADGE_HOLDER, discordUserId },
+			select: { id: true, pixelsPainted: true }
+		});
+		if (!user) {
+			return res.status(404)
+				.json({ error: "No player is linked to this Discord account", status: 404 });
+		}
+		return res.json({
+			userId: user.id,
+			discordUserId,
+			pixelsPainted: user.pixelsPainted,
+			milestone: milestoneFor(user.pixelsPainted),
+			topPainter: user.id === await topPainterId()
+		});
+	} catch (error) {
+		return serverError(res, "player badges", error);
+	}
+}
+
 export default function (app: App) {
 	app.get("/bot/ping", botRoute(async (_req, res) => {
 		try {
@@ -382,6 +458,9 @@ export default function (app: App) {
 	app.post("/bot/lift-suspension", botRoute(liftSuspension));
 
 	app.get("/bot/events", botRoute(listEvents));
+
+	app.get("/bot/badges", botRoute(listBadges));
+	app.get("/bot/badges/:discordUserId", botRoute(playerBadges));
 
 	/* ---------------- Player: link code ---------------- */
 

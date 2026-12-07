@@ -13,6 +13,8 @@ import gameEvent from "./routes/game-event.js";
 import live from "./routes/live.js";
 import auth from "./routes/auth.js";
 import autocomplete from "./routes/autocomplete.js";
+import activity from "./routes/activity.js";
+import rollback from "./routes/rollback.js";
 import bot from "./routes/bot.js";
 import challenge from "./routes/challenge.js";
 import checkrobots from "./routes/checkrobots.js";
@@ -28,6 +30,8 @@ import payment from "./routes/payment.js";
 import pixel from "./routes/pixel.js";
 import reportUser from "./routes/report-user.js";
 import store from "./routes/store.js";
+import userTemplates from "./routes/user-templates.js";
+import { TEMPLATE_BODY_LIMIT } from "./services/user-templates.js";
 import { isCrossSiteWrite } from "./utils/cross-site.js";
 
 /**
@@ -37,6 +41,16 @@ import { isCrossSiteWrite } from "./utils/cross-site.js";
  * their own multer limits.
  */
 export const JSON_BODY_LIMIT = 1024 * 1024;
+
+/**
+ * The two routes with a larger JSON body: a saved template carries its
+ * picture as a data URL (routes/user-templates.ts). `/api` is the prefix of
+ * frontend2, removed after the body is read.
+ */
+const TEMPLATE_WRITE_PATH = /^(?:\/api)?\/me\/templates(?:\/\d+)?\/?$/;
+function takesTemplateBody(req: Request): boolean {
+	return (req.method === "POST" || req.method === "PUT") && TEMPLATE_WRITE_PATH.test(req.path);
+}
 
 /** Share service of the template overlay (app/public/template-overlay.js). */
 const TEMPLATE_SHARE_ORIGIN = "https://share.example.invalid";
@@ -183,6 +197,9 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	const jsonMiddleware = json({
 		payloadLimit: JSON_BODY_LIMIT
 	});
+	const templateJsonMiddleware = json({
+		payloadLimit: TEMPLATE_BODY_LIMIT
+	});
 
 	// Baseline security headers (audit BUG-12a). HSTS only where TLS is
 	// terminated for real. The CSP is report-only (audit X-26) until the map
@@ -228,7 +245,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 			// The parser is async and reports failures through next(error), then
 			// calls next() once more; answer once and stop the chain (audit BUG-15).
 			let settled = false;
-			return jsonMiddleware(req, res, (error?: unknown) => {
+			return (takesTemplateBody(req) ? templateJsonMiddleware : jsonMiddleware)(req, res, (error?: unknown) => {
 				if (settled) {
 					return;
 				}
@@ -280,6 +297,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	app.get("/beta/*", toMap);
 
 	admin(app);
+	activity(app);
+	rollback(app);
 	alliance(app);
 	antibot(app);
 	appeal(app);
@@ -303,6 +322,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	pixel(app);
 	reportUser(app);
 	store(app);
+	userTemplates(app);
 	
 	// Static SPA frontend (React build in ./frontend), for GET and HEAD only.
 	// A page load (Accept: text/html) of a client-side route (/login, /store,

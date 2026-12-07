@@ -15,8 +15,8 @@ ARG BRAND_NAME=vibeplace
 ARG SHARE_SERVICE_ORIGIN=
 RUN set -e; \
 	if [ -n "$SHARE_SERVICE_ORIGIN" ]; then share="\"$SHARE_SERVICE_ORIGIN\""; else share="window.location.origin"; fi; \
-	sed -i "s#\"https://share.example.invalid\"#$share#" public/template-overlay.js src/lib/template-preview.ts; \
-	if grep -q "share.example.invalid" public/template-overlay.js src/lib/template-preview.ts; then echo "share address not set" >&2; exit 1; fi; \
+	sed -i "s#\"https://share.example.invalid\"#$share#" src/lib/template-preview.ts; \
+	if grep -q "share.example.invalid" src/lib/template-preview.ts; then echo "share address not set" >&2; exit 1; fi; \
 	export VITE_API_MODE=real VITE_BRAND_NAME="$BRAND_NAME"; \
 	if [ -f /branding/logo.png ]; then \
 		cp /branding/logo.png public/brand-logo.png; \

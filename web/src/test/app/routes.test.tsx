@@ -68,6 +68,7 @@ vi.mock("@/pages/admin/AdminModsReportsLeaderboardPage", async () =>
 vi.mock("@/pages/admin/AdminUsersPage", async () => (await import("./page-stubs")).stubPage("AdminUsersPage"));
 vi.mock("@/pages/admin/AdminAlliancesPage", async () => (await import("./page-stubs")).stubPage("AdminAlliancesPage"));
 vi.mock("@/pages/admin/AdminAuditLogsPage", async () => (await import("./page-stubs")).stubPage("AdminAuditLogsPage"));
+vi.mock("@/pages/admin/AdminActivityPage", async () => (await import("./page-stubs")).stubPage("AdminActivityPage"));
 vi.mock("@/pages/admin/AdminBanWavesPage", async () => (await import("./page-stubs")).stubPage("AdminBanWavesPage"));
 
 installLocalStorage();
@@ -75,7 +76,7 @@ installLocalStorage();
 const mockApi = api as unknown as ApiMock;
 
 type Role = "anonymous" | Exclude<UserRole, "deleted" | "disabled">;
-const ROLES: Role[] = ["anonymous", "user", "moderator", "global_moderator", "admin"];
+const ROLES: Role[] = ["anonymous", "user", "moderator", "admin"];
 
 function userFor(role: Role): MeProfile | null {
   return role === "anonymous" ? null : makeMeProfile({ name: `the-${role}`, role });
@@ -154,6 +155,7 @@ const ROUTES: Array<[path: string, page: string, access: Access, landsOn?: strin
   ["/admin/users", "AdminUsersPage", "admin"],
   ["/admin/alliances", "AdminAlliancesPage", "admin"],
   ["/admin/moderation-logs", "AdminModerationLogsPage", "admin"],
+  ["/admin/activity", "AdminActivityPage", "admin"],
   ["/admin/audit-logs", "AdminAuditLogsPage", "admin"],
   ["/admin/ban-waves", "AdminBanWavesPage", "admin"],
 ];
@@ -181,7 +183,8 @@ describe("App route table (path × role)", () => {
       expect(await screen.findByTestId("page")).toHaveTextContent(new RegExp(`^${page}$`));
       expect(location()).toBe(landsOn);
       // Map routes render without the content shell; everything else inside it.
-      const shell = screen.queryByRole("link", { name: "openplace" });
+      // The shell header is one link: logo, name and the "Map" chip.
+      const shell = screen.queryByRole("link", { name: translate("common.backToMap") });
       if (page === "MapPage") expect(shell).toBeNull();
       else expect(shell).toBeInTheDocument();
       // The admin pages sit inside the real AdminLayout.

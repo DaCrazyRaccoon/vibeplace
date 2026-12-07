@@ -1,7 +1,7 @@
 /**
  * src/components/paint/ColorPickerLayer.tsx — the eyedropper: "I" hotkey,
  * crosshair/body-class side effects, Escape cancel, and the pick itself
- * (template hook first, then the native tile PNG, read through the shared
+ * (a shown template's colour first, then the native tile PNG, read through the shared
  * decoded-tile cache of src/map/native-tiles.ts). The MapLibre instance is
  * a tiny fake exposing getCanvas/on/off.
  */
@@ -21,6 +21,14 @@ vi.mock("@/map", async () => {
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
+/* What a shown template wants at a pixel: a palette index, or null. The real
+   function needs a canvas to read the template image. */
+const templateColorAt = vi.hoisted(() => vi.fn<(gx: number, gy: number) => Promise<number | null>>());
+vi.mock("@/templates/analysis", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/templates/analysis")>()),
+  templateColorAt,
+}));
+
 import { toast } from "sonner";
 import { useMap, PIXEL_TILES } from "@/map";
 import type { MapContextValue } from "@/map";
@@ -33,7 +41,6 @@ import { invalidateNativeTiles } from "@/map/native-tiles";
 import { makeUser, resetPaintStores } from "./helpers";
 
 type ClickHandler = (event: { lngLat: { lng: number; lat: number } }) => void;
-type TemplateHook = (gx: number, gy: number) => Promise<[number, number, number] | null>;
 
 const useMapMock = vi.mocked(useMap);
 const toastMock = vi.mocked(toast);
@@ -66,12 +73,6 @@ function makeFakeMap() {
 
 function provideMap(map: unknown) {
   useMapMock.mockReturnValue({ map } as unknown as MapContextValue);
-}
-
-function setTemplateHook(hook: TemplateHook | undefined) {
-  const w = window as unknown as { __openplaceTemplateColorAt?: TemplateHook };
-  if (hook) w.__openplaceTemplateColorAt = hook;
-  else delete w.__openplaceTemplateColorAt;
 }
 
 /** The decoded tile the stubbed createImageBitmap hands out. */
@@ -115,10 +116,11 @@ beforeEach(() => {
   useMapMock.mockReturnValue({ map: null } as unknown as MapContextValue);
   toastMock.success.mockClear();
   toastMock.info.mockClear();
+  // No template covers the pixel unless a test says so.
+  templateColorAt.mockReset().mockResolvedValue(null);
 });
 
 afterEach(() => {
-  setTemplateHook(undefined);
   vi.unstubAllGlobals();
   document.body.classList.remove("op-color-picking");
 });
@@ -302,32 +304,24 @@ describe("picking", () => {
     return fake;
   }
 
-  it("prefers the template overlay's colour and selects its nearest palette entry", async () => {
+  it("prefers the colour a shown template wants at the pixel", async () => {
     signIn();
-    const hook = vi.fn<TemplateHook>().mockResolvedValue([237, 28, 36]); // Red
-    setTemplateHook(hook);
+    templateColorAt.mockResolvedValue(7); // Red
+    const fetchMock = stubTileDownload();
     const fake = armedLayer();
     fake.click(LNG_1024500, 0);
     await waitFor(() => expect(useMapUi.getState().colorPickerActive).toBe(false));
-    expect(hook).toHaveBeenCalledWith(1024500, 1024000);
+    expect(templateColorAt).toHaveBeenCalledWith(1024500, 1024000);
     expect(usePaintQueue.getState().selectedColor).toBe(7);
     expect(toastMock.success).toHaveBeenCalledWith("Picked Red.");
-  });
-
-  it("snaps a slightly-off template colour to the nearest palette entry", async () => {
-    signIn();
-    usePaintQueue.getState().setSelectedColor(1);
-    setTemplateHook(vi.fn<TemplateHook>().mockResolvedValue([66, 150, 230])); // ≈ Blue
-    const fake = armedLayer();
-    fake.click(0, 0);
-    await waitFor(() => expect(usePaintQueue.getState().selectedColor).toBe(19));
-    expect(toastMock.success).toHaveBeenCalledWith("Picked Blue.");
+    // The template answered: the canvas tile is not read.
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("refuses a locked paid colour with a store hint and keeps the selection", async () => {
     signIn(0);
-    const [r, g, b] = PALETTE[32].rgba; // Medium Gray (paid)
-    setTemplateHook(vi.fn<TemplateHook>().mockResolvedValue([r, g, b]));
+    expect(PALETTE[32].name).toBe("Medium Gray"); // paid
+    templateColorAt.mockResolvedValue(32);
     const fake = armedLayer();
     fake.click(0, 0);
     await waitFor(() => expect(useMapUi.getState().colorPickerActive).toBe(false));
@@ -340,17 +334,15 @@ describe("picking", () => {
 
   it("selects an unlocked paid colour", async () => {
     signIn(1); // bit 0 → colour 32
-    const [r, g, b] = PALETTE[32].rgba;
-    setTemplateHook(vi.fn<TemplateHook>().mockResolvedValue([r, g, b]));
+    templateColorAt.mockResolvedValue(32);
     const fake = armedLayer();
     fake.click(0, 0);
     await waitFor(() => expect(usePaintQueue.getState().selectedColor).toBe(32));
     expect(toastMock.success).toHaveBeenCalledWith("Picked Medium Gray.");
   });
 
-  it("falls back to the native tile PNG when the template hook returns null", async () => {
+  it("falls back to the native tile PNG when no template has a colour there", async () => {
     signIn();
-    setTemplateHook(vi.fn<TemplateHook>().mockResolvedValue(null));
     const { drawImage, fetchMock } = stubTileRead([64, 147, 228, 255]); // Blue
     const fake = armedLayer();
     fake.click(LNG_1024500, 0);
@@ -362,17 +354,9 @@ describe("picking", () => {
     expect(toastMock.success).toHaveBeenCalledWith("Picked Blue.");
   });
 
-  it("reads the tile directly when no template hook is installed", async () => {
+  it("falls back to the tile when reading the template fails", async () => {
     signIn();
-    stubTileRead([255, 255, 255, 255]); // White
-    const fake = armedLayer();
-    fake.click(0, 0);
-    await waitFor(() => expect(usePaintQueue.getState().selectedColor).toBe(5));
-  });
-
-  it("falls back to the tile when the template hook throws", async () => {
-    signIn();
-    setTemplateHook(vi.fn<TemplateHook>().mockRejectedValue(new Error("overlay broke")));
+    templateColorAt.mockRejectedValue(new Error("template broke"));
     stubTileRead([0, 0, 0, 255]); // Black
     const fake = armedLayer();
     fake.click(0, 0);
@@ -432,21 +416,20 @@ describe("picking", () => {
 
   it("ignores a second click while a pick is still resolving", async () => {
     signIn();
-    let resolveHook!: (rgb: [number, number, number]) => void;
-    const hook = vi.fn<TemplateHook>(() => new Promise((resolve) => (resolveHook = resolve)));
-    setTemplateHook(hook);
+    let resolveHook!: (index: number) => void;
+    const hook = templateColorAt.mockImplementation(() => new Promise((resolve) => (resolveHook = resolve)));
     const fake = armedLayer();
     fake.click(0, 0);
     fake.click(LNG_1024500, 0);
     expect(hook).toHaveBeenCalledTimes(1);
-    resolveHook([237, 28, 36]);
+    resolveHook(7);
     await waitFor(() => expect(useMapUi.getState().colorPickerActive).toBe(false));
     expect(hook).toHaveBeenCalledTimes(1);
   });
 
   it("disarms after the pick, which detaches the click handler", async () => {
     signIn();
-    setTemplateHook(vi.fn<TemplateHook>().mockResolvedValue([237, 28, 36]));
+    templateColorAt.mockResolvedValue(7);
     const fake = armedLayer();
     fake.click(0, 0);
     await waitFor(() => expect(fake.map.off).toHaveBeenCalled());

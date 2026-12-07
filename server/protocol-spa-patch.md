@@ -9,7 +9,7 @@ whose answers the patch changed ("Changed upstream routes" below). Everything el
 Conventions used here:
 
 - **Auth** — `public` (no session), `session` (`j` cookie), `staff` (session + role `moderator`,
-  `global_moderator`, `admin` or `owner`; a banned or timed-out staff account gets `403`), `admin`
+  `admin` or `owner`; a banned or timed-out staff account gets `403`), `admin`
   (session + role `admin` or `owner`, not suspended).
 - **Owner** `owner` has every admin right and is set by the operator only, never through the API.
   A route that changes an account (role, name, email, droplets, pictures, pixels, recovery code,
@@ -165,11 +165,36 @@ plain file, as before. What the card shows:
 | Link | Card |
 |---|---|
 | `/?lat=&lng=[&zoom=]` | The place name, the picture of that spot, button "Open map". |
-| `/?lat=&lng=[&zoom=]&template=<10-character share code>` | The same picture, button "Open template". The app opens the import preview for the code (the server never looks the code up). |
+| `/?lat=&lng=[&zoom=]&template=<10-character share code>` | The same picture, button "Open template", and under the picture how much of the template is painted: a 16-block bar, the percentage, "N of M pixels" and when it was counted. Open Graph gets the percentage at the end of the description. See "Template progress" below. |
 | `/join?invite=<id>` | The alliance name, members, pixels, the picture of its headquarters, button "Join". An unknown invite gets the site card. |
 | anything else | The site, a picture, player and pixel totals (cached 10 minutes), a running event with its end time, button "Play". The picture is the running event (all its tiles, or its location when it names none); with no event, the tile with the most pixels painted in the last 24 hours (the paint log), else the most recently painted tile. |
 
 The public address in these tags is `EXTERNAL_URL` when set, else `https://<Host header>`.
+
+### Template progress
+
+Code: `services/template-progress.ts`. Only a crawler's page load asks for it; browsers never do.
+
+The server reads the template from the share service (`GET <TEMPLATE_SHARE_ORIGIN>/v1/share/<code>`,
+4 seconds at most) and compares it with the stored tile pictures, the pixels the template tool
+compares with in the browser. A template pixel counts when its alpha is over 128; its colour is the
+nearest palette colour; colours the sharer hid are left out. The percentage is rounded down to one
+decimal, so 100% means every pixel.
+
+| Bound | Value |
+|---|---|
+| Answer kept per code | 60 seconds |
+| Templates worked on at once | 2 (another asker gets the card without the bar) |
+| Largest template | 4,000,000 pixels (width x height) on at most 16 tiles |
+| Wait of one page load | 2.5 seconds, then the card goes without the bar and the answer is ready for the next load |
+| Decoded templates kept | 8,000,000 pixels in all (a code's template never changes) |
+
+No bar either when the code is unknown, the share has no place or no visible pixel, the share
+service fails, or the sharer resized the image (the tool's resampling cannot be repeated exactly).
+
+Discord keeps a card as it was when the link was posted: the number is from that moment, and the
+card says so ("as of" with a relative time). Discord also stores cards for a while on its side, so the same link posted again soon after may
+show the stored card.
 
 ## Discord bot
 
@@ -193,6 +218,8 @@ whatever key it carries. The key and the header are never logged.
 | `POST /bot/unlink` | `{ discordUserId }` | `200 { success: true, userId }`; `404` when no account has it. Resets the role cooldown like `POST /discord/unlink`. |
 | `POST /bot/lift-suspension` | `{ userId, staffDiscordId, note? }` | Lifts a ban or a timeout in the name of the staff account whose `discordUserId` is `staffDiscordId`. `note`: trimmed, at most 1,000 characters. See below. `200 { success: true, lifted: "ban" \| "timeout", appealId, staff: { id, name } }`. |
 | `GET /bot/events?days=N` | | `{ now, events }`: every running event and every event that ended in the last `N` days (1 to 30, 7 by default), newest start first, at most 50. See below. |
+| `GET /bot/badges?limit=N&after=ID` | | `{ now, milestones, topPainter, players, next }`: the milestone ladder, the top painter and the linked players with a milestone. See "Player badges". |
+| `GET /bot/badges/:discordUserId` | | `{ userId, discordUserId, pixelsPainted, milestone, topPainter }` of one linked player; 404 when no account that can hold a badge is linked. |
 
 `POST /bot/lift-suspension`, in this order: `400` bad body; `403 "Link your staff account to
 Discord first"` when no account has `staffDiscordId`; `403 "Forbidden"` when that account has no
@@ -230,6 +257,91 @@ Player routes (session):
 |---|---|
 | `GET /discord/bot-link` | Always `200 { enabled }`: true when `BOT_API_KEY` is set. |
 | `POST /discord/bot-link/code` | `{ code, expiresAt }`: a link code such as `ABCD-EFGH` (8 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`), valid 10 minutes, single use, kept in memory only (a restart drops pending codes). A new code replaces the account's previous one. `503 "Discord linking is not configured"` when off; `400 "Discord account is already linked"`; `429` after 5 codes in one hour for the account. |
+
+## Player badges
+
+One list, `MILESTONES` in `src/services/badges.ts`, is the ladder of lifetime pixels painted
+(1 000 up to 100 000 000). A player card carries two optional fields: `milestone` (the highest
+step reached, a number of the list; absent below the first) and `topPainter` (`true` only for the
+head of the all-time player board: role `user`, most pixels, lower id on a tie; kept 60 seconds).
+They are on `GET /me`, on `paintedBy` of `GET /:season/pixel/:tileX/:tileY` (not for a suspended
+painter), on the rows of the player boards and on the rows of the alliance member board. On a
+period board `pixelsPainted` is the count of the period; the badge fields always come from the
+lifetime count.
+
+`GET /bot/badges` (bot key): `players` holds linked accounts that are not banned, deleted or
+disabled and have reached the first step, as `{ userId, discordUserId, pixelsPainted, milestone }`
+in user id order, `limit` 1 to 1000 (500 by default); `next` is the `after` value of the next page
+or `null`. `topPainter` is `{ userId, name, pixelsPainted, discordUserId }` or `null`.
+
+## Staff activity
+
+`GET /admin/stats/activity` (admins and the owner; a moderator gets 403):
+`{ generatedAt, days, hours, online, onlineNow }`.
+
+- `days`: `{ date, painters, pixels }` per UTC day (`YYYY-MM-DD`) over the whole history, from
+  `UserRegionStatsDaily`. A day nobody painted is left out.
+- `hours`: `{ hour, painters, pixels }` per UTC hour (ISO start) for 30 days, from `PaintEvent`.
+  That table is written only with `ANTIBOT_ENABLED` and kept `ANTIBOT_LOG_DAYS` days, so the list
+  is empty when the paint log is off.
+- `online`: `{ hour, players, streams }` per UTC hour for 30 days: the highest sample of the hour
+  from `OnlineSample` (migration `20261206000000_online_sample`). The server writes one sample
+  every 5 minutes (signed-in players with an open live stream, and open streams) and keeps 90 days.
+  The counts are those of one server process.
+- `onlineNow`: `{ players, streams }` right now. The rest of the answer is kept 5 minutes.
+
+## Account templates
+
+Templates a signed-in player saves to the account (table `UserTemplate`, migration
+`20261207000000_user_templates`; rules in `services/user-templates.ts`). Every route needs a
+session and reads or changes only the caller's own templates; a suspended account keeps them.
+Errors are `{ error, status }`: 400 for a refused field or picture, 401, 404 `Template not found`
+(also for a template of another account), 409 `Template limit reached (max 30)`, 413 for a
+picture over 2 MiB, 429 after 60 creates and changes in a minute.
+
+`TemplateMeta` is `{ id, name, imageHash, imageMime, naturalW, naturalH, gx, gy, w, h, opacity,
+visible, locked, aspectLock, easyPaint, disabled, sortOrder, updatedAt }`; `disabled` is a list of
+palette ids, `updatedAt` an ISO string.
+
+- `GET /me/templates`: `{ templates: TemplateMeta[], limits: { maxTemplates, maxImageBytes,
+  maxImagePixels, maxSide } }`, ordered by `sortOrder`, then `id`. No picture bytes.
+- `GET /me/templates/:id/image`: the picture, byte for byte as it was uploaded, with its stored
+  type, `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment` and
+  `Cache-Control: private, max-age=31536000, immutable`. The client adds `?h=<imageHash>` so a
+  replaced picture has a new address; the server does not read it.
+- `POST /me/templates`, body `{ name, image, gx, gy, w, h, opacity, visible, locked, aspectLock,
+  easyPaint, disabled, sortOrder? }`: 201 `{ template }`. `image` is a data URL
+  (`data:image/<png|jpeg|webp|gif>;base64,…`).
+- `PUT /me/templates/:id`, body any of the same fields: `{ template }`. An `image` replaces the
+  picture and its hash.
+- `DELETE /me/templates/:id`: `{ success: true }`.
+
+The picture: at most 2 MiB decoded, 4000 pixels per side and 4,000,000 pixels; its first bytes
+must fit the named type and sharp must read its header. The stored size is the one a browser
+shows (the first frame of an animation, a JPEG turned by its EXIF orientation). The fields: the
+name loses control characters and outer spaces and is cut to 200 characters; `gx`, `gy`, `w`,
+`h` and `sortOrder` are rounded; `w` and `h` are 1 to 4000 and at most 4,000,000 together; `gx`
+wraps around the 2,048,000 pixels of the world and `gy` is clamped so the template stays on it;
+`opacity` is clamped to 0..1; `disabled` is unique ids 1 to 63, ascending. On `POST` only `name`,
+`image`, `gx`, `gy`, `w` and `h` are required. These two routes read a JSON body of up to 3 MiB
+(every other route: 1 MiB).
+
+## Area rollback
+
+Admins and the owner (a moderator gets 403). Body of both routes:
+`{ season?, x0, y0, x1, y1, from, to, userId? }` with world pixel coordinates (the limits of
+`POST /moderator/pixels/clear-area`: 1 000 000 pixels, 4 x 4 tiles) and ISO-8601 times.
+
+- `POST /admin/pixels/rollback/preview` -> `{ painted, painters, kept, max }`. Nothing changes.
+- `POST /admin/pixels/rollback` -> `{ removed, batchId, kept }`. The pixels painted in the window
+  (by `userId` when given) that are still live go to the recycle bin as one batch, cause
+  `area-wipe`; `POST /moderator/pixels/restore` with that batch undoes the rollback. One
+  moderation log entry, action `area-rollback`, holds the rectangle, the window, the count and
+  the batch, with a picture. `400` with the counts when `painted` is above `max` (250 000).
+- An admin's rollback keeps the owner's pixels (`kept`); `403` when `userId` is the owner.
+- What it cannot do: the `Pixel` table keeps only the newest pixel of each coordinate, so the
+  pixel that was there before the window is not stored and does not come back. The coordinate
+  becomes empty.
 
 ## Changed upstream routes
 

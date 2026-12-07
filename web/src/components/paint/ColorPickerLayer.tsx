@@ -19,6 +19,7 @@ import { PALETTE, TRANSPARENT_INDEX, getClosestColor, isColorUnlocked } from "@/
 import { useAuthStore } from "@/stores/auth";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { translate } from "@/i18n";
+import { templateColorAt } from "@/templates/analysis";
 
 /** Nearest palette index for an opaque RGB, paid colours included (sources
  *  are palette-exact; nearest-match only guards encoder quirks — it never
@@ -27,16 +28,10 @@ function nearestPaletteIndex(r: number, g: number, b: number): number {
   return getClosestColor({ r, g, b, a: 255 }, true).index;
 }
 
-/** Colour shown by a visible template overlay at the pixel, if any (the
- *  embedded template tool registers this hook; see template-overlay.js). */
+/** Colour a shown template wants at the pixel, if any. */
 async function readTemplateColor(globalX: number, globalY: number): Promise<number | null> {
-  const hook = (window as unknown as {
-    __openplaceTemplateColorAt?: (gx: number, gy: number) => Promise<[number, number, number] | null>;
-  }).__openplaceTemplateColorAt;
-  if (!hook) return null;
   try {
-    const rgb = await hook(globalX, globalY);
-    return rgb ? nearestPaletteIndex(rgb[0], rgb[1], rgb[2]) : null;
+    return await templateColorAt(globalX, globalY);
   } catch {
     return null;
   }

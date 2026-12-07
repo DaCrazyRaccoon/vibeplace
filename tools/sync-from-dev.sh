@@ -79,8 +79,11 @@ fi
 #   (its docker-compose.yml, and the upstream Git history).
 fit_tests() {
 	local sum
-	sum=$(sha256sum "$1/web/public/template-overlay.js" | cut -d' ' -f1)
-	sed -i "s/\"sha256\": *\"[0-9a-f]*\"/\"sha256\": \"$sum\"/" "$1/web/template-overlay.lock.json"
+	# Only while the web app still ships the overlay script (templates are built in since).
+	if [ -f "$1/web/public/template-overlay.js" ]; then
+		sum=$(sha256sum "$1/web/public/template-overlay.js" | cut -d' ' -f1)
+		sed -i "s/\"sha256\": *\"[0-9a-f]*\"/\"sha256\": \"$sum\"/" "$1/web/template-overlay.lock.json"
+	fi
 	rm -f "$1/server/tests/data/return-to-upstream.test.ts"
 	sed -i 's/^\tit("docker-compose runs only/\tit.skip("docker-compose runs only/' "$1/server/tests/data/migrations.test.ts"
 	grep -q 'it.skip("docker-compose runs only' "$1/server/tests/data/migrations.test.ts" || { echo "fit_tests: the docker-compose test moved." >&2; exit 1; }

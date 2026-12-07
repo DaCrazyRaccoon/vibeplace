@@ -11,7 +11,7 @@ vi.mock("@/api", async () => {
   return { ...types, API_MODE: "real", api: { paint: vi.fn(), getMe: vi.fn() } };
 });
 
-import { formatCountdown, getAvailableCharges, spendCharges, useCharges } from "@/components/paint/use-charges";
+import { formatCountdown, formatWait, getAvailableCharges, spendCharges, useCharges } from "@/components/paint/use-charges";
 import { useAuthStore } from "@/stores/auth";
 import type { Charges } from "@/api/types";
 import { makeUser, resetPaintStores } from "./helpers";
@@ -141,14 +141,14 @@ describe("useCharges", () => {
     expect(result.current).toBeNull();
   });
 
-  it("is null until the first (0 ms) tick even when signed in", () => {
+  it("has the value before the first tick when signed in (no empty frame)", () => {
     signIn({ count: 2.5 });
     const { result } = renderHook(() => useCharges());
-    expect(result.current).toBeNull();
+    expect(result.current).toMatchObject({ available: 2 });
     act(() => {
       vi.advanceTimersByTime(0);
     });
-    expect(result.current).not.toBeNull();
+    expect(result.current).toMatchObject({ available: 2 });
   });
 
   it("derives available / secondsToNext / full from the shared clock", () => {
@@ -162,6 +162,8 @@ describe("useCharges", () => {
       max: 10,
       cooldownMs: 30_000,
       secondsToNext: 15,
+      // 7.5 charges to go at 30 s each.
+      secondsToFull: 225,
       full: false,
     });
   });
@@ -172,7 +174,7 @@ describe("useCharges", () => {
     act(() => {
       vi.advanceTimersByTime(0);
     });
-    expect(result.current).toEqual({ available: 10, max: 10, cooldownMs: 30_000, secondsToNext: 0, full: true });
+    expect(result.current).toEqual({ available: 10, max: 10, cooldownMs: 30_000, secondsToNext: 0, secondsToFull: 0, full: true });
   });
 
   it("P-52a: a full bar keeps the same object every second (no re-render); a change makes a new one", () => {
@@ -324,6 +326,24 @@ describe("useCharges", () => {
   });
 });
 
+describe("formatWait", () => {
+  it.each([
+    [0, "0 s"],
+    [45, "45 s"],
+    [59.2, "1 min"],
+    [60, "1 min"],
+    [225, "4 min"],
+    [3600, "1 h"],
+    [3601, "1 h 1 min"],
+    [7500, "2 h 5 min"],
+    [86400, "1 d"],
+    [97200, "1 d 3 h"],
+    [-5, "0 s"],
+  ])("formats %d s as %s", (seconds, expected) => {
+    expect(formatWait(seconds)).toBe(expected);
+  });
+});
+
 describe("formatCountdown", () => {
   it.each([
     [0, "0:00"],
@@ -365,5 +385,20 @@ describe("lazy anchor fallback (profile present before the module loads)", () =>
     vi.advanceTimersByTime(10_000);
     expect(fresh.getAvailableCharges()).toBe(2);
     freshAuth.setState({ user: null, status: "unauthenticated" });
+  });
+});
+
+describe("useCharges: no empty first frame", () => {
+  it("has the value at the first render, before a timer runs", () => {
+    signIn({ count: 7 });
+    const { result } = renderHook(() => useCharges());
+    expect(result.current).toMatchObject({ available: 7, max: 10 });
+  });
+
+  it("has the value at the render in which the profile arrives", () => {
+    const { result } = renderHook(() => useCharges());
+    expect(result.current).toBeNull();
+    act(() => signIn({ count: 4 }));
+    expect(result.current).toMatchObject({ available: 4, max: 10 });
   });
 });

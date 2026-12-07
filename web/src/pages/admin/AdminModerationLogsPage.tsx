@@ -32,6 +32,7 @@ import { useLatestRequest } from "@/lib/use-latest-request";
 const ACTIONS = [
   "wipe-user",
   "area-wipe",
+  "area-rollback",
   "erase",
   "restore-batch",
   "restore-user",
@@ -67,7 +68,7 @@ const ACTIONS = [
 ] as const;
 
 function actionKind(action: string): StatusKind {
-  if (["ban", "ticket-ban", "wipe-user", "area-wipe", "erase", "purge", "appeal-reject"].includes(action)) return "danger";
+  if (["ban", "ticket-ban", "wipe-user", "area-wipe", "area-rollback", "erase", "purge", "appeal-reject"].includes(action)) return "danger";
   if (["timeout", "ticket-timeout", "set-role", "pfp-delete", "pfp-reset", "name-reset"].includes(action)) return "warning";
   if (["unban", "restore-batch", "restore-user", "remove-timeout", "pfp-restore", "appeal-approve"].includes(action)) return "success";
   return "info";

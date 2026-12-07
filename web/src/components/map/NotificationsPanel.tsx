@@ -22,7 +22,7 @@ import {
 import { toast } from "sonner";
 import { api, type NotificationItem } from "@/api";
 import type { ActiveGameEvent, EventLocation } from "@/api/types";
-import { importTemplateCode } from "./template-tool";
+import { useTemplates } from "@/templates/store";
 import { getTemplatePreview } from "@/lib/template-preview";
 import { formatDateTime, formatRelativeTime } from "@/lib/format-time";
 import { onLive } from "@/lib/live";
@@ -254,7 +254,7 @@ export function NotificationsPanel() {
 
   const importTemplate = (code: string) => {
     setOpen(false);
-    void importTemplateCode(code).catch(() => {});
+    useTemplates.getState().openImport(code);
   };
 
   const markAll = () => {

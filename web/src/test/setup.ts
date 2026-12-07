@@ -93,6 +93,12 @@ async function resetAppStores(): Promise<void> {
   useClashTeam.setState(useClashTeam.getInitialState(), true);
   useAuthStore.setState(useAuthStore.getInitialState(), true);
   useMapUi.setState(useMapUi.getInitialState(), true);
+  const [{ resetTemplatesForTests }, { resetAnalysisForTests }] = await Promise.all([
+    import("@/templates/store"),
+    import("@/templates/analysis"),
+  ]);
+  resetTemplatesForTests();
+  resetAnalysisForTests();
 }
 
 // jsdom lacks matchMedia and ResizeObserver, which the theme engine and map chrome touch.

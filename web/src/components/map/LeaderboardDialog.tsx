@@ -27,6 +27,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { EmptyState, ErrorState } from "@/components/ui/state";
 import { useT, type TranslationKey } from "@/i18n";
+import { PlayerBadges } from "@/components/PlayerBadges";
 import { useMapUi } from "./map-ui-store";
 import { Flag } from "./Flag";
 
@@ -126,15 +127,24 @@ function LeaderboardRows({
               {i + 1}
             </span>
             {flagId ? <Flag id={flagId} /> : null}
-            <span className="min-w-0 flex-1 truncate text-sm font-medium">
-              {name}
-              {entry.allianceName && tab === "player" ? (
-                <span className="ml-1.5 text-xs font-normal text-text-muted">
-                  [{entry.allianceName}]
-                </span>
-              ) : null}
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium">
+              <span className="min-w-0 truncate">
+                <bdi>{name}</bdi>
+                {entry.allianceName && tab === "player" ? (
+                  <span className="ml-1.5 text-xs font-normal text-text-muted">
+                    [{entry.allianceName}]
+                  </span>
+                ) : null}
+              </span>
+              {/* On the all-time player board the first row's rank crown says it already. */}
+              <PlayerBadges
+                milestone={entry.milestone}
+                topPainter={entry.topPainter && !(tab === "player" && mode === "all-time" && i === 0)}
+                compact
+              />
             </span>
-            {i === 0 ? <Crown className="size-4 shrink-0 text-warning" aria-hidden /> : null}
+            {/* On the period player boards a crown would look like the top painter badge. */}
+            {i === 0 && !(tab === "player" && mode !== "all-time") ? <Crown className="size-4 shrink-0 text-warning" aria-hidden /> : null}
             <span className="shrink-0 text-sm font-semibold tabular-nums">
               {t("common.pixelCount", { count: entry.pixelsPainted.toLocaleString() })}
             </span>

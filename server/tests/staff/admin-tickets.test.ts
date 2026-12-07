@@ -90,7 +90,6 @@ describe("routes/admin — ticket dashboards, notifications, moderation log", ()
 
 	describe("moderator statistics (closed listing with start & end)", () => {
 		let quiet: Awaited<ReturnType<typeof createUser>>;
-		let globalMod: Awaited<ReturnType<typeof createUser>>;
 
 		beforeAll(async () => {
 			await prisma.ticket.deleteMany();
@@ -106,13 +105,11 @@ describe("routes/admin — ticket dashboards, notifications, moderation log", ()
 			// Outside the range and open tickets never count.
 			await createTicket({ userId: reporter.id, reportedUserId: reported.id, resolution: "ban", moderatorUserId: modUser.id, createdAt: new Date("2026-07-15T12:00:00Z") });
 			await createTicket({ userId: reporter.id, reportedUserId: reported.id, moderatorUserId: modUser.id, createdAt: inRange });
-			// Admins and global moderators count too (Batch 4, B-28, owner decision Q8u).
+			// Admins count too (Batch 4, B-28, owner decision Q8u).
 			await createTicket({ userId: reporter.id, reportedUserId: reported.id, resolution: "ban", moderatorUserId: adminUser.id, createdAt: inRange });
-			globalMod = await createUser({ name: "at_global_mod", role: UserRole.GlobalModerator });
-			await createTicket({ userId: reporter.id, reportedUserId: reported.id, resolution: "ignore", moderatorUserId: globalMod.id, createdAt: inRange });
 		});
 
-		it("answers per-resolver counts and suspension rate for the window (admins and global moderators included), skipping idle moderators", async () => {
+		it("answers per-resolver counts and suspension rate for the window (admins included), skipping idle moderators", async () => {
 			const res = await admin.get("/admin/closed-tickets?start=2026-06-01&end=2026-06-30");
 			expect(res.status).toBe(200);
 			expect(res.body).toEqual({ items: [
@@ -131,14 +128,6 @@ describe("routes/admin — ticket dashboards, notifications, moderation log", ()
 					ignored: 2,
 					timeout: 1,
 					suspensionRate: 0.5
-				},
-				{
-					user: { id: globalMod.id, name: "at_global_mod", role: "global_moderator" },
-					total: 1,
-					ban: 0,
-					ignored: 1,
-					timeout: 0,
-					suspensionRate: 0
 				}
 			] });
 			expect(res.body.items.some((i: { user: { id: number } }) => i.user.id === quiet.id)).toBe(false);

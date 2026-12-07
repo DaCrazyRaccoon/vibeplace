@@ -319,7 +319,7 @@ Retrieve user information
     // string: List of unlocked flags. See the #Flags section for details on their function.
     "flagsBitmap": "AA==",
     // enum: Typically not displayed; shown only if you have permission
-    // moderator/global_moderator/admin
+    // moderator/admin
     "role": "",
     // int: User ID
     "id": 1,

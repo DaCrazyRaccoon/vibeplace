@@ -1,17 +1,13 @@
 // @vitest-environment node
 /**
  * app/vite-plugins.ts — build helpers of audit P-24, P-25, P-26 and P-50:
- * the vendor chunks, the content-derived overlay build id, and the preload
+ * the vendor chunks and the preload
  * tags of the built index.html. A real build checks the same things in
  * bench/check-bundle-budget.mjs and bench/frontend-size.mjs.
  */
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Rollup } from "vite";
-import { mapRoutePreloadTags, overlayBuildId, vendorChunk } from "../../../vite-plugins";
-
-const APP = path.resolve(__dirname, "../../..");
+import { mapRoutePreloadTags, vendorChunk } from "../../../vite-plugins";
 
 function chunk(fileName: string, extra: Partial<Rollup.OutputChunk> = {}): Rollup.OutputChunk {
   return {
@@ -34,27 +30,6 @@ function asset(fileName: string, names: string[]): Rollup.OutputAsset {
 function bundleOf(...items: Array<Rollup.OutputChunk | Rollup.OutputAsset>): Rollup.OutputBundle {
   return Object.fromEntries(items.map((item) => [item.fileName, item]));
 }
-
-describe("overlayBuildId (audit P-25)", () => {
-  it("is the same for the same overlay and changes with it", () => {
-    const a = overlayBuildId("// ==UserScript==\nconsole.log(1);");
-    expect(a).toMatch(/^[0-9a-f]{12}$/);
-    expect(overlayBuildId("// ==UserScript==\nconsole.log(1);")).toBe(a);
-    expect(overlayBuildId("// ==UserScript==\nconsole.log(2);")).not.toBe(a);
-  });
-
-  it("is what vite.config.ts puts into the build for the current overlay", async () => {
-    const { default: config } = await import("../../../vite.config");
-    // The config is a function of the mode (brandHtml reads the mode's env).
-    const resolved = (config as (env: { mode: string; command: string }) => { define: Record<string, string> })({
-      mode: "production",
-      command: "build",
-    });
-    const define = resolved.define;
-    const expected = overlayBuildId(readFileSync(path.join(APP, "public", "template-overlay.js")));
-    expect(define.__BUILD_ID__).toBe(JSON.stringify(expected));
-  });
-});
 
 describe("vendorChunk (audit P-24)", () => {
   it.each([

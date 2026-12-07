@@ -35,13 +35,11 @@ describe("routes/moderator — tickets", () => {
 			expect((await player.post("/moderator/users").send({ userIds: [1] })).status).toBe(403);
 		});
 
-		it("lets the three staff roles through (moderator, global_moderator, admin)", async () => {
+		it("lets the staff roles through (moderator, admin)", async () => {
 			// The shared allow-list (audit X-1); deleted, disabled and unknown
 			// roles are refused (tests/staff/authz-boundaries.test.ts).
 			expect((await mod.get("/moderator/open-tickets-count")).status).toBe(200);
 			expect((await admin.get("/moderator/open-tickets-count")).status).toBe(200);
-			const { agent: gm } = await staffAgent(UserRole.GlobalModerator);
-			expect((await gm.get("/moderator/open-tickets-count")).status).toBe(200);
 		});
 
 		it("answers 403 once the session's user row is gone (the gate re-reads the role from the database)", async () => {

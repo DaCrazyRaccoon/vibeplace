@@ -243,7 +243,7 @@ describe("UserProfileModeration: one user at a time (audit B-39)", () => {
 describe("UserProfileModeration staff rules (audit B-68)", () => {
   it("a moderator viewer cannot act on another staff account: every action is disabled with a reason", async () => {
     useAuthStore.setState({ user: makeUser({ role: "moderator" }), status: "authenticated" });
-    await renderLoaded(makeStaffProfile({ role: "global_moderator" }));
+    await renderLoaded(makeStaffProfile({ role: "moderator" }));
     for (const name of ["Timeout (3 days)", "Ban", "Reset name", "Reset picture", "Delete", "Restore"]) {
       expect(screen.getByRole("button", { name }), name).toBeDisabled();
     }

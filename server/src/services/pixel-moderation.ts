@@ -688,9 +688,15 @@ export async function listAreaPainters(
  */
 export async function wipeAreaPixels(
 	prisma: PrismaClient,
-	input: { season: number; x0: number; y0: number; x1: number; y1: number; deletedBy: number; userIds?: number[]; excludeUserIds?: number[] }
+	input: {
+		season: number; x0: number; y0: number; x1: number; y1: number; deletedBy: number; userIds?: number[]; excludeUserIds?: number[];
+		/** Only pixels painted in this time window (the area rollback). */
+		painted?: { from: Date; to: Date };
+		/** False: the caller writes its own audit entry. */
+		audit?: boolean;
+	}
 ): Promise<WipeResult> {
-	const { season, x0, y0, x1, y1, deletedBy, userIds, excludeUserIds } = input;
+	const { season, x0, y0, x1, y1, deletedBy, userIds, excludeUserIds, painted, audit } = input;
 	const batchId = randomUUID();
 	const cutoff = new Date();
 	const expiresAt = appealExpiry(cutoff);
@@ -725,7 +731,10 @@ export async function wipeAreaPixels(
 				const excludeFilter = excluding
 					? Prisma.sql`AND paintedBy NOT IN (${Prisma.join(excluding)})`
 					: Prisma.empty;
-				const selection = Prisma.sql`${area} AND paintedAt <= ${cutoff} ${painterFilter} ${excludeFilter}`;
+				const windowFilter = painted
+					? Prisma.sql`AND paintedAt >= ${painted.from} AND paintedAt <= ${painted.to}`
+					: Prisma.empty;
+				const selection = Prisma.sql`${area} AND paintedAt <= ${cutoff} ${windowFilter} ${painterFilter} ${excludeFilter}`;
 				let movedHere = 0;
 				for (;;) {
 					const chunk = await moveChunk(prisma, `area-wipe ${batchId}`, async tx => await moveChunkToBin(tx, selection, ORDER_COORDINATES, batch, lastBinId));
@@ -739,7 +748,7 @@ export async function wipeAreaPixels(
 				}
 				if (excluding) {
 					const [left] = await prisma.$queryRaw<{ n: unknown }[]>(Prisma.sql`
-						SELECT COUNT(*) AS n FROM Pixel WHERE ${area} ${painterFilter} AND paintedBy IN (${Prisma.join(excluding)})
+						SELECT COUNT(*) AS n FROM Pixel WHERE ${area} ${windowFilter} ${painterFilter} AND paintedBy IN (${Prisma.join(excluding)})
 					`);
 					kept += Number(left?.n ?? 0);
 				}
@@ -751,6 +760,7 @@ export async function wipeAreaPixels(
 
 	console.log(`[PixelModeration] area-wipe by ${deletedBy}: (${x0},${y0})–(${x1},${y1}) → ${deleted} pixel(s) to the recycle bin (batch ${batchId})`);
 	await redrawTiles(prisma, touched, `area-wipe ${batchId}`);
+	if (audit === false) return { deleted, batchId, tiles: touched.length, ...(excluding ? { kept } : {}) };
 	void (async () => {
 		const image = await renderBinPreview(prisma, Prisma.sql`batchId = ${batchId}`, await batchPreviewBounds(prisma, batchId, true));
 		await logModAction(prisma, {
@@ -1134,6 +1144,139 @@ export async function resumeInterruptedBanOps(prisma: PrismaClient, limit = BOOT
 	}
 	await Promise.all(ops);
 	return { restores: restoreRows.length, wipes: wipeRows.length };
+}
+
+/* ------------------------------------------------------------------ */
+/* Area rollback                                                      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Area rollback (admins and the owner): remove what was painted in a
+ * rectangle during a time window, by all players or by one.
+ *
+ * What the stored data can restore, and what it cannot:
+ *  - A pixel PAINTED in the window (the players' eraser paints colour 0, so
+ *    that too) is removed: it goes to the recycle bin as one batch, and
+ *    restoring that batch undoes the rollback (PIXEL_APPEAL_DAYS).
+ *  - The pixel that was there BEFORE cannot be put back: the Pixel table
+ *    keeps only the newest pixel of each coordinate, so the earlier colour
+ *    and painter are gone. The coordinate becomes empty. The canvas archive
+ *    has images of earlier states, but not who painted what.
+ */
+
+/** The most pixels one rollback may remove. */
+export const MAX_ROLLBACK_PIXELS = 250_000;
+
+export interface RollbackInput {
+	season: number;
+	x0: number;
+	y0: number;
+	x1: number;
+	y1: number;
+	from: Date;
+	to: Date;
+	/** Only this player's pixels. */
+	userId?: number;
+	/** Painters whose pixels stay (the owner's, for an admin). */
+	excludeUserIds?: number[];
+}
+
+export interface RollbackPreview {
+	/** Pixels painted in the window that are still there: these are removed. */
+	painted: number;
+	/** Distinct painters of those pixels. */
+	painters: number;
+	/** Pixels of protected accounts in the selection: these stay. */
+	kept: number;
+	/** The cap on `painted`. */
+	max: number;
+}
+
+/** The rectangle as a condition on the tile-local columns of Pixel. */
+function rectWhere(input: { season: number; x0: number; y0: number; x1: number; y1: number }): Prisma.Sql {
+	const { season, x0, y0, x1, y1 } = input;
+	const parts: Prisma.Sql[] = [];
+	for (let tileY = Math.floor(y0 / TILE_SIZE); tileY <= Math.floor(y1 / TILE_SIZE); tileY++) {
+		for (let tileX = Math.floor(x0 / TILE_SIZE); tileX <= Math.floor(x1 / TILE_SIZE); tileX++) {
+			parts.push(Prisma.sql`(tileX = ${tileX} AND tileY = ${tileY}
+				AND x BETWEEN ${Math.max(0, x0 - tileX * TILE_SIZE)} AND ${Math.min(TILE_SIZE - 1, x1 - tileX * TILE_SIZE)}
+				AND y BETWEEN ${Math.max(0, y0 - tileY * TILE_SIZE)} AND ${Math.min(TILE_SIZE - 1, y1 - tileY * TILE_SIZE)})`);
+		}
+	}
+	return Prisma.sql`season = ${season} AND (${Prisma.join(parts, " OR ")})`;
+}
+
+/** What a rollback would do, without doing it. */
+export async function previewAreaRollback(prisma: PrismaClient, input: RollbackInput): Promise<RollbackPreview> {
+	const painter = input.userId === undefined ? Prisma.empty : Prisma.sql`AND paintedBy = ${input.userId}`;
+	const excluding = input.excludeUserIds && input.excludeUserIds.length > 0 ? input.excludeUserIds : null;
+	const selection = Prisma.sql`${rectWhere(input)} AND paintedAt >= ${input.from} AND paintedAt <= ${input.to} ${painter}`;
+	const notKept = excluding ? Prisma.sql`AND paintedBy NOT IN (${Prisma.join(excluding)})` : Prisma.empty;
+	const [[painted], [kept]] = await Promise.all([
+		prisma.$queryRaw<{ n: unknown; painters: unknown }[]>(Prisma.sql`
+			SELECT COUNT(*) AS n, COUNT(DISTINCT paintedBy) AS painters FROM Pixel WHERE ${selection} ${notKept}`),
+		excluding
+			? prisma.$queryRaw<{ n: unknown }[]>(Prisma.sql`
+				SELECT COUNT(*) AS n FROM Pixel WHERE ${selection} AND paintedBy IN (${Prisma.join(excluding)})`)
+			: Promise.resolve([{ n: 0 }])
+	]);
+	return {
+		painted: Number(painted?.n ?? 0),
+		painters: Number(painted?.painters ?? 0),
+		kept: Number(kept?.n ?? 0),
+		max: MAX_ROLLBACK_PIXELS
+	};
+}
+
+export interface RollbackResult {
+	/** Pixels moved to the recycle bin. */
+	removed: number;
+	/** The bin batch of the removed pixels (null when none): restore it to undo the rollback. */
+	batchId: string | null;
+	kept: number;
+}
+
+/** Thrown when a rollback is over MAX_ROLLBACK_PIXELS; nothing was changed. */
+export class RollbackTooLargeError extends Error {
+	constructor(readonly preview: RollbackPreview) {
+		super(`Too many pixels (${preview.painted}; max ${preview.max})`);
+	}
+}
+
+/**
+ * Runs the rollback: the pixels painted in the window go to the bin as one
+ * batch. One audit entry, action "area-rollback", holds the rectangle, the
+ * window, the count and the bin batch, with a picture of the removed pixels.
+ */
+export async function rollbackArea(prisma: PrismaClient, input: RollbackInput & { actorId: number }, max = MAX_ROLLBACK_PIXELS): Promise<RollbackResult> {
+	const preview = { ...await previewAreaRollback(prisma, input), max };
+	if (preview.painted > max) throw new RollbackTooLargeError(preview);
+
+	const wipe = await wipeAreaPixels(prisma, {
+		season: input.season, x0: input.x0, y0: input.y0, x1: input.x1, y1: input.y1,
+		deletedBy: input.actorId,
+		painted: { from: input.from, to: input.to },
+		audit: false,
+		...(input.userId === undefined ? {} : { userIds: [input.userId] }),
+		...(input.excludeUserIds && input.excludeUserIds.length > 0 ? { excludeUserIds: input.excludeUserIds } : {})
+	});
+	const result: RollbackResult = { removed: wipe.deleted, batchId: wipe.deleted > 0 ? wipe.batchId : null, kept: wipe.kept ?? 0 };
+	console.log(`[PixelModeration] area-rollback by ${input.actorId}: (${input.x0},${input.y0})–(${input.x1},${input.y1}) ${input.from.toISOString()} to ${input.to.toISOString()}: removed ${result.removed}`);
+	if (result.removed > 0) {
+		await logModAction(prisma, {
+			actorId: input.actorId,
+			action: "area-rollback",
+			targetUserId: input.userId ?? null,
+			details: {
+				season: input.season, x0: input.x0, y0: input.y0, x1: input.x1, y1: input.y1,
+				from: input.from.toISOString(), to: input.to.toISOString(),
+				...(input.userId === undefined ? {} : { userId: input.userId }),
+				...result
+			},
+			image: await renderBinPreview(prisma, Prisma.sql`batchId = ${wipe.batchId}`, await batchPreviewBounds(prisma, wipe.batchId, true))
+		});
+	}
+	return result;
 }
 
 /** Validation helper for the clear-area route. */

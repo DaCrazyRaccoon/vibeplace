@@ -5,7 +5,7 @@ import { UserRole } from "../types/index.js";
  * stream and the SPA: a role that is not listed here is never staff, so an
  * operator-set or future role string cannot open the moderator tools.
  */
-const STAFF_ROLES: ReadonlySet<string> = new Set([UserRole.Moderator, UserRole.GlobalModerator, UserRole.Admin, UserRole.Owner]);
+const STAFF_ROLES: ReadonlySet<string> = new Set([UserRole.Moderator, UserRole.Admin, UserRole.Owner]);
 
 /**
  * Roles whose account cannot sign in or use a session: deleted accounts, and

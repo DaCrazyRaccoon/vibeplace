@@ -53,7 +53,9 @@ function SwatchTip({ text, align }: { text: string; align: TipAlign }) {
 }
 
 const SWATCH =
-  "group relative flex h-9 w-full items-center justify-center rounded-md border transition-transform hover:z-20 focus-visible:z-20 focus-visible:outline-none";
+  "group relative flex w-full items-center justify-center rounded-md border transition-transform hover:z-20 focus-visible:z-20 focus-visible:outline-none";
+/** Swatch height: the desktop pop-up is compact so it covers little of the map; the phone sheet keeps finger-sized swatches. */
+const swatchSize = (compact: boolean) => (compact ? "h-6" : "h-9");
 
 /**
  * One grid swatch. The panel reads the selected colour ONCE and passes
@@ -65,6 +67,7 @@ const ColorSwatch = memo(function ColorSwatch({
   selected,
   locked,
   align,
+  compact,
   onLockedPick,
   onPicked,
 }: {
@@ -72,6 +75,7 @@ const ColorSwatch = memo(function ColorSwatch({
   selected: boolean;
   locked: boolean;
   align: TipAlign;
+  compact: boolean;
   onLockedPick: () => void;
   onPicked?: () => void;
 }) {
@@ -94,6 +98,7 @@ const ColorSwatch = memo(function ColorSwatch({
       aria-description={t("paint.color.id", { id: index })}
       className={cn(
         SWATCH,
+        swatchSize(compact),
         selected
           ? "z-10 scale-110 border-focus ring-2 ring-focus ring-offset-2 ring-offset-surface-raised"
           : "border-text/20 hover:scale-105",
@@ -102,7 +107,7 @@ const ColorSwatch = memo(function ColorSwatch({
       style={{ backgroundColor: color.hex }}
     >
       {locked ? (
-        <span className="flex size-5 items-center justify-center rounded-full bg-overlay/60">
+        <span className={cn("flex items-center justify-center rounded-full bg-overlay/60", compact ? "size-4" : "size-5")}>
           <Lock className="size-3 text-white" aria-hidden />
         </span>
       ) : selected ? (
@@ -125,7 +130,7 @@ const ColorSwatch = memo(function ColorSwatch({
 
 /** The transparent/eraser colour as a grid swatch (fills the free grid's
  *  last slot — 31 free colours + this = a complete 8×4 grid). */
-function TransparentSwatch({ selected, onPicked }: { selected: boolean; onPicked?: () => void }) {
+function TransparentSwatch({ selected, compact, onPicked }: { selected: boolean; compact: boolean; onPicked?: () => void }) {
   const t = useT();
   const label = `${PALETTE[TRANSPARENT_INDEX].name} (E)`;
 
@@ -141,6 +146,7 @@ function TransparentSwatch({ selected, onPicked }: { selected: boolean; onPicked
       aria-description={t("paint.color.id", { id: TRANSPARENT_INDEX })}
       className={cn(
         SWATCH,
+        swatchSize(compact),
         selected
           ? "z-10 scale-110 border-focus ring-2 ring-focus ring-offset-2 ring-offset-surface-raised"
           : "border-text/20 hover:scale-105",
@@ -162,6 +168,7 @@ function SwatchGrid({
   indices,
   selectedColor,
   extraColorsBitmap,
+  compact,
   onLockedPick,
   onPicked,
   extra,
@@ -171,6 +178,7 @@ function SwatchGrid({
   indices: readonly number[];
   selectedColor: number;
   extraColorsBitmap: number;
+  compact: boolean;
   onLockedPick: () => void;
   onPicked?: () => void;
   /** Rendered as the grid's final cell (the transparent swatch). */
@@ -179,14 +187,15 @@ function SwatchGrid({
   teamColors?: readonly number[];
 }) {
   return (
-    <section aria-label={title} className="space-y-1.5">
+    <section aria-label={title} className={compact ? "space-y-1" : "space-y-1.5"}>
       <h4 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</h4>
-      <div className="grid grid-cols-8 gap-1.5">
+      <div className={cn("grid grid-cols-8", compact ? "gap-1" : "gap-1.5")}>
         {indices.map((index, i) => (
           <ColorSwatch
             key={index}
             index={index}
             align={tipAlign(i % 8)}
+            compact={compact}
             selected={selectedColor === index}
             locked={!isColorUnlocked(index, extraColorsBitmap) && !teamColors?.includes(index)}
             onLockedPick={onLockedPick}
@@ -206,7 +215,7 @@ function SelectedColor({ index }: { index: number }) {
   const color = PALETTE[index];
   if (!color) return null;
   return (
-    <p className="flex items-center gap-2 text-sm" data-testid="selected-colour">
+    <p className="flex items-center gap-2 text-sm leading-5" data-testid="selected-colour">
       <span
         aria-hidden
         className="size-4 shrink-0 rounded border border-text/20"
@@ -218,7 +227,7 @@ function SelectedColor({ index }: { index: number }) {
   );
 }
 
-export function PalettePanel({ onPicked }: { onPicked?: () => void }) {
+export function PalettePanel({ onPicked, compact = false }: { onPicked?: () => void; compact?: boolean }) {
   const t = useT();
   // Stable: a camera move (URL write) does not re-render the palette (audit P-30).
   const [navigate, navigateBridge] = useStableNavigate();
@@ -235,7 +244,7 @@ export function PalettePanel({ onPicked }: { onPicked?: () => void }) {
 
   return (
     // data-openplace-palette: open-state hook for community userscripts.
-    <div className="space-y-3" role="group" aria-label={t("paint.palette")} data-openplace-palette>
+    <div className={compact ? "space-y-2" : "space-y-3"} role="group" aria-label={t("paint.palette")} data-openplace-palette>
       {navigateBridge}
       {/* Eyedropper: arm the picker; the next map click grabs that pixel's
           colour. (The transparent swatch lives in the free grid below.) */}
@@ -247,10 +256,13 @@ export function PalettePanel({ onPicked }: { onPicked?: () => void }) {
           setPaletteOpen(false);
           onPicked?.();
         }}
-        className="flex h-10 w-full items-center gap-2.5 rounded-lg border border-border bg-surface-sunken px-3 text-sm font-medium text-text transition-colors hover:bg-table-row-hover"
+        className={cn(
+          "flex w-full items-center gap-2.5 rounded-lg border border-border bg-surface-sunken text-sm font-medium text-text transition-colors hover:bg-table-row-hover",
+          compact ? "h-8 gap-2 px-2.5" : "h-10 px-3",
+        )}
       >
         <Pipette className="size-4 text-primary" aria-hidden />
-        <span>{t("paint.pick")}</span>
+        <span className="min-w-0 truncate">{t("paint.pick")}</span>
         <kbd className="ml-auto hidden rounded border md:inline border-border bg-surface-raised px-1.5 text-xs text-text-muted">
           I
         </kbd>
@@ -264,6 +276,7 @@ export function PalettePanel({ onPicked }: { onPicked?: () => void }) {
           indices={teamColors}
           selectedColor={selectedColor}
           extraColorsBitmap={extraColorsBitmap}
+          compact={compact}
           onLockedPick={goToStore}
           onPicked={onPicked}
           teamColors={teamColors}
@@ -274,16 +287,18 @@ export function PalettePanel({ onPicked }: { onPicked?: () => void }) {
         indices={FREE_INDICES}
         selectedColor={selectedColor}
         extraColorsBitmap={extraColorsBitmap}
+        compact={compact}
         onLockedPick={goToStore}
         onPicked={onPicked}
         teamColors={teamColors}
-        extra={<TransparentSwatch selected={selectedColor === TRANSPARENT_INDEX} onPicked={onPicked} />}
+        extra={<TransparentSwatch selected={selectedColor === TRANSPARENT_INDEX} compact={compact} onPicked={onPicked} />}
       />
       <SwatchGrid
         title={t("paint.paid")}
         indices={PAID_INDICES}
         selectedColor={selectedColor}
         extraColorsBitmap={extraColorsBitmap}
+        compact={compact}
         onLockedPick={goToStore}
         onPicked={onPicked}
         teamColors={teamColors}

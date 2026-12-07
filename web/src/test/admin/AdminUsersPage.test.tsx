@@ -628,13 +628,13 @@ describe("AdminUsersPage profile panel (audit B-68)", () => {
 });
 
 describe("AdminUsersPage role select (audit B-72)", () => {
-  it("shows a global moderator's role instead of an empty trigger (display only)", async () => {
-    await openUser(makeAdminUser({ role: "global_moderator" }));
+  it("offers user, moderator and admin, and no other role", async () => {
+    await openUser(makeAdminUser({ role: "moderator" }));
     const trigger = screen.getByRole("combobox", { name: "Role" });
-    expect(trigger).toHaveTextContent("Global moderator");
+    expect(trigger).toHaveTextContent("Moderator");
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: "mouse" });
-    const option = await screen.findByRole("option", { name: "Global moderator" });
-    expect(option).toHaveAttribute("aria-disabled", "true");
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["Player", "Moderator", "Admin"]);
   });
 });
 

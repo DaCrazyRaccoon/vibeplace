@@ -624,6 +624,53 @@ model PaintEvent {
   @@index([createdAt])
 }
 
+/// A template a player saved to the account (services/user-templates.ts):
+/// the picture as it was uploaded and where it sits on the canvas. No
+/// foreign key, like the other per-user tables of the patch; deleting the
+/// account deletes the rows (services/user.ts).
+model UserTemplate {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  name       String   @db.VarChar(200)
+  imageMime  String   @db.VarChar(32)
+  /// The uploaded bytes, never re-encoded (2 MiB at most).
+  image      Bytes    @db.MediumBlob
+  /// SHA-256 of `image`, hex.
+  imageHash  String   @db.Char(64)
+  naturalW   Int
+  naturalH   Int
+  /// Top-left corner in canvas pixels, and the placed size.
+  gx         Int
+  gy         Int
+  w          Int
+  h          Int
+  opacity    Float
+  visible    Boolean
+  locked     Boolean
+  aspectLock Boolean
+  easyPaint  Boolean  @default(false)
+  /// Hidden palette ids, ascending, joined with commas; "" when none.
+  disabled   String   @db.VarChar(255)
+  sortOrder  Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([userId])
+}
+
+/// Players online over time for the staff activity page
+/// (services/activity.ts): one row every five minutes, kept 90 days.
+model OnlineSample {
+  id      Int      @id @default(autoincrement())
+  at      DateTime @default(now()) @db.DateTime(3)
+  /// Signed-in players with the page open (at least one live stream).
+  players Int
+  /// Open live streams (tabs).
+  streams Int
+
+  @@index([at])
+}
+
 /// An automatic bot suspicion for staff review (services/antibot.ts). One
 /// open row per user and kind; staff clear it or mark it actioned. Never
 /// bans by itself.

@@ -6,7 +6,6 @@ import path from "node:path";
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { "@": path.resolve(__dirname, "src") } },
-  define: { __BUILD_ID__: JSON.stringify("test") },
   test: {
     environment: "jsdom",
     globals: true,

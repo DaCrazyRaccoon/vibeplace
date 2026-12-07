@@ -52,6 +52,11 @@ function maxStreams(): number {
 	return Number.isInteger(value) && value > 0 ? value : DEFAULT_MAX_STREAMS;
 }
 
+/** Signed-in players with at least one open stream right now. */
+export function liveUserCount(): number {
+	return clientsByUser.size;
+}
+
 /** Open streams right now, all users together. */
 export function liveStreamCount(): number {
 	return clients.size;

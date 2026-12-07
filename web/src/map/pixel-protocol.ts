@@ -83,7 +83,7 @@ async function ensureCacheFresh(): Promise<void> {
  * pixels of the covered 2^level × 2^level native tiles (any-painted-wins),
  * mirroring the real overview pyramid. Deep levels cap the tile scan.
  */
-async function generateMockTile(tileX: number, tileY: number, level = 0): Promise<ArrayBuffer> {
+export async function generateMockTile(tileX: number, tileY: number, level = 0): Promise<ArrayBuffer> {
   await ensureCacheFresh();
   const { getMockTilePixels } = await loadMockHelpers();
   const cacheKey = `${level}:${tileX},${tileY}`;

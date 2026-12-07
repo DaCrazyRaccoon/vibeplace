@@ -45,6 +45,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { useT, type TranslationKey } from "@/i18n";
+import { PlayerBadges } from "@/components/PlayerBadges";
 import { parseInvite, unescapeDescription } from "@/game/alliance";
 import { useMapUi } from "./map-ui-store";
 import { Flag } from "./Flag";
@@ -235,8 +236,9 @@ function Ranking({ onFly }: { onFly: (lat: number, lng: number) => void }) {
                   {i + 1}
                 </span>
                 {row.equippedFlag ? <Flag id={row.equippedFlag} /> : null}
-                <span dir="auto" className="min-w-0 flex-1 text-left text-sm font-medium [overflow-wrap:anywhere]">
-                  {row.name}
+                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm font-medium">
+                  <span dir="auto" className="min-w-0 [overflow-wrap:anywhere]">{row.name}</span>
+                  <PlayerBadges milestone={row.milestone} topPainter={row.topPainter} compact />
                 </span>
                 {/* On the narrowest phones the count goes under the name: neither is cut. */}
                 <span className="shrink-0 text-sm font-semibold tabular-nums max-[359px]:order-last max-[359px]:basis-full max-[359px]:text-right">

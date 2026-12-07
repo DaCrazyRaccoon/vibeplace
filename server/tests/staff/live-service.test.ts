@@ -249,7 +249,7 @@ describe("services/live", () => {
 				{ id: 20, role: "user" },
 				{ id: 21, role: "moderator", banned: true },
 				{ id: 22, role: "moderator", timeoutUntil: new Date(Date.now() + 60_000) },
-				{ id: 23, role: "global_moderator" }
+				{ id: 23, role: "admin" }
 			]);
 			const [demoted, banned, timedOut, current] = [20, 21, 22, 23].map(id => connect(id, true));
 			await emitToStaff("appeal");

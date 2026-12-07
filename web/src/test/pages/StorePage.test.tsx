@@ -10,6 +10,8 @@ import { PALETTE } from "@/game/palette";
 import { translate as t } from "@/i18n";
 import { useAuthStore } from "@/stores/auth";
 import StorePage from "@/pages/StorePage";
+import { MAX_QUANTITY, parseQuantity } from "@/lib/store-quantity";
+import { useAutoBuy } from "@/lib/auto-buy";
 import { deferred, makeUser, renderAt, resetMockApi, type MockApi } from "./helpers";
 
 vi.mock("@/api", async () => {
@@ -123,7 +125,7 @@ describe("StorePage", () => {
       withUser();
       mockApi.purchase.mockResolvedValue({ success: true });
       renderAt(<StorePage />, "/store");
-      await userEvent.click(cardFor(t("store.upgrades.maxCharges.name")).getByRole("button"));
+      await userEvent.click(cardFor(t("store.upgrades.maxCharges.name")).getByRole("button", { name: t("store.buyFor", { price: fmt(500) }) }));
       await waitFor(() => expect(mockApi.purchase).toHaveBeenCalledWith({ product: { id: 70 } }));
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("store.purchase.success")));
       await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
@@ -133,14 +135,14 @@ describe("StorePage", () => {
       withUser();
       mockApi.purchase.mockResolvedValue({ success: true });
       renderAt(<StorePage />, "/store");
-      await userEvent.click(cardFor(t("store.upgrades.paintCharges.name")).getByRole("button"));
+      await userEvent.click(cardFor(t("store.upgrades.paintCharges.name")).getByRole("button", { name: t("store.buyFor", { price: fmt(500) }) }));
       await waitFor(() => expect(mockApi.purchase).toHaveBeenCalledWith({ product: { id: 80 } }));
     });
 
     it("maps a 403 to the not-enough toast, other ApiErrors to their message, and the rest to the generic purchase error", async () => {
       withUser();
       renderAt(<StorePage />, "/store");
-      const button = cardFor(t("store.upgrades.maxCharges.name")).getByRole("button");
+      const button = cardFor(t("store.upgrades.maxCharges.name")).getByRole("button", { name: t("store.buyFor", { price: fmt(500) }) });
       mockApi.purchase.mockRejectedValueOnce(new ApiError(403, "Forbidden"));
       await userEvent.click(button);
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t("store.notEnough")));
@@ -163,6 +165,118 @@ describe("StorePage", () => {
       await waitFor(() => expect(buttons[1]).toBeDisabled());
       pending.resolve({ success: true });
       await waitFor(() => expect(buttons[1]).toBeEnabled());
+    });
+
+    it("buys a typed quantity with {product:{id, amount}} and shows the total price", async () => {
+      withUser({ droplets: 2600 });
+      mockApi.purchase.mockResolvedValue({ success: true });
+      renderAt(<StorePage />, "/store");
+      const card = cardFor(t("store.upgrades.maxCharges.name"));
+      const field = card.getByRole("textbox", { name: t("store.quantity", { name: t("store.upgrades.maxCharges.name") }) });
+      await userEvent.clear(field);
+      await userEvent.type(field, "3x");
+      expect(field).toHaveValue("3");
+      await userEvent.click(card.getByRole("button", { name: t("store.buyFor", { price: fmt(1500) }) }));
+      await waitFor(() => expect(mockApi.purchase).toHaveBeenCalledWith({ product: { id: 70, amount: 3 } }));
+    });
+
+    it("Max fills in the most the balance pays for, one card at a time", async () => {
+      withUser({ droplets: 2600 });
+      renderAt(<StorePage />, "/store");
+      const card = cardFor(t("store.upgrades.paintCharges.name"));
+      await userEvent.click(card.getByRole("button", { name: t("store.max") }));
+      expect(card.getByRole("textbox")).toHaveValue("5");
+      expect(card.getByRole("button", { name: t("store.buyFor", { price: fmt(2500) }) })).toBeEnabled();
+      expect(cardFor(t("store.upgrades.maxCharges.name")).getByRole("textbox")).toHaveValue("1");
+    });
+
+    it("a quantity above the balance disables Buy; an empty field counts as 1", async () => {
+      withUser({ droplets: 900 });
+      renderAt(<StorePage />, "/store");
+      const card = cardFor(t("store.upgrades.maxCharges.name"));
+      const field = card.getByRole("textbox");
+      await userEvent.clear(field);
+      expect(card.getByRole("button", { name: t("store.buyFor", { price: fmt(500) }) })).toBeEnabled();
+      await userEvent.type(field, "2");
+      expect(card.getByRole("button", { name: t("store.buyFor", { price: fmt(1000) }) })).toBeDisabled();
+      fireEvent.blur(field);
+      expect(field).toHaveValue("2");
+    });
+
+    const autoLabel = () => t("store.auto", { price: fmt(500) });
+    const askBody = () => t("store.auto.ask.body", { price: fmt(500) });
+
+    it("auto buy is off by default; switching it on always asks, and names the upgrade", async () => {
+      const user = withUser({ droplets: 300 });
+      useAutoBuy.setState({ userId: user.id, enabled: [] });
+      renderAt(<StorePage />, "/store");
+      const [maxCheck, paintCheck] = screen.getAllByRole("checkbox", { name: autoLabel() });
+      expect(maxCheck).not.toBeChecked();
+      expect(paintCheck).not.toBeChecked();
+      await userEvent.click(paintCheck);
+      const dialog = within(screen.getByRole("alertdialog"));
+      expect(dialog.getByText(t("store.auto.ask.title", { name: t("store.upgrades.paintCharges.name") }))).toBeInTheDocument();
+      // Below the price nothing is spent now: only the rule is stated.
+      expect(dialog.getByText(askBody())).toBeInTheDocument();
+      expect(useAutoBuy.getState().enabled).toEqual([]);
+      await userEvent.click(dialog.getByRole("button", { name: t("store.auto.ask.confirm") }));
+      expect(useAutoBuy.getState().enabled).toEqual([80]);
+      expect(paintCheck).toBeChecked();
+      expect(maxCheck).not.toBeChecked();
+      // Off needs no question; the label is part of the target.
+      await userEvent.click(screen.getAllByText(autoLabel())[1]);
+      expect(useAutoBuy.getState().enabled).toEqual([]);
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+      expect(screen.getByText(t("store.auto.device"))).toBeInTheDocument();
+    });
+
+    it("only one upgrade has auto buy: the question names the one that switches off", async () => {
+      const user = withUser({ droplets: 0 });
+      useAutoBuy.setState({ userId: user.id, enabled: [80] });
+      renderAt(<StorePage />, "/store");
+      const [maxCheck, paintCheck] = screen.getAllByRole("checkbox", { name: autoLabel() });
+      await userEvent.click(maxCheck);
+      const dialog = within(await screen.findByRole("alertdialog"));
+      expect(
+        dialog.getByText(`${askBody()} ${t("store.auto.ask.replaces", { name: t("store.upgrades.paintCharges.name") })}`),
+      ).toBeInTheDocument();
+      await userEvent.click(dialog.getByRole("button", { name: t("store.auto.ask.confirm") }));
+      expect(useAutoBuy.getState().enabled).toEqual([70]);
+      expect(maxCheck).toBeChecked();
+      expect(paintCheck).not.toBeChecked();
+    });
+
+    it("with droplets to spend, the question says so, and Cancel leaves auto buy off", async () => {
+      const user = withUser({ droplets: 12_000 });
+      useAutoBuy.setState({ userId: user.id, enabled: [] });
+      renderAt(<StorePage />, "/store");
+      const check = screen.getAllByRole("checkbox", { name: autoLabel() })[0];
+      await userEvent.click(check);
+      const dialog = within(screen.getByRole("alertdialog"));
+      expect(
+        dialog.getByText(`${askBody()} ${t("store.auto.ask.now", { droplets: fmt(12_000) })}`),
+      ).toBeInTheDocument();
+      await userEvent.click(dialog.getByRole("button", { name: t("common.cancel") }));
+      expect(useAutoBuy.getState().enabled).toEqual([]);
+      expect(check).not.toBeChecked();
+    });
+
+    it("a purchase puts the quantity back to 1", async () => {
+      withUser({ droplets: 2600 });
+      mockApi.purchase.mockResolvedValue({ success: true });
+      renderAt(<StorePage />, "/store");
+      const card = cardFor(t("store.upgrades.maxCharges.name"));
+      await userEvent.click(card.getByRole("button", { name: t("store.max") }));
+      await userEvent.click(card.getByRole("button", { name: t("store.buyFor", { price: fmt(2500) }) }));
+      await waitFor(() => expect(card.getByRole("textbox")).toHaveValue("1"));
+    });
+
+    it("parseQuantity keeps 1 to 9999", () => {
+      expect(parseQuantity("")).toBe(1);
+      expect(parseQuantity("0")).toBe(1);
+      expect(parseQuantity("12")).toBe(12);
+      expect(parseQuantity("99999")).toBe(MAX_QUANTITY);
+      expect(parseQuantity("1.5")).toBe(1);
     });
   });
 
@@ -299,6 +413,20 @@ describe("StorePage", () => {
       renderAt(<StorePage />, "/store?tab=flags");
       expect(rowFor("Australia").getByRole("button")).toBeDisabled();
       expect(rowFor("Belgium").getByRole("button", { name: t("store.equip") })).toBeEnabled();
+    });
+  });
+
+  describe("tools tab", () => {
+    it("lists the tools by level, with what is unlocked and what is left", () => {
+      withUser({ pixelsPainted: 200_000 });
+      renderAt(<StorePage />, "/store?tab=tools");
+      const panel = screen.getByRole("tabpanel");
+      expect(within(panel).getByText(/You are level 306\./)).toBeInTheDocument();
+      const names = within(panel).getAllByText(/Line tool|3×3 brush|5×5 brush|Paint bucket/).map((el) => el.textContent);
+      expect(names).toEqual(["Line tool", "3×3 brush", "5×5 brush", "Paint bucket"]);
+      expect(within(panel).getAllByText("Unlocked")).toHaveLength(3);
+      expect(within(panel).getByText("Level 500")).toBeInTheDocument();
+      expect(within(panel).getByText("224,664 px to go")).toBeInTheDocument();
     });
   });
 });

@@ -62,6 +62,8 @@ describe("GET /me", () => {
 			needsPhoneVerification: false,
 			picture: "",
 			pixelsPainted: 7,
+			// The only painter of this database leads the all-time board.
+			topPainter: true,
 			showLastPixel: true,
 			allianceId: null,
 			allianceRole: "member"

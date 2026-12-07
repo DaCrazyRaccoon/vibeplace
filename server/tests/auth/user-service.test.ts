@@ -469,18 +469,17 @@ describe("IP cascade policy (Batch 2, X-11, owner decision Q7)", () => {
 		const target = await userAt(ip);
 		const player = await userAt(ip);
 		const moderator = await userAt(ip, { role: UserRole.Moderator });
-		const globalModerator = await userAt(ip, { role: UserRole.GlobalModerator });
 		const admin = await userAt(ip, { role: UserRole.Admin });
 		const spy = vi.spyOn(console, "log");
 		try {
 			await service.ban(target.id, true, BanReason.MultiAccounting, false, 42);
 			expect(spy).toHaveBeenCalledWith(`[Ban] IP cascade from user ${target.id} on ${ip}/32 banned 1 account(s): ${player.name}#${player.id}`);
-			expect(spy).toHaveBeenCalledWith(`[Ban] IP cascade from user ${target.id} on ${ip}/32 skips 3 staff account(s): #${moderator.id}, #${globalModerator.id}, #${admin.id}`);
+			expect(spy).toHaveBeenCalledWith(`[Ban] IP cascade from user ${target.id} on ${ip}/32 skips 2 staff account(s): #${moderator.id}, #${admin.id}`);
 		} finally {
 			spy.mockRestore();
 		}
 		expect(await row(player.id)).toMatchObject({ banned: true, bannedViaUserId: target.id });
-		for (const staff of [moderator, globalModerator, admin]) {
+		for (const staff of [moderator, admin]) {
 			expect(await row(staff.id)).toMatchObject({ banned: false, bannedViaUserId: null });
 			expect(await prisma.moderationLog.count({ where: { targetUserId: staff.id } })).toBe(0);
 		}

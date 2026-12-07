@@ -27,7 +27,10 @@ import {
 import { ErrorState } from "@/components/ui/state";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
+import { PlayerBadges } from "@/components/PlayerBadges";
 import { formatDateTime, formatRelativeTime } from "@/lib/format-time";
+import { cn } from "@/lib/utils";
+import { useTemplates } from "@/templates/store";
 import { useMapUi } from "./map-ui-store";
 import { Flag } from "./Flag";
 
@@ -191,8 +194,9 @@ function PixelInfoBody({ onClose }: { onClose: () => void }) {
                   </AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1 text-sm font-medium">
+                  <p className="flex flex-wrap items-center gap-1 text-sm font-medium">
                     <span className="truncate">{painter.name}</span>
+                    <PlayerBadges milestone={painter.milestone} topPainter={painter.topPainter} />
                     {painter.verified ? (
                       <Badge className="gap-0.5 px-1.5 py-0 text-[10px]">
                         <BadgeCheck className="size-3" aria-hidden />
@@ -287,6 +291,7 @@ export function PixelInfoPanel() {
   const t = useT();
   const isMobile = useIsMobile();
   const open = useMapUi((s) => s.pixelInfoOpen);
+  const templatesOpen = useTemplates((s) => s.panelOpen);
   const closePixelInfo = useMapUi((s) => s.closePixelInfo);
 
   if (isMobile) {
@@ -312,7 +317,11 @@ export function PixelInfoPanel() {
       // Non-modal side panel: map shortcuts keep working inside it (hotkeys.ts).
       data-map-panel=""
       aria-label={t("pixel.title")}
-      className="pointer-events-auto absolute right-3 top-20 z-20 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border bg-surface-raised p-4 shadow-panel"
+      className={cn(
+        "pointer-events-auto absolute top-20 z-20 w-80 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-border bg-surface-raised p-4 shadow-panel",
+        // The templates panel takes the corner; this one sits beside it.
+        templatesOpen ? "right-[26.75rem]" : "right-3",
+      )}
       style={{ maxHeight: "calc(100dvh - 8rem)" }}
     >
       <div className="mb-2 flex items-center justify-between">

@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { resetBadgeCache } from "../../src/services/badges.js";
 import { prisma } from "../../src/config/database.js";
 import { UserRole } from "../../src/types/index.js";
 import { assertTestDatabase } from "./test-db.js";
@@ -11,6 +12,8 @@ export { prisma };
  * anything that is not a test database (audit T-1).
  */
 export async function resetDb(): Promise<void> {
+	// The kept top painter is an id of the old rows.
+	resetBadgeCache();
 	const [current] = await prisma.$queryRaw<{ name: string | null }[]>`SELECT DATABASE() AS name`;
 	assertTestDatabase(current?.name ?? "");
 	const rows = await prisma.$queryRaw<{ TABLE_NAME: string }[]>`

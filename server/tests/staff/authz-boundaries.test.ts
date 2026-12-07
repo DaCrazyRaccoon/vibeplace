@@ -109,11 +109,11 @@ describe("staff authorization boundaries", () => {
 			expect((await mod.post("/admin/remove-ban").send({ userId: otherMod.id })).status).toBe(403);
 		});
 
-		it("global_moderator passes the moderator gate and the staff appeal gate", async () => {
-			const { agent: gm } = await staffAgent(UserRole.GlobalModerator);
-			expect((await gm.get("/moderator/open-tickets-count")).status).toBe(200);
-			expect((await gm.get("/appeal/pending-count")).status).toBe(200);
-			expect((await gm.get(`/admin/users/notes?userId=${adminUser.id}`)).status).toBe(403);
+		it("the removed role string global_moderator is not staff: an account that still has it gets 403 at every staff gate", async () => {
+			const { agent: former } = await signedInWithRole("global_moderator");
+			expect((await former.get("/moderator/open-tickets-count")).body).toEqual({ error: "Forbidden", status: 403 });
+			expect((await former.get("/appeal/pending-count")).body).toEqual({ error: "Forbidden", status: 403 });
+			expect((await former.get(`/admin/users/notes?userId=${adminUser.id}`)).status).toBe(403);
 		});
 
 		it("the staff gates are allow-lists: an unknown role gets 403; deleted and disabled sessions get 401 before them", async () => {

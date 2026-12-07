@@ -1,7 +1,6 @@
 /**
  * Small module fakes shared across the chrome tests: sonner's toast, the
- * mobile breakpoint hook, the live (SSE) subscription registry and the
- * template-tool launchers.
+ * mobile breakpoint hook and the live (SSE) subscription registry.
  */
 import { vi } from "vitest";
 import type { LiveEvent } from "@/lib/live";
@@ -9,6 +8,7 @@ import type { LiveEvent } from "@/lib/live";
 export const toastMock = {
   success: vi.fn(),
   error: vi.fn(),
+  info: vi.fn(),
   loading: vi.fn(() => "toast-1"),
   dismiss: vi.fn(),
 };
@@ -16,6 +16,7 @@ export const toastMock = {
 export function resetToastMock(): void {
   toastMock.success.mockReset();
   toastMock.error.mockReset();
+  toastMock.info.mockReset();
   toastMock.loading.mockReset().mockImplementation(() => "toast-1");
   toastMock.dismiss.mockReset();
 }
@@ -55,20 +56,4 @@ export function resetLiveMock(): void {
 
 export function liveModule() {
   return { onLive: onLiveMock };
-}
-
-export const templateToolMock = {
-  loadTemplateTool: vi.fn(() => Promise.resolve()),
-  toggleTemplatePanel: vi.fn(() => Promise.resolve()),
-  importTemplateCode: vi.fn(() => Promise.resolve()),
-};
-
-export function resetTemplateToolMock(): void {
-  for (const fn of Object.values(templateToolMock)) {
-    fn.mockReset().mockImplementation(() => Promise.resolve());
-  }
-}
-
-export function templateToolModule() {
-  return templateToolMock;
 }

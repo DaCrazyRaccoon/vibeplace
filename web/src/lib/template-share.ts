@@ -72,7 +72,7 @@ export function templateRgba(tiles: TemplateTile[], bounds: ShareBounds): Uint8C
   return rgba;
 }
 
-function toBase64Url(bytes: Uint8Array): string {
+export function toBase64Url(bytes: Uint8Array): string {
   let text = "";
   for (let i = 0; i < bytes.length; i += 16384) text += String.fromCharCode(...bytes.subarray(i, i + 16384));
   return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -123,6 +123,9 @@ export interface ShareCheckLabels {
   cancel: string;
 }
 
+/** The player closed the share check. */
+export class ShareCheckCancelled extends Error {}
+
 /** Shows the share service's check in a titled box and resolves with its proof. */
 function requestShareProof(labels: ShareCheckLabels): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -146,7 +149,7 @@ function requestShareProof(labels: ShareCheckLabels): Promise<string> {
       if (data.type === "openplace-template-share-error") finish(new Error("share check failed"));
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") finish(new Error("share check cancelled"));
+      if (event.key === "Escape") finish(new ShareCheckCancelled("share check cancelled"));
     };
     const timeout = setTimeout(() => finish(new Error("share check timed out")), PROOF_TIMEOUT_MS);
     root.className = "fixed inset-0 z-[2147483647] grid place-items-center bg-black/60 p-4";
@@ -161,7 +164,7 @@ function requestShareProof(labels: ShareCheckLabels): Promise<string> {
     cancel.type = "button";
     cancel.className = "h-11 self-end rounded-lg border border-border px-4 text-sm font-medium text-text hover:bg-surface-sunken";
     cancel.textContent = labels.cancel;
-    cancel.addEventListener("click", () => finish(new Error("share check cancelled")));
+    cancel.addEventListener("click", () => finish(new ShareCheckCancelled("share check cancelled")));
     window.addEventListener("message", receive);
     window.addEventListener("keydown", onKey, true);
     frame.src = `${SHARE_SERVICE_ORIGIN}/v1/challenge`;
@@ -202,6 +205,19 @@ export async function createTemplateShareCode(name: string, tiles: TemplateTile[
     p: [bounds.gx, bounds.gy],
   });
   const identity = await shareIdentity(image, bounds);
+  return (await storeSharePayload(payload, identity, labels, onBusy)).code;
+}
+
+/**
+ * Stores an encoded share payload and returns its code. `reused` is true when
+ * the service answered with the code it already had for this identity.
+ */
+export async function storeSharePayload(
+  payload: string,
+  identity: string,
+  labels: ShareCheckLabels,
+  onBusy?: () => void,
+): Promise<{ code: string; reused: boolean }> {
   // The proof goes in the body: a refusal for the rate limit comes before the
   // service reads it, so the same proof is still good after the wait.
   const proof = await requestShareProof(labels);
@@ -223,7 +239,7 @@ export async function createTemplateShareCode(name: string, tiles: TemplateTile[
     const reason = (await response.json().catch(() => null)) as { error?: unknown } | null;
     throw new ShareServiceError(typeof reason?.error === "string" ? reason.error : `HTTP ${response.status}`);
   }
-  const result = (await response.json()) as { code?: unknown };
+  const result = (await response.json()) as { code?: unknown; reused?: unknown };
   if (typeof result.code !== "string" || !/^[A-Za-z0-9]{10}$/.test(result.code)) throw new Error("bad share code");
-  return result.code;
+  return { code: result.code, reused: result.reused === true };
 }

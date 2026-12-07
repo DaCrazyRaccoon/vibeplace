@@ -246,7 +246,7 @@ describe("MeasureTool staff painters", () => {
     makeAreaPainter({ userId: 12, name: "Banned Ben", count: 2000, banned: true }),
   ];
 
-  function activateAsStaff(role: "moderator" | "admin" | "global_moderator" = "moderator") {
+  function activateAsStaff(role: "moderator" | "admin" = "moderator") {
     signIn(makeUserWithRole(role));
     activate();
   }

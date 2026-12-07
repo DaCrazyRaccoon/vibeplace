@@ -5,6 +5,7 @@ import { UserService } from "./user.js";
 import { ValidationError } from "../utils/error.js";
 import { RegionService } from "./region.js";
 import { PixelService, pixelService } from "./pixel.js";
+import { badgeFields, topPainterId } from "./badges.js";
 
 /** VARCHAR(500) since the Batch 6 migration (audit D19). */
 const ALLIANCE_DESCRIPTION_COLUMN_LENGTH = 500;
@@ -96,6 +97,9 @@ export interface AllianceBoardEntry {
 	picture?: string;
 	equippedFlag: number;
 	pixelsPainted: number;
+	/** Badge fields from the member's LIFETIME count (services/badges.ts). */
+	milestone?: number;
+	topPainter?: true;
 	lastLatitude: number | undefined;
 	lastLongitude: number | undefined;
 }
@@ -763,7 +767,7 @@ export class AllianceService {
 		))));
 		const counts = new Map<number, number>();
 		for (const row of laneRows.flat()) counts.set(Number(row.memberId), Number(row.n));
-		const memberStats = counted.map(member => ({ ...member, pixelsPainted: counts.get(member.id) ?? 0 }));
+		const memberStats = counted.map(member => ({ ...member, lifetimePixels: member.pixelsPainted, pixelsPainted: counts.get(member.id) ?? 0 }));
 
 		// Filter out members with no pixels and sort by pixels painted
 		const validMembers = memberStats
@@ -786,6 +790,7 @@ export class AllianceService {
 			}
 		}
 
+		const topId = await topPainterId();
 		return validMembers.map(member => {
 			const memberLastPixels = member?.showLastPixel ? lastPixels.get(member.id) : undefined;
 			return {
@@ -794,6 +799,7 @@ export class AllianceService {
 				...(member!.picture && { picture: member!.picture }),
 				equippedFlag: member!.equippedFlag,
 				pixelsPainted: member!.pixelsPainted,
+				...badgeFields(member!.id, member!.lifetimePixels, topId),
 				lastLatitude: memberLastPixels?.latitude,
 				lastLongitude: memberLastPixels?.longitude
 			};

@@ -925,7 +925,7 @@ export default function (app: App) {
 				}
 
 				// Every account that resolved a ticket in the window (audit B-28,
-				// owner decision Q8u): admins and global moderators too, not only
+				// owner decision Q8u): admins too, not only
 				// role "moderator" (production had none, so the page was empty).
 				// One grouped count instead of four counts per moderator.
 				const groups = await prisma.ticket.groupBy({

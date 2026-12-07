@@ -31,7 +31,6 @@ export enum UserRole {
 	/** The protected top role: set only by the operator command, never through the API. */
 	Owner = "owner",
 	Moderator = "moderator",
-	GlobalModerator = "global_moderator",
 	Deleted = "deleted",
 	/** Set by operators to lock an account; acts like Deleted (audit X-1, Q5). */
 	Disabled = "disabled"

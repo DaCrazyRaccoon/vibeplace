@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { formatDateTime } from "@/lib/format-time";
 import { PixelInfoPanel } from "@/components/map/PixelInfoPanel";
 import { useMapUi } from "@/components/map/map-ui-store";
+import { useTemplates } from "@/templates/store";
 import { apiMock, deferred, resetApiMock } from "./helpers/api-mock";
 import { installClipboard } from "./helpers/dom";
 import { makePainter, makePixelInfo, makeRegion, makeSelection, makeUser } from "./helpers/fixtures";
@@ -51,6 +52,20 @@ describe("PixelInfoPanel shell", () => {
     expect(screen.getByLabelText("Loading pixel info…")).toBeInTheDocument();
     // Non-modal side panel: map shortcuts keep working inside it (B-60).
     expect(dialog).toHaveAttribute("data-map-panel");
+  });
+
+  it("sits in the corner, and beside the templates panel while that one is open", () => {
+    apiMock.getPixelInfo.mockReturnValue(new Promise(() => {}));
+    openPanel();
+    render(<PixelInfoPanel />);
+    const dialog = screen.getByRole("dialog", { name: "Pixel" });
+    expect(dialog).toHaveClass("right-3");
+    act(() => useTemplates.getState().setPanelOpen(true));
+    // Moved left by the width of the templates panel: the two never overlap.
+    expect(dialog).not.toHaveClass("right-3");
+    expect(dialog.className).toMatch(/(^| )right-\[[\d.]+rem\]( |$)/);
+    act(() => useTemplates.getState().setPanelOpen(false));
+    expect(dialog).toHaveClass("right-3");
   });
 
   it("closes from the desktop close button (header X) and from the body close button", async () => {

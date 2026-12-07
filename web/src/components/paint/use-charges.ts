@@ -1,6 +1,7 @@
 /**
- * Live paint-charge state: the charge count and the time until the next
- * recharge for the persistent paint control.
+ * Live paint-charge state: the charge count, the time until the next
+ * recharge and the time until all charges are back, for the persistent paint
+ * control.
  *
  * The server is authoritative: it returns a lazily-recalculated FLOAT charge
  * count in /me. A module-level snapshot anchors that value AT FETCH TIME (a
@@ -22,6 +23,8 @@ export interface ChargesState {
   cooldownMs: number;
   /** Seconds until the next single charge; 0 when full. */
   secondsToNext: number;
+  /** Seconds until every charge is back; 0 when full. */
+  secondsToFull: number;
   full: boolean;
 }
 
@@ -71,6 +74,7 @@ function deriveState(): ChargesState | null {
     max: s.max,
     cooldownMs: s.cooldownMs,
     secondsToNext: full ? 0 : Math.max(1, Math.ceil(((1 - (value % 1)) * s.cooldownMs) / 1000)),
+    secondsToFull: full ? 0 : Math.max(1, Math.ceil(((s.max - value) * s.cooldownMs) / 1000)),
     full,
   };
 }
@@ -82,6 +86,7 @@ function sameCharges(a: ChargesState | null, b: ChargesState | null): boolean {
     a.max === b.max &&
     a.cooldownMs === b.cooldownMs &&
     a.secondsToNext === b.secondsToNext &&
+    a.secondsToFull === b.secondsToFull &&
     a.full === b.full
   );
 }
@@ -89,7 +94,8 @@ function sameCharges(a: ChargesState | null, b: ChargesState | null): boolean {
 export function useCharges(): ChargesState | null {
   const user = useAuthStore((s) => s.user);
   const refresh = useAuthStore((s) => s.refresh);
-  const [derived, setDerived] = useState<ChargesState | null>(null);
+  // The first render already has the value (no "…" that the numbers then push aside).
+  const [derived, setDerived] = useState<ChargesState | null>(deriveState);
 
   // 1s ticker off the shared clock. All setState happens in async callbacks.
   // An unchanged value keeps the same object, so a full bar does not
@@ -116,7 +122,8 @@ export function useCharges(): ChargesState | null {
     return () => window.clearInterval(id);
   }, [user, refresh]);
 
-  return user ? derived : null;
+  // A profile that arrived after the last tick: derive now, not at the next tick.
+  return user ? (derived ?? deriveState()) : null;
 }
 
 /**
@@ -139,6 +146,21 @@ export function spendCharges(spent: number): void {
   const current = currentValue();
   if (!current) return;
   snap = { ...current.snap, count: Math.max(0, current.value - spent), at: Date.now() };
+}
+
+/**
+ * A wait in plain words, at most two units: "45 s", "4 min", "2 h 5 min",
+ * "1 d 3 h". Minutes round up, so the time shown is never too short.
+ */
+export function formatWait(totalSeconds: number): string {
+  const s = Math.max(0, Math.ceil(totalSeconds));
+  if (s < 60) return `${s} s`;
+  const minutes = Math.ceil(s / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? `${hours} h ${minutes % 60} min` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${days} d ${hours % 24} h` : `${days} d`;
 }
 
 /** "0:42" / "2:03:15" countdown formatting. */

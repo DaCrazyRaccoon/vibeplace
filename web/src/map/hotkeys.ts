@@ -63,3 +63,20 @@ export function shouldHandleShortcut(event: KeyboardEvent, options: ShortcutOpti
   if (event.repeat && !options.allowRepeat) return false;
   return !isKeyboardBusy(event.target instanceof Element ? event.target : null);
 }
+
+/**
+ * How the player last moved the focus: with the pointer (a click, a tap) or
+ * with the keyboard (Tab). The arrow keys do not count: on the map they move
+ * the map and the focus stays where the click put it. Kept here and not read from
+ * `:focus-visible`, which a browser may switch on at the key press itself.
+ */
+let focusByPointer = false;
+export const FOCUS_KEYS = new Set(["Tab"]);
+
+export function setFocusByPointer(byPointer: boolean): void {
+  focusByPointer = byPointer;
+}
+
+export function isFocusByPointer(): boolean {
+  return focusByPointer;
+}

@@ -70,7 +70,6 @@ const LOGIN_NAME_PATTERN = /^[\w-]{3,16}$/;
 const ROLE_LABELS: Partial<Record<string, TranslationKey>> = {
   user: "admin.users.role.user",
   moderator: "admin.users.role.moderator",
-  global_moderator: "admin.users.role.global_moderator",
   admin: "admin.users.role.admin",
   owner: "admin.users.role.owner",
 };
@@ -642,11 +641,6 @@ export default function AdminUsersPage() {
                       <SelectContent>
                         <SelectItem value="user">{t("admin.users.role.user")}</SelectItem>
                         <SelectItem value="moderator">{t("admin.users.role.moderator")}</SelectItem>
-                        {/* Shown so the trigger is not empty for such users; the
-                            server does not assign this role (audit B-72). */}
-                        <SelectItem value="global_moderator" disabled>
-                          {t("admin.users.role.global_moderator")}
-                        </SelectItem>
                         <SelectItem value="admin">{t("admin.users.role.admin")}</SelectItem>
                       </SelectContent>
                     </Select>

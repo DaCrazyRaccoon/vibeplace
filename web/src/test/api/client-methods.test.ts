@@ -9,7 +9,7 @@ import { createRealClient } from "@/api/client";
 import type { OpenplaceApi } from "@/api/interface";
 import type { ReportUserRequest } from "@/api/types";
 
-type Method = "GET" | "POST" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "DELETE";
 
 interface Row {
   name: string;
@@ -97,6 +97,12 @@ const rows: Row[] = [
   { name: "deleteFavoriteLocation", call: (a) => a.deleteFavoriteLocation(4), method: "POST", path: "/favorite-location/delete", body: { id: 4 } },
   { name: "renameFavoriteLocation", call: (a) => a.renameFavoriteLocation(4, "Work"), method: "POST", path: "/favorite-location/rename", body: { id: 4, name: "Work" } },
 
+  /* Account templates */
+  { name: "getTemplates", call: (a) => a.getTemplates(), method: "GET", path: "/me/templates" },
+  { name: "createTemplate", call: (a) => a.createTemplate({ name: "Castle", image: "data:image/png;base64,AAAA", gx: 10, gy: 20, w: 30, h: 40, opacity: 0.5, visible: true, locked: false, aspectLock: true, easyPaint: false, disabled: [7], sortOrder: 2 }), method: "POST", path: "/me/templates", body: { name: "Castle", image: "data:image/png;base64,AAAA", gx: 10, gy: 20, w: 30, h: 40, opacity: 0.5, visible: true, locked: false, aspectLock: true, easyPaint: false, disabled: [7], sortOrder: 2 } },
+  { name: "updateTemplate sends only the fields given", call: (a) => a.updateTemplate(5, { name: "Renamed", gx: 11 }), method: "PUT", path: "/me/templates/5", body: { name: "Renamed", gx: 11 } },
+  { name: "deleteTemplate", call: (a) => a.deleteTemplate(5), method: "DELETE", path: "/me/templates/5" },
+
   /* Leaderboards */
   { name: "getRegionLeaderboard defaults country 0 / limit 50", call: (a) => a.getRegionLeaderboard("today"), method: "GET", path: "/leaderboard/region/today/0?limit=50" },
   { name: "getRegionLeaderboard with country and limit", call: (a) => a.getRegionLeaderboard("all-time", 5, 10), method: "GET", path: "/leaderboard/region/all-time/5?limit=10" },
@@ -151,6 +157,9 @@ const rows: Row[] = [
   { name: "getAdminSevereOpenTicketsCount is a POST", call: (a) => a.getAdminSevereOpenTicketsCount(), method: "POST", path: "/admin/severe-open-tickets-count" },
   { name: "assignNewAdminTickets", call: (a) => a.assignNewAdminTickets(), method: "POST", path: "/admin/assign-new-tickets" },
   { name: "countAllTickets", call: (a) => a.countAllTickets(), method: "GET", path: "/admin/count-all-tickets" },
+  { name: "previewAreaRollback", call: (a) => a.previewAreaRollback("s0", 1, 2, 3, 4, "F", "T"), method: "POST", path: "/admin/pixels/rollback/preview", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, from: "F", to: "T" } },
+  { name: "rollbackArea for one player", call: (a) => a.rollbackArea("s0", 1, 2, 3, 4, "F", "T", 9), method: "POST", path: "/admin/pixels/rollback", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, from: "F", to: "T", userId: 9 } },
+  { name: "getAdminActivity", call: (a) => a.getAdminActivity(), method: "GET", path: "/admin/stats/activity" },
   { name: "countAllReports", call: (a) => a.countAllReports(), method: "GET", path: "/admin/count-all-reports" },
   { name: "getAdminAlliance", call: (a) => a.getAdminAlliance(2), method: "GET", path: "/admin/alliances/2" },
   { name: "getAdminAllianceFull", call: (a) => a.getAdminAllianceFull(2), method: "GET", path: "/admin/alliances/2/full" },
@@ -263,6 +272,28 @@ describe("event templates", () => {
   });
 });
 
+describe("account templates", () => {
+  it("getTemplateImage GETs the bytes and returns them as a data URL of the stored type", async () => {
+    // Every byte value, and more than one 16384-byte chunk.
+    const bytes = new Uint8Array(40_000);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 7) % 256;
+    fetchMock.mockResolvedValue(new Response(bytes, { status: 200, headers: { "content-type": "image/webp" } }));
+    const image = await api.getTemplateImage({ id: 5, imageHash: "abc123", imageMime: "image/webp" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/me/templates/5/image?h=abc123");
+    expect(init.method).toBeUndefined();
+    expect(init.credentials).toBe("include");
+    expect(init.body).toBeUndefined();
+    expect(image).toBe(`data:image/webp;base64,${Buffer.from(bytes).toString("base64")}`);
+  });
+
+  it("getTemplateImage passes on a 404", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "Template not found", status: 404 }), { status: 404, headers: { "content-type": "application/json" } }));
+    await expect(api.getTemplateImage({ id: 5, imageHash: "abc", imageMime: "image/png" })).rejects.toMatchObject({ status: 404, message: "Template not found" });
+  });
+});
+
 describe("JSON endpoints", () => {
   it.each(rows)("$name", async (row) => {
     await row.call(api);
@@ -300,6 +331,8 @@ describe("JSON endpoints", () => {
       // Binary upload and URL builder of event templates: covered below.
       "uploadGameEventTarget",
       "getGameEventTemplateImage",
+      // Binary download of an account template's image: covered above.
+      "getTemplateImage",
     ]);
     const covered = new Set(rows.map((row) => row.name.split(" ")[0].replace(/\(.*$/, "")));
     const missing = Object.keys(api).filter((key) => !special.has(key) && !covered.has(key));

@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { badgeFields, topPainterId } from "./badges.js";
 import { envNumber } from "../config/env.js";
 import { calculateChargeRecharge } from "../utils/charges.js";
 import { englishDataset, englishRecommendedTransformers, RegExpMatcher } from "obscenity";
@@ -210,6 +211,7 @@ export class UserService {
 			needsPhoneVerification: user.needsPhoneVerification,
 			picture: user.picture ?? "",
 			pixelsPainted: user.pixelsPainted,
+			...badgeFields(user.id, user.pixelsPainted, await topPainterId()),
 			showLastPixel: user.showLastPixel,
 			allianceId: user.allianceId,
 			allianceRole: user.allianceRole
@@ -300,6 +302,7 @@ export class UserService {
 			// Pixels and stats stay (the history is the canvas); everything
 			// personal goes so the address can be reused (audit BUG-24).
 			await tx.profilePicture.deleteMany({ where: { userId } });
+			await tx.userTemplate.deleteMany({ where: { userId } });
 			await tx.session.deleteMany({ where: { userId } });
 			await tx.passwordResetToken.deleteMany({ where: { userId } });
 			await tx.emailVerificationToken.deleteMany({ where: { userId } });

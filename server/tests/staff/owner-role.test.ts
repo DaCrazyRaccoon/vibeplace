@@ -56,7 +56,7 @@ describe("owner role", () => {
 			expect(isAdminRole("owner")).toBe(true);
 			expect(isAdminRole("admin")).toBe(true);
 			expect(isAdminRole("moderator")).toBe(false);
-			for (const actor of ["user", "moderator", "global_moderator", "admin", "helper", null, undefined]) {
+			for (const actor of ["user", "moderator", "admin", "helper", null, undefined]) {
 				expect(mayActOn(actor, "owner"), String(actor)).toBe(false);
 			}
 			expect(mayActOn("owner", "owner")).toBe(true);

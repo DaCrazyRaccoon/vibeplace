@@ -111,9 +111,44 @@
 @font-face {
   font-family: "Mona Sans Fallback";
   src: local("Arial"), local("Helvetica Neue"), local("Roboto");
+  font-weight: 100 449;
   size-adjust: 103.6%;
   ascent-override: 105.2%;
   descent-override: 30.9%;
+  line-gap-override: 0%;
+}
+/*
+ * Mona Sans gets wider with its weight and Arial has only two widths. One
+ * face for each weight step, or medium and bold text (tabs, buttons, titles)
+ * is 2 to 5% narrower before the web font arrives and moves when it does.
+ * The ascent and descent scale with size-adjust, so each face has its own
+ * values for the same line height.
+ */
+@font-face {
+  font-family: "Mona Sans Fallback";
+  src: local("Arial"), local("Helvetica Neue"), local("Roboto");
+  font-weight: 450 549;
+  size-adjust: 106.2%;
+  ascent-override: 102.6%;
+  descent-override: 30.1%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Mona Sans Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Helvetica Neue Bold"), local("Roboto Bold");
+  font-weight: 550 649;
+  size-adjust: 100.5%;
+  ascent-override: 108.4%;
+  descent-override: 31.9%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Mona Sans Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Helvetica Neue Bold"), local("Roboto Bold");
+  font-weight: 650 900;
+  size-adjust: 102%;
+  ascent-override: 106.9%;
+  descent-override: 31.4%;
   line-gap-override: 0%;
 }
 @font-face {
@@ -132,6 +167,29 @@
   html {
     font-family: "Mona Sans Variable", "Mona Sans Fallback", ui-sans-serif, system-ui,
       -apple-system, "Segoe UI", sans-serif;
+  }
+  /*
+   * Phone feel. No grey flash on tap (controls show their own pressed state,
+   * below), no text inflation in landscape, no double-tap wait on controls,
+   * and a long press on a control does not select its label.
+   */
+  html {
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  button,
+  a,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+  button,
+  [role="button"] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  /* Pressed state for every control, on press and not on release. */
+  :where(button, [role="button"]):active:not(:disabled) {
+    filter: brightness(0.92);
   }
   body {
     @apply bg-surface text-text;
@@ -166,12 +224,6 @@
 .maplibregl-map .maplibregl-canvas-container.maplibregl-interactive,
 .maplibregl-map .maplibregl-canvas-container.maplibregl-interactive:active {
   cursor: default;
-}
-
-/* Eyedropper armed: the template overlay's SVG must not swallow the pick
-   click (its fill polygons capture pointer events over template bodies). */
-body.op-color-picking .rtpl-map-svg {
-  pointer-events: none;
 }
 
 /* Motion: subtle panel/toast transitions only; disabled under reduced motion */

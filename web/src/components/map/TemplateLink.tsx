@@ -1,12 +1,12 @@
 /**
  * Template links: `/?lat&lng&zoom&template=CODE` opens the map at a shared
- * template and shows its import preview (the template tool's own dialog, as
+ * template and shows its import preview (the same dialog as
  * for an event's template). The code leaves the URL at once, so a reload or
  * a copied map link does not open the dialog again. No visual output.
  */
 import { useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
-import { importTemplateCode } from "./template-tool";
+import { useTemplates } from "@/templates/store";
 
 /** Share codes are 10 letters or digits. */
 const SHARE_CODE = /^[A-Za-z0-9]{10}$/;
@@ -28,7 +28,7 @@ export function TemplateLink() {
     );
     if (!SHARE_CODE.test(code) || opened.current === code) return;
     opened.current = code;
-    void importTemplateCode(code).catch(() => {});
+    useTemplates.getState().openImport(code);
   }, [code, setSearchParams]);
 
   return null;

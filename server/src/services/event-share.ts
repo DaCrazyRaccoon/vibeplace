@@ -25,7 +25,7 @@ export function shareKey(): string | null {
 	return key.length >= MIN_KEY_CHARS ? key : null;
 }
 
-function shareOrigin(): string {
+export function shareOrigin(): string {
 	return (process.env["TEMPLATE_SHARE_ORIGIN"]?.trim() || "https://share.example.invalid").replace(/\/+$/, "");
 }
 

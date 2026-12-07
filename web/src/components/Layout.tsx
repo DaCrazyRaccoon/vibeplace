@@ -1,17 +1,18 @@
 /**
- * Non-map content shell: top bar with brand, theme
+ * Non-map content shell: top bar with brand, a button back to the map, theme
  * selector and account menu slot; centered container (max-w-5xl/6xl).
  * Map routes render WITHOUT this chrome (full-viewport).
  *
  * Routing pattern: nested layout route — renders <Outlet/>.
  */
+import { useLayoutEffect, useRef } from "react";
 import { Link, Outlet, useNavigate } from "react-router";
-import { LogOut, Shield, ShieldCheck, ShieldHalf, UserRound } from "lucide-react";
+import { ArrowLeft, LogOut, Shield, ShieldCheck, ShieldHalf, UserRound } from "lucide-react";
 import { randomMajorCityUrl } from "@/game/major-cities";
 import { useAuthStore } from "@/stores/auth";
 import { roleSatisfies } from "@/lib/roles";
 import { ThemeSelector } from "@/components/ThemeSelector";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,7 +33,7 @@ export function BrandMark({ to = "/", compact = false }: { to?: string; compact?
   return (
     <Link
       to={to}
-      // Product rule: the logo always drops the player on a RANDOM major
+      // Product rule: on the map the logo drops the player on a RANDOM major
       // city (fresh pick per click). Plain href kept for middle-click/new-tab:
       // a modified or non-primary click keeps the browser default (audit B-70).
       onClick={(event) => {
@@ -52,8 +53,27 @@ export function BrandMark({ to = "/", compact = false }: { to?: string; compact?
   );
 }
 
+/** The width of the account chip at the last visit: its room is kept while the profile loads. */
+const ACCOUNT_CHIP_WIDTH_KEY = "openplace:shell:account-chip-width";
+
+/** The chip shows the name only from the `sm` width up: one stored width for each of the two layouts. */
+function chipWidthKey(): string {
+  const wide = typeof window.matchMedia === "function" && window.matchMedia("(min-width: 640px)").matches;
+  return `${ACCOUNT_CHIP_WIDTH_KEY}:${wide ? "sm" : "base"}`;
+}
+
+function storedChipWidth(): number | null {
+  try {
+    const width = Number(window.localStorage.getItem(chipWidthKey()));
+    return width > 0 && width < 400 ? width : null;
+  } catch {
+    return null;
+  }
+}
+
 function AccountMenuSlot() {
   const t = useT();
+  const chipRef = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
   const status = useAuthStore((s) => s.status);
@@ -61,15 +81,42 @@ function AccountMenuSlot() {
 
   // While the boot /me request runs the player may well be signed in: show
   // nothing instead of a "Sign in" button that flips away (audit B-72).
+  const signedIn = status === "authenticated" && user !== null;
+  const userName = user?.name;
+  // Remember how wide the chip is (it depends on the name), or that there is none.
+  useLayoutEffect(() => {
+    if (status === "idle" || status === "loading") return;
+    try {
+      const width = signedIn ? (chipRef.current?.offsetWidth ?? 0) : 0;
+      if (width > 0) window.localStorage.setItem(chipWidthKey(), String(width));
+      else {
+        window.localStorage.removeItem(`${ACCOUNT_CHIP_WIDTH_KEY}:sm`);
+        window.localStorage.removeItem(`${ACCOUNT_CHIP_WIDTH_KEY}:base`);
+      }
+    } catch {
+      // Private mode: the default room is used at the next load.
+    }
+  }, [status, signedIn, userName]);
+
   if (status === "idle" || status === "loading") {
-    return <span aria-hidden className="block h-10 w-11 sm:w-20" />;
+    // The chip's own width from the last visit, so the theme buttons do not
+    // slide when it comes. Without one: the room of the "Sign in" button.
+    const width = storedChipWidth();
+    return (
+      <span
+        aria-hidden
+        data-testid="account-slot"
+        className={cn("block h-10", width === null && "w-11 sm:w-20")}
+        style={width === null ? undefined : { width }}
+      />
+    );
   }
 
   if (status === "authenticated" && user) {
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" className="h-10 gap-2 px-2" aria-label={t("shell.nav.account")}>
+          <Button ref={chipRef} variant="ghost" className="h-10 gap-2 px-2" aria-label={t("shell.nav.account")}>
             <Avatar className="size-7">
               {user.picture ? <AvatarImage src={user.picture} alt="" /> : null}
               <AvatarFallback className="bg-primary text-xs text-primary-foreground">
@@ -135,7 +182,18 @@ export default function Layout() {
     <div className="flex min-h-[100dvh] flex-col bg-surface text-text">
       <header className="sticky top-0 z-50 border-b border-border bg-surface-raised/90 backdrop-blur-sm">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between gap-4 px-4">
-          <BrandMark />
+          <div className="flex min-w-0 items-center gap-3">
+            {/* One control (UI rule 1): the logo and the button are one link.
+                "/" without a place opens the map where the player left it (MapView). */}
+            <Link to="/" aria-label={t("common.backToMap")} className="group flex items-center gap-3">
+              <img src={BRAND_LOGO} alt="" className="size-8 rounded-md" width={32} height={32} />
+              <span className="hidden font-pixel text-xl leading-none tracking-tight sm:inline">{t("shell.brand")}</span>
+              <span className={cn(buttonVariants({ variant: "outline", size: "sm" }), "max-sm:h-10 group-hover:bg-accent group-active:scale-[0.97]")}>
+                <ArrowLeft className="size-4" aria-hidden />
+                {t("shell.map")}
+              </span>
+            </Link>
+          </div>
           <div className="flex items-center gap-2">
             <ThemeSelector />
             <AccountMenuSlot />

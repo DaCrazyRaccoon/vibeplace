@@ -5,30 +5,23 @@ import { MemoryRouter } from "react-router";
 import MapChrome from "@/components/map/MapChrome";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { useAuthStore } from "@/stores/auth";
+import { useTemplates, type Placement } from "@/templates/store";
 import { resetApiMock } from "./helpers/api-mock";
 import { installPointerPolyfills } from "./helpers/dom";
 import { makeSelection, makeUser } from "./helpers/fixtures";
 import { createFakeMap, resetMapContext, type FakeMap } from "./helpers/map-mock";
-import {
-  mobileState,
-  resetTemplateToolMock,
-  resetToastMock,
-  templateToolMock,
-  toastMock,
-} from "./helpers/ui-mocks";
+import { mobileState, resetToastMock, toastMock } from "./helpers/ui-mocks";
 import { resetStores, signIn } from "./helpers/stores";
 import type { PixelSelection } from "@/map/PixelSelectionLayer";
 
 vi.mock("@/api", async () => (await import("./helpers/api-mock")).apiModule());
 vi.mock("sonner", async () => (await import("./helpers/ui-mocks")).sonnerModule());
 vi.mock("@/hooks/use-mobile", async () => (await import("./helpers/ui-mocks")).useMobileModule());
-vi.mock("@/components/map/template-tool", async () =>
-  (await import("./helpers/ui-mocks")).templateToolModule(),
-);
 
 /* Every child is stubbed: this file covers only what MapChrome itself owns
    (layout slots, selection wiring, zoom tracking, Escape precedence, the
-   overlay auto-load timer and the suspension gate). */
+   bottom row while a template is placed and the suspension gate). The
+   template components have their own tests in src/test/templates. */
 type SelectionLayerProps = { enabled?: boolean; onSelect?: (selection: PixelSelection | null) => void };
 const probes = vi.hoisted(() => ({
   selectionLayerProps: [] as Array<{ enabled?: boolean; onSelect?: (selection: unknown) => void }>,
@@ -62,6 +55,7 @@ vi.mock("@/components/paint/PaintControls", () => ({
   ),
 }));
 vi.mock("@/components/paint/PaintInputLayer", () => ({ PaintInputLayer: () => null }));
+vi.mock("@/components/paint/BrushOutline", () => ({ BrushOutline: () => null }));
 vi.mock("@/components/paint/ColorPickerLayer", () => ({ ColorPickerLayer: () => null }));
 vi.mock("@/components/Layout", () => ({ BrandMark: () => <span data-testid="brand" /> }));
 vi.mock("@/components/map/SearchBar", () => ({ SearchBar: () => <div data-testid="search-bar" /> }));
@@ -85,6 +79,13 @@ vi.mock("@/components/map/AboutDialog", () => ({ AboutDialog: () => null }));
 vi.mock("@/components/map/AllianceDialog", () => ({ AllianceDialog: () => null }));
 vi.mock("@/components/map/MeasureTool", () => ({ MeasureTool: () => null }));
 vi.mock("@/components/map/KeyboardPan", () => ({ KeyboardPan: () => null }));
+vi.mock("@/templates/TemplateLayer", () => ({ TemplateLayer: () => null }));
+vi.mock("@/templates/TemplatePlacement", () => ({ TemplatePlacement: () => <div data-testid="template-placement" /> }));
+vi.mock("@/templates/TemplatesPanel", () => ({ TemplatesPanel: () => <div data-testid="templates-panel" /> }));
+vi.mock("@/templates/TemplateDialogs", () => ({
+  TemplateImportDialog: () => <div data-testid="template-import" />,
+  TemplateShareDialog: () => <div data-testid="template-share" />,
+}));
 
 installPointerPolyfills();
 
@@ -118,7 +119,6 @@ beforeEach(() => {
   resetStores();
   resetApiMock();
   resetToastMock();
-  resetTemplateToolMock();
   mobileState.value = false;
   probes.selectionLayerProps.length = 0;
   probes.paintClick.mockReset();
@@ -245,36 +245,116 @@ describe("MapChrome zoom tracker", () => {
 
 });
 
-describe("MapChrome template-tool auto-load", () => {
-  it("loads the overlay tool 1.5 s after mount", () => {
-    vi.useFakeTimers();
+const PLACING: Placement = { id: "t1", gx: 10, gy: 20, w: 4, h: 4, opacity: 0.7, aspectLock: true, isNew: false };
+
+describe("MapChrome templates", () => {
+  it("mounts the templates panel, the placement box and both template dialogs", () => {
     renderChrome();
-    act(() => vi.advanceTimersByTime(1499));
-    expect(templateToolMock.loadTemplateTool).not.toHaveBeenCalled();
-    act(() => vi.advanceTimersByTime(1));
-    expect(templateToolMock.loadTemplateTool).toHaveBeenCalledTimes(1);
+    for (const id of ["templates-panel", "template-placement", "template-import", "template-share"]) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
   });
 
-  it("cancels the pending load on unmount", () => {
-    vi.useFakeTimers();
-    const view = renderChrome();
-    view.unmount();
-    act(() => vi.advanceTimersByTime(5000));
-    expect(templateToolMock.loadTemplateTool).not.toHaveBeenCalled();
+  it("hides the paint and nav clusters while a template is placed, and shows them again after", () => {
+    renderChrome();
+    const row = screen.getByRole("button", { name: "paint control" }).parentElement!.parentElement!;
+    expect(row).toContainElement(screen.getByRole("button", { name: "nav control" }));
+    expect(row).not.toHaveClass("hidden");
+    expect(row).toHaveClass("flex");
+    act(() => useTemplates.setState({ placing: PLACING }));
+    expect(row).toHaveClass("hidden");
+    expect(row).not.toHaveClass("flex");
+    // Hidden, not unmounted: the paint tools keep their state.
+    expect(row).toContainElement(screen.getByRole("button", { name: "paint control", hidden: true }));
+    act(() => useTemplates.setState({ placing: null }));
+    expect(row).not.toHaveClass("hidden");
   });
 
-  it("swallows a load failure silently", async () => {
-    vi.useFakeTimers();
-    templateToolMock.loadTemplateTool.mockRejectedValueOnce(new Error("no script"));
+  it("Escape closes the desktop templates panel and stops other listeners", () => {
     renderChrome();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1500);
+    act(() => useTemplates.getState().setPanelOpen(true));
+    const { reachedOthers } = pressEscape();
+    expect(useTemplates.getState().panelOpen).toBe(false);
+    expect(reachedOthers).toBe(false);
+  });
+
+  it("Escape closes the templates panel last: after the measure tool and the pixel panel", () => {
+    renderChrome();
+    act(() => {
+      useTemplates.getState().setPanelOpen(true);
+      useMapUi.setState({ measureActive: true, pixelInfoOpen: true, selection: makeSelection() });
     });
-    expect(templateToolMock.loadTemplateTool).toHaveBeenCalledTimes(1);
-    expect(toastMock.error).not.toHaveBeenCalled();
+    pressEscape();
+    expect(useMapUi.getState().measureActive).toBe(false);
+    expect(useMapUi.getState().pixelInfoOpen).toBe(true);
+    expect(useTemplates.getState().panelOpen).toBe(true);
+    pressEscape();
+    expect(useMapUi.getState().pixelInfoOpen).toBe(false);
+    expect(useTemplates.getState().panelOpen).toBe(true);
+    pressEscape();
+    expect(useTemplates.getState().panelOpen).toBe(false);
   });
 
-  it.todo("AUDIT P13 (F3-3): the overlay auto-loads only when saved templates exist (behaviour change — needs Q5 approval)");
+  it.each<[string, Partial<ReturnType<typeof useTemplates.getState>>]>([
+    ["the import dialog is open", { importCode: "" }],
+    ["the import dialog is open on a code", { importCode: "ABCDEFGHIJ" }],
+    ["the share dialog is open", { sharingId: "t1" }],
+    ["a template is being placed", { placing: PLACING }],
+  ])("Escape defers while %s", (_label, patch) => {
+    renderChrome();
+    act(() => {
+      useTemplates.setState({ ...patch, panelOpen: true });
+      useMapUi.setState({ measureActive: true, pixelInfoOpen: true, selection: makeSelection() });
+    });
+    const { reachedOthers } = pressEscape();
+    expect(useTemplates.getState().panelOpen).toBe(true);
+    expect(useMapUi.getState().measureActive).toBe(true);
+    expect(useMapUi.getState().pixelInfoOpen).toBe(true);
+    expect(reachedOthers).toBe(true);
+  });
+
+  it("Escape defers to the bottom sheet on phones while the templates panel is open", () => {
+    mobileState.value = true;
+    renderChrome();
+    act(() => {
+      useTemplates.getState().setPanelOpen(true);
+      useMapUi.getState().setMeasureActive(true);
+    });
+    const { reachedOthers } = pressEscape();
+    expect(useTemplates.getState().panelOpen).toBe(true);
+    expect(useMapUi.getState().measureActive).toBe(true);
+    expect(reachedOthers).toBe(true);
+  });
+
+  it("Escape inside the desktop templates panel (a non-modal map panel) still closes it", () => {
+    renderChrome();
+    act(() => useTemplates.getState().setPanelOpen(true));
+    // The real panel is mocked out here; this stands in for its markup.
+    const panel = document.createElement("div");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("data-map-panel", "");
+    const button = document.createElement("button");
+    panel.appendChild(button);
+    document.body.appendChild(panel);
+    const { reachedOthers } = pressEscape(button);
+    panel.remove();
+    expect(useTemplates.getState().panelOpen).toBe(false);
+    expect(reachedOthers).toBe(false);
+  });
+
+  it("Escape in a text field of the templates panel leaves the panel open", () => {
+    renderChrome();
+    act(() => useTemplates.getState().setPanelOpen(true));
+    const panel = document.createElement("div");
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("data-map-panel", "");
+    const input = document.createElement("input");
+    panel.appendChild(input);
+    document.body.appendChild(panel);
+    pressEscape(input);
+    panel.remove();
+    expect(useTemplates.getState().panelOpen).toBe(true);
+  });
 });
 
 describe("MapChrome Escape precedence", () => {

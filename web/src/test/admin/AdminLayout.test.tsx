@@ -20,6 +20,7 @@ const LIVE_TABS = [
   ["Users", "/admin/users"],
   ["Alliances", "/admin/alliances"],
   ["Moderation log", "/admin/moderation-logs"],
+  ["Activity", "/admin/activity"],
 ] as const;
 
 function renderLayout(path: string) {
@@ -48,7 +49,7 @@ describe("AdminLayout tabs", () => {
     expect(screen.getByRole("navigation", { name: "Administration" })).toBeInTheDocument();
   });
 
-  it("in real mode shows exactly the six live tabs, in order, with their routes", () => {
+  it("in real mode shows exactly the seven live tabs, in order, with their routes", () => {
     renderLayout("/admin/dashboard");
     const nav = screen.getByRole("navigation", { name: "Administration" });
     const links = within(nav).getAllByRole("link");
@@ -95,7 +96,7 @@ describe("AdminLayout tabs", () => {
 });
 
 // The role gate in front of AdminLayout (RequireRole admin: 403 for
-// moderators, global moderators and players; sign-in redirect; loading
+// moderators and players; sign-in redirect; loading
 // state while /me is in flight) is tested against the real App.tsx route
 // table in src/test/app/routes.test.tsx (audit T-15).
 

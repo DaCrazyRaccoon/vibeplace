@@ -95,6 +95,24 @@ describe("LeaderboardDialog rows", () => {
     expect(second).toHaveTextContent("900 px");
   });
 
+  it("shows each player's badges; the first row keeps one crown", async () => {
+    apiMock.getPlayerLeaderboard.mockResolvedValue([
+      makeLeaderboardEntry({ id: 1, name: "Top Player", pixelsPainted: 12_000_000, milestone: 10_000_000, topPainter: true }),
+      makeLeaderboardEntry({ id: 2, name: "Runner Up", pixelsPainted: 900 }),
+      makeLeaderboardEntry({ id: 3, name: "Third", pixelsPainted: 20, milestone: 1_000, topPainter: true }),
+    ]);
+    openDialog();
+    await screen.findByText("Top Player");
+    const [first, second, third] = rows();
+    expect(within(first).getByText("10M")).toBeInTheDocument();
+    expect(first.querySelectorAll("svg.lucide-crown")).toHaveLength(1);
+    expect(within(first).queryByText("Top painter")).toBeNull();
+    expect(within(second).queryByText(/pixels painted/)).toBeNull();
+    // A period board: the all-time number one can stand lower.
+    expect(within(third).getByText("Top painter")).toBeInTheDocument();
+    expect(within(third).getByText("1K")).toBeInTheDocument();
+  });
+
   it("flies to the entry's last painted spot at zoom 12 and closes", async () => {
     const user = userEvent.setup();
     openDialog();
