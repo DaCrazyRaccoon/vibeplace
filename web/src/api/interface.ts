@@ -380,6 +380,8 @@ export interface OpenplaceApi {
   createDiscordLinkCode(): Promise<DiscordLinkCode>;
   /** The "charges are full" Discord DM. On: 503 when the bot is off, 400 without a linked Discord account. */
   setChargesFullDm(enabled: boolean): Promise<{ success: true; chargesFullDm: boolean }>;
+  /** The auto buy choice of the account: a repeatable upgrade (70 or 80) or null for off. 400 for anything else. */
+  setAutoBuy(product: number | null): Promise<{ success: true; autoBuyProduct: number | null }>;
 
   /* ---------------- Misc ---------------- */
   health(): Promise<Record<string, never>>;

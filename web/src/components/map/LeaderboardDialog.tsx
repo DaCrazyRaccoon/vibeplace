@@ -4,7 +4,7 @@
  * location rows (regions expose last painted coordinates).
  */
 import {useEffect, useState } from "react";
-import { Crown, MapPin } from "lucide-react";
+import { ArrowLeft, Crown, MapPin } from "lucide-react";
 import { api, type LeaderboardEntry, type LeaderboardMode } from "@/api";
 import { countryById, COUNTRIES } from "@/game/countries";
 import { useMap } from "@/map";
@@ -32,6 +32,8 @@ import { useMapUi } from "./map-ui-store";
 import { Flag } from "./Flag";
 
 type Tab = "country" | "region" | "player" | "alliance";
+/** The two boards one region has. */
+type RegionTab = "player" | "alliance";
 
 const PERIODS: LeaderboardMode[] = ["today", "week", "month", "all-time"];
 const PERIOD_KEYS: Record<LeaderboardMode, TranslationKey> = {
@@ -45,18 +47,22 @@ function LeaderboardRows({
   tab,
   mode,
   country,
+  regionId = null,
 }: {
   tab: Tab;
   mode: LeaderboardMode;
   country: number;
+  /** With a region, the player and alliance boards count that region only. */
+  regionId?: number | null;
 }) {
   const t = useT();
   const { flyTo } = useMap();
   const setLeaderboardOpen = useMapUi((s) => s.setLeaderboardOpen);
+  const setLeaderboardRegion = useMapUi((s) => s.setLeaderboardRegion);
   // Rows are keyed by the board they belong to: a board change shows the
   // skeleton until its own rows arrive, and a late answer for a board the
   // user already left is ignored (audit BUG-40/F3-R-1).
-  const boardKey = `${tab}|${mode}|${country}`;
+  const boardKey = `${tab}|${mode}|${country}|${regionId ?? ""}`;
   const [loaded, setLoaded] = useState<{ key: string; entries: LeaderboardEntry[] } | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -66,7 +72,11 @@ function LeaderboardRows({
   useEffect(() => {
     let stale = false;
     const request =
-      tab === "country"
+      regionId != null
+        ? tab === "alliance"
+          ? api.getRegionAlliancesLeaderboard(regionId, mode)
+          : api.getRegionPlayersLeaderboard(regionId, mode)
+        : tab === "country"
         ? api.getCountryLeaderboard(mode)
         : tab === "region"
           ? api.getRegionLeaderboard(mode, country, 50)
@@ -85,7 +95,7 @@ function LeaderboardRows({
     return () => {
       stale = true;
     };
-  }, [tab, mode, country, boardKey, attempt]);
+  }, [tab, mode, country, regionId, boardKey, attempt]);
   const load = () => setAttempt((n) => n + 1);
 
   if (error) {
@@ -129,7 +139,18 @@ function LeaderboardRows({
             {flagId ? <Flag id={flagId} /> : null}
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium">
               <span className="min-w-0 truncate">
-                <bdi>{name}</bdi>
+                {tab === "region" ? (
+                  <button
+                    type="button"
+                    onClick={() => setLeaderboardRegion({ id: entry.id, name, flagId: entry.countryId ?? 0 })}
+                    title={t("lb.region.open", { name })}
+                    className="max-w-full truncate rounded-sm text-left underline decoration-text-muted decoration-dotted underline-offset-4 outline-none max-sm:py-3 focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50 [@media(hover:hover)_and_(pointer:fine)]:hover:decoration-solid"
+                  >
+                    <bdi>{name}</bdi>
+                  </button>
+                ) : (
+                  <bdi>{name}</bdi>
+                )}
                 {entry.allianceName && tab === "player" ? (
                   <span className="ml-1.5 text-xs font-normal text-text-muted">
                     [{entry.allianceName}]
@@ -176,22 +197,56 @@ export function LeaderboardDialog() {
   const [tab, setTab] = useState<Tab>("player");
   const [mode, setMode] = useState<LeaderboardMode>("all-time");
   const [country, setCountry] = useState(0);
+  const region = useMapUi((s) => s.leaderboardRegion);
+  const setRegion = useMapUi((s) => s.setLeaderboardRegion);
+  const [regionTab, setRegionTab] = useState<RegionTab>("player");
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="flex max-h-[85dvh] max-w-lg flex-col">
         <DialogHeader>
-          <DialogTitle>{t("lb.title")}</DialogTitle>
+          <DialogTitle className="flex min-h-8 min-w-0 items-center gap-2 pr-8 max-sm:min-h-11">
+            {region ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setRegion(null)}
+                  aria-label={t("lb.region.back")}
+                  title={t("lb.region.back")}
+                  className="-ml-1.5 flex size-8 shrink-0 items-center justify-center rounded-md text-text-muted outline-none hover:bg-surface-sunken hover:text-text focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:size-11"
+                >
+                  <ArrowLeft className="size-4" aria-hidden />
+                </button>
+                {region.flagId ? <Flag id={region.flagId} /> : null}
+                <span className="min-w-0 truncate" title={region.name}>
+                  <bdi>{region.name}</bdi>
+                </span>
+              </>
+            ) : (
+              t("lb.title")
+            )}
+          </DialogTitle>
           <DialogDescription className="sr-only">{t("lb.title")}</DialogDescription>
         </DialogHeader>
 
-        <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)} className="flex min-h-0 flex-1 flex-col">
-          <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="country">{t("lb.tab.country")}</TabsTrigger>
-            <TabsTrigger value="region">{t("lb.tab.region")}</TabsTrigger>
-            <TabsTrigger value="player">{t("lb.tab.player")}</TabsTrigger>
-            <TabsTrigger value="alliance">{t("lb.tab.alliance")}</TabsTrigger>
-          </TabsList>
+        <Tabs
+          value={region ? regionTab : tab}
+          onValueChange={(value) => (region ? setRegionTab(value as RegionTab) : setTab(value as Tab))}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          {region ? (
+            <TabsList className="grid w-full grid-cols-2">
+              <TabsTrigger value="player">{t("lb.tab.player")}</TabsTrigger>
+              <TabsTrigger value="alliance">{t("lb.tab.alliance")}</TabsTrigger>
+            </TabsList>
+          ) : (
+            <TabsList className="grid w-full grid-cols-4">
+              <TabsTrigger value="country">{t("lb.tab.country")}</TabsTrigger>
+              <TabsTrigger value="region">{t("lb.tab.region")}</TabsTrigger>
+              <TabsTrigger value="player">{t("lb.tab.player")}</TabsTrigger>
+              <TabsTrigger value="alliance">{t("lb.tab.alliance")}</TabsTrigger>
+            </TabsList>
+          )}
 
           <div className="flex flex-wrap items-center gap-2 py-3">
             <ToggleGroup
@@ -209,7 +264,7 @@ export function LeaderboardDialog() {
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            {tab === "region" ? (
+            {tab === "region" && !region ? (
               <Select value={String(country)} onValueChange={(value) => setCountry(Number(value))}>
                 <SelectTrigger className="h-8 w-full sm:w-44" aria-label={t("lb.countryFilter")}>
                   <SelectValue />
@@ -235,10 +290,10 @@ export function LeaderboardDialog() {
               <LeaderboardRows tab="region" mode={mode} country={country} />
             </TabsContent>
             <TabsContent value="player" className="mt-0">
-              <LeaderboardRows tab="player" mode={mode} country={country} />
+              <LeaderboardRows tab="player" mode={mode} country={country} regionId={region?.id} />
             </TabsContent>
             <TabsContent value="alliance" className="mt-0">
-              <LeaderboardRows tab="alliance" mode={mode} country={country} />
+              <LeaderboardRows tab="alliance" mode={mode} country={country} regionId={region?.id} />
             </TabsContent>
           </div>
         </Tabs>

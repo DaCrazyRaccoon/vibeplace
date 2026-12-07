@@ -86,6 +86,18 @@ describe("TemplateDrop", () => {
     expect(toastMock.error).toHaveBeenCalledWith("That file is not an image the game can read.");
   });
 
+  it("with the image editor open, the picture goes to the editor", () => {
+    act(() => state().openEditor());
+    render(<TemplateDrop />);
+    const file = sprite();
+    fireEvent.dragEnter(window, drag([file]));
+    expect(screen.getByRole("status")).toHaveTextContent("Drop to load into the editor");
+    fireEvent.drop(window, drag([file]));
+    expect(imageFromFile).not.toHaveBeenCalled();
+    expect(state().editing).toMatchObject({ id: null, file });
+    expect(state().templates).toHaveLength(0);
+  });
+
   it("waits for the template being placed", async () => {
     act(() => state().startPlacing(state().add({ name: "Castle", image: PNG, naturalW: 4, naturalH: 4 }).id));
     expect(state().placing).not.toBeNull();

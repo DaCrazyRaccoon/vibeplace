@@ -201,6 +201,8 @@ const rows: Row[] = [
   { name: "getDiscordBotLink", call: (a) => a.getDiscordBotLink(), method: "GET", path: "/discord/bot-link" },
   { name: "createDiscordLinkCode is a POST", call: (a) => a.createDiscordLinkCode(), method: "POST", path: "/discord/bot-link/code" },
   { name: "setChargesFullDm", call: (a) => a.setChargesFullDm(true), method: "POST", path: "/me/charges-full-dm", body: { enabled: true } },
+  { name: "setAutoBuy", call: (a) => a.setAutoBuy(80), method: "POST", path: "/me/auto-buy", body: { product: 80 } },
+  { name: "setAutoBuy off", call: (a) => a.setAutoBuy(null), method: "POST", path: "/me/auto-buy", body: { product: null } },
 
   /* Misc */
   { name: "health", call: (a) => a.health(), method: "GET", path: "/health" },

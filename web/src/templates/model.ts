@@ -230,5 +230,8 @@ export function resizeFromCorner(
     if (Math.abs(w - start.w) / start.w >= Math.abs(h - start.h) / start.h) h = Math.max(1, Math.round(w / ratio));
     else w = Math.max(1, Math.round(h * ratio));
   }
+  // The size limit applies here, before the position: cut down afterwards, a
+  // west or north corner would drag the whole image along past the limit.
+  ({ w, h } = fitSize(w, h));
   return { w, h, gx: west ? start.gx + start.w - w : start.gx, gy: north ? start.gy + start.h - h : start.gy };
 }

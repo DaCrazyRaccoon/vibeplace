@@ -29,13 +29,18 @@ const flush = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve();
 };
 
-/** A fake account: the purchase takes the droplets, refresh reads them back. */
-function account(droplets: number) {
+/** A fake account: the purchase takes the droplets, refresh reads them back, and it keeps the auto buy choice. */
+function account(droplets: number, choice: number | null = null) {
   let balance = droplets;
+  const profile = () => makeUser({ droplets: balance, autoBuyProduct: choice });
   const setBalance = (next: number) => {
     balance = next;
-    useAuthStore.setState({ user: makeUser({ droplets: balance }) });
+    useAuthStore.setState({ user: profile() });
   };
+  mockApi.setAutoBuy.mockImplementation(async (product: number | null) => {
+    choice = product;
+    return { success: true, autoBuyProduct: product };
+  });
   mockApi.purchase.mockImplementation(async (req: { product: { id: number; amount?: number } }) => {
     const cost = 500 * (req.product.amount ?? 1);
     if (balance < cost) throw new ApiError(403, "Forbidden");
@@ -43,15 +48,20 @@ function account(droplets: number) {
     return { success: true };
   });
   useAuthStore.setState({
-    user: makeUser({ droplets }),
+    user: profile(),
     status: "authenticated",
     refresh: vi.fn(async () => {
-      const user = makeUser({ droplets: balance });
+      const user = profile();
       useAuthStore.setState({ user });
       return user;
     }),
   });
-  return { setBalance, balance: () => balance };
+  /** What another device did: the next answer of the server carries it. */
+  const setChoice = (next: number | null) => {
+    choice = next;
+    useAuthStore.setState({ user: profile() });
+  };
+  return { setBalance, setChoice, balance: () => balance, choice: () => choice };
 }
 
 describe("auto buy", () => {
@@ -112,7 +122,10 @@ describe("auto buy", () => {
     useAutoBuy.getState().setEnabled(70, true);
     useAutoBuy.getState().setEnabled(80, true);
     expect(useAutoBuy.getState().enabled).toEqual([80]);
-    expect(JSON.parse(window.localStorage.getItem(autoBuyStorageKey(USER_ID))!)).toEqual([80]);
+    await flush();
+    expect(mockApi.setAutoBuy.mock.calls.map((c) => c[0])).toEqual([70, 80]);
+    expect(acct.choice()).toBe(80);
+    expect(window.localStorage.getItem(autoBuyStorageKey(USER_ID))).toBeNull();
     acct.setBalance(1600);
     await flush();
     await flush();
@@ -122,11 +135,49 @@ describe("auto buy", () => {
     expect(useAutoBuy.getState().enabled).toEqual([80]);
   });
 
-  it("a list saved with two upgrades keeps one", () => {
+  it("a choice an older version kept in the browser moves to the account once; two saved upgrades keep one", async () => {
     window.localStorage.setItem(autoBuyStorageKey(USER_ID), JSON.stringify([70, 80]));
-    account(0);
+    const acct = account(0);
     stop = startAutoBuy();
     expect(useAutoBuy.getState().enabled).toEqual([70]);
+    await flush();
+    expect(mockApi.setAutoBuy).toHaveBeenCalledExactlyOnceWith(70);
+    expect(acct.choice()).toBe(70);
+    expect(window.localStorage.getItem(autoBuyStorageKey(USER_ID))).toBeNull();
+  });
+
+  it("the account's choice wins over an old one in the browser", async () => {
+    window.localStorage.setItem(autoBuyStorageKey(USER_ID), JSON.stringify([70]));
+    account(0, 80);
+    stop = startAutoBuy();
+    await flush();
+    expect(useAutoBuy.getState().enabled).toEqual([80]);
+    expect(mockApi.setAutoBuy).not.toHaveBeenCalled();
+    expect(window.localStorage.getItem(autoBuyStorageKey(USER_ID))).toBeNull();
+  });
+
+  it("follows a choice made on another device", async () => {
+    const acct = account(600);
+    stop = startAutoBuy();
+    acct.setChoice(70);
+    await flush();
+    expect(useAutoBuy.getState().enabled).toEqual([70]);
+    expect(mockApi.purchase).toHaveBeenCalledWith({ product: { id: 70 } });
+    acct.setChoice(null);
+    expect(useAutoBuy.getState().enabled).toEqual([]);
+    expect(mockApi.setAutoBuy).not.toHaveBeenCalled();
+  });
+
+  it("a choice the server refuses goes back and says so", async () => {
+    account(0, 80);
+    stop = startAutoBuy();
+    mockApi.setAutoBuy.mockRejectedValue(new ApiError(500, "down"));
+    useAutoBuy.getState().setEnabled(70, true);
+    expect(useAutoBuy.getState().enabled).toEqual([70]);
+    await flush();
+    expect(useAutoBuy.getState().enabled).toEqual([80]);
+    expect(useAuthStore.getState().user?.autoBuyProduct).toBe(80);
+    expect(toast.error).toHaveBeenCalledWith(t("store.auto.saveError"));
   });
 
   it("switched off again, it stops buying", async () => {
@@ -167,11 +218,13 @@ describe("auto buy", () => {
     expect(mockApi.purchase).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the choice for each account in this browser", () => {
-    account(0);
+  it("keeps the choice on the account", async () => {
+    const acct = account(0);
     stop = startAutoBuy();
     useAutoBuy.getState().setEnabled(80, true);
-    expect(JSON.parse(window.localStorage.getItem(autoBuyStorageKey(USER_ID))!)).toEqual([80]);
+    await flush();
+    expect(acct.choice()).toBe(80);
+    expect(useAuthStore.getState().user?.autoBuyProduct).toBe(80);
     stop();
     useAutoBuy.setState({ userId: null, enabled: [] });
     stop = startAutoBuy();

@@ -10,6 +10,13 @@ import type { PixelSelection } from "@/map";
 import type { RegionInfo } from "@/api";
 import type { MeProfile } from "@/api/types";
 
+/** The region a regional ranking is about: `id` is the region's own id. */
+export interface LeaderboardRegion {
+  id: number;
+  name: string;
+  flagId: number;
+}
+
 /**
  * Banned, or timed out right now. Suspended players can look around, but
  * every game control answers with the appeal prompt instead of acting.
@@ -42,6 +49,8 @@ interface MapUiState {
   favoritesOpen: boolean;
   notificationsOpen: boolean;
   leaderboardOpen: boolean;
+  /** Set while the leaderboard shows one region's players and alliances. */
+  leaderboardRegion: LeaderboardRegion | null;
   allianceOpen: boolean;
   aboutOpen: boolean;
   measureActive: boolean;
@@ -79,7 +88,10 @@ interface MapUiState {
   setPaletteOpen: (open: boolean) => void;
   setFavoritesOpen: (open: boolean) => void;
   setNotificationsOpen: (open: boolean) => void;
+  /** Opening this way shows the world boards. */
   setLeaderboardOpen: (open: boolean) => void;
+  setLeaderboardRegion: (region: LeaderboardRegion | null) => void;
+  openRegionLeaderboard: (region: LeaderboardRegion) => void;
   setAllianceOpen: (open: boolean) => void;
   setAboutOpen: (open: boolean) => void;
   /** Toggle measure mode; entering clears any previous corners. */
@@ -101,6 +113,7 @@ export const useMapUi = create<MapUiState>((set) => ({
   favoritesOpen: false,
   notificationsOpen: false,
   leaderboardOpen: false,
+  leaderboardRegion: null,
   allianceOpen: false,
   aboutOpen: false,
   measureActive: false,
@@ -134,7 +147,9 @@ export const useMapUi = create<MapUiState>((set) => ({
   setPaletteOpen: (open) => set({ paletteOpen: open }),
   setFavoritesOpen: (open) => set({ favoritesOpen: open }),
   setNotificationsOpen: (open) => set({ notificationsOpen: open }),
-  setLeaderboardOpen: (open) => set({ leaderboardOpen: open }),
+  setLeaderboardOpen: (open) => set(open ? { leaderboardOpen: true, leaderboardRegion: null } : { leaderboardOpen: false }),
+  setLeaderboardRegion: (region) => set({ leaderboardRegion: region }),
+  openRegionLeaderboard: (region) => set({ leaderboardOpen: true, leaderboardRegion: region }),
   setAllianceOpen: (open) => set({ allianceOpen: open }),
   setAboutOpen: (open) => set({ aboutOpen: open }),
   setMeasureActive: (active) =>

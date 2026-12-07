@@ -28,6 +28,7 @@ export const DOT_ZOOM = 13;
 const DOT_SCALE = 3;
 const REMEASURE_MS = 15_000;
 const STALE_MS = 60_000;
+const RETRY_MS = 300;
 
 /** The app's layers a template must stay under; the lowest one present wins. */
 const ANCHOR_LAYERS = ["openplace-paint-queue-canvas-fill", "openplace-pixel-selection-fill", "openplace-pixel-selection-line"];
@@ -170,7 +171,32 @@ export class TemplateRenderer {
       }
       void this.render(t, entry, entry.version, dots && this.map.getZoom() >= DOT_ZOOM, onlyColor).catch(() => {});
     }
-    if (reordered && this.map.isStyleLoaded()) this.restack();
+    if (reordered) {
+      try {
+        this.restack();
+      } catch {
+        this.retrySoon();
+      }
+    }
+  }
+
+  /**
+   * Run the sync again shortly: the style was being swapped. A timer, not
+   * only "idle": a map that never settles (a tile that keeps loading, a
+   * source that never reports loaded) must not leave a template undrawn.
+   */
+  private retrySoon() {
+    if (this.waiting) return;
+    this.waiting = true;
+    const again = () => {
+      if (!this.waiting) return;
+      this.waiting = false;
+      window.clearTimeout(timer);
+      this.map.off("idle", again);
+      if (isMapUsable(this.map)) this.retry();
+    };
+    const timer = window.setTimeout(again, RETRY_MS);
+    this.map.on("idle", again);
   }
 
   private async render(t: Template, entry: Drawn, version: number, dots: boolean, onlyColor: number | null) {
@@ -182,18 +208,19 @@ export class TemplateRenderer {
       entry.grid = { sig: gridSig, canvas: gridCanvas(targetOf(t, grid), t.w, t.h, onlyColor) };
     }
     if (!isMapUsable(this.map)) return;
-    if (!this.map.isStyleLoaded()) {
-      // Adding one template's source makes the style busy for a moment: the
-      // next one waits for the map to settle instead of being skipped.
-      if (!this.waiting) {
-        this.waiting = true;
-        void this.map.once("idle").then(() => {
-          this.waiting = false;
-          this.retry();
-        });
-      }
-      return;
+    // Drawn whether or not the map is still loading tiles: isStyleLoaded()
+    // is false for as long as any source is busy, and waiting for that left
+    // templates undrawn. Only a style that is being swapped refuses a layer
+    // (it throws): that is tried again.
+    try {
+      this.place(t, entry, dots, gridSig);
+    } catch {
+      this.retrySoon();
     }
+  }
+
+  private place(t: Template, entry: Drawn, dots: boolean, gridSig: string) {
+    if (!entry.grid) return;
     const source = entry.grid.canvas;
     const scale = this.scale();
     const before = this.beforeId();

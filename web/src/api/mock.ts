@@ -192,6 +192,8 @@ interface MockUser {
   showLastPixel: boolean;
   /** "Charges are full" Discord DM; absent in a stored world from before the switch = off. */
   chargesFullDm?: boolean;
+  /** Auto buy choice; absent in a stored world from before it = off. */
+  autoBuyProduct?: number | null;
   picture: string | null;
   profilePictures: { id: number; url: string }[];
   allianceId: number | null;
@@ -1450,6 +1452,7 @@ function toMeProfile(user: MockUser): MeProfile {
     pixelsPainted: user.pixelsPainted,
     showLastPixel: user.showLastPixel,
     chargesFullDm: user.chargesFullDm ?? false,
+    autoBuyProduct: user.autoBuyProduct ?? null,
     allianceId: user.allianceId,
     allianceRole: user.allianceRole,
   };
@@ -3551,6 +3554,17 @@ export function createMockClient(): OpenplaceApi {
       user.chargesFullDm = enabled;
       saveDB();
       return { success: true as const, chargesFullDm: enabled };
+    },
+
+    setAutoBuy: async (product) => {
+      await delay();
+      const user = currentUser();
+      if (product !== null && product !== 70 && product !== 80) {
+        throw new ApiError(400, "Bad Request", { error: "Bad Request", status: 400 });
+      }
+      user.autoBuyProduct = product;
+      saveDB();
+      return { success: true as const, autoBuyProduct: product };
     },
 
     getDiscordAuthUrl: async () => {

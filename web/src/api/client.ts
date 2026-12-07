@@ -463,6 +463,7 @@ export function createRealClient(): OpenplaceApi {
     getDiscordBotLink: () => get("/discord/bot-link"),
     createDiscordLinkCode: () => post("/discord/bot-link/code"),
     setChargesFullDm: (enabled) => post("/me/charges-full-dm", { enabled }),
+    setAutoBuy: (product) => post("/me/auto-buy", { product }),
 
     /* Misc */
     health: () => get("/health"),

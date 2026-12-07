@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import MapChrome from "@/components/map/MapChrome";
@@ -139,26 +139,38 @@ describe("MapChrome layout slots", () => {
     renderChrome();
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
     expect(screen.queryByTestId("account-menu")).toBeNull();
-    for (const id of ["brand", "search-bar", "map-mode-toggle", "region-mode-toggle", "pixel-dim-toggle", "region-readout"]) {
+    for (const id of ["brand", "search-bar", "region-readout"]) {
       expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
+    // The map toggles wait behind one button in the search row.
+    expect(screen.queryByTestId("map-mode-toggle")).toBeNull();
+    const mapView = screen.getByRole("button", { name: "Map view" });
+    expect(screen.getByTestId("search-bar").parentElement!.contains(mapView)).toBe(true);
+    fireEvent.click(mapView);
+    for (const id of ["map-mode-toggle", "region-mode-toggle", "pixel-dim-toggle"]) {
+      expect(screen.getAllByTestId(id)).toHaveLength(1);
     }
     expect(screen.getByRole("button", { name: "paint control" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "nav control" })).toBeInTheDocument();
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("puts the map toggles under the account button on phones, once each", () => {
+  it("on phones one button under the account button opens the map toggles, once each", () => {
     mobileState.value = true;
     signIn(makeUser());
     renderChrome();
     const account = screen.getByTestId("account-menu");
+    // Closed: the toggles cover nothing of the map.
+    expect(screen.queryByTestId("map-mode-toggle")).toBeNull();
+    const open = screen.getByRole("button", { name: "Map view" });
+    // Same right-hand column as the account menu, not the search row.
+    expect(account.parentElement!.parentElement!.contains(open)).toBe(true);
+    fireEvent.click(open);
     for (const id of ["map-mode-toggle", "region-mode-toggle", "pixel-dim-toggle"]) {
-      const toggles = screen.getAllByTestId(id);
-      expect(toggles).toHaveLength(1);
-      // Same right-hand column as the account menu, not the search row.
-      expect(account.parentElement!.parentElement!.contains(toggles[0])).toBe(true);
-      expect(screen.getByTestId("search-bar").parentElement!.contains(toggles[0])).toBe(false);
+      expect(screen.getAllByTestId(id)).toHaveLength(1);
+      expect(screen.getByTestId("search-bar").parentElement!.contains(screen.getByTestId(id))).toBe(false);
     }
+    expect(screen.getByRole("button", { name: "Activity heatmap" })).toBeInTheDocument();
   });
 
   it("swaps the sign-in link for the account menu once signed in", () => {

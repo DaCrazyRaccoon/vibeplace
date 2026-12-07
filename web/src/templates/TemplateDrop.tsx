@@ -18,6 +18,7 @@ export function TemplateDrop() {
   const { reading, addFile } = useAddTemplateFile();
   const [over, setOver] = useState(false);
   const depth = useRef(0);
+  const editing = useTemplates((s) => s.editing != null);
 
   useEffect(() => {
     const hide = () => {
@@ -45,13 +46,19 @@ export function TemplateDrop() {
       if (!dragsFiles(event)) return;
       event.preventDefault();
       hide();
-      if (useTemplates.getState().placing) {
+      const editing = useTemplates.getState().editing != null;
+      if (!editing && useTemplates.getState().placing) {
         toast.info(t("tpl.drop.placing"));
         return;
       }
       const file = Array.from(event.dataTransfer!.files).find(isTemplateFile);
       if (!file) {
         toast.error(t("tpl.add.unreadable"));
+        return;
+      }
+      // With the image editor open the picture goes to it.
+      if (editing) {
+        useTemplates.getState().editFile(file);
         return;
       }
       let at: { lng: number; lat: number } | undefined;
@@ -83,7 +90,7 @@ export function TemplateDrop() {
       role="status"
       className={
         over
-          ? "pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-overlay/50 p-6"
+          ? "pointer-events-none fixed inset-0 z-[60] flex items-center justify-center bg-overlay/50 p-6"
           : "pointer-events-none fixed inset-x-0 top-20 z-50 flex justify-center p-4"
       }
     >
@@ -95,7 +102,7 @@ export function TemplateDrop() {
         }
       >
         {over ? <ImagePlus className="size-5 text-primary" aria-hidden /> : <Loader2 className="size-4 animate-spin" aria-hidden />}
-        {t(over ? "tpl.drop" : "tpl.add.reading")}
+        {t(over ? (editing ? "tpl.drop.editor" : "tpl.drop") : "tpl.add.reading")}
       </p>
     </div>
   );

@@ -930,6 +930,45 @@ describe("TemplatesPanel display options", () => {
   });
 });
 
+describe("TemplatesPanel one-colour note", () => {
+  it("says which colour the overlay is cut down to, and shows them all again", async () => {
+    const user = userEvent.setup();
+    await seedTemplates([makeTemplate()]);
+    renderPanel();
+    expect(screen.queryByTestId("template-color-filter")).toBeNull();
+    act(() => {
+      useTemplates.getState().setSettings({ onlySelectedColor: true });
+      usePaintQueue.setState({ selectedColor: 7 });
+    });
+    const note = screen.getByRole("button", { name: `Showing ${PALETTE[7]!.name} only. Show every colour` });
+    expect(note).toHaveTextContent(`${PALETTE[7]!.name} only`);
+    await user.click(note);
+    expect(state().settings.onlySelectedColor).toBe(false);
+    expect(screen.queryByTestId("template-color-filter")).toBeNull();
+  });
+
+  it("stays away while no colour is picked", async () => {
+    await seedTemplates([makeTemplate()]);
+    act(() => {
+      useTemplates.getState().setSettings({ onlySelectedColor: true });
+      usePaintQueue.setState({ selectedColor: 0 });
+    });
+    renderPanel();
+    expect(screen.queryByTestId("template-color-filter")).toBeNull();
+  });
+});
+
+describe("TemplatesPanel image editor", () => {
+  it("a row's edit button opens the editor on that template; the panel has no other way in", async () => {
+    const user = userEvent.setup();
+    await seedTemplates([makeTemplate({ id: "t1" })]);
+    renderPanel();
+    expect(screen.queryByRole("button", { name: "Image editor" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Edit image of / }));
+    expect(state().editing).toMatchObject({ id: "t1" });
+  });
+});
+
 describe("TemplatesPanel adding an image", () => {
   const file = () => new File(["png"], "My castle.final.png", { type: "image/png" });
   const fileInput = () => document.querySelector<HTMLInputElement>('input[type="file"]')!;

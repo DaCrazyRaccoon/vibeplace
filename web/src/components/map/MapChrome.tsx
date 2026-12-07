@@ -50,13 +50,18 @@ import { shouldHandleShortcut } from "@/map/hotkeys";
 import { HeatmapLayer } from "@/map/HeatmapLayer";
 import { useHeatmap } from "@/map/heatmap";
 import { HeatmapPanel } from "./HeatmapPanel";
+import { HeatmapToggle } from "./HeatmapToggle";
+import { Layers } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { isSuspended, useMapUi } from "./map-ui-store";
+import { cn } from "@/lib/utils";
 import { useTemplates } from "@/templates/store";
 import { TemplateLayer } from "@/templates/TemplateLayer";
 import { TemplateDrop } from "@/templates/TemplateDrop";
 import { TemplatePlacement } from "@/templates/TemplatePlacement";
 import { TemplatesPanel } from "@/templates/TemplatesPanel";
 import { TemplateImportDialog, TemplateShareDialog } from "@/templates/TemplateDialogs";
+import { TemplateEditor } from "@/templates/TemplateEditor";
 import { SearchBar } from "./SearchBar";
 import { RegionReadout } from "./RegionReadout";
 import { EventChips } from "./EventChip";
@@ -103,7 +108,7 @@ function useEscapePrecedence() {
       // Template dialogs and the phone sheet are Radix layers too; placing a
       // template owns Escape (it cancels the move).
       const tpl = useTemplates.getState();
-      if (tpl.importCode != null || tpl.sharingId != null || tpl.placing != null || (tpl.panelOpen && isMobile)) return;
+      if (tpl.importCode != null || tpl.sharingId != null || tpl.editing != null || tpl.placing != null || (tpl.panelOpen && isMobile)) return;
       if (s.measureActive) {
         event.stopImmediatePropagation();
         s.setMeasureActive(false);
@@ -208,12 +213,41 @@ export default function MapChrome() {
 
   useEscapePrecedence();
   const isMobile = useIsMobile();
+  const { mode } = useMap();
+  const overlayToggleOn = useMapUi((s) => s.regionLines || s.pixelsDimmed);
+  const heatmapOn = useHeatmap((s) => s.on);
+  const anyToggleOn = overlayToggleOn || heatmapOn || mode === "satellite";
   const mapToggles = (
     <>
       <MapModeToggle />
       <RegionModeToggle />
       <PixelDimToggle />
+      <HeatmapToggle />
     </>
+  );
+
+  // One button for the four map toggles: they cover less of the map. On a
+  // phone it sits under the account button and opens to the left.
+  const mapOptions = (phone: boolean) => (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={t("mapx.mapOptions")}
+          title={t("mapx.mapOptions")}
+          className={cn(
+            "flex h-10 w-10 items-center justify-center rounded-xl border bg-map-control-bg shadow-panel transition-colors hover:bg-surface-sunken data-[state=open]:border-primary data-[state=open]:bg-surface-sunken",
+            // Folded, it still says that one of its toggles is on.
+            anyToggleOn ? "border-primary text-primary" : "border-border text-map-control-text",
+          )}
+        >
+          <Layers className="size-5" aria-hidden />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side={phone ? "left" : "bottom"} align={phone ? "start" : "end"} sideOffset={6} className="flex w-auto gap-1.5 border-0 bg-transparent p-0 shadow-none">
+        {mapToggles}
+      </PopoverContent>
+    </Popover>
   );
 
   // Placing a template takes the bottom of the screen: its own bar replaces
@@ -265,7 +299,7 @@ export default function MapChrome() {
               <SearchBar className="min-w-0 flex-1" />
               {/* Map toggles — icon-only, next to the dice button. On phones
                   they sit under the account button (no room in this row). */}
-              {isMobile ? null : mapToggles}
+              {isMobile ? null : mapOptions(false)}
             </div>
             <RegionReadout />
             <EventChips />
@@ -280,7 +314,7 @@ export default function MapChrome() {
                 <Link to="/login">{t("common.signIn")}</Link>
               </Button>
             )}
-            {isMobile ? <div className="flex flex-col gap-2">{mapToggles}</div> : null}
+            {isMobile ? mapOptions(true) : null}
           </div>
         </div>
 
@@ -321,6 +355,7 @@ export default function MapChrome() {
       <TemplatesPanel />
       <TemplateImportDialog />
       <TemplateShareDialog />
+      <TemplateEditor />
       <MeasureTool />
       <HeatmapPanel />
       <ReportDialog />

@@ -16,6 +16,7 @@ import { isAdminRole } from "../utils/roles.js";
 import { UserService } from "./user.js";
 import { WplaceBitMap } from "../utils/bitmap.js";
 import { prisma as sharedPrisma } from "../config/database.js";
+import { accountCooldownMs } from "../config/cooldown.js";
 import { dayBucket } from "../utils/day-bucket.js";
 
 /**
@@ -1021,8 +1022,8 @@ export class PixelService {
 	 */
 	private async chargeForPaint(tx: Prisma.TransactionClient, userId: number, painted: number, totalChargeCost: number, cooldownCapMs: number): Promise<number | null> {
 		// The user row is the first lock of every paint (the alliance comes last).
-		const rows = await tx.$queryRaw<{ id: number; currentCharges: number; maxCharges: number; pixelsPainted: number; level: number; droplets: number; chargesLastUpdatedAt: Date; chargesCooldownMs: number; extraColorsBitmap: number; allianceId: number | null }[]>(
-			Prisma.sql`SELECT id, currentCharges, maxCharges, pixelsPainted, level, droplets, chargesLastUpdatedAt, chargesCooldownMs, extraColorsBitmap, allianceId FROM User WHERE id = ${userId} LIMIT 1 FOR UPDATE`
+		const rows = await tx.$queryRaw<{ id: number; currentCharges: number; maxCharges: number; pixelsPainted: number; level: number; droplets: number; chargesLastUpdatedAt: Date; chargesCooldownMs: number; emailVerified: boolean | number; discordUserId: string | null; extraColorsBitmap: number; allianceId: number | null }[]>(
+			Prisma.sql`SELECT id, currentCharges, maxCharges, pixelsPainted, level, droplets, chargesLastUpdatedAt, chargesCooldownMs, emailVerified, discordUserId, extraColorsBitmap, allianceId FROM User WHERE id = ${userId} LIMIT 1 FOR UPDATE`
 		);
 		const u = rows[0];
 		if (!u) {
@@ -1035,7 +1036,7 @@ export class PixelService {
 			u.currentCharges,
 			u.maxCharges,
 			u.chargesLastUpdatedAt || new Date(),
-			Math.min(cooldownCapMs, u.chargesCooldownMs)
+			Math.min(cooldownCapMs, accountCooldownMs(u.chargesCooldownMs, Boolean(Number(u.emailVerified)), u.discordUserId != null))
 		);
 
 		if (currentCharges < totalChargeCost) {

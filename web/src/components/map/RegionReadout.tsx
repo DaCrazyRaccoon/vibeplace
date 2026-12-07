@@ -84,13 +84,18 @@ export function RegionReadout() {
       ) : error ? (
         <span className="text-danger">{t("region.error")}</span>
       ) : region ? (
-        <>
+        <button
+          type="button"
+          onClick={() => useMapUi.getState().openRegionLeaderboard({ id: region.id, name: region.name, flagId: region.flagId })}
+          title={t("lb.region.open", { name: region.name })}
+          className="relative -mx-1 flex min-w-0 items-center gap-2 rounded-md px-1 outline-none after:absolute after:-inset-x-2 after:-inset-y-3 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        >
           <Flag id={region.flagId} />
-          <span className="truncate font-medium">
+          <span className="truncate font-medium underline decoration-text-muted decoration-dotted underline-offset-4">
             {region.name}
             {country ? ` · ${country.name}` : ""}
           </span>
-        </>
+        </button>
       ) : (
         <span className="text-text-muted">{t("region.loading")}</span>
       )}

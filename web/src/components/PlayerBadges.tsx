@@ -17,7 +17,7 @@ const TIER: Record<BadgeTier, { icon: LucideIcon; className: string }> = {
   3: {
     icon: Gem,
     className:
-      "border-transparent bg-gradient-to-r from-fuchsia-600 via-violet-600 to-indigo-600 text-white shadow-[0_0_8px_rgb(167_139_250/0.7)]",
+      "border-violet-600 bg-violet-600 text-white",
   },
 };
 
@@ -38,7 +38,7 @@ export function PlayerBadges({ milestone, topPainter, compact = false, className
         <span
           className={cn(
             CHIP,
-            "border-transparent bg-gradient-to-r from-amber-300 to-orange-400 text-black shadow-[0_0_8px_rgb(251_191_36/0.8)]",
+            "border-amber-400 bg-amber-400 text-black",
             compact && "max-sm:px-1",
           )}
           title={compact ? t("badge.top") : undefined}

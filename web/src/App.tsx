@@ -9,6 +9,7 @@ import { Component, Suspense, lazy, useEffect, type ComponentType, type CSSPrope
 import { Navigate, Route, Routes } from "react-router";
 import Layout from "@/components/Layout";
 import { Toaster } from "@/components/ui/sonner";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { RequireAuth, RequireRole } from "@/components/guards";
 import { LoadingState } from "@/components/ui/state";
 import { useAuthStore } from "@/stores/auth";
@@ -136,6 +137,7 @@ class AppErrorBoundary extends Component<
 export default function App() {
   const refresh = useAuthStore((s) => s.refresh);
   const signedIn = useAuthStore((s) => s.user != null);
+  const isMobile = useIsMobile();
 
   // Restore the session once on boot (cookie session / mock session).
   useEffect(() => {
@@ -285,7 +287,11 @@ export default function App() {
     </Routes>
     {/* One app-wide toaster — pages must never lack toast feedback. */}
     <Toaster
-      position="bottom-center"
+      // On a phone the bottom holds the paint buttons: toasts show under the top bar instead.
+      position={isMobile ? "top-center" : "bottom-center"}
+      // Sonner calls 600 px and less "mobile"; the app's phone layout goes up to 767 px.
+      offset={isMobile ? { top: "calc(env(safe-area-inset-top, 0px) + 4rem)" } : undefined}
+      mobileOffset={{ top: "calc(env(safe-area-inset-top, 0px) + 4rem)" }}
       style={
         {
           "--normal-bg": "hsl(var(--surface-raised))",

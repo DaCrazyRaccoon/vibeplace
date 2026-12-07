@@ -56,6 +56,8 @@ model User {
   chargesFullDm          Boolean                @default(false)
   /** When the last "charges are full" DM was claimed (or the switch turned on). */
   chargesFullNotifiedAt  DateTime?
+  /** Auto buy: the store upgrade to buy when the droplets are there (70 or 80); null = off. */
+  autoBuyProduct         Int?
   picture                String?                @db.MediumText
   level                  Float                  @default(1)
   allianceId             Int?

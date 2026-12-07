@@ -60,6 +60,8 @@ describe("PlayerBadges", () => {
     rerender(<PlayerBadges milestone={10_000_000} />);
     const high = screen.getByTitle("10,000,000+ pixels painted").className;
     expect(high).not.toBe(low);
-    expect(high).toContain("gradient");
+    // Flat colour: a gradient under a see-through border showed a wrong colour at both ends.
+    expect(high).toContain("bg-violet-600");
+    expect(high).not.toContain("gradient");
   });
 });

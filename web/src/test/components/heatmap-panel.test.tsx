@@ -1,5 +1,5 @@
 /**
- * The activity heatmap on the page: the tool rail button, the panel
+ * The activity heatmap on the page: the top bar button, the panel
  * (components/map/HeatmapPanel) and the layer's fetching behind it.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter } from "react-router";
 import type { ActivityHeatmap, HeatmapWindow } from "@/api/types";
 import { HeatmapPanel } from "@/components/map/HeatmapPanel";
-import { NavControls } from "@/components/map/NavControls";
+import { HeatmapToggle } from "@/components/map/HeatmapToggle";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { HeatmapLayer } from "@/map/HeatmapLayer";
 import { HEATMAP_RANGE_STORAGE_KEY, useHeatmap } from "@/map/heatmap";
@@ -39,7 +39,7 @@ function renderHeatmap() {
   return render(
     <MemoryRouter>
       <HeatmapLayer />
-      <NavControls />
+      <HeatmapToggle />
       <HeatmapPanel />
     </MemoryRouter>,
   );

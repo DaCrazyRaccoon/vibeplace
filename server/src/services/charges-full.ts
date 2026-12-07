@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/database.js";
+import { accountCooldownMs, verifiedCooldownCapMs } from "../config/cooldown.js";
 import { UserRole } from "../types/index.js";
 import { calculateChargeRecharge } from "../utils/charges.js";
 import { botLinkEnabled } from "./bot-link.js";
@@ -59,6 +60,7 @@ interface Candidate {
 	currentCharges: number;
 	maxCharges: number;
 	chargesCooldownMs: number;
+	emailVerified: boolean | number;
 	chargesLastUpdatedAt: Date;
 	chargesFullNotifiedAt: Date | null;
 }
@@ -88,12 +90,16 @@ export async function claimChargesFull(limit: number): Promise<ChargesFullPlayer
 	const now = new Date();
 	// The event part of the cooldown, as the paint transaction reads it.
 	const cap = await effectiveCooldownMs(prisma, Number.POSITIVE_INFINITY);
-	const cooldown = Number.isFinite(cap) ? Prisma.sql`LEAST(chargesCooldownMs, ${cap})` : Prisma.sql`chargesCooldownMs`;
+	// Every row read here has Discord linked; a verified email can make it faster still (config/cooldown.ts).
+	const linkedCap = Math.min(cap, verifiedCooldownCapMs(false, true));
+	const emailCap = Math.min(cap, verifiedCooldownCapMs(true, true));
+	const capSql = (value: number) => (Number.isFinite(value) ? Prisma.sql`LEAST(chargesCooldownMs, ${value})` : Prisma.sql`chargesCooldownMs`);
+	const cooldown = Prisma.sql`(CASE WHEN emailVerified THEN ${capSql(emailCap)} ELSE ${capSql(linkedCap)} END)`;
 	const blocked = [UserRole.Deleted, UserRole.Disabled] as string[];
 
 	// The fullness test here only narrows the read; calculateChargeRecharge decides below.
 	const rows = await prisma.$queryRaw<Candidate[]>(Prisma.sql`
-		SELECT id, name, nickname, discordUserId, currentCharges, maxCharges, chargesCooldownMs, chargesLastUpdatedAt, chargesFullNotifiedAt
+		SELECT id, name, nickname, discordUserId, emailVerified, currentCharges, maxCharges, chargesCooldownMs, chargesLastUpdatedAt, chargesFullNotifiedAt
 		FROM User
 		WHERE chargesFullDm = true
 			AND discordUserId IS NOT NULL
@@ -113,7 +119,7 @@ export async function claimChargesFull(limit: number): Promise<ChargesFullPlayer
 		// On the site right now: the charge bar there already shows it. Not
 		// marked, so the DM still comes when they leave with full charges.
 		if (hasLiveStream(row.id)) continue;
-		const cooldownMs = Math.min(cap, row.chargesCooldownMs);
+		const cooldownMs = Math.min(cap, accountCooldownMs(row.chargesCooldownMs, Boolean(Number(row.emailVerified)), true));
 		const charges = calculateChargeRecharge(row.currentCharges, row.maxCharges, row.chargesLastUpdatedAt, cooldownMs);
 		if (charges < row.maxCharges) continue;
 		// Marked only when the row is as it was read: a paint, an unlink, the

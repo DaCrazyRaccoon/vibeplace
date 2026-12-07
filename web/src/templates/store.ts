@@ -101,6 +101,12 @@ interface TemplatesState {
   importCode: string | null;
   /** The template the share dialog is open for. */
   sharingId: string | null;
+  /**
+   * The image editor: open on a template's image (id), or for a new picture
+   * (null id). `file` is a picture handed to it (dropped on the page); every
+   * opening has its own `session`.
+   */
+  editing: { id: string | null; file: File | null; session: number } | null;
   settings: TemplateSettings;
   limits: TemplateLimits;
   /** The last sync with the account failed. */
@@ -113,6 +119,10 @@ interface TemplatesState {
   openImport: (code?: string) => void;
   closeImport: () => void;
   setSharing: (id: string | null) => void;
+  openEditor: (id?: string | null) => void;
+  /** Hands a picture to the open editor. */
+  editFile: (file: File) => void;
+  closeEditor: () => void;
   setSettings: (patch: Partial<TemplateSettings>) => void;
   /** Add a template; resolves with it. */
   add: (fields: Partial<TemplateFields> & Pick<TemplateFields, "name" | "image" | "naturalW" | "naturalH">) => Template;
@@ -134,6 +144,7 @@ let userId: number | null = null;
 /** Account copies to delete: remote id → owner. */
 const pendingDeletes = new Map<number, number>();
 let accountFull = false;
+let editorSession = 0;
 
 /** After placing, a wide screen shows the list again (a phone keeps the map clear). */
 const backToPanel = (id: string | null) =>
@@ -153,6 +164,7 @@ export const useTemplates = create<TemplatesState>((set, get) => ({
   placing: null,
   importCode: null,
   sharingId: null,
+  editing: null,
   settings: typeof window === "undefined" ? { ...DEFAULT_SETTINGS } : readSettings(),
   limits: {
     maxTemplates: TEMPLATE_LIMITS.maxTemplates,
@@ -168,6 +180,9 @@ export const useTemplates = create<TemplatesState>((set, get) => ({
   openImport: (code = "") => set({ importCode: code }),
   closeImport: () => set({ importCode: null }),
   setSharing: (sharingId) => set({ sharingId }),
+  openEditor: (id = null) => set({ editing: { id, file: null, session: ++editorSession } }),
+  editFile: (file) => set((s) => (s.editing ? { editing: { ...s.editing, file } } : {})),
+  closeEditor: () => set({ editing: null }),
   setSettings: (patch) => {
     const settings = { ...get().settings, ...patch };
     set({ settings });

@@ -160,12 +160,8 @@ export class ImageFileError extends Error {
   }
 }
 
-/**
- * A picked file as a template image: a PNG data URL within the account
- * limits. An image larger than the limits is scaled down to fit. A GIF gives
- * its first frame; an Aseprite file its first frame, flattened.
- */
-export async function imageFromFile(file: Blob): Promise<{ image: string; w: number; h: number }> {
+/** A picked file, decoded. A GIF gives its first frame; an Aseprite file its first frame, flattened. */
+async function decodeFile(file: Blob): Promise<ImageBitmap> {
   let bitmap: ImageBitmap;
   try {
     if (file instanceof File && isAsepriteName(file.name)) {
@@ -182,8 +178,20 @@ export async function imageFromFile(file: Blob): Promise<{ image: string; w: num
   } catch (error) {
     throw new ImageFileError(error instanceof AsepriteError && error.tooLarge ? "tooLarge" : "unreadable");
   }
+  if (!bitmap.width || !bitmap.height) {
+    bitmap.close();
+    throw new ImageFileError("unreadable");
+  }
+  return bitmap;
+}
+
+/**
+ * A picked file as a template image: a PNG data URL within the account
+ * limits. An image larger than the limits is scaled down to fit.
+ */
+export async function imageFromFile(file: Blob): Promise<{ image: string; w: number; h: number }> {
+  const bitmap = await decodeFile(file);
   try {
-    if (!bitmap.width || !bitmap.height) throw new ImageFileError("unreadable");
     let { w, h } = fitSize(bitmap.width, bitmap.height);
     for (;;) {
       const { canvas, ctx } = context2d(w, h);
@@ -201,4 +209,67 @@ export async function imageFromFile(file: Blob): Promise<{ image: string; w: num
   } finally {
     bitmap.close();
   }
+}
+
+/* The image editor works on a canvas copy of the picture: its source. */
+
+/** A picked, dropped or pasted file as an editor source, at most as large as a template may be. */
+export async function editorSourceFromFile(file: Blob): Promise<HTMLCanvasElement> {
+  const bitmap = await decodeFile(file);
+  try {
+    const { w, h } = fitSize(bitmap.width, bitmap.height);
+    const { canvas, ctx } = context2d(w, h);
+    ctx.imageSmoothingEnabled = w !== bitmap.width || h !== bitmap.height;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, w, h);
+    return canvas;
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** A template's image as an editor source. */
+export async function editorSourceFromImage(url: string): Promise<HTMLCanvasElement> {
+  const image = await loadImage(url);
+  const { canvas, ctx } = context2d(image.naturalWidth, image.naturalHeight);
+  ctx.drawImage(image, 0, 0);
+  return canvas;
+}
+
+/** The source turned a quarter or mirrored, as a new canvas. */
+export function turnedCanvas(source: HTMLCanvasElement, turn: "left" | "right" | "flipX" | "flipY"): HTMLCanvasElement {
+  const quarter = turn === "left" || turn === "right";
+  const { canvas, ctx } = context2d(quarter ? source.height : source.width, quarter ? source.width : source.height);
+  if (turn === "left") ctx.setTransform(0, -1, 1, 0, 0, canvas.height);
+  if (turn === "right") ctx.setTransform(0, 1, -1, 0, canvas.width, 0);
+  if (turn === "flipX") ctx.setTransform(-1, 0, 0, 1, canvas.width, 0);
+  if (turn === "flipY") ctx.setTransform(1, 0, 0, -1, 0, canvas.height);
+  ctx.drawImage(source, 0, 0);
+  return canvas;
+}
+
+/** The source at the output size: smooth (as a template scales) or crisp (nearest pixel, for pixel art). */
+export function sampledRgba(source: HTMLCanvasElement, w: number, h: number, smooth: boolean): Uint8ClampedArray {
+  if (smooth) return scaledRgba(source, source.width, source.height, w, h);
+  const { canvas, ctx } = context2d(w, h);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(source, 0, 0, w, h);
+  const data = ctx.getImageData(0, 0, w, h).data;
+  canvas.width = 0;
+  return data;
+}
+
+/** A canvas as a template image; null when the PNG is larger than a template may hold. */
+export function templatePng(canvas: HTMLCanvasElement): string | null {
+  const image = canvas.toDataURL("image/png");
+  return (image.length - "data:image/png;base64,".length) * 0.75 <= TEMPLATE_LIMITS.maxImageBytes ? image : null;
+}
+
+/** Shows RGBA pixels on a canvas, which takes their size. */
+export function paintRgba(canvas: HTMLCanvasElement, rgba: Uint8ClampedArray, w: number, h: number): void {
+  canvas.width = w;
+  canvas.height = h;
+  const pixels = new ImageData(w, h);
+  pixels.data.set(rgba);
+  canvas.getContext("2d")?.putImageData(pixels, 0, 0);
 }

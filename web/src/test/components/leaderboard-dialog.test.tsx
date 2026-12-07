@@ -250,3 +250,49 @@ describe("LeaderboardDialog period", () => {
   });
 
 });
+
+describe("LeaderboardDialog regional ranking", () => {
+  const REGION = makeLeaderboardEntry({ id: 77, cityId: 9001, name: "Vinhomes Royal City", countryId: 235, pixelsPainted: 5331 });
+  const LOCALS: LeaderboardEntry[] = [makeLeaderboardEntry({ id: 5, name: "Local Hero", pixelsPainted: 4442 })];
+  const CREWS: LeaderboardEntry[] = [makeLeaderboardEntry({ id: 9, name: "Duck Team", pixelsPainted: 5216 })];
+
+  beforeEach(() => {
+    apiMock.getRegionLeaderboard.mockResolvedValue([REGION]);
+    apiMock.getRegionPlayersLeaderboard.mockResolvedValue(LOCALS);
+    apiMock.getRegionAlliancesLeaderboard.mockResolvedValue(CREWS);
+  });
+
+  it("a region's name opens its own players and alliances, in the chosen period, and Back returns", async () => {
+    const user = userEvent.setup();
+    openDialog();
+    await user.click(screen.getByRole("tab", { name: "Regions" }));
+    await user.click(await screen.findByRole("button", { name: "Vinhomes Royal City" }));
+    // The region's own id goes to the server, which also takes a city id.
+    await waitFor(() => expect(apiMock.getRegionPlayersLeaderboard).toHaveBeenCalledWith(77, "all-time"));
+    expect(screen.getByRole("heading", { name: /Vinhomes Royal City/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Players", "Alliances"]);
+    expect(await screen.findByText("Local Hero")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Filter by country" })).toBeNull();
+
+    await user.click(screen.getByRole("tab", { name: "Alliances" }));
+    expect(await screen.findByText("Duck Team")).toBeInTheDocument();
+    expect(apiMock.getRegionAlliancesLeaderboard).toHaveBeenCalledWith(77, "all-time");
+    await user.click(screen.getByRole("radio", { name: "Today" }));
+    await waitFor(() => expect(apiMock.getRegionAlliancesLeaderboard).toHaveBeenCalledWith(77, "today"));
+
+    await user.click(screen.getByRole("button", { name: "All leaderboards" }));
+    expect(screen.getByRole("heading", { name: "Leaderboards" })).toBeInTheDocument();
+    expect(screen.getAllByRole("tab")).toHaveLength(4);
+  });
+
+  it("opens straight on a region from the map, and the rail button shows the world boards again", async () => {
+    act(() => useMapUi.getState().openRegionLeaderboard({ id: 77, name: "Vinhomes Royal City", flagId: 235 }));
+    render(<LeaderboardDialog />);
+    expect(await screen.findByText("Local Hero")).toBeInTheDocument();
+    expect(apiMock.getPlayerLeaderboard).not.toHaveBeenCalled();
+    act(() => useMapUi.getState().setLeaderboardOpen(false));
+    act(() => useMapUi.getState().setLeaderboardOpen(true));
+    expect(useMapUi.getState().leaderboardRegion).toBeNull();
+    expect(await screen.findByText("Top Player")).toBeInTheDocument();
+  });
+});

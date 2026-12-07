@@ -9,7 +9,7 @@
  * tick the ones to work on, sort them, pick one as the paint colour.
  */
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Eye, EyeOff, ImagePlus, Import, LayoutTemplate, Loader2, Lock, LockOpen, MapPin, Move, Share2, Trash2, X } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, ImagePlus, Import, LayoutTemplate, Loader2, Lock, LockOpen, MapPin, Move, Share2, Pencil, Trash2, X } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -336,6 +336,15 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
         </button>
         <button
           type="button"
+          className={ICON_BUTTON}
+          onClick={() => useTemplates.getState().openEditor(template.id)}
+          aria-label={t("tpl.editor.open.name", { name: template.name })}
+          title={t("tpl.editor.open")}
+        >
+          <Pencil className="size-4" aria-hidden />
+        </button>
+        <button
+          type="button"
           className={cn(ICON_BUTTON, "hover:text-danger")}
           onClick={() => onDelete(template)}
           aria-label={t("tpl.delete.name", { name: template.name })}
@@ -387,14 +396,9 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
             />
             <span className="w-9 shrink-0 text-right tabular-nums text-text-muted">{Math.round(template.opacity * 100)}%</span>
           </label>
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full max-sm:h-11"
-            onClick={unlockAndMove}
-          >
+          <Button variant="outline" size="sm" className="w-full max-sm:h-11" onClick={unlockAndMove}>
             <Move className="size-4" aria-hidden />
-            {t(template.locked ? "tpl.move.locked" : "tpl.move")}
+            <span className="truncate">{t(template.locked ? "tpl.move.locked" : "tpl.move")}</span>
           </Button>
           {isStaff ? <TemplateRestore template={template} /> : null}
           <div>
@@ -407,6 +411,37 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
         </div>
       ) : null}
     </li>
+  );
+}
+
+/**
+ * Says the overlay is cut down to one colour, and undoes it: an overlay that
+ * looks empty is otherwise a puzzle. It lives in the header, so no row moves
+ * when it comes and goes.
+ */
+function ColorFilterChip({ className }: { className?: string }) {
+  const t = useT();
+  const on = useTemplates((s) => s.settings.onlySelectedColor);
+  const setSettings = useTemplates((s) => s.setSettings);
+  const selectedColor = usePaintQueue((s) => s.selectedColor);
+  const color = on && selectedColor > 0 ? PALETTE[selectedColor] : undefined;
+  return (
+    <span role="status" className={cn("flex min-w-0", className)}>
+      {color ? (
+        <button
+          type="button"
+          data-testid="template-color-filter"
+          onClick={() => setSettings({ onlySelectedColor: false })}
+          aria-label={t("tpl.display.onlyColor.off", { name: color.name })}
+          title={t("tpl.display.onlyColor.off", { name: color.name })}
+          className="flex h-8 min-w-0 items-center gap-1.5 rounded-full border border-border bg-surface-sunken pl-2 pr-1.5 text-xs font-medium outline-none transition-[border-color,transform] duration-150 ease-out focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.97] max-sm:h-11 max-sm:px-3 [@media(hover:hover)_and_(pointer:fine)]:hover:border-primary/60"
+        >
+          <span aria-hidden className="size-3.5 shrink-0 rounded-[4px] shadow-[inset_0_0_0_1px_rgb(128_128_128/0.5)]" style={{ backgroundColor: color.hex }} />
+          <span className="min-w-0 truncate">{t("tpl.display.onlyColor.on", { name: color.name })}</span>
+          <X className="size-3.5 shrink-0 text-text-muted" aria-hidden />
+        </button>
+      ) : null}
+    </span>
   );
 }
 
@@ -534,8 +569,9 @@ export function TemplatesPanel() {
             <SheetTitle className="flex items-center gap-2">
               <LayoutTemplate className="size-4" aria-hidden />
               {t("tpl.title")}
-              {countText ? <span className="text-xs font-normal tabular-nums text-text-muted">{countText}</span> : null}
+              {countText ? <span className="shrink-0 text-xs font-normal tabular-nums text-text-muted">{countText}</span> : null}
             </SheetTitle>
+            <ColorFilterChip className="absolute right-14 top-1.5 max-w-[45%]" />
             <SheetDescription className="sr-only">{t("about.templates.body")}</SheetDescription>
           </SheetHeader>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
@@ -581,8 +617,9 @@ function DesktopPanel({ countText, onClose }: { countText: string | null; onClos
         <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
           <LayoutTemplate className="size-4 shrink-0" aria-hidden />
           {t("tpl.title")}
-          {countText ? <span className="text-xs font-normal tabular-nums text-text-muted">{countText}</span> : null}
+          {countText ? <span className="shrink-0 text-xs font-normal tabular-nums text-text-muted">{countText}</span> : null}
         </h2>
+        <ColorFilterChip className="ml-auto" />
         <button
           type="button"
           onClick={onClose}

@@ -9,6 +9,7 @@ import { AuthService } from "./auth.js";
 import { ValidationError } from "../utils/error.js";
 import { escapeHtmlAndTrim } from "../utils/html.js";
 import { decryptEmail } from "./account-security.js";
+import { accountCooldownMs } from "../config/cooldown.js";
 import { effectiveCooldownMs } from "./game-event.js";
 import { emitToUser } from "./live.js";
 import { logModAction } from "./moderation-log.js";
@@ -135,6 +136,7 @@ export class UserService {
 				pixelsPainted: true,
 				showLastPixel: true,
 				chargesFullDm: true,
+				autoBuyProduct: true,
 				allianceId: true,
 				allianceRole: true,
 				favoriteLocations: true
@@ -146,7 +148,7 @@ export class UserService {
 		}
 
 		// Lower-cooldown events drop everyone's effective recharge to 2s.
-		const cooldownMs = await effectiveCooldownMs(this.prisma, user.chargesCooldownMs);
+		const cooldownMs = await effectiveCooldownMs(this.prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified, user.discordUserId != null));
 		const updatedCharges = calculateChargeRecharge(
 			user.currentCharges,
 			user.maxCharges,
@@ -215,6 +217,7 @@ export class UserService {
 			...badgeFields(user.id, user.pixelsPainted, await topPainterId()),
 			showLastPixel: user.showLastPixel,
 			chargesFullDm: user.chargesFullDm,
+			autoBuyProduct: user.autoBuyProduct,
 			allianceId: user.allianceId,
 			allianceRole: user.allianceRole
 		};

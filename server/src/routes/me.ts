@@ -12,6 +12,9 @@ import { createErrorResponse, HTTP_STATUS } from "../utils/response.js";
 import { prisma } from "../config/database.js";
 import { AuthenticatedRequest } from "../types/index.js";
 
+/** The store upgrades that can be bought again and again: max charges (70) and paint charges (80). */
+const AUTO_BUY_PRODUCTS: ReadonlySet<unknown> = new Set([70, 80]);
+
 // Security validation functions
 function validateImageContent(buffer: Buffer, mimeType: string): boolean {
 	// Check magic bytes (file signatures)
@@ -330,6 +333,27 @@ export default function (app: App) {
 			return res.json({ success: true, chargesFullDm: enabled });
 		} catch (error) {
 			console.error("Error switching the charges-full DM:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
+
+	/**
+	 * Auto buy (the app's lib/auto-buy.ts): which store upgrade the player
+	 * wants bought as soon as the droplets are there. The choice only; the
+	 * purchases still go through POST /purchase from the open game.
+	 */
+	app.post("/me/auto-buy", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const product: unknown = req.body?.product;
+			if (product !== null && !AUTO_BUY_PRODUCTS.has(product)) {
+				return res.status(HTTP_STATUS.BAD_REQUEST)
+					.json(createErrorResponse("Bad Request", HTTP_STATUS.BAD_REQUEST));
+			}
+			await prisma.user.update({ where: { id: req.user!.id }, data: { autoBuyProduct: product as number | null } });
+			return res.json({ success: true, autoBuyProduct: product });
+		} catch (error) {
+			console.error("Error saving the auto buy choice:", error);
 			return res.status(500)
 				.json({ error: "Internal Server Error", status: 500 });
 		}

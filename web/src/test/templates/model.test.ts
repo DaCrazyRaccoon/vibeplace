@@ -316,6 +316,22 @@ describe("positionText and parsePosition", () => {
 });
 
 describe("resizeFromCorner", () => {
+  it("keeps the opposite corner still once the size limit is reached", () => {
+    const start = { gx: 10_000, gy: 20_000, w: 1000, h: 500 };
+    // Far past the 4000 px side limit, from the top left.
+    const big = resizeFromCorner(start, "nw", -9000, -4500, true);
+    expect(big.w).toBeLessThanOrEqual(4000);
+    expect(big.gx + big.w).toBe(11_000);
+    expect(big.gy + big.h).toBe(20_500);
+    // Further still: nothing moves any more.
+    expect(resizeFromCorner(start, "nw", -20_000, -10_000, true)).toEqual(big);
+    // Free shape, past the pixel-count limit.
+    const free = resizeFromCorner(start, "sw", -6000, 6000, false);
+    expect(free.w * free.h).toBeLessThanOrEqual(4_000_000);
+    expect(free.gx + free.w).toBe(11_000);
+    expect(free.gy).toBe(20_000);
+  });
+
   const start = { gx: 100, gy: 200, w: 40, h: 20 };
 
   it("moves the dragged corner and keeps the opposite one in place", () => {

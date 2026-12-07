@@ -2,7 +2,7 @@
  * ColorPickerLayer — the eyedropper (palette panel button or "I" key).
  *
  * While armed, paint/measure pause (store-level exclusivity, like the
- * measure tool), the cursor is a crosshair, and the next map click reads
+ * measure tool), the cursor is a pipette, and the next map click reads
  * the clicked world pixel's TRUE palette colour by sampling the native
  * pixel tile PNG (exact server colours — never a screen blend of overlays
  * or the basemap). Empty pixels select the eraser; locked paid colours
@@ -66,6 +66,14 @@ async function readPixelColor(globalX: number, globalY: number): Promise<number>
   }
 }
 
+/** A pipette whose tip is the hot spot: white under black, so it shows on any art. */
+const PIPETTE_PATHS =
+  '<path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/>';
+const PIPETTE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+  `<g stroke="white" stroke-width="4.5">${PIPETTE_PATHS}</g><g stroke="black" stroke-width="2">${PIPETTE_PATHS}</g></svg>`;
+export const PIPETTE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(PIPETTE_SVG)}") 2 22, crosshair`;
+
 export function ColorPickerLayer() {
   const { map } = useMap();
   const active = useMapUi((s) => s.colorPickerActive);
@@ -88,7 +96,7 @@ export function ColorPickerLayer() {
   useEffect(() => {
     if (!map || !active) return;
     const canvas = map.getCanvas();
-    canvas.style.cursor = "crosshair";
+    canvas.style.cursor = PIPETTE_CURSOR;
     // The template overlay's SVG sits above the map and captures clicks on
     // template bodies — let picks pass through while the picker is armed.
     document.body.classList.add("op-color-picking");

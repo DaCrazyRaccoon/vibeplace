@@ -6,8 +6,9 @@
  * The server does the balance check and the write under one row lock, so an
  * auto buy cannot spend more than the balance, also with two tabs open.
  * Droplets come from painting, which needs the game open, so the purchase
- * follows the droplets without a change to the server or its database. The
- * choice is kept in this browser, for each account.
+ * follows the droplets. The choice is kept on the account (MeProfile
+ * autoBuyProduct, POST /me/auto-buy), so every device has it. A choice an
+ * older version kept in this browser moves to the account once.
  */
 import { create } from "zustand";
 import { toast } from "sonner";
@@ -23,6 +24,7 @@ export const AUTO_BUY_PRODUCTS: readonly number[] = [PRODUCT_MAX_CHARGES, PRODUC
 /** After a failed purchase the runner waits this long before the next try. */
 export const AUTO_BUY_RETRY_MS = 60_000;
 
+/** Where an older version kept the choice, in the browser. */
 export const autoBuyStorageKey = (userId: number) => `openplace:store:auto-buy:${userId}`;
 
 function readStored(userId: number): number[] {
@@ -51,14 +53,35 @@ export const useAutoBuy = create<AutoBuyState>((set, get) => ({
     if (userId === null || !AUTO_BUY_PRODUCTS.includes(productId)) return;
     // Switching one on switches the other off.
     const next = on ? [productId] : enabled.filter((id) => id !== productId);
-    try {
-      window.localStorage.setItem(autoBuyStorageKey(userId), JSON.stringify(next));
-    } catch {
-      // Private mode: the choice lasts until the page closes.
-    }
+    if (next[0] === enabled[0]) return;
     set({ enabled: next });
+    save(userId, next, enabled);
   },
 }));
+
+const fromProfile = (product: number | null | undefined): number[] =>
+  product != null && AUTO_BUY_PRODUCTS.includes(product) ? [product] : [];
+
+function forgetStored(userId: number): void {
+  try {
+    window.localStorage.removeItem(autoBuyStorageKey(userId));
+  } catch {
+    // Nothing to forget where storage is closed.
+  }
+}
+
+/** Write the choice to the account. A refusal puts the old choice back and says so. */
+function save(userId: number, next: number[], previous: number[]): void {
+  const product = next[0] ?? null;
+  // The profile in memory follows at once, so the next /me answer is not a change.
+  if (useAuthStore.getState().user?.id === userId) useAuthStore.getState().patchUser({ autoBuyProduct: product });
+  api.setAutoBuy(product).catch(() => {
+    if (useAutoBuy.getState().userId !== userId || useAutoBuy.getState().enabled !== next) return;
+    useAutoBuy.setState({ enabled: previous });
+    if (useAuthStore.getState().user?.id === userId) useAuthStore.getState().patchUser({ autoBuyProduct: previous[0] ?? null });
+    toast.error(translate("store.auto.saveError"));
+  });
+}
 
 const priceOf = (productId: number) => STORE_PRODUCTS.find((p) => p.id === productId)?.price ?? Infinity;
 const nameOf = (productId: number) =>
@@ -104,13 +127,30 @@ async function run(): Promise<void> {
  * and the player's choices. Returns the stop function.
  */
 export function startAutoBuy(): () => void {
-  const follow = (userId: number | null) => {
-    if (useAutoBuy.getState().userId === userId) return;
-    useAutoBuy.setState({ userId, enabled: userId === null ? [] : readStored(userId) });
+  const follow = (user: { id: number; autoBuyProduct?: number | null } | null) => {
+    const current = useAutoBuy.getState();
+    if (!user) {
+      if (current.userId !== null) useAutoBuy.setState({ userId: null, enabled: [] });
+      return;
+    }
+    let enabled = fromProfile(user.autoBuyProduct);
+    if (current.userId !== user.id) {
+      // A choice from before it was kept on the account: it moves there once.
+      const old = readStored(user.id);
+      forgetStored(user.id);
+      if (enabled.length === 0 && old.length > 0) {
+        enabled = old;
+        useAutoBuy.setState({ userId: user.id, enabled });
+        save(user.id, enabled, []);
+        return;
+      }
+    }
+    // Another device changed the choice: this one follows the account.
+    if (current.userId !== user.id || current.enabled[0] !== enabled[0]) useAutoBuy.setState({ userId: user.id, enabled });
   };
-  follow(useAuthStore.getState().user?.id ?? null);
+  follow(useAuthStore.getState().user);
   const stopAuth = useAuthStore.subscribe((state, prev) => {
-    follow(state.user?.id ?? null);
+    if (state.user?.id !== prev.user?.id || state.user?.autoBuyProduct !== prev.user?.autoBuyProduct) follow(state.user);
     if (state.user && state.user.droplets !== prev.user?.droplets) void run();
   });
   const stopChoice = useAutoBuy.subscribe((state, prev) => {

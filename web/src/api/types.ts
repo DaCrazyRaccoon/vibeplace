@@ -119,6 +119,8 @@ export interface MeProfile {
   showLastPixel: boolean;
   /** Opt-in Discord DM from the bot when the charges are full; needs a linked Discord account. */
   chargesFullDm?: boolean;
+  /** Auto buy (lib/auto-buy.ts): the store upgrade to buy when the droplets are there; null = off. */
+  autoBuyProduct?: number | null;
   allianceId: number | null;
   /** role INSIDE the alliance */
   allianceRole: AllianceRole;

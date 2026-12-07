@@ -20,6 +20,9 @@ function installGeolocation() {
   return getCurrentPosition;
 }
 
+/** The lesser buttons (leaderboards, alliance, archive, help) wait behind More. */
+const openMore = () => fireEvent.click(screen.getByRole("button", { name: "More" }));
+
 /** NavControls holds a router link (Archive). */
 function renderNav(path = "/") {
   return render(
@@ -124,42 +127,56 @@ describe("NavControls launchers", () => {
 
   it("opens the leaderboard dialog", () => {
     renderNav();
+    openMore();
     fireEvent.click(screen.getByRole("button", { name: "Leaderboards" }));
     expect(useMapUi.getState().leaderboardOpen).toBe(true);
   });
 
   it("opens the alliance dialog", () => {
     renderNav();
+    openMore();
     fireEvent.click(screen.getByRole("button", { name: "Alliance" }));
     expect(useMapUi.getState().allianceOpen).toBe(true);
   });
 
   it("opens the about dialog from the help button", () => {
     renderNav();
+    openMore();
     const help = screen.getByRole("button", { name: "About & help" });
     expect(help).toHaveAttribute("title", "Help: how openplace works");
     fireEvent.click(help);
     expect(useMapUi.getState().aboutOpen).toBe(true);
   });
 
-  it("renders the eight controls in order", () => {
+  it("the image editor button opens the editor empty", () => {
     renderNav();
+    fireEvent.click(screen.getByRole("button", { name: "Image editor" }));
+    expect(useTemplates.getState().editing).toMatchObject({ id: null, file: null });
+    act(() => useTemplates.getState().closeEditor());
+  });
+
+  it("the lesser buttons wait behind More, which closes after a pick or a tap elsewhere", () => {
+    renderNav();
+    expect(screen.queryByRole("button", { name: "Leaderboards" })).toBeNull();
     expect(
       [...document.querySelectorAll("button, a")].map((b) => b.getAttribute("aria-label")),
-    ).toEqual([
-      "Fly to my location",
-      "Measure an area",
-      "Templates",
-      "Activity heatmap",
-      "Leaderboards",
-      "Alliance",
-      "Archive",
-      "About & help",
-    ]);
+    ).toEqual(["Fly to my location", "Measure an area", "Templates", "Image editor", "More"]);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("link", { name: "Archive" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "About & help" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Alliance" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Leaderboards" }));
+    expect(useMapUi.getState().leaderboardOpen).toBe(true);
+    expect(screen.queryByRole("button", { name: "Leaderboards" })).toBeNull();
+    openMore();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("button", { name: "Leaderboards" })).toBeNull();
   });
 
   it("links to the archive at the place the player is looking at", () => {
     renderNav("/?lat=45.5&lng=-73.5&zoom=9");
+    openMore();
     expect(screen.getByRole("link", { name: "Archive" })).toHaveAttribute("href", "/archive?lat=45.5&lng=-73.5&zoom=9");
   });
 });

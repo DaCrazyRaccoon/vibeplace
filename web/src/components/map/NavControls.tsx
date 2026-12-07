@@ -3,15 +3,14 @@
  * templates, leaderboards, alliance, archive and about/help, anchored to the corner, with the
  * vector/satellite toggle on mobile.
  */
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
-import { CircleHelp, Flame, History, LayoutTemplate, Loader2, LocateFixed, Ruler, Trophy, UsersRound } from "lucide-react";
+import { CircleHelp, Ellipsis, History, LayoutTemplate, Loader2, LocateFixed, Ruler, Pencil, Trophy, UsersRound } from "lucide-react";
 import { toast } from "sonner";
 import { useMap } from "@/map";
 import { cn } from "@/lib/utils";
 import { useMapUi } from "./map-ui-store";
 import { useTemplates } from "@/templates/store";
-import { useHeatmap } from "@/map/heatmap";
 import { useT } from "@/i18n";
 
 const BTN =
@@ -30,8 +29,32 @@ export function NavControls() {
   const setAboutOpen = useMapUi((s) => s.setAboutOpen);
   const templatesOpen = useTemplates((s) => s.panelOpen);
   const setTemplatesOpen = useTemplates((s) => s.setPanelOpen);
-  const heatmapOn = useHeatmap((s) => s.on);
-  const setHeatmapOn = useHeatmap((s) => s.setOn);
+  const openEditor = useTemplates((s) => s.openEditor);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const rail = useRef<HTMLDivElement>(null);
+  const moreButton = useRef<HTMLButtonElement>(null);
+  // A tap anywhere else folds More again.
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rail.current?.contains(event.target as Node)) setMoreOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMoreOpen(false);
+      moreButton.current?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    // The revealed buttons come first in the rail: start the keyboard there.
+    if (moreButton.current === document.activeElement) {
+      rail.current?.querySelector<HTMLElement>("#nav-more button")?.focus();
+    }
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
 
   const locate = () => {
     if (!("geolocation" in navigator)) {
@@ -52,8 +75,56 @@ export function NavControls() {
     );
   };
 
+  const secondary = (
+    <>
+      <button
+        type="button"
+        onClick={() => setLeaderboardOpen(true)}
+        aria-label={t("mapx.leaderboard")}
+        title={t("mapx.leaderboard")}
+        className={BTN}
+      >
+        <Trophy className="size-5" aria-hidden />
+      </button>
+      <button
+        type="button"
+        onClick={() => setAllianceOpen(true)}
+        aria-label={t("mapx.alliance")}
+        title={t("mapx.alliance")}
+        className={BTN}
+      >
+        <UsersRound className="size-5" aria-hidden />
+      </button>
+      <Link
+        to={{ pathname: "/archive", search }}
+        aria-label={t("mapx.archive")}
+        title={t("mapx.archive")}
+        className={BTN}
+      >
+        <History className="size-5" aria-hidden />
+      </Link>
+      <button
+        type="button"
+        onClick={() => setAboutOpen(true)}
+        aria-label={t("mapx.help")}
+        title={t("about.help")}
+        className={BTN}
+      >
+        <CircleHelp className="size-5" aria-hidden />
+      </button>
+    </>
+  );
+
   return (
-    <div className="pointer-events-auto flex flex-col items-end gap-1.5">
+    // A phone held sideways is too short for one column: the rail folds into two.
+    <div ref={rail} className="pointer-events-auto flex flex-col items-end gap-1.5 [@media(max-height:520px)]:grid [@media(max-height:520px)]:grid-flow-col [@media(max-height:520px)]:grid-rows-4">
+      {/* The lesser buttons wait behind More, so the rail covers less of the map. They open above the
+          rail, which hangs from the bottom: the main buttons stay where they are. */}
+      {moreOpen ? (
+        <div id="nav-more" className="flex flex-col items-end gap-1.5 [@media(max-height:520px)]:contents" onClick={() => setMoreOpen(false)}>
+          {secondary}
+        </div>
+      ) : null}
       <button
         type="button"
         onClick={locate}
@@ -91,48 +162,25 @@ export function NavControls() {
       </button>
       <button
         type="button"
-        onClick={() => setHeatmapOn(!heatmapOn)}
-        aria-pressed={heatmapOn}
-        aria-label={t("heatmap.title")}
-        title={t("heatmap.title")}
-        className={cn(BTN, heatmapOn && "bg-primary text-primary-foreground hover:bg-primary/90")}
+        onClick={() => openEditor()}
+        aria-haspopup="dialog"
+        aria-label={t("tpl.editor")}
+        title={t("tpl.editor")}
+        className={BTN}
       >
-        <Flame className="size-5" aria-hidden />
+        <Pencil className="size-5" aria-hidden />
       </button>
       <button
         type="button"
-        onClick={() => setLeaderboardOpen(true)}
-        aria-label={t("mapx.leaderboard")}
-        title={t("mapx.leaderboard")}
-        className={BTN}
+        ref={moreButton}
+        onClick={() => setMoreOpen(!moreOpen)}
+        aria-expanded={moreOpen}
+        aria-controls={moreOpen ? "nav-more" : undefined}
+        aria-label={t("mapx.more")}
+        title={t("mapx.more")}
+        className={cn(BTN, moreOpen && "border-primary bg-surface-sunken")}
       >
-        <Trophy className="size-5" aria-hidden />
-      </button>
-      <button
-        type="button"
-        onClick={() => setAllianceOpen(true)}
-        aria-label={t("mapx.alliance")}
-        title={t("mapx.alliance")}
-        className={BTN}
-      >
-        <UsersRound className="size-5" aria-hidden />
-      </button>
-      <Link
-        to={{ pathname: "/archive", search }}
-        aria-label={t("mapx.archive")}
-        title={t("mapx.archive")}
-        className={BTN}
-      >
-        <History className="size-5" aria-hidden />
-      </Link>
-      <button
-        type="button"
-        onClick={() => setAboutOpen(true)}
-        aria-label={t("mapx.help")}
-        title={t("about.help")}
-        className={BTN}
-      >
-        <CircleHelp className="size-5" aria-hidden />
+        <Ellipsis className="size-5" aria-hidden />
       </button>
     </div>
   );

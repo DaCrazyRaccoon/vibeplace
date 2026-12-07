@@ -35,7 +35,7 @@ import type { MapContextValue } from "@/map";
 import { usePaintQueue } from "@/map/paint-queue";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { useAuthStore } from "@/stores/auth";
-import { ColorPickerLayer } from "@/components/paint/ColorPickerLayer";
+import { ColorPickerLayer, PIPETTE_CURSOR } from "@/components/paint/ColorPickerLayer";
 import { PALETTE } from "@/game/palette";
 import { invalidateNativeTiles } from "@/map/native-tiles";
 import { makeUser, resetPaintStores } from "./helpers";
@@ -227,12 +227,14 @@ describe("armed state side effects", () => {
     expect(document.body.classList.contains("op-color-picking")).toBe(false);
   });
 
-  it("sets a crosshair cursor, tags the body and listens for map clicks while active", () => {
+  it("sets a pipette cursor, tags the body and listens for map clicks while active", () => {
     const fake = makeFakeMap();
     provideMap(fake.map);
     useMapUi.setState({ colorPickerActive: true });
     render(<ColorPickerLayer />);
-    expect(fake.canvas.style.cursor).toBe("crosshair");
+    expect(fake.canvas.style.cursor).toBe(PIPETTE_CURSOR);
+    expect(PIPETTE_CURSOR.startsWith('url("data:image/svg+xml,')).toBe(true);
+    expect(PIPETTE_CURSOR.endsWith('") 2 22, crosshair')).toBe(true);
     expect(document.body.classList.contains("op-color-picking")).toBe(true);
     expect(fake.map.on).toHaveBeenCalledWith("click", expect.any(Function));
   });

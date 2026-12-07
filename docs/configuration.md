@@ -51,7 +51,8 @@ A number that is empty, not a number or below its minimum uses the default.
 | `OVERVIEW_TTL_MS` | `3600000` (1 hour) | Safety net only: an overview tile is rebuilt when a native tile below it changes; a tile older than this is rebuilt too. A low value makes the server re-render large parts of the overview again and again. |
 | `ARCHIVE_INTERVAL_HOURS` | `0` (off) | Hours between two snapshots of the canvas archive. `24` = one a day, just after 00:00 UTC; `168` = one a week. `0` takes none. |
 | `ARCHIVE_KEEP_DAYS` | `0` (for ever) | Days a snapshot is kept. Older snapshots, and the tile images only they used, are removed after each new snapshot. The newest one always stays. |
-| `COOLDOWN_MS` | `30000` | Time for one charge. |
+| `COOLDOWN_MS` | `30000` | Time for one charge. Applies to accounts created after you change it. |
+| `EMAIL_VERIFIED_COOLDOWN_MS`, `DISCORD_LINKED_COOLDOWN_MS` | `0`, `0` | Faster charge time for accounts with a verified email or a linked Discord. `0` = off. |
 | `ACTIVE_COOLDOWN_MS`, `BOOSTER_COOLDOWN_MS`, `SPECIAL_COOLDOWN_MS` | `15000`, `10000`, `5000` | Cooldowns for Discord active members, boosters, special. |
 | `COOLDOWN_OVERRIDE_FOR_SPECIAL` | `false` | `true` = everyone gets `SPECIAL_COOLDOWN_MS`. |
 | `LEVEL_BASE_PIXEL`, `LEVEL_EXPONENT` | `30`, `0.65` | Level formula. |

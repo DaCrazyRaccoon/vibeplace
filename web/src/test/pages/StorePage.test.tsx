@@ -51,6 +51,7 @@ describe("StorePage", () => {
     resetMockApi(mockApi);
     useAuthStore.setState(useAuthStore.getInitialState(), true);
     refreshMock.mockResolvedValue(makeUser());
+    mockApi.setAutoBuy.mockImplementation(async (product: number | null) => ({ success: true, autoBuyProduct: product }));
   });
 
   it("shows the signed-out empty state without a user", () => {
