@@ -296,7 +296,9 @@ export default function MapChrome() {
               <div className={CONTROL_BG + " flex h-10 shrink-0 items-center px-1 sm:h-auto sm:px-3 sm:py-2"}>
                 <BrandMark compact />
               </div>
-              <SearchBar className="min-w-0 flex-1" />
+              {/* Capped at the field's own limit plus the dice button, so no
+                  empty stretch is left before the map toggles. */}
+              <SearchBar className="min-w-0 flex-1 sm:max-w-[27rem]" />
               {/* Map toggles — icon-only, next to the dice button. On phones
                   they sit under the account button (no room in this row). */}
               {isMobile ? null : mapOptions(false)}
