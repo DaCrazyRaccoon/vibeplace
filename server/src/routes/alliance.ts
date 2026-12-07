@@ -7,10 +7,13 @@ import { createErrorResponse, HTTP_STATUS } from "../utils/response.js";
 import { prisma } from "../config/database.js";
 import { AuthenticatedRequest } from "../types/index.js";
 import { isCrossSiteRequest } from "../utils/cross-site.js";
+import allianceTemplate from "./alliance-template.js";
 
 const allianceService = new AllianceService(prisma);
 
 export default function (app: App) {
+	allianceTemplate(app);
+
 	app.get("/alliance", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const result = await allianceService.getUserAlliance(req.user!.id);

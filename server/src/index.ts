@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 import { ONLINE_SAMPLE_INTERVAL_MS, recordOnlineSample } from "./services/activity.js";
+import { startUptimeSampler } from "./services/uptime.js";
 import { createApp } from "./app.js";
 import { leaderboardService } from "./services/leaderboard.js";
 import { PIXEL_APPEAL_DAYS, purgeExpiredDeletions, resumeInterruptedBanOps } from "./services/pixel-moderation.js";
@@ -111,11 +112,13 @@ const server = app.listen(port, async () => {
 		}, 60 * 60 * 1000));
 	}
 
-	// Players online over time for the staff activity page (services/activity.ts).
+	// Players online over time for the staff activity page (services/activity.ts),
+	// and uptime for the public status page (services/uptime.ts): one row per
+	// five-minute slot.
 	timers.push(setInterval(() => {
 		recordOnlineSample(prisma)
 			.catch(error => console.error("Online sample error:", error));
-	}, ONLINE_SAMPLE_INTERVAL_MS));
+	}, ONLINE_SAMPLE_INTERVAL_MS), startUptimeSampler(prisma));
 
 	// Canvas archive (services/archive.ts): one snapshot per period of
 	// ARCHIVE_INTERVAL_HOURS. The check is cheap; the snapshot itself runs

@@ -220,6 +220,9 @@ export default function Layout() {
             <Link className="text-text-muted underline-offset-4 hover:text-text hover:underline" to="/terms/code-of-conduct">
               {t("shell.footer.conduct")}
             </Link>
+            <Link className="text-text-muted underline-offset-4 hover:text-text hover:underline" to="/status">
+              {t("shell.footer.status")}
+            </Link>
           </nav>
         </div>
       </footer>

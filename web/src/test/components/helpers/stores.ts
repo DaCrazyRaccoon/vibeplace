@@ -5,11 +5,13 @@
 import { vi } from "vitest";
 import { useAuthStore } from "@/stores/auth";
 import { useMapUi } from "@/components/map/map-ui-store";
+import { useHeatmap } from "@/map/heatmap";
 import type { MeProfile } from "@/api/types";
 
 export function resetStores(): void {
   useAuthStore.setState(useAuthStore.getInitialState(), true);
   useMapUi.setState(useMapUi.getInitialState(), true);
+  useHeatmap.setState(useHeatmap.getInitialState(), true);
 }
 
 /** Sign a user in and replace `refresh` with a spy that resolves to the user. */

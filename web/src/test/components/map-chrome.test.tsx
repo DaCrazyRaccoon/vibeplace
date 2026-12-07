@@ -6,6 +6,7 @@ import MapChrome from "@/components/map/MapChrome";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { useAuthStore } from "@/stores/auth";
 import { useTemplates, type Placement } from "@/templates/store";
+import { useHeatmap } from "@/map/heatmap";
 import { resetApiMock } from "./helpers/api-mock";
 import { installPointerPolyfills } from "./helpers/dom";
 import { makeSelection, makeUser } from "./helpers/fixtures";
@@ -78,6 +79,8 @@ vi.mock("@/components/map/LeaderboardDialog", () => ({ LeaderboardDialog: () => 
 vi.mock("@/components/map/AboutDialog", () => ({ AboutDialog: () => null }));
 vi.mock("@/components/map/AllianceDialog", () => ({ AllianceDialog: () => null }));
 vi.mock("@/components/map/MeasureTool", () => ({ MeasureTool: () => null }));
+vi.mock("@/components/map/HeatmapPanel", () => ({ HeatmapPanel: () => null }));
+vi.mock("@/map/HeatmapLayer", () => ({ HeatmapLayer: () => null }));
 vi.mock("@/components/map/KeyboardPan", () => ({ KeyboardPan: () => null }));
 vi.mock("@/templates/TemplateLayer", () => ({ TemplateLayer: () => null }));
 vi.mock("@/templates/TemplatePlacement", () => ({ TemplatePlacement: () => <div data-testid="template-placement" /> }));
@@ -293,6 +296,22 @@ describe("MapChrome templates", () => {
     expect(useTemplates.getState().panelOpen).toBe(true);
     pressEscape();
     expect(useTemplates.getState().panelOpen).toBe(false);
+  });
+
+  it("Escape switches the heatmap off after the templates panel and stops other listeners", () => {
+    renderChrome();
+    act(() => {
+      useHeatmap.getState().setOn(true);
+      useTemplates.getState().setPanelOpen(true);
+    });
+    pressEscape();
+    expect(useTemplates.getState().panelOpen).toBe(false);
+    expect(useHeatmap.getState().on).toBe(true);
+    const { reachedOthers } = pressEscape();
+    expect(useHeatmap.getState().on).toBe(false);
+    expect(reachedOthers).toBe(false);
+    // Nothing left to close: the key goes on to the paint tool.
+    expect(pressEscape().reachedOthers).toBe(true);
   });
 
   it.each<[string, Partial<ReturnType<typeof useTemplates.getState>>]>([

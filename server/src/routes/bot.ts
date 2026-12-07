@@ -5,6 +5,7 @@ import { discordBot } from "../discord/bot.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { listSnapshots } from "../services/archive.js";
 import { milestoneFor, MILESTONES, topPainterId } from "../services/badges.js";
+import { CLAIM_DEFAULT_LIMIT, CLAIM_MAX_LIMIT, claimChargesFull } from "../services/charges-full.js";
 import { botLinkEnabled, createLinkCode, isBotAuthorization, peekLinkCode, takeLinkCode } from "../services/bot-link.js";
 import DiscordService from "../services/discord.js";
 import { serialize } from "../services/game-event.js";
@@ -360,6 +361,18 @@ async function playerBadges(req: Request, res: Response) {
 	}
 }
 
+/** POST /bot/charges-full/claim: the opted-in players whose charges are full, each returned once per refill. */
+async function claimFullCharges(req: Request, res: Response) {
+	try {
+		const raw: unknown = req.body?.limit;
+		if (raw !== undefined && (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1)) return badRequest(res);
+		const limit = Math.min(CLAIM_MAX_LIMIT, (raw as number | undefined) ?? CLAIM_DEFAULT_LIMIT);
+		return res.json({ players: await claimChargesFull(limit) });
+	} catch (error) {
+		return serverError(res, "charges-full claim", error);
+	}
+}
+
 export default function (app: App) {
 	app.get("/bot/ping", botRoute(async (_req, res) => {
 		try {
@@ -461,6 +474,8 @@ export default function (app: App) {
 
 	app.get("/bot/badges", botRoute(listBadges));
 	app.get("/bot/badges/:discordUserId", botRoute(playerBadges));
+
+	app.post("/bot/charges-full/claim", botRoute(claimFullCharges));
 
 	/* ---------------- Player: link code ---------------- */
 

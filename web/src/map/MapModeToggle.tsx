@@ -5,8 +5,18 @@
  */
 import { Map as MapIcon, Satellite } from "lucide-react";
 import { useMap } from "./MapProvider";
+import { SATELLITE_ORIGIN } from "./constants";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
+
+/** Open the connection to the imagery host before the first tile is asked for. */
+function warmSatellite(): void {
+  if (document.head.querySelector(`link[rel="preconnect"][href="${SATELLITE_ORIGIN}"]`)) return;
+  const link = document.createElement("link");
+  link.rel = "preconnect";
+  link.href = SATELLITE_ORIGIN;
+  document.head.appendChild(link);
+}
 
 export function MapModeToggle({ className }: { className?: string }) {
   const { mode, setMode } = useMap();
@@ -16,6 +26,9 @@ export function MapModeToggle({ className }: { className?: string }) {
     <button
       type="button"
       onClick={() => setMode(satellite ? "vector" : "satellite")}
+      onPointerEnter={warmSatellite}
+      onPointerDown={warmSatellite}
+      onFocus={warmSatellite}
       aria-pressed={satellite}
       aria-label={t("map.layers.toggle")}
       title={satellite ? t("map.mode.vector") : t("map.mode.satellite")}

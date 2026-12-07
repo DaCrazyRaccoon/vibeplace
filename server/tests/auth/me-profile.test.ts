@@ -65,6 +65,7 @@ describe("GET /me", () => {
 			// The only painter of this database leads the all-time board.
 			topPainter: true,
 			showLastPixel: true,
+			chargesFullDm: false,
 			allianceId: null,
 			allianceRole: "member"
 		});

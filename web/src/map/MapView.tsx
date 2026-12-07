@@ -131,6 +131,8 @@ function ensureCustomLayers(map: maplibregl.Map) {
         type: "raster",
         source: SATELLITE_SOURCE.id,
         layout: { visibility: "none" },
+        // Tiles show as they arrive instead of after a 300 ms fade each.
+        paint: { "raster-fade-duration": 100 },
       },
       firstSymbol,
     );

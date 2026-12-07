@@ -47,6 +47,9 @@ import { BrushOutline } from "@/components/paint/BrushOutline";
 import { ColorPickerLayer } from "@/components/paint/ColorPickerLayer";
 import { MapModeToggle } from "@/map/MapModeToggle";
 import { shouldHandleShortcut } from "@/map/hotkeys";
+import { HeatmapLayer } from "@/map/HeatmapLayer";
+import { useHeatmap } from "@/map/heatmap";
+import { HeatmapPanel } from "./HeatmapPanel";
 import { isSuspended, useMapUi } from "./map-ui-store";
 import { useTemplates } from "@/templates/store";
 import { TemplateLayer } from "@/templates/TemplateLayer";
@@ -74,7 +77,7 @@ import { TemplateLink } from "./TemplateLink";
 const CONTROL_BG =
   "rounded-xl border border-border bg-map-control-bg text-map-control-text shadow-panel";
 
-/** Escape precedence: Radix layers first, then measure, then pixel panel, then the templates panel, then the paint tool (PaintLayer). */
+/** Escape precedence: Radix layers first, then measure, then pixel panel, then the templates panel, then the heatmap, then the paint tool (PaintLayer). */
 function useEscapePrecedence() {
   const isMobile = useIsMobile();
   useEffect(() => {
@@ -114,6 +117,13 @@ function useEscapePrecedence() {
       if (tpl.panelOpen) {
         event.stopImmediatePropagation();
         tpl.setPanelOpen(false);
+        return;
+      }
+      // The heatmap panel is the last one to close.
+      const heatmap = useHeatmap.getState();
+      if (heatmap.on) {
+        event.stopImmediatePropagation();
+        heatmap.setOn(false);
       }
       // Otherwise fall through: PaintLayer unequips the active tool.
     };
@@ -222,6 +232,7 @@ export default function MapChrome() {
       <KeyboardPan />
       <TemplateLink />
       <PaintLayer />
+      <HeatmapLayer />
       <TemplateLayer />
       <RegionLinesLayer />
       <EventOutlineLayer />
@@ -311,6 +322,7 @@ export default function MapChrome() {
       <TemplateImportDialog />
       <TemplateShareDialog />
       <MeasureTool />
+      <HeatmapPanel />
       <ReportDialog />
       <FavoritesPanel />
       <NotificationsPanel />

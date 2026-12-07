@@ -1,7 +1,7 @@
 /** templates/progress.ts: what a template wants per pixel and how much the canvas has. */
 import { describe, expect, it } from "vitest";
 import { PALETTE } from "@/game/palette";
-import { computeProgress, indicesFromRgba, paletteIndexOf, progressPercent, withoutColors } from "@/templates/progress";
+import { stepMissing, computeProgress, indicesFromRgba, paletteIndexOf, progressPercent, withoutColors } from "@/templates/progress";
 
 const RED = 7;
 const WHITE = 5;
@@ -105,6 +105,36 @@ describe("computeProgress", () => {
   it("drops left-out colours from the totals", () => {
     const target = withoutColors(Int16Array.from([RED, WHITE, WHITE]), [WHITE]);
     expect(computeProgress(target, rgba(null, null, null))).toMatchObject({ total: 1, missing: 1 });
+  });
+});
+
+describe("stepMissing", () => {
+  // Colour 3 at 0, 2, 4, 6; pixel 2 is already right.
+  const target = Int16Array.from([3, 1, 3, -1, 3, 1, 3]);
+  const mask = Uint8Array.from([0, 0, 1, 0, 0, 0, 0]);
+
+  it("walks the missing pixels in reading order and wraps", () => {
+    expect(stepMissing(target, mask, 3, null)).toEqual({ p: 0, at: 1, count: 3 });
+    expect(stepMissing(target, mask, 3, 0)).toEqual({ p: 4, at: 2, count: 3 });
+    expect(stepMissing(target, mask, 3, 4)).toEqual({ p: 6, at: 3, count: 3 });
+    expect(stepMissing(target, mask, 3, 6)).toEqual({ p: 0, at: 1, count: 3 });
+  });
+
+  it("walks backwards and wraps", () => {
+    expect(stepMissing(target, mask, 3, null, true)).toEqual({ p: 6, at: 3, count: 3 });
+    expect(stepMissing(target, mask, 3, 6, true)).toEqual({ p: 4, at: 2, count: 3 });
+    expect(stepMissing(target, mask, 3, 0, true)).toEqual({ p: 6, at: 3, count: 3 });
+  });
+
+  it("goes on from a pixel painted since the last visit", () => {
+    // The cursor sat on pixel 2, now correct: next is the first gap after it.
+    expect(stepMissing(target, mask, 3, 2)).toEqual({ p: 4, at: 2, count: 3 });
+  });
+
+  it("gives nothing for a finished colour or one with too many left", () => {
+    expect(stepMissing(target, Uint8Array.from([1, 0, 1, 0, 1, 0, 1]), 3, null)).toBeNull();
+    expect(stepMissing(target, mask, 3, null, false, 2)).toBeNull();
+    expect(stepMissing(target, mask, 3, null, false, 3)).not.toBeNull();
   });
 });
 

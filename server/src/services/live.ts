@@ -57,6 +57,11 @@ export function liveUserCount(): number {
 	return clientsByUser.size;
 }
 
+/** True while the player has at least one open stream (a tab on the site). */
+export function hasLiveStream(userId: number): boolean {
+	return clientsByUser.has(userId);
+}
+
 /** Open streams right now, all users together. */
 export function liveStreamCount(): number {
 	return clients.size;

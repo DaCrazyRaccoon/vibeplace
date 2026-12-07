@@ -183,6 +183,15 @@ export function AboutDialog() {
           </p>
         </div>
         <DialogFooter>
+          {/* New tab, like the rules, so the map is not left. */}
+          <a
+            href="/status"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 items-center justify-center text-sm text-text-muted underline-offset-2 hover:text-text hover:underline sm:mr-auto sm:min-h-9"
+          >
+            {t("about.status")}
+          </a>
           <Button onClick={() => close(false)}>{t("about.start")}</Button>
         </DialogFooter>
       </DialogContent>

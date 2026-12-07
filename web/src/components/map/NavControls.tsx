@@ -5,12 +5,13 @@
  */
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
-import { CircleHelp, History, LayoutTemplate, Loader2, LocateFixed, Ruler, Trophy, UsersRound } from "lucide-react";
+import { CircleHelp, Flame, History, LayoutTemplate, Loader2, LocateFixed, Ruler, Trophy, UsersRound } from "lucide-react";
 import { toast } from "sonner";
 import { useMap } from "@/map";
 import { cn } from "@/lib/utils";
 import { useMapUi } from "./map-ui-store";
 import { useTemplates } from "@/templates/store";
+import { useHeatmap } from "@/map/heatmap";
 import { useT } from "@/i18n";
 
 const BTN =
@@ -29,6 +30,8 @@ export function NavControls() {
   const setAboutOpen = useMapUi((s) => s.setAboutOpen);
   const templatesOpen = useTemplates((s) => s.panelOpen);
   const setTemplatesOpen = useTemplates((s) => s.setPanelOpen);
+  const heatmapOn = useHeatmap((s) => s.on);
+  const setHeatmapOn = useHeatmap((s) => s.setOn);
 
   const locate = () => {
     if (!("geolocation" in navigator)) {
@@ -85,6 +88,16 @@ export function NavControls() {
         className={cn(BTN, templatesOpen && "bg-primary text-primary-foreground hover:bg-primary/90")}
       >
         <LayoutTemplate className="size-5" aria-hidden />
+      </button>
+      <button
+        type="button"
+        onClick={() => setHeatmapOn(!heatmapOn)}
+        aria-pressed={heatmapOn}
+        aria-label={t("heatmap.title")}
+        title={t("heatmap.title")}
+        className={cn(BTN, heatmapOn && "bg-primary text-primary-foreground hover:bg-primary/90")}
+      >
+        <Flame className="size-5" aria-hidden />
       </button>
       <button
         type="button"

@@ -117,6 +117,8 @@ export default class DiscordService {
 			where: { id: userId },
 			data: {
 				discordUserId: null,
+				// The "charges are full" DM needs the link.
+				chargesFullDm: false,
 				chargesCooldownMs: COOLDOWN_MS
 			}
 		});

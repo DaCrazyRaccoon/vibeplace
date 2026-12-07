@@ -46,7 +46,7 @@ export const MAX_CLEAR_AREA = 1_000_000;
  */
 export const MAX_CLEAR_TILE_SPAN = 4;
 
-export type DeletionCause = "user-wipe" | "area-wipe" | "ban" | "erase";
+export type DeletionCause = "user-wipe" | "area-wipe" | "ban" | "erase" | "template-restore";
 
 export interface TileRef {
 	season: number;
@@ -202,7 +202,7 @@ export function moderationStatsVersion(): number {
 }
 
 /** Runs one chunk in its own transaction; a lost deadlock or a mismatch runs it again. */
-async function moveChunk<T>(prisma: PrismaClient, label: string, body: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+export async function moveChunk<T>(prisma: PrismaClient, label: string, body: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
 	for (let attempt = 1; ; attempt++) {
 		try {
 			const result = await prisma.$transaction(body, MOVE_TX_OPTIONS);
@@ -781,15 +781,41 @@ export async function wipeAreaPixels(
 
 /** Restore one recycle-bin batch (whatever hasn't expired or been painted over). */
 export async function restoreBatch(prisma: PrismaClient, batchId: string, actorId = 0, opId?: string): Promise<RestoreResult> {
+	// A template restore (services/template-restore.ts) is undone in two
+	// steps: the pixels it wrote that still stand go first, then the pixels
+	// it replaced come back like those of any batch.
+	const written = await removeTemplateRestorePixels(prisma, batchId);
 	// Every painter in the batch: their other wipes and restores wait.
 	const painters = await prisma.$queryRaw<{ userId: number }[]>(
 		Prisma.sql`SELECT DISTINCT paintedBy AS userId FROM DeletedPixel WHERE batchId = ${batchId}`
 	);
-	return await withUserLocks(painters.map(p => Number(p.userId)), async () => await restoreWhere(prisma, Prisma.sql`batchId = ${batchId}`, ORDER_ID, `restore-batch ${batchId}`, {
+	const result = await withUserLocks(painters.map(p => Number(p.userId)), async () => await restoreWhere(prisma, Prisma.sql`batchId = ${batchId}`, ORDER_ID, `restore-batch ${batchId}`, {
 		actorId,
 		action: "restore-batch",
 		details: { batchId }
 	}, opId, await batchPreviewBounds(prisma, batchId, false)));
+	// Tiles that only held written pixels are in no bin row: the restore above does not redraw them.
+	if (written.length > 0) void redrawTiles(prisma, written, `restore-batch ${batchId}`);
+	return result;
+}
+
+/**
+ * Deletes the pixels that the template restore of this batch wrote and that
+ * nobody painted over since: they carry the staff member as painter and the
+ * batch's time as paint time. They were never counted for anyone, so no
+ * counter moves. Returns their tiles; nothing for any other batch, or when
+ * the batch has expired (its pixels cannot come back then).
+ */
+async function removeTemplateRestorePixels(prisma: PrismaClient, batchId: string): Promise<TileRef[]> {
+	const batch = await prisma.deletionBatch.findUnique({ where: { id: batchId }, select: { cause: true, deletedBy: true, deletedAt: true, expiresAt: true } });
+	if (!batch || batch.cause !== "template-restore" || batch.expiresAt <= new Date()) return [];
+	const written = Prisma.sql`paintedBy = ${batch.deletedBy} AND paintedAt = ${batch.deletedAt}`;
+	const tiles = await prisma.$queryRaw<TileRef[]>(Prisma.sql`SELECT DISTINCT season, tileX, tileY FROM Pixel WHERE ${written}`);
+	for (;;) {
+		const removed = Number(await prisma.$executeRaw`DELETE FROM Pixel WHERE ${written} LIMIT ${OP_CHUNK}`);
+		if (removed < OP_CHUNK) break;
+	}
+	return tiles.map(tile => ({ season: Number(tile.season), tileX: Number(tile.tileX), tileY: Number(tile.tileY) }));
 }
 
 /**

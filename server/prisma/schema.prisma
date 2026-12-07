@@ -52,6 +52,10 @@ model User {
   flagsBitmap            Bytes?
   equippedFlag           Int                    @default(0)
   showLastPixel          Boolean                @default(true)
+  /** Opt-in: the outside Discord bot sends a DM when the charges are full. */
+  chargesFullDm          Boolean                @default(false)
+  /** When the last "charges are full" DM was claimed (or the switch turned on). */
+  chargesFullNotifiedAt  DateTime?
   picture                String?                @db.MediumText
   level                  Float                  @default(1)
   allianceId             Int?
@@ -76,6 +80,7 @@ model User {
 
   @@index([banned])
   @@index([bannedViaUserId])
+  @@index([chargesFullDm])
   @@index([registrationIP])
   @@index([lastIP])
   @@index([role, pixelsPainted])
@@ -658,6 +663,29 @@ model UserTemplate {
   @@index([userId])
 }
 
+/// The template of an alliance (services/alliance-template.ts): a copy of an
+/// account template of the alliance admin who set it. One row per alliance,
+/// removed with it.
+model AllianceTemplate {
+  id          Int      @id @default(autoincrement())
+  allianceId  Int      @unique
+  name        String   @db.VarChar(200)
+  imageMime   String   @db.VarChar(32)
+  /// The bytes of the copied account template (2 MiB at most).
+  image       Bytes    @db.MediumBlob
+  /// SHA-256 of `image`, hex.
+  imageHash   String   @db.Char(64)
+  naturalW    Int
+  naturalH    Int
+  /// Top-left corner in canvas pixels, and the placed size.
+  gx          Int
+  gy          Int
+  w           Int
+  h           Int
+  setByUserId Int
+  setAt       DateTime @default(now())
+}
+
 /// Players online over time for the staff activity page
 /// (services/activity.ts): one row every five minutes, kept 90 days.
 model OnlineSample {
@@ -669,6 +697,17 @@ model OnlineSample {
   streams Int
 
   @@index([at])
+}
+
+/// Uptime for the public status page (services/uptime.ts): one row per
+/// five-minute slot the server and its database were up, kept 90 days
+/// (the first row stays). A slot without a row counts as downtime.
+model UptimeSample {
+  id   Int      @id @default(autoincrement())
+  /// Start of the slot (UTC, on the five-minute grid).
+  at   DateTime @unique @db.DateTime(3)
+  /// Milliseconds a trivial query took.
+  dbMs Int
 }
 
 /// An automatic bot suspicion for staff review (services/antibot.ts). One

@@ -7,7 +7,7 @@
  * a Discord role and is not a recovery method.
  * Server contract: POST /me/email {email}, GET /discord/configured,
  * POST /discord/auth-url, POST /discord/unlink, GET /discord/bot-link,
- * POST /discord/bot-link/code.
+ * POST /discord/bot-link/code, POST /me/charges-full-dm.
  */
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -23,7 +23,9 @@ import { CopyValue } from "@/components/ui/copy-value";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n";
+import { cn } from "@/lib/utils";
 
 /** While a link code is shown, the profile is read again this often to see the link arrive. */
 export const LINK_POLL_MS = 4000;
@@ -32,6 +34,7 @@ export default function AccountPage() {
   const t = useT();
   const user = useAuthStore((s) => s.user);
   const refresh = useAuthStore((s) => s.refresh);
+  const patchUser = useAuthStore((s) => s.patchUser);
   const [emailDraft, setEmailDraft] = useState("");
   const [busy, setBusy] = useState(false);
   // null = not known yet: no "not configured" flash before the answer (audit B-72).
@@ -40,6 +43,7 @@ export default function AccountPage() {
   const [botLink, setBotLink] = useState<boolean | null>(null);
   const [linkCode, setLinkCode] = useState<DiscordLinkCode | null>(null);
   const [unlinkTarget, setUnlinkTarget] = useState<"discord" | null>(null);
+  const [dmBusy, setDmBusy] = useState(false);
   const linked = !!user?.discordUserId;
 
   useEffect(() => {
@@ -141,6 +145,19 @@ export default function AccountPage() {
       })
       .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
       .finally(() => setBusy(false));
+  };
+
+  // The switch shows the new state at once; a refused change puts it back.
+  const setChargesFullDm = (enabled: boolean) => {
+    setDmBusy(true);
+    patchUser({ chargesFullDm: enabled });
+    api
+      .setChargesFullDm(enabled)
+      .catch((e: unknown) => {
+        patchUser({ chargesFullDm: !enabled });
+        toast.error(e instanceof ApiError ? e.message : t("common.error.title"));
+      })
+      .finally(() => setDmBusy(false));
   };
 
   const getLinkCode = () => {
@@ -304,6 +321,28 @@ export default function AccountPage() {
           ) : (
             <p className="text-sm text-text-muted">{t("account.discord.unavailable")}</p>
           )}
+          {botLink ? (
+            <div className="w-full border-t border-border pt-2">
+              <label
+                htmlFor="account-charges-full-dm"
+                className={cn(
+                  "flex min-h-11 items-center justify-between gap-3 text-sm",
+                  linked ? "cursor-pointer" : "text-text-muted",
+                )}
+              >
+                {t("account.discord.chargesFullDm")}
+                <Switch
+                  id="account-charges-full-dm"
+                  checked={linked && !!user.chargesFullDm}
+                  disabled={!linked || dmBusy}
+                  onCheckedChange={setChargesFullDm}
+                />
+              </label>
+              {linked ? null : (
+                <p className="text-sm text-text-muted">{t("account.discord.chargesFullDmHint")}</p>
+              )}
+            </div>
+          ) : null}
         </CardContent>
       </Card>
 

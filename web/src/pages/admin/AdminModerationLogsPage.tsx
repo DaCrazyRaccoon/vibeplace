@@ -33,6 +33,7 @@ const ACTIONS = [
   "wipe-user",
   "area-wipe",
   "area-rollback",
+  "template-restore",
   "erase",
   "restore-batch",
   "restore-user",
@@ -69,7 +70,7 @@ const ACTIONS = [
 
 function actionKind(action: string): StatusKind {
   if (["ban", "ticket-ban", "wipe-user", "area-wipe", "area-rollback", "erase", "purge", "appeal-reject"].includes(action)) return "danger";
-  if (["timeout", "ticket-timeout", "set-role", "pfp-delete", "pfp-reset", "name-reset"].includes(action)) return "warning";
+  if (["template-restore", "timeout", "ticket-timeout", "set-role", "pfp-delete", "pfp-reset", "name-reset"].includes(action)) return "warning";
   if (["unban", "restore-batch", "restore-user", "remove-timeout", "pfp-restore", "appeal-approve"].includes(action)) return "success";
   return "info";
 }

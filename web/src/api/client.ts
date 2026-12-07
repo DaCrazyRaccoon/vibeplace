@@ -317,6 +317,17 @@ export function createRealClient(): OpenplaceApi {
     banAllianceMember: (bannedUserId) => post("/alliance/ban", { bannedUserId }),
     unbanAllianceMember: (unbannedUserId) => post("/alliance/unban", { unbannedUserId }),
     getAllianceLeaderboard: (mode: LeaderboardMode) => get(`/alliance/leaderboard/${mode}`),
+    getAllianceTemplate: () => get("/alliance/template"),
+    getAllianceTemplateImage: async (template) => {
+      const bytes = new Uint8Array(
+        await request<ArrayBuffer>(`/alliance/template/image?h=${template.imageHash}`, { responseType: "arrayBuffer" }),
+      );
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 16384) binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+      return `data:${template.imageMime};base64,${btoa(binary)}`;
+    },
+    setAllianceTemplate: (templateId) => request("/alliance/template", { method: "PUT", body: JSON.stringify({ templateId }) }),
+    removeAllianceTemplate: () => request("/alliance/template", { method: "DELETE" }),
 
     /* Favorites */
     addFavoriteLocation: (req) => post("/favorite-location", req),
@@ -349,7 +360,9 @@ export function createRealClient(): OpenplaceApi {
       get(`/leaderboard/region/alliances/${city}/${mode}`),
 
     getRegionPoints: () => get("/region/points"),
+    getActivityHeatmap: (window) => get(withQuery("/heatmap", { window })),
     getArchiveSnapshots: () => get("/archive/snapshots"),
+    getStatusSummary: () => get("/status/summary"),
 
     /* Notifications */
     getNotificationCount: () => get("/notification/count"),
@@ -416,6 +429,9 @@ export function createRealClient(): OpenplaceApi {
       post("/admin/pixels/rollback/preview", { season, x0, y0, x1, y1, from, to, ...(userId ? { userId } : {}) }),
     rollbackArea: (season, x0, y0, x1, y1, from, to, userId) =>
       post("/admin/pixels/rollback", { season, x0, y0, x1, y1, from, to, ...(userId ? { userId } : {}) }),
+    previewTemplateRestore: (templateId) => post("/moderator/template-restore/preview", { templateId }),
+    restoreFromTemplate: (templateId, confirmCount) =>
+      post("/moderator/template-restore", { templateId, ...(confirmCount === undefined ? {} : { confirmCount }) }),
     getAdminAlliance: (id) => get(`/admin/alliances/${id}`),
     getAdminAllianceFull: (id) => get(`/admin/alliances/${id}/full`),
     searchAdminAlliances: (q) => get(withQuery("/admin/alliances/search", { q })),
@@ -446,6 +462,7 @@ export function createRealClient(): OpenplaceApi {
     unlinkDiscord: () => post("/discord/unlink"),
     getDiscordBotLink: () => get("/discord/bot-link"),
     createDiscordLinkCode: () => post("/discord/bot-link/code"),
+    setChargesFullDm: (enabled) => post("/me/charges-full-dm", { enabled }),
 
     /* Misc */
     health: () => get("/health"),

@@ -91,6 +91,9 @@ const rows: Row[] = [
   { name: "banAllianceMember", call: (a) => a.banAllianceMember(9), method: "POST", path: "/alliance/ban", body: { bannedUserId: 9 } },
   { name: "unbanAllianceMember", call: (a) => a.unbanAllianceMember(9), method: "POST", path: "/alliance/unban", body: { unbannedUserId: 9 } },
   { name: "getAllianceLeaderboard", call: (a) => a.getAllianceLeaderboard("week"), method: "GET", path: "/alliance/leaderboard/week" },
+  { name: "getAllianceTemplate", call: (a) => a.getAllianceTemplate(), method: "GET", path: "/alliance/template" },
+  { name: "setAllianceTemplate", call: (a) => a.setAllianceTemplate(7), method: "PUT", path: "/alliance/template", body: { templateId: 7 } },
+  { name: "removeAllianceTemplate", call: (a) => a.removeAllianceTemplate(), method: "DELETE", path: "/alliance/template" },
 
   /* Favorites */
   { name: "addFavoriteLocation", call: (a) => a.addFavoriteLocation({ latitude: 1, longitude: 2, name: "Home" }), method: "POST", path: "/favorite-location", body: { latitude: 1, longitude: 2, name: "Home" } },
@@ -113,6 +116,8 @@ const rows: Row[] = [
   { name: "getRegionAlliancesLeaderboard", call: (a) => a.getRegionAlliancesLeaderboard(7, "today"), method: "GET", path: "/leaderboard/region/alliances/7/today" },
   { name: "getRegionPoints", call: (a) => a.getRegionPoints(), method: "GET", path: "/region/points" },
   { name: "getArchiveSnapshots", call: (a) => a.getArchiveSnapshots(), method: "GET", path: "/archive/snapshots" },
+  { name: "getStatusSummary", call: (a) => a.getStatusSummary(), method: "GET", path: "/status/summary" },
+  { name: "getActivityHeatmap", call: (a) => a.getActivityHeatmap("7d"), method: "GET", path: "/heatmap?window=7d" },
 
   /* Notifications */
   { name: "getNotificationCount", call: (a) => a.getNotificationCount(), method: "GET", path: "/notification/count" },
@@ -159,6 +164,9 @@ const rows: Row[] = [
   { name: "countAllTickets", call: (a) => a.countAllTickets(), method: "GET", path: "/admin/count-all-tickets" },
   { name: "previewAreaRollback", call: (a) => a.previewAreaRollback("s0", 1, 2, 3, 4, "F", "T"), method: "POST", path: "/admin/pixels/rollback/preview", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, from: "F", to: "T" } },
   { name: "rollbackArea for one player", call: (a) => a.rollbackArea("s0", 1, 2, 3, 4, "F", "T", 9), method: "POST", path: "/admin/pixels/rollback", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, from: "F", to: "T", userId: 9 } },
+  { name: "previewTemplateRestore", call: (a) => a.previewTemplateRestore(7), method: "POST", path: "/moderator/template-restore/preview", body: { templateId: 7 } },
+  { name: "restoreFromTemplate", call: (a) => a.restoreFromTemplate(7), method: "POST", path: "/moderator/template-restore", body: { templateId: 7 } },
+  { name: "restoreFromTemplate with the confirmed count", call: (a) => a.restoreFromTemplate(7, 120), method: "POST", path: "/moderator/template-restore", body: { templateId: 7, confirmCount: 120 } },
   { name: "getAdminActivity", call: (a) => a.getAdminActivity(), method: "GET", path: "/admin/stats/activity" },
   { name: "countAllReports", call: (a) => a.countAllReports(), method: "GET", path: "/admin/count-all-reports" },
   { name: "getAdminAlliance", call: (a) => a.getAdminAlliance(2), method: "GET", path: "/admin/alliances/2" },
@@ -192,6 +200,7 @@ const rows: Row[] = [
   { name: "unlinkDiscord", call: (a) => a.unlinkDiscord(), method: "POST", path: "/discord/unlink" },
   { name: "getDiscordBotLink", call: (a) => a.getDiscordBotLink(), method: "GET", path: "/discord/bot-link" },
   { name: "createDiscordLinkCode is a POST", call: (a) => a.createDiscordLinkCode(), method: "POST", path: "/discord/bot-link/code" },
+  { name: "setChargesFullDm", call: (a) => a.setChargesFullDm(true), method: "POST", path: "/me/charges-full-dm", body: { enabled: true } },
 
   /* Misc */
   { name: "health", call: (a) => a.health(), method: "GET", path: "/health" },
@@ -288,6 +297,17 @@ describe("account templates", () => {
     expect(image).toBe(`data:image/webp;base64,${Buffer.from(bytes).toString("base64")}`);
   });
 
+  it("getAllianceTemplateImage GETs the bytes by hash and returns them as a data URL", async () => {
+    const bytes = new Uint8Array(20_000);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 11) % 256;
+    fetchMock.mockResolvedValue(new Response(bytes, { status: 200, headers: { "content-type": "image/png" } }));
+    const image = await api.getAllianceTemplateImage({ imageHash: "abc123", imageMime: "image/png" });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/alliance/template/image?h=abc123");
+    expect(init.method).toBeUndefined();
+    expect(image).toBe(`data:image/png;base64,${Buffer.from(bytes).toString("base64")}`);
+  });
+
   it("getTemplateImage passes on a 404", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ error: "Template not found", status: 404 }), { status: 404, headers: { "content-type": "application/json" } }));
     await expect(api.getTemplateImage({ id: 5, imageHash: "abc", imageMime: "image/png" })).rejects.toMatchObject({ status: 404, message: "Template not found" });
@@ -333,6 +353,7 @@ describe("JSON endpoints", () => {
       "getGameEventTemplateImage",
       // Binary download of an account template's image: covered above.
       "getTemplateImage",
+      "getAllianceTemplateImage",
     ]);
     const covered = new Set(rows.map((row) => row.name.split(" ")[0].replace(/\(.*$/, "")));
     const missing = Object.keys(api).filter((key) => !special.has(key) && !covered.has(key));

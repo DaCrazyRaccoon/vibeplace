@@ -6,6 +6,7 @@ import { ValidationError } from "../utils/error.js";
 import { RegionService } from "./region.js";
 import { PixelService, pixelService } from "./pixel.js";
 import { badgeFields, topPainterId } from "./badges.js";
+import { allianceTemplateSummary, deleteAllianceTemplate } from "./alliance-template.js";
 
 /** VARCHAR(500) since the Batch 6 migration (audit D19). */
 const ALLIANCE_DESCRIPTION_COLUMN_LENGTH = 500;
@@ -58,6 +59,7 @@ export async function detachFromAlliance(tx: Prisma.TransactionClient, userId: n
 	if (remaining === 0) {
 		await tx.allianceInvite.deleteMany({ where: { allianceId } });
 		await tx.bannedUser.deleteMany({ where: { allianceId } });
+		await deleteAllianceTemplate(tx, allianceId);
 		await tx.alliance.delete({ where: { id: allianceId } });
 		return { allianceId, dissolved: true };
 	}
@@ -182,6 +184,8 @@ export class AllianceService {
 		const memberCount = await this.prisma.user.count({
 			where: { allianceId: user.alliance.id }
 		});
+		// Only when one is set: the dialog shows its entry point without another request.
+		const template = await allianceTemplateSummary(this.prisma, user.alliance.id);
 
 		return {
 			id: user.alliance.id,
@@ -199,7 +203,8 @@ export class AllianceService {
 			pixelsPainted: user.alliance.pixelsPainted || 0,
 			role: user.allianceRole,
 			createdAt: user.alliance.createdAt.toISOString(),
-			updatedAt: user.alliance.updatedAt.toISOString()
+			updatedAt: user.alliance.updatedAt.toISOString(),
+			...(template && { template })
 		};
 	}
 

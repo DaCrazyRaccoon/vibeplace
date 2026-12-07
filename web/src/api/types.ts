@@ -117,6 +117,8 @@ export interface MeProfile {
   milestone?: number;
   topPainter?: boolean;
   showLastPixel: boolean;
+  /** Opt-in Discord DM from the bot when the charges are full; needs a linked Discord account. */
+  chargesFullDm?: boolean;
   allianceId: number | null;
   /** role INSIDE the alliance */
   allianceRole: AllianceRole;
@@ -327,7 +329,52 @@ export interface Alliance {
   role: AllianceRole;
   createdAt: string;
   updatedAt: string;
+  /** The alliance template, when one is set (GET /alliance/template has the rest). */
+  template?: AllianceTemplateSummary;
 }
+
+export interface AllianceTemplateSummary {
+  name: string;
+  imageHash: string;
+  setAt: string;
+}
+
+/** The template an alliance paints together: a copy of a leader's account template. */
+export interface AllianceTemplateInfo extends AllianceTemplateSummary {
+  imageMime: string;
+  naturalW: number;
+  naturalH: number;
+  /** World pixel of the top-left corner, and the placed size. */
+  gx: number;
+  gy: number;
+  w: number;
+  h: number;
+  setBy: { id: number; name: string };
+}
+
+/** One member's standing pixels on the alliance template. */
+export interface AllianceTemplateBoardRow {
+  userId: number;
+  name: string;
+  picture?: string;
+  pixels: number;
+  /** Share of the template's pixels, one decimal. */
+  percent: number;
+}
+
+/** GET /alliance/template. */
+export type AllianceTemplateView =
+  | { template: null }
+  | {
+      template: AllianceTemplateInfo;
+      progress: { total: number; correct: number; percent: number };
+      /** Members with standing pixels, most first, 50 at most. */
+      board: AllianceTemplateBoardRow[];
+      /** My row when I am below the 50. */
+      me?: AllianceTemplateBoardRow & { rank: number };
+      /** Correct pixels painted by players who are not members. */
+      others: number;
+    };
 
 export interface AllianceMember {
   id: number;
@@ -627,6 +674,52 @@ export interface AreaRollbackResult {
   kept: number;
 }
 
+/** POST /moderator/template-restore/preview: what a restore from a template would repaint. */
+export interface TemplateRestorePreview {
+  /** Template pixels that are not see-through. */
+  total: number;
+  /** The canvas has another colour. */
+  wrong: number;
+  /** The canvas is empty there. */
+  missing: number;
+  /** wrong + missing. */
+  toRestore: number;
+  /** Differing pixels of staff the caller may not act on: these stay. */
+  kept: number;
+  /** The most pixels one restore may repaint. */
+  cap: number;
+  overCap: boolean;
+}
+
+/** POST /moderator/template-restore. */
+export interface TemplateRestoreResult {
+  /** Pixels repainted. */
+  restored: number;
+  /** Of those, pixels that replaced another one. */
+  replaced: number;
+  kept: number;
+  /** The recycle-bin batch of the replaced pixels; restoring it undoes the restore. Null when nothing was replaced. */
+  batchId: string | null;
+}
+
+/** GET /status/summary (public): the status page. */
+export interface StatusSummary {
+  /** When the server made the answer, ISO. */
+  now: string;
+  /** Start of the first five-minute check ever recorded, ISO; null before the first one. */
+  since: string | null;
+  /** "degraded": the server answers but its database is slow or does not answer. */
+  state: "operational" | "degraded";
+  /** Percent of the five-minute checks that are there; null when the window has none yet. */
+  uptime: { day: number | null; week: number | null; month: number | null; quarter: number | null };
+  /** The last 90 UTC days (YYYY-MM-DD), oldest first. `expected` is 0 before `since`. */
+  days: Array<{ date: string; expected: number; seen: number }>;
+  /** Gaps of two or more checks in the last 30 days, newest first. */
+  incidents: Array<{ from: string; to: string; minutes: number }>;
+  /** Newest canvas archive snapshot, ISO; null when the archive is off. */
+  lastSnapshotAt: string | null;
+}
+
 /** GET /admin/stats/activity (admins and the owner): the staff activity page. */
 export interface AdminActivity {
   generatedAt: string;
@@ -775,6 +868,24 @@ export interface GameEventPayout {
   /** Share of the event's total pixels, one decimal (e.g. 33.3). */
   percent?: number;
   droplets: number;
+}
+
+/** Time windows of the activity heatmap. */
+export type HeatmapWindow = "1h" | "24h" | "7d";
+
+/** Where painting happened in a time window (GET /heatmap). Totals per cell, never who. */
+export interface ActivityHeatmap {
+  window: HeatmapWindow;
+  /** ISO date. */
+  generatedAt: string;
+  /** A cell is this many canvas pixels wide and high. */
+  cellSize: number;
+  /** Pixels of the strongest cell (0 when there are none). */
+  max: number;
+  /** Pixels painted in the window. */
+  total: number;
+  /** `[cellX, cellY, pixels]`, strongest first; cell index = global pixel / cellSize. */
+  cells: [number, number, number][];
 }
 
 /** One dated snapshot of the canvas archive (GET /archive/snapshots). */
@@ -1021,7 +1132,7 @@ export interface CheckRobotsRules {
 /* ------------------------------------------------------------------ */
 
 /** Why a recycle-bin batch exists. */
-export type PixelDeletionCause = "user-wipe" | "area-wipe" | "ban" | "erase";
+export type PixelDeletionCause = "user-wipe" | "area-wipe" | "ban" | "erase" | "template-restore";
 
 /** One staff deletion action (a group of binned pixels). */
 export interface PixelDeletionBatch {

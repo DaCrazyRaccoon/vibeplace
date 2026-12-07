@@ -21,15 +21,17 @@ import { globalPixelToLngLat } from "@/game/coords";
 import { PALETTE, isColorUnlocked } from "@/game/palette";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
+import { roleSatisfies } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import { useMap, usePaintQueue } from "@/map";
 import { useAuthStore } from "@/stores/auth";
 import { TEMPLATE_LIMITS, type Template } from "./model";
-import { progressPercent } from "./progress";
+import { MISSING_STEP_LIMIT, progressPercent } from "./progress";
 import { TEMPLATE_FILE_ACCEPT, useAddTemplateFile } from "./add-file";
 import { zoomToFit } from "./share";
-import { templateGrid } from "./analysis";
+import { stepMissingPixel, templateGrid } from "./analysis";
 import { deviceOnlyReason, syncTemplates, useTemplates, type ColorSort, type ProgressSummary } from "./store";
+import { TemplateRestore } from "./TemplateRestore";
 
 /** A row action whose state is on (hidden, locked). */
 const ICON_BUTTON_ON = "bg-surface-raised text-text";
@@ -75,6 +77,8 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
   const setPanelOpen = useTemplates((s) => s.setPanelOpen);
   const update = useTemplates((s) => s.update);
   const sort = useTemplates((s) => s.settings.colorSort);
+  const hideDone = useTemplates((s) => s.settings.hideDone);
+  const { map, flyTo } = useMap();
   const setSettings = useTemplates((s) => s.setSettings);
   const totals = useColorTotals(template);
 
@@ -116,6 +120,18 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
     if (isMobile) setPanelOpen(false);
   };
 
+  const goToMissing = (index: number, back: boolean) => {
+    const spot = stepMissingPixel(template, index, back);
+    if (!spot) return;
+    // Close enough to paint, never further out than the player already is.
+    flyTo(globalPixelToLngLat(spot.gx + 0.5, spot.gy + 0.5), Math.max(map?.getZoom() ?? 0, 15));
+    toast.info(t("tpl.color.goTo.at", { name: PALETTE[index]!.name, at: spot.at, count: spot.count }), { id: "template-missing" });
+    if (isMobile) setPanelOpen(false);
+  };
+
+  // A finished colour leaves the list; one that is left out or not counted yet stays.
+  const shown = hideDone ? rows.filter((row) => row.left !== 0) : rows;
+
   const setOff = (index: number, isOff: boolean) =>
     update(template.id, { disabled: isOff ? [...template.disabled, index] : template.disabled.filter((entry) => entry !== index) });
 
@@ -151,8 +167,20 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
         </button>
       </div>
       <ul className="max-h-64 overflow-y-auto overscroll-contain rounded-md border border-border bg-surface-raised" aria-label={t("tpl.colors")}>
-        {rows.map((row) => {
+        {shown.length === 0 ? <li className="px-2.5 py-2 text-xs text-text-muted">{t("tpl.colors.allDone")}</li> : null}
+        {shown.map((row) => {
           const color = PALETTE[row.index]!;
+          const canGo = row.left != null && row.left > 0 && row.left <= MISSING_STEP_LIMIT;
+          const goTitle =
+            row.left == null
+              ? off.has(row.index)
+                ? t("tpl.color.use", { name: color.name })
+                : t("tpl.color.goTo.wait")
+              : row.left === 0
+                ? t("tpl.color.goTo.done", { name: color.name })
+                : row.left > MISSING_STEP_LIMIT
+                  ? t("tpl.color.goTo.many", { count: MISSING_STEP_LIMIT })
+                  : t("tpl.color.goTo", { name: color.name });
           const isOff = off.has(row.index);
           const locked = !isColorUnlocked(row.index, bitmap);
           const selected = selectedColor === row.index;
@@ -182,6 +210,16 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
                 </span>
                 <span className={cn("min-w-0 truncate", selected && "font-semibold")}>{color.name}</span>
               </button>
+              <button
+                type="button"
+                disabled={!canGo}
+                onClick={(event) => goToMissing(row.index, event.shiftKey)}
+                aria-label={goTitle}
+                title={goTitle}
+                className="flex size-9 shrink-0 items-center justify-center rounded-md text-text-muted outline-none transition-[color,transform] duration-150 ease-out hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-25 max-sm:size-11"
+              >
+                <MapPin className="size-4" aria-hidden />
+              </button>
               <span className={cn("shrink-0 text-xs tabular-nums", isOff && "opacity-50")}>
                 {row.left == null ? (isOff ? t("tpl.color.off") : "-") : row.left.toLocaleString()}
                 <span className="text-text-muted"> / {row.total.toLocaleString()}</span>
@@ -206,6 +244,7 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
   const setSharing = useTemplates((s) => s.setSharing);
   const setPanelOpen = useTemplates((s) => s.setPanelOpen);
   const [name, setName] = useState<string | null>(null);
+  const isStaff = useAuthStore((s) => s.user != null && roleSatisfies(s.user.role, "moderator"));
 
   const percent = progress ? progressPercent(progress) : null;
   const left = progress ? progress.total - progress.correct : null;
@@ -357,6 +396,7 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
             <Move className="size-4" aria-hidden />
             {t(template.locked ? "tpl.move.locked" : "tpl.move")}
           </Button>
+          {isStaff ? <TemplateRestore template={template} /> : null}
           <div>
             <p className="mb-1.5 flex items-baseline justify-between gap-2 text-xs text-text-muted">
               <span className="font-medium">{t("tpl.colors")}</span>
@@ -449,6 +489,10 @@ function PanelBody() {
           <label htmlFor="template-display-color" className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm max-sm:min-h-11">
             {t("tpl.display.onlyColor")}
             <Switch id="template-display-color" checked={settings.onlySelectedColor} onCheckedChange={(onlySelectedColor) => setSettings({ onlySelectedColor })} />
+          </label>
+          <label htmlFor="template-display-done" className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm max-sm:min-h-11">
+            {t("tpl.display.hideDone")}
+            <Switch id="template-display-done" checked={settings.hideDone} onCheckedChange={(hideDone) => setSettings({ hideDone })} />
           </label>
         </div>
       ) : null}

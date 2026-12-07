@@ -27,7 +27,8 @@ describe("base-map styles", () => {
 describe("SATELLITE_SOURCE", () => {
   it("is a 256 px raster source with a {z}/{x}/{y} template and attribution", () => {
     expect(SATELLITE_SOURCE.id).toBe("openplace-satellite");
-    expect(SATELLITE_SOURCE.tileSize).toBe(256);
+    expect(SATELLITE_SOURCE.tileSize).toBe(512);
+    expect(SATELLITE_SOURCE.tiles[0]).toContain("scale=2");
     expect(SATELLITE_SOURCE.tiles).toHaveLength(1);
     expect(SATELLITE_SOURCE.tiles[0]).toContain("{x}");
     expect(SATELLITE_SOURCE.tiles[0]).toContain("{y}");

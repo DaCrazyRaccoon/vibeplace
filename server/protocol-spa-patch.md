@@ -30,6 +30,7 @@ Conventions used here:
 | `GET /:season/region/:tileX/:tileY?x&y` | public | Region of one pixel only: `{ region: { id, cityId, name, number, countryId, flagId } }`. KD-tree lookup, no database read. Answers `Cache-Control: public, max-age=3600` — a region never changes. |
 | `GET /region/points` | public | `{ points: [[lat, lng], …] }`: every region site. The map draws the region borders as the Voronoi diagram of these points. `Cache-Control: public, max-age=86400`. |
 | `GET /files/:season/overview/:level/:x/:y.png` | public | Zoomed-out overview tile. `level` 1–7; one tile covers 2^level × 2^level native tiles. A pixel is painted when any world pixel of its block is painted, in the average colour of the block's painted pixels (so the image is not limited to palette colours). Built from the native tile PNGs and cached (`OverviewTile`); a paint or redraw marks every tile above it stale, and a stale tile renders again at its next request (`OVERVIEW_TTL_MS`, 1 hour by default, is only a safety net). `Cache-Control: public, max-age=60`, `ETag` and `Last-Modified`; a matching `If-None-Match` (or, without it, `If-Modified-Since`) answers `304`. |
+| `GET /heatmap?window=1h\|24h\|7d` | public | Where painting happened in the last hour, day (default) or week, for the map's activity layer: `{ window, generatedAt, cellSize, max, total, cells }`. A cell is `cellSize` (100) x 100 canvas pixels, 10 x 10 per tile; `cells` is `[[cellX, cellY, pixels], …]`, strongest first, at most 4000, with `cellX = floor(globalX / cellSize)`. `max` is the strongest cell, `total` every pixel painted in the window (cells past the cap included). Summed from `PaintEvent` (written only with `ANTIBOT_ENABLED`, so empty when the paint log is off); a paint request counts in the cell under the centre of its bounding box. Totals only: no account, address or painter count. Kept in memory per window (1h: 60 s, 24h: 5 min, 7d: 15 min) and sent with `Cache-Control: public, max-age=` the same time, so a Cloudflare cache rule for `/heatmap` can serve it. `400` for another `window`; 30 requests a minute per address, then `429`. |
 | `GET /archive/snapshots` | public | `{ snapshots: [{ id, takenAt, tiles }] }`, oldest first: the snapshots of the canvas archive. `id` is the UTC minute of the snapshot, `YYYYMMDD-HHmm`. `Cache-Control: public, max-age=60`. |
 | `GET /files/:season/archive/:id/tiles/:x/:y.png` | public | Native tile of snapshot `id`. A transparent tile where the snapshot has no image; `404` for an unknown snapshot. `Cache-Control: public, max-age=31536000, immutable`: a snapshot never changes. |
 | `GET /files/:season/archive/:id/overview/:level/:x/:y.png` | public | Overview tile of snapshot `id`, same rules. `level` 1–11: levels 8–11 exist only in the archive, level 11 is one tile for the whole world. |
@@ -220,6 +221,7 @@ whatever key it carries. The key and the header are never logged.
 | `GET /bot/events?days=N` | | `{ now, events }`: every running event and every event that ended in the last `N` days (1 to 30, 7 by default), newest start first, at most 50. See below. |
 | `GET /bot/badges?limit=N&after=ID` | | `{ now, milestones, topPainter, players, next }`: the milestone ladder, the top painter and the linked players with a milestone. See "Player badges". |
 | `GET /bot/badges/:discordUserId` | | `{ userId, discordUserId, pixelsPainted, milestone, topPainter }` of one linked player; 404 when no account that can hold a badge is linked. |
+| `POST /bot/charges-full/claim` | `{ limit? }` | `{ players: [{ userId, discordUserId, name, charges, maxCharges }] }`: the players to send the "charges are full" DM now. `limit`: an integer from 1, 50 by default, capped at 200; `400` otherwise. See "Charges are full DM". |
 
 `POST /bot/lift-suspension`, in this order: `400` bad body; `403 "Link your staff account to
 Discord first"` when no account has `staffDiscordId`; `403 "Forbidden"` when that account has no
@@ -258,6 +260,32 @@ Player routes (session):
 | `GET /discord/bot-link` | Always `200 { enabled }`: true when `BOT_API_KEY` is set. |
 | `POST /discord/bot-link/code` | `{ code, expiresAt }`: a link code such as `ABCD-EFGH` (8 characters from `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`), valid 10 minutes, single use, kept in memory only (a restart drops pending codes). A new code replaces the account's previous one. `503 "Discord linking is not configured"` when off; `400 "Discord account is already linked"`; `429` after 5 codes in one hour for the account. |
 
+### Charges are full DM
+
+Opt-in, off for everyone by default. Code: `services/charges-full.ts`. Migration
+`20261207010000_charges_full_dm`: `User.chargesFullDm` (false), `User.chargesFullNotifiedAt` (null)
+and the index `User_chargesFullDm_idx`.
+
+`GET /me` carries `chargesFullDm` (boolean).
+
+`POST /me/charges-full-dm` (session), body `{ enabled: boolean }`: `200 { success: true,
+chargesFullDm }`. `400 "Bad Request"` without a boolean. Turning it on needs the bot routes
+(`503 "Discord linking is not configured"`) and a linked Discord account (`400 "Link your Discord
+account first"`); off is always allowed. Turning it on stamps `chargesFullNotifiedAt`, so the
+first DM comes only after the player next spends charges. Every unlink (`POST /discord/unlink`,
+`POST /bot/unlink`, account deletion) switches it off.
+
+`POST /bot/charges-full/claim` returns each due player once and stamps `chargesFullNotifiedAt` in
+the same call; the bot sends the DM and does not report back (a DM that fails is not retried). A
+player is due when all of this holds: the switch is on; a Discord account is linked; not banned,
+not timed out, role not `deleted` or `disabled`; they painted after the last stamp
+(`chargesLastUpdatedAt > chargesFullNotifiedAt`) and that paint left them below the maximum; the
+charge formula of `GET /me` (with a lower-cooldown event) says they are full now; and they have no
+open `GET /live` stream (a player with the site open is not stamped and becomes due when the
+stream closes). `charges` and `maxCharges` are whole numbers; `name` is the nickname or the login
+name. Players that do not fit in `limit` come with the next call. Raising the maximum in the store
+gives no DM by itself.
+
 ## Player badges
 
 One list, `MILESTONES` in `src/services/badges.ts`, is the ladder of lifetime pixels painted
@@ -289,6 +317,34 @@ or `null`. `topPainter` is `{ userId, name, pixelsPainted, discordUserId }` or `
   every 5 minutes (signed-in players with an open live stream, and open streams) and keeps 90 days.
   The counts are those of one server process.
 - `onlineNow`: `{ players, streams }` right now. The rest of the answer is kept 5 minutes.
+
+## Public status
+
+`GET /status/summary` (no login; 30 requests a minute per address; kept 60 s in memory; sent with
+`Cache-Control: no-store` so no proxy answers for a stopped server). The page itself is the SPA
+route `/status`.
+
+`{ now, since, state, uptime, days, incidents, lastSnapshotAt }`
+
+- The server writes one `UptimeSample` row (migration `20261207020000_uptime_sample`: `at`, the
+  start of the slot, unique; `dbMs`, how long `SELECT 1` took) per five-minute slot of the wall
+  clock. It looks once a minute whether the current slot has its row, so a short database error is
+  tried again inside the slot. Rows are kept 90 days; the very first row stays, for `since`.
+  A slot without a row is downtime: a stopped server cannot record itself. Only the slots from
+  `since` up to the one before the current slot count.
+- `since`: start of the first slot ever recorded (ISO), or null.
+- `state`: `"operational"` when `SELECT 1` answered within 1 s for this answer, `"degraded"` when
+  it was slower or failed (then the numbers are the last ones read, or empty).
+- `uptime`: `{ day, week, month, quarter }`, percent (4 decimals) of the counted slots of the last
+  24 h, 7, 30 and 90 days that have a row; null when the window has no counted slot.
+- `days`: the last 90 UTC days, oldest first: `{ date, expected, seen }`. `expected` is 0 before
+  `since`; today counts up to the current slot.
+- `incidents`: runs of 2 or more missing slots in the last 30 days, newest first, at most 20:
+  `{ from, to, minutes }` (ISO start of the first missing slot, end of the last one).
+- `lastSnapshotAt`: time of the newest canvas archive snapshot, or null when
+  `ARCHIVE_INTERVAL_HOURS` is 0 or there is none.
+
+Nothing else is in the answer: no host names, versions, player counts or staff data.
 
 ## Account templates
 
@@ -326,6 +382,44 @@ wraps around the 2,048,000 pixels of the world and `gy` is clamped so the templa
 `image`, `gx`, `gy`, `w` and `h` are required. These two routes read a JSON body of up to 3 MiB
 (every other route: 1 MiB).
 
+## Alliance template
+
+One template per alliance that the members paint together (table `AllianceTemplate`, migration
+`20261207040000_alliance_template`; code in `services/alliance-template.ts`). The row is a copy
+of an account template (name, picture, place, size), so it stays when its source is deleted or
+the player who set it leaves; it is removed with the alliance. Every route needs a session and
+a membership: a player in no alliance gets 403 `Forbidden`. Setting and removing is for the
+alliance role `admin`, the role that edits the description and the headquarters.
+
+- `PUT /alliance/template`, body `{ templateId }` (alliance admin): copies the caller's own
+  account template with that id and replaces the alliance's template. `{ success: true }`; 404
+  `Template not found` for an id that is not the caller's, 429 after 10 in a minute.
+- `DELETE /alliance/template` (alliance admin): `{ success: true }`, also when none was set.
+- `GET /alliance/template` (member): `{ template: null }`, or `{ template: { name, gx, gy, w, h,
+  naturalW, naturalH, imageHash, imageMime, setAt, setBy: { id, name } }, progress: { total, correct,
+  percent }, board: [{ userId, name, picture?, pixels, percent }], me?, others }`.
+  - `progress`: the template pixels (alpha over 128, nearest palette colour) and how many have
+    their colour on the canvas. `percent` is whole and is 100 only when every pixel is right.
+  - `board`: each template pixel that has its colour on the canvas now is one point for the
+    player who painted it. Current members only, most pixels first (then the lower id), at most
+    50, nobody with 0. `percent` is the share of `total`, one decimal, rounded down. A pixel
+    that was painted over stops counting, and painting a pixel again gives nothing more.
+  - `me`: the caller's row with its `rank`, only when the caller has points and is below the 50.
+  - `others`: correct pixels painted by players who are not members now.
+- `GET /alliance/template/image` (member): the picture bytes with the stored type, `nosniff`,
+  `Content-Disposition: attachment` and an `ETag` of the hash. With `?h=<imageHash>` of the
+  current picture: `Cache-Control: private, max-age=31536000, immutable`; else `private,
+  no-cache`. 404 without a template.
+- `GET /alliance` carries `template: { name, imageHash, setAt }` when one is set (no key
+  otherwise).
+
+Cost: the count reads the `Pixel` rows under the template in one pass (by tile, at most 200,000
+rows a statement), one count at a time per process, and is kept 60 s per alliance; setting or
+removing the template drops it. The largest template (4,000,000 pixels) on a fully painted area
+reads 4,000,000 rows. Membership is read on every request, so a player who left is off the board
+at once. A template placed at another size than its picture is scaled on the server; the
+template tool scales in the browser, so edge pixels of a resized template can differ.
+
 ## Area rollback
 
 Admins and the owner (a moderator gets 403). Body of both routes:
@@ -342,6 +436,35 @@ Admins and the owner (a moderator gets 403). Body of both routes:
 - What it cannot do: the `Pixel` table keeps only the newest pixel of each coordinate, so the
   pixel that was there before the window is not stored and does not come back. The coordinate
   becomes empty.
+
+## Restore from template
+
+Moderators, admins and the owner (a player gets 403, banned or timed-out staff too). Code:
+`services/template-restore.ts`, `routes/template-restore.ts`. Body of both routes:
+`{ templateId, confirmCount? }`; `templateId` is one of the caller's own account templates
+(`404 Template not found` for any other).
+
+- `POST /moderator/template-restore/preview` -> `{ total, wrong, missing, toRestore, kept, cap,
+  overCap }`. `total`: template pixels that are not see-through; `wrong`: the canvas has another
+  colour; `missing`: the canvas is empty; `toRestore = wrong + missing`; `kept`: differing pixels
+  of protected staff, which stay; `cap` 250 000 (the area rollback's cap). Nothing changes.
+- `POST /moderator/template-restore` -> `{ restored, replaced, kept, batchId }`. Counts again,
+  then writes the template's colour on every differing pixel. `400` with the counts over the
+  cap. With `confirmCount`, `409` with the preview fields when the new `toRestore` is more than
+  10% away from it. `429` while another restore of the same staff member runs, and after 20 runs
+  in an hour for a moderator.
+- The picture is the source: hidden colours are restored, see-through pixels are left alone. The
+  canvas side is the stored tile pictures, like the template tool. `400` for a template placed at
+  another size than its picture, across the map edge, or on more than 16 tiles.
+- A written pixel has the staff member as painter. No charges, droplets, level, counters, event
+  scores or `PaintEvent` rows change for them.
+- The replaced pixels go to the recycle bin as one batch, cause `template-restore` (their
+  painters' counters go down as in an area wipe). `POST /moderator/pixels/restore` with that
+  batch undoes the run: the written pixels that nobody painted over are deleted, then the old
+  ones come back. A run that only filled empty spots has no batch (`batchId: null`).
+- A moderator's run keeps the pixels of other staff, an admin's the owner's (`kept`).
+- One moderation log entry, action `template-restore`: template id and name, rectangle, counts,
+  batch and paint time, with a picture of the replaced pixels.
 
 ## Changed upstream routes
 

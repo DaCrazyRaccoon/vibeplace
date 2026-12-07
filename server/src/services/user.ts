@@ -134,6 +134,7 @@ export class UserService {
 				picture: true,
 				pixelsPainted: true,
 				showLastPixel: true,
+				chargesFullDm: true,
 				allianceId: true,
 				allianceRole: true,
 				favoriteLocations: true
@@ -213,6 +214,7 @@ export class UserService {
 			pixelsPainted: user.pixelsPainted,
 			...badgeFields(user.id, user.pixelsPainted, await topPainterId()),
 			showLastPixel: user.showLastPixel,
+			chargesFullDm: user.chargesFullDm,
 			allianceId: user.allianceId,
 			allianceRole: user.allianceRole
 		};
@@ -312,6 +314,7 @@ export class UserService {
 					nickname: "Deleted Account",
 					discord: null,
 					discordUserId: null,
+					chargesFullDm: false,
 					email: null,
 					emailHash: null,
 					emailVerified: false,

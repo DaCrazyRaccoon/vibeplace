@@ -142,7 +142,7 @@ describe("NavControls launchers", () => {
     expect(useMapUi.getState().aboutOpen).toBe(true);
   });
 
-  it("renders the seven controls in order", () => {
+  it("renders the eight controls in order", () => {
     renderNav();
     expect(
       [...document.querySelectorAll("button, a")].map((b) => b.getAttribute("aria-label")),
@@ -150,6 +150,7 @@ describe("NavControls launchers", () => {
       "Fly to my location",
       "Measure an area",
       "Templates",
+      "Activity heatmap",
       "Leaderboards",
       "Alliance",
       "Archive",

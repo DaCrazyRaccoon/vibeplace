@@ -119,6 +119,51 @@ export function computeProgress(target: Int16Array, canvas: Uint8ClampedArray | 
   return { total: correct + missing + wrong, correct, missing, wrong, colors, correctMask };
 }
 
+/** A colour offers "go to a missing pixel" once this few are left: stepping through thousands helps nobody. */
+export const MISSING_STEP_LIMIT = 100;
+
+export interface MissingStep {
+  /** Pixel index inside the template. */
+  p: number;
+  /** 1-based place among the colour's missing pixels. */
+  at: number;
+  count: number;
+}
+
+/**
+ * Step through a colour's missing pixels in reading order. `cursor` is the
+ * pixel visited last (null: none): next is the first gap after it, previous
+ * the last one before it, both wrapping round. Null when the colour has no
+ * missing pixel or more than the limit.
+ */
+export function stepMissing(
+  target: Int16Array,
+  correctMask: Uint8Array,
+  colorIndex: number,
+  cursor: number | null,
+  back = false,
+  limit = MISSING_STEP_LIMIT,
+): MissingStep | null {
+  const gaps: number[] = [];
+  for (let p = 0; p < target.length; p++) {
+    if (target[p] !== colorIndex || correctMask[p]) continue;
+    if (gaps.length >= limit) return null;
+    gaps.push(p);
+  }
+  if (gaps.length === 0) return null;
+  let at: number;
+  if (cursor == null) at = back ? gaps.length - 1 : 0;
+  else if (back) {
+    at = gaps.length - 1;
+    while (at >= 0 && gaps[at]! >= cursor) at--;
+    if (at < 0) at = gaps.length - 1;
+  } else {
+    at = gaps.findIndex((p) => p > cursor);
+    if (at < 0) at = 0;
+  }
+  return { p: gaps[at]!, at: at + 1, count: gaps.length };
+}
+
 /** Whole percent painted, never 100 while a pixel is left. */
 export function progressPercent(progress: Pick<TemplateProgress, "total" | "correct">): number {
   if (progress.total <= 0) return 0;

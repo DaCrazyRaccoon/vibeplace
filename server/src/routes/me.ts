@@ -4,6 +4,7 @@ import { authMiddleware } from "../middleware/auth.js";
 import { handleServiceError, singleUpload } from "../middleware/errorHandler.js";
 import { MAX_PICTURE_FILE_BYTES, SuspendedProfileChangeError, UserService } from "../services/user.js";
 import * as security from "../services/account-security.js";
+import { setChargesFullDm } from "../services/charges-full.js";
 import { rateLimiter } from "../services/rate-limiter.js";
 import { canonicalEmailTaken, setCanonicalEmail } from "../services/antibot.js";
 import { validateUpdateUser } from "../validators/user.js";
@@ -309,6 +310,30 @@ export default function (app: App) {
 		}
 	});
 
+	/** The opt-in "charges are full" Discord DM (services/charges-full.ts). */
+	app.post("/me/charges-full-dm", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const enabled: unknown = req.body?.enabled;
+			if (typeof enabled !== "boolean") {
+				return res.status(HTTP_STATUS.BAD_REQUEST)
+					.json(createErrorResponse("Bad Request", HTTP_STATUS.BAD_REQUEST));
+			}
+			const result = await setChargesFullDm(req.user!.id, enabled);
+			if (result === "not-configured") {
+				return res.status(503)
+					.json({ error: "Discord linking is not configured", status: 503 });
+			}
+			if (result === "not-linked") {
+				return res.status(HTTP_STATUS.BAD_REQUEST)
+					.json(createErrorResponse("Link your Discord account first", HTTP_STATUS.BAD_REQUEST));
+			}
+			return res.json({ success: true, chargesFullDm: enabled });
+		} catch (error) {
+			console.error("Error switching the charges-full DM:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
 
 	app.post("/me/profile-picture", authMiddleware, pictureUpload, async (req: AuthenticatedRequest, res) => {
 		try {

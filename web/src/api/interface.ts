@@ -12,6 +12,8 @@ import type { RegionInfo } from "./types";
 import type {
   DiscordLinkCode,
   ActiveGameEvent,
+  ActivityHeatmap,
+  HeatmapWindow,
   ArchiveSnapshot,
   AdminGameEvent,
   CreateGameEventRequest,
@@ -34,6 +36,8 @@ import type {
   AllianceBannedMember,
   AllianceLeaderboardEntry,
   AllianceMember,
+  AllianceTemplateInfo,
+  AllianceTemplateView,
   Appeal,
   AppealEligibility,
   AppealStatus,
@@ -73,8 +77,11 @@ import type {
   RandomTileResponse,
   ReportCountsByReason,
   AdminActivity,
+  StatusSummary,
   AreaRollbackPreview,
   AreaRollbackResult,
+  TemplateRestorePreview,
+  TemplateRestoreResult,
   ReportUserRequest,
   Season,
   SetTicketStatusRequest,
@@ -177,6 +184,14 @@ export interface OpenplaceApi {
   banAllianceMember(bannedUserId: number): Promise<SuccessResponse>;
   unbanAllianceMember(unbannedUserId: number): Promise<SuccessResponse>;
   getAllianceLeaderboard(mode: LeaderboardMode): Promise<AllianceLeaderboardEntry[]>;
+  /** The alliance template with its shared progress and the member board (members). */
+  getAllianceTemplate(): Promise<AllianceTemplateView>;
+  /** The image of the alliance template as a data URL (members). */
+  getAllianceTemplateImage(template: Pick<AllianceTemplateInfo, "imageHash" | "imageMime">): Promise<string>;
+  /** Leader: copy one of my account templates as the alliance template. */
+  setAllianceTemplate(templateId: number): Promise<SuccessResponse>;
+  /** Leader: remove the alliance template. */
+  removeAllianceTemplate(): Promise<SuccessResponse>;
 
   /* ---------------- Favorite locations ---------------- */
   addFavoriteLocation(req: {
@@ -206,9 +221,16 @@ export interface OpenplaceApi {
   /** All region sites as [lat, lng] — borders are their Voronoi cells. */
   getRegionPoints(): Promise<{ points: [number, number][] }>;
 
+  /** Where painting happened in the window, per 100 x 100 pixel cell (public). */
+  getActivityHeatmap(window: HeatmapWindow): Promise<ActivityHeatmap>;
+
   /* ---------------- Canvas archive (public) ---------------- */
   /** Snapshots of the canvas archive, oldest first. */
   getArchiveSnapshots(): Promise<{ snapshots: ArchiveSnapshot[] }>;
+
+  /* ---------------- Status page (public) ---------------- */
+  /** Is the site working now, and its uptime over 90 days. */
+  getStatusSummary(): Promise<StatusSummary>;
 
   /* ---------------- Notifications ---------------- */
   getNotificationCount(): Promise<{ count: number }>;
@@ -287,6 +309,10 @@ export interface OpenplaceApi {
   rollbackArea(
     season: Season, x0: number, y0: number, x1: number, y1: number, from: string, to: string, userId?: number,
   ): Promise<AreaRollbackResult>;
+  /** Restore from template (staff): repaint the canvas from one of the caller's own account templates. */
+  previewTemplateRestore(templateId: number): Promise<TemplateRestorePreview>;
+  /** `confirmCount`: the count the preview showed; 409 with the new counts when the canvas moved since. */
+  restoreFromTemplate(templateId: number, confirmCount?: number): Promise<TemplateRestoreResult>;
   getAdminAlliance(id: number): Promise<AdminAllianceSummary>;
   getAdminAllianceFull(id: number): Promise<AdminAllianceFull>;
   searchAdminAlliances(q: string): Promise<{ results: AdminAllianceSummary[] }>;
@@ -352,6 +378,8 @@ export interface OpenplaceApi {
   getDiscordBotLink(): Promise<{ enabled: boolean }>;
   /** A new link code such as "ABCD-EFGH". 503 when off, 400 when already linked, 429 after 5 codes an hour. */
   createDiscordLinkCode(): Promise<DiscordLinkCode>;
+  /** The "charges are full" Discord DM. On: 503 when the bot is off, 400 without a linked Discord account. */
+  setChargesFullDm(enabled: boolean): Promise<{ success: true; chargesFullDm: boolean }>;
 
   /* ---------------- Misc ---------------- */
   health(): Promise<Record<string, never>>;

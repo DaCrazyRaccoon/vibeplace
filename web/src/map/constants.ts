@@ -11,11 +11,15 @@ export const MAP_STYLE_DARK = "https://tiles.openfreemap.org/styles/fiord";
  * Satellite raster provider. NOTE: Google mt1 tiles are the legacy demo
  * provider — confirm provider terms/API-key/attribution before production
  * (owner decision, audit L-48). Swap the URL here only; UX stays identical.
+ *
+ * scale=2 returns 512 px tiles: with tileSize 512 the map asks for a quarter
+ * of the tiles at the same sharpness, which is most of the load time.
  */
+export const SATELLITE_ORIGIN = "https://mt1.google.com";
 export const SATELLITE_SOURCE = {
   id: "openplace-satellite",
-  tiles: ["https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}"],
-  tileSize: 256,
+  tiles: [`${SATELLITE_ORIGIN}/vt/lyrs=s&x={x}&y={y}&z={z}&scale=2`],
+  tileSize: 512,
   attribution: "Satellite imagery © Google (demo provider, confirm terms before production)",
 } as const;
 

@@ -1,0 +1,121 @@
+/**
+ * Panel of the activity heatmap (the layer is map/HeatmapLayer): the time
+ * window, what the colours mean and how many pixels were painted. Small and
+ * not modal, so painting goes on with it open.
+ */
+import { X } from "lucide-react";
+import type { HeatmapWindow } from "@/api/types";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { useT, type TranslationKey } from "@/i18n";
+import { cn } from "@/lib/utils";
+import { HEATMAP_COLORS, HEATMAP_RANGES, useHeatmap } from "@/map/heatmap";
+import { useTemplates } from "@/templates/store";
+import { useMapUi } from "./map-ui-store";
+
+const RANGE_LABEL: Record<HeatmapWindow, TranslationKey> = {
+  "1h": "heatmap.range.1h",
+  "24h": "heatmap.range.24h",
+  "7d": "heatmap.range.7d",
+};
+
+/**
+ * On a phone: above the paint bar and left of the tool rail, like the measure
+ * panel, with thumb-sized buttons. Wider screens: beside the tool rail.
+ */
+const PANEL =
+  "pointer-events-auto absolute bottom-40 left-2 right-14 z-20 rounded-xl border border-border bg-surface-raised p-3 shadow-panel " +
+  "sm:bottom-3 sm:left-auto sm:right-16 sm:w-64 [@media(pointer:coarse)]:[&_button]:min-h-11";
+
+const LEGEND = `linear-gradient(to right, ${HEATMAP_COLORS[0]}66, ${HEATMAP_COLORS[1]}cc, ${HEATMAP_COLORS[2]})`;
+
+export function HeatmapPanel() {
+  const t = useT();
+  const on = useHeatmap((s) => s.on);
+  const range = useHeatmap((s) => s.range);
+  const data = useHeatmap((s) => s.data);
+  const status = useHeatmap((s) => s.status);
+  const setOn = useHeatmap((s) => s.setOn);
+  const setRange = useHeatmap((s) => s.setRange);
+  const retry = useHeatmap((s) => s.retry);
+  const isMobile = useIsMobile();
+  // The measure panel (phones) and the template placement bar use the same spot.
+  const measuring = useMapUi((s) => s.measureActive);
+  const placing = useTemplates((s) => s.placing != null);
+
+  if (!on || placing || (isMobile && measuring)) return null;
+
+  // The answer of another window may still be on the map; its numbers are not shown as this one's.
+  const current = data?.window === range ? data : null;
+
+  return (
+    <div
+      id="heatmap-panel"
+      role="dialog"
+      // Non-modal panel: map shortcuts keep working inside it (hotkeys.ts).
+      data-map-panel=""
+      aria-label={t("heatmap.title")}
+      className={PANEL}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">{t("heatmap.title")}</h2>
+        <button
+          type="button"
+          onClick={() => setOn(false)}
+          aria-label={t("common.close")}
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-sunken hover:text-text [@media(pointer:coarse)]:size-11"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
+      </div>
+
+      <div role="group" aria-label={t("heatmap.range")} className="mt-2 flex rounded-lg bg-surface-sunken p-0.5">
+        {HEATMAP_RANGES.map((option) => (
+          <button
+            key={option}
+            type="button"
+            aria-pressed={option === range}
+            onClick={() => setRange(option)}
+            className={cn(
+              "h-8 min-w-0 flex-1 rounded-md px-1 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              option === range ? "bg-surface-raised text-text shadow-sm" : "text-text-muted hover:text-text",
+            )}
+          >
+            {t(RANGE_LABEL[option])}
+          </button>
+        ))}
+      </div>
+
+      {/* One fixed height for every state: the panel never jumps. */}
+      <div className="mt-3 flex min-h-[3.25rem] flex-col justify-center gap-2 [@media(pointer:coarse)]:min-h-[4rem]" aria-live="polite">
+        {status === "error" ? (
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm text-danger">{t("heatmap.error")}</p>
+            <Button variant="outline" size="sm" onClick={retry}>
+              {t("common.retry")}
+            </Button>
+          </div>
+        ) : current && current.cells.length === 0 ? (
+          <p className="text-sm text-text-muted">{t("heatmap.empty")}</p>
+        ) : (
+          <>
+            <div className="flex items-center gap-2 text-xs text-text-muted">
+              <span>{t("heatmap.less")}</span>
+              <span className="h-2 flex-1 rounded-full" style={{ background: LEGEND }} aria-hidden />
+              <span>{t("heatmap.more")}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2 text-sm">
+              <span className="text-text-muted">{t("heatmap.total")}</span>
+              {current ? (
+                <span className="font-semibold tabular-nums">{current.total.toLocaleString()}</span>
+              ) : (
+                <Skeleton className="h-4 w-16" />
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

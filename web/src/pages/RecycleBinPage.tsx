@@ -98,6 +98,8 @@ export default function RecycleBinPage() {
         return t("pixelbin.cause.ban");
       case "erase":
         return t("pixelbin.cause.erase");
+      case "template-restore":
+        return t("pixelbin.cause.template-restore");
       default:
         return cause;
     }

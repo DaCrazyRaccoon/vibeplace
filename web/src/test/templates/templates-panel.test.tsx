@@ -20,9 +20,11 @@ vi.mock("@/map", async () => {
 const imageFromFile = vi.hoisted(() => vi.fn<(file: Blob) => Promise<{ image: string; w: number; h: number }>>());
 /* Counting an image's colours needs a canvas: the grid comes from the test. */
 const templateGrid = vi.hoisted(() => vi.fn<() => Promise<{ image: string; w: number; h: number; indices: Int16Array }>>());
+const stepMissingPixel = vi.hoisted(() => vi.fn<(t: unknown, color: number, back?: boolean) => { gx: number; gy: number; at: number; count: number } | null>());
 vi.mock("@/templates/analysis", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/templates/analysis")>()),
   templateGrid,
+  stepMissingPixel,
 }));
 vi.mock("@/templates/raster", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/templates/raster")>()),
@@ -112,6 +114,7 @@ beforeEach(() => {
   resetMapContext(map);
   imageFromFile.mockReset();
   templateGrid.mockReset();
+  stepMissingPixel.mockReset();
   templateGrid.mockReturnValue(new Promise(() => {}));
   usePaintQueue.setState(usePaintQueue.getInitialState(), true);
 });
@@ -626,7 +629,56 @@ describe("TemplatesPanel colours", () => {
     return screen.findByRole("list", { name: "Colours" });
   }
 
-  const names = (list: HTMLElement) => within(list).getAllByRole("listitem").map((item) => within(item).getByRole("button").textContent);
+  const names = (list: HTMLElement) => within(list).getAllByRole("listitem").map((item) => within(item).getByRole("button", { name: /^Paint with/ }).textContent);
+
+  it("hides finished colours when asked, and keeps the ones left out", async () => {
+    const list = await openColors();
+    expect(names(list)).toContain("White");
+    act(() => state().setSettings({ hideDone: true }));
+    expect(names(list)).not.toContain("White");
+    expect(names(list)).toEqual(expect.arrayContaining(["Red", "Blue", "Black"]));
+  });
+
+  it("says so when every colour is finished and hidden", async () => {
+    templateGrid.mockResolvedValue(gridOf([{ index: 5, total: 50 }]));
+    await seedTemplates([makeTemplate()]);
+    act(() => {
+      state().setSettings({ hideDone: true });
+      state().setProgress("t1", makeProgress({ total: 50, correct: 50, colors: [{ index: 5, total: 50, correct: 50 }] }));
+      state().setExpanded("t1");
+    });
+    renderPanel();
+    expect(await screen.findByRole("list", { name: "Colours" })).toHaveTextContent("Every colour is finished.");
+  });
+
+  it("offers a jump to a missing pixel only for colours with few left", async () => {
+    const list = await openColors();
+    expect(within(list).getByRole("button", { name: "Go to the next missing Red pixel (Shift: previous)" })).toBeEnabled();
+    expect(within(list).getByRole("button", { name: "No White pixel is missing" })).toBeDisabled();
+    expect(within(list).getAllByRole("button", { name: "Go to a missing pixel once 100 or fewer are left" })[0]).toBeDisabled();
+  });
+
+  it("flies to the next missing pixel, and to the previous one with Shift", async () => {
+    const user = userEvent.setup();
+    stepMissingPixel.mockReturnValue({ gx: 530, gy: 612, at: 2, count: 60 });
+    const list = await openColors();
+    const go = within(list).getByRole("button", { name: "Go to the next missing Red pixel (Shift: previous)" });
+    await user.click(go);
+    expect(stepMissingPixel).toHaveBeenLastCalledWith(expect.objectContaining({ id: "t1" }), 7, false);
+    expect(mapContext.flyTo).toHaveBeenCalledWith(globalPixelToLngLat(530.5, 612.5), 15);
+    await user.keyboard("{Shift>}");
+    await user.click(go);
+    await user.keyboard("{/Shift}");
+    expect(stepMissingPixel).toHaveBeenLastCalledWith(expect.objectContaining({ id: "t1" }), 7, true);
+  });
+
+  it("stays put when the missing pixel is no longer known", async () => {
+    const user = userEvent.setup();
+    stepMissingPixel.mockReturnValue(null);
+    const list = await openColors();
+    await user.click(within(list).getByRole("button", { name: "Go to the next missing Red pixel (Shift: previous)" }));
+    expect(mapContext.flyTo).not.toHaveBeenCalled();
+  });
 
   it("says it is counting until the image is read", async () => {
     await seedTemplates([makeTemplate()]);
@@ -644,7 +696,7 @@ describe("TemplatesPanel colours", () => {
     expect(rows[1]).toHaveTextContent("60 / 100");
     expect(rows[2]).toHaveTextContent("off / 30");
     expect(rows[4]).toHaveTextContent("0 / 50");
-    expect(within(rows[1]!).getByRole("button").querySelector("span")).toHaveStyle({ backgroundColor: PALETTE[7]!.hex });
+    expect(within(rows[1]!).getByRole("button", { name: /^Paint with/ }).querySelector("span")).toHaveStyle({ backgroundColor: PALETTE[7]!.hex });
   });
 
   it("sorts the colours and remembers the order", async () => {
@@ -869,12 +921,12 @@ describe("TemplatesPanel display options", () => {
     expect(dots).toHaveAttribute("aria-checked", "true");
     expect(onlyColor).toHaveAttribute("aria-checked", "false");
     await user.click(dots);
-    expect(state().settings).toEqual({ dots: false, onlySelectedColor: false, colorSort: "left" });
+    expect(state().settings).toEqual({ dots: false, onlySelectedColor: false, colorSort: "left", hideDone: false });
     expect(dots).toHaveAttribute("aria-checked", "false");
     await user.click(onlyColor);
-    expect(state().settings).toEqual({ dots: false, onlySelectedColor: true, colorSort: "left" });
+    expect(state().settings).toEqual({ dots: false, onlySelectedColor: true, colorSort: "left", hideDone: false });
     expect(onlyColor).toHaveAttribute("aria-checked", "true");
-    expect(JSON.parse(window.localStorage.getItem(TEMPLATE_SETTINGS_KEY)!)).toEqual({ dots: false, onlySelectedColor: true, colorSort: "left" });
+    expect(JSON.parse(window.localStorage.getItem(TEMPLATE_SETTINGS_KEY)!)).toEqual({ dots: false, onlySelectedColor: true, colorSort: "left", hideDone: false });
   });
 });
 

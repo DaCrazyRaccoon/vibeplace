@@ -55,6 +55,8 @@ interface MapUiState {
   centerRegion: RegionInfo | null;
   /** Region borders overlay (Voronoi lines; visible from zoom ~6 up). */
   regionLines: boolean;
+  /** Region sites still loading after the toggle was switched on. */
+  regionLinesBusy: boolean;
   /** Art opacity: true renders the pixel-art layer at 20% so the basemap
    *  shows through (legacy frontend's "Toggle art opacity", not persisted). */
   pixelsDimmed: boolean;
@@ -65,6 +67,8 @@ interface MapUiState {
 
   setPaintMode: (on: boolean) => void;
   toggleRegionLines: () => void;
+  setRegionLines: (on: boolean) => void;
+  setRegionLinesBusy: (busy: boolean) => void;
   togglePixelsDimmed: () => void;
   setColorPickerActive: (on: boolean) => void;
   togglePaintMode: () => void;
@@ -105,12 +109,15 @@ export const useMapUi = create<MapUiState>((set) => ({
   reportTarget: null,
   centerRegion: null,
   regionLines: false,
+  regionLinesBusy: false,
   pixelsDimmed: false,
   colorPickerActive: false,
   suspendedPrompt: false,
 
   setPaintMode: (on) => set({ paintMode: on, colorPickerActive: false }),
-  toggleRegionLines: () => set((s) => ({ regionLines: !s.regionLines })),
+  toggleRegionLines: () => set((s) => ({ regionLines: !s.regionLines, regionLinesBusy: false })),
+  setRegionLines: (regionLines) => set({ regionLines }),
+  setRegionLinesBusy: (regionLinesBusy) => set({ regionLinesBusy }),
   togglePixelsDimmed: () => set((s) => ({ pixelsDimmed: !s.pixelsDimmed })),
   // Picking is modal like measuring: paint/measure pause while it's armed.
   setColorPickerActive: (on) =>

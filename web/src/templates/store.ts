@@ -60,10 +60,12 @@ export interface TemplateSettings {
   onlySelectedColor: boolean;
   /** Order of a template's colour list. */
   colorSort: ColorSort;
+  /** Leave colours with nothing left out of a template's colour list. */
+  hideDone: boolean;
 }
 
 export const TEMPLATE_SETTINGS_KEY = "openplace:templates:settings";
-const DEFAULT_SETTINGS: TemplateSettings = { dots: true, onlySelectedColor: false, colorSort: "left" };
+const DEFAULT_SETTINGS: TemplateSettings = { dots: true, onlySelectedColor: false, colorSort: "left", hideDone: false };
 
 function readSettings(): TemplateSettings {
   try {
@@ -73,6 +75,7 @@ function readSettings(): TemplateSettings {
       return {
         dots: typeof r.dots === "boolean" ? r.dots : DEFAULT_SETTINGS.dots,
         onlySelectedColor: typeof r.onlySelectedColor === "boolean" ? r.onlySelectedColor : DEFAULT_SETTINGS.onlySelectedColor,
+        hideDone: typeof r.hideDone === "boolean" ? r.hideDone : DEFAULT_SETTINGS.hideDone,
         colorSort: typeof r.colorSort === "string" && COLOR_SORTS.includes(r.colorSort) ? (r.colorSort as ColorSort) : DEFAULT_SETTINGS.colorSort,
       };
     }

@@ -70,7 +70,9 @@ export const TABLES_IN_FK_ORDER = [
 	"BotFlag",
 	"AccountSignal",
 	"OnlineSample",
+	"UptimeSample",
 	"UserTemplate",
+	"AllianceTemplate",
 	...UPGRADE_BACKUP_TABLES
 ] as const;
 

@@ -105,18 +105,34 @@ export async function templateTarget(payload: string): Promise<TemplateTarget | 
 	const image = /^data:image\/[\d+.a-z-]{1,40};base64,(.+)$/is.exec(share.d);
 	if (!image) return null;
 
-	const source = sharp(Buffer.from(image[1]!, "base64"), { limitInputPixels: MAX_PROGRESS_PIXELS });
-	const { width, height } = await source.metadata();
-	if (!width || !height) return null;
-	const w = finite(share.w) ? Math.round(share.w) : width;
-	const h = finite(share.h) ? Math.round(share.h) : height;
-	if (w !== width || h !== height || w * h > MAX_PROGRESS_PIXELS) return null;
 	const gx = Math.round(share.p[0]);
 	const gy = Math.round(share.p[1]);
-	const tiles = (Math.floor((gx + w - 1) / TILE_SIZE) - Math.floor(gx / TILE_SIZE) + 1) * (Math.floor((gy + h - 1) / TILE_SIZE) - Math.floor(gy / TILE_SIZE) + 1);
-	if (tiles > MAX_PROGRESS_TILES) return null;
-
 	const hidden = new Set(Array.isArray(share.x) ? share.x.filter(id => Number.isInteger(id)) as number[] : []);
+	const target = await imageTarget(Buffer.from(image[1]!, "base64"), {
+		gx, gy,
+		...(finite(share.w) ? { w: Math.round(share.w) } : {}),
+		...(finite(share.h) ? { h: Math.round(share.h) } : {})
+	}, hidden);
+	if (!target) return null;
+	const tiles = (Math.floor((gx + target.w - 1) / TILE_SIZE) - Math.floor(gx / TILE_SIZE) + 1) * (Math.floor((gy + target.h - 1) / TILE_SIZE) - Math.floor(gy / TILE_SIZE) + 1);
+	return tiles > MAX_PROGRESS_TILES ? null : target;
+}
+
+/**
+ * The pixels a picture asks for at a place: palette colour per pixel, without
+ * the `hidden` colours. Null when the picture cannot be read, has no visible
+ * pixel, is over MAX_PROGRESS_PIXELS, or its placed size (`w`, `h`) is not
+ * its own size. Shares and account templates (services/template-restore.ts)
+ * are read by this one function.
+ */
+export async function imageTarget(bytes: Buffer, place: { gx: number; gy: number; w?: number; h?: number }, hidden: ReadonlySet<number> = new Set()): Promise<TemplateTarget | null> {
+	const source = sharp(bytes, { limitInputPixels: MAX_PROGRESS_PIXELS });
+	const { width, height } = await source.metadata();
+	if (!width || !height) return null;
+	const w = place.w ?? width;
+	const h = place.h ?? height;
+	if (w !== width || h !== height || w * h > MAX_PROGRESS_PIXELS) return null;
+
 	const rgba = await source.ensureAlpha()
 		.raw()
 		.toBuffer();
@@ -135,28 +151,39 @@ export async function templateTarget(payload: string): Promise<TemplateTarget | 
 		grid[p] = id;
 		total++;
 	}
-	return total > 0 ? { gx, gy, w, h, grid, total } : null;
+	return total > 0 ? { gx: place.gx, gy: place.gy, w, h, grid, total } : null;
 }
 
-/** Target pixels that have their colour on the canvas (the stored tile pictures). */
-export async function countCorrect(prisma: PrismaClient, target: TemplateTarget): Promise<number> {
+/** What the canvas has where a template wants a pixel. */
+export const CANVAS_MISSING = 0;
+export const CANVAS_CORRECT = 1;
+export const CANVAS_WRONG = 2;
+export type CanvasState = typeof CANVAS_MISSING | typeof CANVAS_CORRECT | typeof CANVAS_WRONG;
+
+/**
+ * Calls `visit` for every wanted pixel of the target that is on the world,
+ * with its world coordinates, the wanted colour and what the stored tile
+ * picture has there.
+ */
+export async function scanCanvas(prisma: PrismaClient, target: TemplateTarget, visit: (x: number, y: number, wanted: number, state: CanvasState) => void): Promise<void> {
 	const { pixelService } = await import("./pixel.js");
 	// Outside the world nothing is painted.
 	const left = Math.max(0, target.gx);
 	const top = Math.max(0, target.gy);
 	const right = Math.min(WORLD_PIXELS, target.gx + target.w);
 	const bottom = Math.min(WORLD_PIXELS, target.gy + target.h);
-	let correct = 0;
 	for (let ty = Math.floor(top / TILE_SIZE); ty * TILE_SIZE < bottom; ty++) {
 		for (let tx = Math.floor(left / TILE_SIZE); tx * TILE_SIZE < right; tx++) {
 			const row = await prisma.tile.findFirst({ where: { season: 0, x: tx, y: ty }, select: { id: true } });
-			if (!row) continue;
-			const png = (await pixelService.getTileImage(tx, ty)).buffer;
-			const { data, info } = await sharp(png)
-				.ensureAlpha()
-				.raw()
-				.toBuffer({ resolveWithObject: true });
-			if (info.width !== TILE_SIZE || info.height !== TILE_SIZE) continue;
+			let data: Buffer | null = null;
+			if (row) {
+				const png = (await pixelService.getTileImage(tx, ty)).buffer;
+				const decoded = await sharp(png)
+					.ensureAlpha()
+					.raw()
+					.toBuffer({ resolveWithObject: true });
+				if (decoded.info.width === TILE_SIZE && decoded.info.height === TILE_SIZE) data = decoded.data;
+			}
 			const x0 = Math.max(left, tx * TILE_SIZE);
 			const x1 = Math.min(right, (tx + 1) * TILE_SIZE);
 			const y0 = Math.max(top, ty * TILE_SIZE);
@@ -166,11 +193,21 @@ export async function countCorrect(prisma: PrismaClient, target: TemplateTarget)
 				let i = ((y - ty * TILE_SIZE) * TILE_SIZE + (x0 - tx * TILE_SIZE)) * 4;
 				for (let x = x0; x < x1; x++, t++, i += 4) {
 					const wanted = target.grid[t]!;
-					if (wanted !== 0 && data[i + 3]! > 0 && pack(data[i]!, data[i + 1]!, data[i + 2]!) === PACKED[wanted]) correct++;
+					if (wanted === 0) continue;
+					if (!data || data[i + 3] === 0) visit(x, y, wanted, CANVAS_MISSING);
+					else visit(x, y, wanted, pack(data[i]!, data[i + 1]!, data[i + 2]!) === PACKED[wanted] ? CANVAS_CORRECT : CANVAS_WRONG);
 				}
 			}
 		}
 	}
+}
+
+/** Target pixels that have their colour on the canvas (the stored tile pictures). */
+export async function countCorrect(prisma: PrismaClient, target: TemplateTarget): Promise<number> {
+	let correct = 0;
+	await scanCanvas(prisma, target, (_x, _y, _wanted, state) => {
+		if (state === CANVAS_CORRECT) correct++;
+	});
 	return correct;
 }
 

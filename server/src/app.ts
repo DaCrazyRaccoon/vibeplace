@@ -21,6 +21,8 @@ import checkrobots from "./routes/checkrobots.js";
 import discord from "./routes/discord.js";
 import favoriteLocation from "./routes/favorite-location.js";
 import health from "./routes/health.js";
+import heatmap from "./routes/heatmap.js";
+import status from "./routes/status.js";
 import leaderboard from "./routes/leaderboard.js";
 import linkPreview, { linkPreviewPages } from "./routes/link-preview.js";
 import me from "./routes/me.js";
@@ -31,6 +33,7 @@ import pixel from "./routes/pixel.js";
 import reportUser from "./routes/report-user.js";
 import store from "./routes/store.js";
 import userTemplates from "./routes/user-templates.js";
+import templateRestore from "./routes/template-restore.js";
 import { TEMPLATE_BODY_LIMIT } from "./services/user-templates.js";
 import { isCrossSiteWrite } from "./utils/cross-site.js";
 
@@ -313,6 +316,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	discord(app);
 	favoriteLocation(app);
 	health(app);
+	heatmap(app);
+	status(app);
 	leaderboard(app);
 	linkPreview(app);
 	me(app);
@@ -323,6 +328,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	reportUser(app);
 	store(app);
 	userTemplates(app);
+	templateRestore(app);
 	
 	// Static SPA frontend (React build in ./frontend), for GET and HEAD only.
 	// A page load (Accept: text/html) of a client-side route (/login, /store,

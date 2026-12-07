@@ -25,6 +25,7 @@ import { isChunkLoadError } from "@/lib/chunk-reload";
 const mapPageImport = import("@/pages/MapPage");
 const MapPage = lazy(() => mapPageImport);
 const ArchivePage = lazy(() => import("@/pages/ArchivePage"));
+const StatusPage = lazy(() => import("@/pages/StatusPage"));
 const LoginPage = lazy(() => import("@/pages/auth/LoginPage"));
 const RegisterPage = lazy(() => import("@/pages/auth/RegisterPage"));
 const ResetPage = lazy(() => import("@/pages/auth/ResetPage"));
@@ -212,6 +213,7 @@ export default function App() {
         <Route path="/verify-email" element={page(VerifyEmailPage)} />
         <Route path="/payment/success" element={page(PaymentSuccessPage)} />
         <Route path="/offline" element={page(OfflinePage)} />
+        <Route path="/status" element={page(StatusPage)} />
         <Route path="/terms/code-of-conduct" element={page(CodeOfConductPage)} />
         <Route path="/terms/privacy" element={page(PrivacyPage)} />
         <Route path="/terms/return" element={page(ReturnPage)} />

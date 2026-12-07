@@ -33,6 +33,7 @@ import {
   type AdminAllianceFull,
   type AdminAllianceMember,
   type AdminActivity,
+  type StatusSummary,
   type AdminAllianceSummary,
   type AdminUserDetail,
   type Alliance,
@@ -58,6 +59,8 @@ import {
   type UserTickets,
 } from "./types";
 import type { TemplateLimits, TemplateMeta, TemplateWriteRequest } from "./types";
+import type { TemplateRestorePreview } from "./types";
+import type { ActivityHeatmap, HeatmapWindow } from "./types";
 import type { OpenplaceApi } from "./interface";
 import {
   advanceMockEvents,
@@ -187,6 +190,8 @@ interface MockUser {
   ownedFlags: number[];
   equippedFlag: number;
   showLastPixel: boolean;
+  /** "Charges are full" Discord DM; absent in a stored world from before the switch = off. */
+  chargesFullDm?: boolean;
   picture: string | null;
   profilePictures: { id: number; url: string }[];
   allianceId: number | null;
@@ -220,8 +225,25 @@ interface MockAlliance {
   bannedUserIds: number[];
   /** When each alliance ban was made, by user id (absent in older persisted DBs). */
   bannedAt?: Record<string, string>;
+  /** The alliance template (absent in older persisted DBs: seeded on first read; null: none). */
+  template?: MockAllianceTemplate | null;
   createdAt: string;
   updatedAt: string;
+}
+
+interface MockAllianceTemplate {
+  name: string;
+  image: string;
+  imageHash: string;
+  imageMime: string;
+  naturalW: number;
+  naturalH: number;
+  gx: number;
+  gy: number;
+  w: number;
+  h: number;
+  setByUserId: number;
+  setAt: string;
 }
 
 interface MockPixel {
@@ -299,6 +321,70 @@ function stressTemplates(): MockTemplate[] {
 function templatesOf(user: MockUser): MockTemplate[] {
   user.templates ??= DATASET !== "demo" ? stressTemplates() : user.username === "demo" ? seedTemplates() : [];
   return user.templates;
+}
+
+/** An alliance's template; the Owls start with the seed heart (a long name in the stress datasets). */
+function allianceTemplateOf(alliance: MockAlliance): MockAllianceTemplate | null {
+  if (alliance.template === undefined) {
+    const [heart] = seedTemplates();
+    const { image, imageHash, imageMime, naturalW, naturalH, gx, gy, w, h } = heart!;
+    alliance.template =
+      alliance.id !== 1 || DATASET === "empty"
+        ? null
+        : {
+            name:
+              DATASET === "demo"
+                ? "Owl heart"
+                : "Wiśniewska-Kowalczyk alliance banner, final version 12 (do not move it, ask Bartholomew Fitzgerald of Northwind Industries Holdings first)",
+            image,
+            imageHash,
+            imageMime,
+            naturalW,
+            naturalH,
+            gx,
+            gy,
+            w,
+            h,
+            setByUserId: 1,
+            setAt: iso(2, 3),
+          };
+  }
+  return alliance.template;
+}
+
+/**
+ * A believable board for the mock alliance template: eight members with
+ * standing pixels (one very long name, and the signed-in player), and a few
+ * pixels by players outside the alliance.
+ */
+function mockAllianceTemplateBoard(db: MockDB, user: MockUser, template: MockAllianceTemplate) {
+  const total = DATASET === "worst" ? 3_999_999 : Math.max(8, Math.round(template.w * template.h * 0.6));
+  const correct = DATASET === "one" ? 1 : Math.floor(total * 0.62);
+  const name = (u: MockUser) => u.nickname || u.username;
+  const mates = db.users.filter((u) => u.allianceId === user.allianceId && u.id !== user.id).slice(0, 2);
+  const members: { userId: number; name: string; picture?: string }[] = [
+    ...mates.map((u) => ({ userId: u.id, name: name(u), ...(u.picture ? { picture: u.picture } : {}) })),
+    { userId: 9001, name: "Bartholomew Fitzgerald-Montgomery of the Northwind Night Owls Painting Collective" },
+    { userId: user.id, name: name(user), ...(user.picture ? { picture: user.picture } : {}) },
+    { userId: 9002, name: "Nguyễn Thị Ánh Tuyết" },
+    { userId: 9003, name: "محمد عبد الرحمن" },
+    { userId: 9004, name: "Zoë 🎨" },
+    { userId: 9005, name: "J" },
+    { userId: 9006, name: "Mika" },
+  ].slice(0, 8);
+  const weights = [30, 22, 14, 10, 8, 6, 4, 2];
+  const board = members
+    .map((member, i) => {
+      const pixels = Math.floor((correct * weights[i]!) / 104);
+      return { ...member, pixels, percent: Math.floor((pixels / total) * 1000) / 10 };
+    })
+    .filter((row) => row.pixels > 0);
+  const byMembers = board.reduce((sum, row) => sum + row.pixels, 0);
+  return {
+    progress: { total, correct, percent: correct >= total ? 100 : Math.min(99, Math.floor((correct / total) * 100)) },
+    board,
+    others: correct - byMembers,
+  };
 }
 
 function templateMeta(template: MockTemplate): TemplateMeta {
@@ -488,6 +574,43 @@ const CITIES: MockCity[] = [
   { regionId: 11, cityId: 1796236, name: "Shanghai", countryId: 45, countryCode: "CN", lat: 31.2222, lng: 121.4581, population: 24870895 },
   { regionId: 12, cityId: 6173331, name: "Vancouver", countryId: 39, countryCode: "CA", lat: 49.2497, lng: -123.1193, population: 675218 },
 ];
+
+/**
+ * Activity heatmap of the mock world: hot spots at the seeded art (Berlin,
+ * Paris) and a few other cities, more of them and stronger the longer the
+ * window. Deterministic per window.
+ */
+function mockHeatmap(window: HeatmapWindow): ActivityHeatmap {
+  const cellSize = 100;
+  // [city index, pixels at the centre for 7 days, cells around the centre]
+  const spots: Array<[number, number, number]> = [[0, 5200, 3], [4, 3100, 2], [3, 1400, 2], [1, 900, 1], [2, 2400, 2], [5, 300, 1], [8, 120, 0]];
+  const share = { "1h": 0.02, "24h": 0.3, "7d": 1 }[window];
+  const shown = DATASET === "empty" ? 0 : { "1h": 3, "24h": 5, "7d": spots.length }[window];
+  const random = mulberry32(shown * 7919);
+  const cells = new Map<string, [number, number, number]>();
+  for (const [cityIndex, peak, reach] of spots.slice(0, shown)) {
+    const city = CITIES[cityIndex]!;
+    const { tileX, tileY, x, y } = lngLatToTilePixel(city.lng, city.lat);
+    const cx = Math.floor((tileX * 1000 + x) / cellSize);
+    const cy = Math.floor((tileY * 1000 + y) / cellSize);
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        // Fades with the distance from the centre; some cells stay quiet.
+        const pixels = Math.round((peak * share * (0.4 + random() * 0.6)) / (1 + 2 * (dx * dx + dy * dy)));
+        if (pixels > 0 && (dx === 0 && dy === 0 || random() < 0.8)) cells.set(`${cx + dx},${cy + dy}`, [cx + dx, cy + dy, pixels]);
+      }
+    }
+  }
+  const list = [...cells.values()].sort((a, b) => b[2] - a[2]);
+  return {
+    window,
+    generatedAt: new Date().toISOString(),
+    cellSize,
+    max: list[0]?.[2] ?? 0,
+    total: list.reduce((sum, cell) => sum + cell[2], 0),
+    cells: list,
+  };
+}
 
 const REGION_FALLBACK: RegionInfo = {
   id: 0,
@@ -1326,6 +1449,7 @@ function toMeProfile(user: MockUser): MeProfile {
     picture: user.picture ?? "",
     pixelsPainted: user.pixelsPainted,
     showLastPixel: user.showLastPixel,
+    chargesFullDm: user.chargesFullDm ?? false,
     allianceId: user.allianceId,
     allianceRole: user.allianceRole,
   };
@@ -1733,6 +1857,7 @@ export function createMockClient(): OpenplaceApi {
       user.nickname = "Deleted Account";
       user.discord = null;
       user.discordUserId = null;
+      user.chargesFullDm = false;
       user.profilePictures = [];
       user.picture = null;
       user.role = "deleted";
@@ -2024,6 +2149,7 @@ export function createMockClient(): OpenplaceApi {
       const user = currentUser();
       const alliance = db.alliances.find((a) => a.id === user.allianceId);
       if (!alliance) throw new ApiError(404, "No Alliance", { error: "No Alliance", status: 404 });
+      const template = allianceTemplateOf(alliance);
       return {
         id: alliance.id,
         name: alliance.name,
@@ -2037,7 +2163,56 @@ export function createMockClient(): OpenplaceApi {
         role: user.allianceRole,
         createdAt: alliance.createdAt,
         updatedAt: alliance.updatedAt,
+        ...(template ? { template: { name: template.name, imageHash: template.imageHash, setAt: template.setAt } } : {}),
       } satisfies Alliance;
+    },
+
+    getAllianceTemplate: async () => {
+      await delay();
+      const user = currentUser();
+      const alliance = db.alliances.find((a) => a.id === user.allianceId);
+      if (!alliance) throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
+      const template = allianceTemplateOf(alliance);
+      if (!template) return { template: null };
+      const { image: _image, setByUserId, ...info } = template;
+      const setter = db.users.find((u) => u.id === setByUserId);
+      return {
+        template: { ...info, setBy: { id: setByUserId, name: setter ? setter.nickname || setter.username : "Unknown" } },
+        ...mockAllianceTemplateBoard(db, user, template),
+      };
+    },
+
+    getAllianceTemplateImage: async () => {
+      await delay();
+      const user = currentUser();
+      const alliance = db.alliances.find((a) => a.id === user.allianceId);
+      if (!alliance) throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
+      const template = allianceTemplateOf(alliance);
+      if (!template) throw new ApiError(404, "Not Found", { error: "Not Found", status: 404 });
+      return template.image;
+    },
+
+    setAllianceTemplate: async (templateId) => {
+      await delay();
+      const user = currentUser();
+      const alliance = db.alliances.find((a) => a.id === user.allianceId);
+      if (!alliance || user.allianceRole !== "admin") throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
+      const source = templatesOf(user).find((entry) => entry.id === templateId);
+      if (!source) throw new ApiError(404, "Template not found", { error: "Template not found", status: 404 });
+      const { name, image, imageHash, imageMime, naturalW, naturalH, gx, gy, w, h } = source;
+      alliance.template = { name, image, imageHash, imageMime, naturalW, naturalH, gx, gy, w, h, setByUserId: user.id, setAt: new Date().toISOString() };
+      saveDB();
+      return { success: true };
+    },
+
+    removeAllianceTemplate: async () => {
+      await delay();
+      const user = currentUser();
+      const alliance = db.alliances.find((a) => a.id === user.allianceId);
+      if (!alliance || user.allianceRole !== "admin") throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
+      alliance.template = null;
+      saveDB();
+      return { success: true };
     },
 
     createAlliance: async (name) => {
@@ -2440,6 +2615,16 @@ export function createMockClient(): OpenplaceApi {
       await delay();
       const { mockArchiveSnapshots } = await import("@/map/archive-mock");
       return { snapshots: mockArchiveSnapshots() };
+    },
+
+    getStatusSummary: async () => {
+      await delay();
+      return mockStatusSummary();
+    },
+
+    getActivityHeatmap: async (window) => {
+      await delay();
+      return mockHeatmap(window);
     },
 
     getRegionPoints: async () => {
@@ -2998,6 +3183,46 @@ export function createMockClient(): OpenplaceApi {
       return { removed: hits.length, batchId, kept };
     },
 
+    previewTemplateRestore: async (templateId) => {
+      await delay();
+      const staff = requireStaff();
+      // Worst case: more than the cap, and many kept staff pixels.
+      if (DATASET === "worst") {
+        return { total: 4_000_000, wrong: 1_180_402, missing: 104_519, toRestore: 1_284_921, kept: 48_210, cap: MAX_ROLLBACK_PIXELS, overCap: true };
+      }
+      return (await templateRestorePlan(staff, templateId)).preview;
+    },
+
+    restoreFromTemplate: async (templateId, confirmCount) => {
+      await delay();
+      const staff = requireStaff();
+      const { template, preview, writes } = await templateRestorePlan(staff, templateId);
+      if (preview.overCap) {
+        const error = `Too many pixels (${preview.toRestore}; max ${preview.cap}). Use a smaller template.`;
+        throw new ApiError(400, error, { error, status: 400, ...preview });
+      }
+      if (confirmCount !== undefined && Math.abs(preview.toRestore - confirmCount) > confirmCount * 0.1) {
+        const error = "The canvas changed since the preview";
+        throw new ApiError(409, error, { error, status: 409, ...preview });
+      }
+      if (writes.length === 0) return { restored: 0, replaced: 0, kept: preview.kept, batchId: null };
+      const binned: MockBinnedPixel[] = [];
+      for (const { tileKey, pixelKey } of writes) {
+        const pixel = db.pixelsByTile[tileKey]?.[pixelKey];
+        if (pixel) binned.push({ tileKey, pixelKey, pixel });
+      }
+      // The written pixels carry the batch's time: the undo finds them by it (restorePixelBatch).
+      const batchId = binned.length > 0 ? pushBinBatch(staff.id, "template-restore", binned) : null;
+      const paintedAt = pixelBin().find((batch) => batch.batchId === batchId)?.deletedAt ?? new Date().toISOString();
+      for (const { tileKey, pixelKey, colorId } of writes) {
+        (db.pixelsByTile[tileKey] ??= {})[pixelKey] = { colorId, userId: staff.id, paintedAt };
+      }
+      addAudit(staff, "pixel.template-restore", "system", undefined, `${template.name}: ${writes.length} repainted, ${binned.length} replaced`);
+      saveDB();
+      bumpPixelsVersion();
+      return { restored: writes.length, replaced: binned.length, kept: preview.kept, batchId };
+    },
+
     getAdminActivity: async () => {
       await delay();
       requireAdmin();
@@ -3312,6 +3537,22 @@ export function createMockClient(): OpenplaceApi {
       return { code: `${raw.slice(0, 4)}-${raw.slice(4)}`, expiresAt: new Date(now + LINK_CODE_TTL_MS).toISOString() };
     },
 
+    setChargesFullDm: async (enabled) => {
+      await delay();
+      const user = currentUser();
+      if (enabled) {
+        if (discordMode !== "code") {
+          throw new ApiError(503, "Discord linking is not configured", { error: "Discord linking is not configured", status: 503 });
+        }
+        if (!user.discordUserId) {
+          throw new ApiError(400, "Link your Discord account first", { error: "Link your Discord account first", status: 400 });
+        }
+      }
+      user.chargesFullDm = enabled;
+      saveDB();
+      return { success: true as const, chargesFullDm: enabled };
+    },
+
     getDiscordAuthUrl: async () => {
       await delay();
       const user = currentUser();
@@ -3334,6 +3575,7 @@ export function createMockClient(): OpenplaceApi {
       }
       user.discordUserId = null;
       user.discord = null;
+      user.chargesFullDm = false;
       user.chargesCooldownMs = 30_000; // server resets cooldown on unlink
       saveDB();
       return { success: true as const, message: "Discord account unlinked" };
@@ -4207,7 +4449,16 @@ export function createMockClient(): OpenplaceApi {
       if (index === -1) {
         throw new ApiError(404, "Batch not found", { error: "Batch not found", status: 404 });
       }
-      const result = restoreBinned(bin[index].pixels);
+      const batch = bin[index];
+      if (batch.cause === "template-restore") {
+        // Undo of a restore from a template: the pixels it wrote that still stand go first.
+        for (const tile of Object.values(db.pixelsByTile)) {
+          for (const [key, pixel] of Object.entries(tile)) {
+            if (pixel.userId === batch.deletedBy && pixel.paintedAt === batch.deletedAt) delete tile[key];
+          }
+        }
+      }
+      const result = restoreBinned(batch.pixels);
       bin.splice(index, 1);
       saveDB();
       bumpPixelsVersion();
@@ -4610,6 +4861,67 @@ function mockBadges(db: MockDB, user: { id: number; pixelsPainted: number }): { 
 /** Server services/pixel-moderation.ts MAX_ROLLBACK_PIXELS. */
 const MAX_ROLLBACK_PIXELS = 250_000;
 
+type TemplateDecoder = (template: { image: string; w: number; h: number }) => Promise<Int16Array>;
+
+/** Palette index per template pixel (-1: none). The browser decodes the image like the template tool. */
+const browserTemplateDecoder: TemplateDecoder = async (template) => (await import("@/templates/raster")).quantizeTemplate(template);
+let templateDecoder = browserTemplateDecoder;
+
+/** Test hook: jsdom decodes no images, so a test gives the pixels itself (null: the browser's decoder again). */
+export function setMockTemplateDecoder(decoder: TemplateDecoder | null) {
+  templateDecoder = decoder ?? browserTemplateDecoder;
+}
+
+/**
+ * Restore from template (server services/template-restore.ts): the caller's
+ * own template against the mock canvas. `writes` are the pixels to repaint;
+ * pixels of staff the caller may not act on stay.
+ */
+async function templateRestorePlan(
+  staff: MockUser, templateId: number,
+): Promise<{ template: MockTemplate; preview: TemplateRestorePreview; writes: Array<{ tileKey: string; pixelKey: string; colorId: number }> }> {
+  const template = templatesOf(staff).find((entry) => entry.id === templateId);
+  if (!template) throw new ApiError(404, "Template not found", { error: "Template not found", status: 404 });
+  const refuse = (error: string) => new ApiError(400, error, { error, status: 400 });
+  if (template.gx + template.w > 2_048_000) throw refuse("This template crosses the edge of the map");
+  if (template.w !== template.naturalW || template.h !== template.naturalH) {
+    throw refuse("Only a template at the size of its picture, with at least one pixel, can be restored");
+  }
+  let indices: Int16Array;
+  try {
+    indices = await templateDecoder(template);
+  } catch {
+    throw refuse("The template picture could not be read");
+  }
+  const writes: Array<{ tileKey: string; pixelKey: string; colorId: number }> = [];
+  let total = 0;
+  let wrong = 0;
+  let missing = 0;
+  let kept = 0;
+  for (let p = 0; p < indices.length; p++) {
+    const colorId = indices[p]!;
+    if (colorId <= 0) continue;
+    total++;
+    const gx: number = template.gx + (p % template.w);
+    const gy: number = template.gy + Math.floor(p / template.w);
+    const tileKey = `${Math.floor(gx / 1000)},${Math.floor(gy / 1000)}`;
+    const pixelKey = `${gx % 1000},${gy % 1000}`;
+    const pixel = db.pixelsByTile[tileKey]?.[pixelKey];
+    if (pixel?.colorId === colorId) continue;
+    const painter = pixel && pixel.userId !== staff.id ? db.users.find((user) => user.id === pixel.userId) : undefined;
+    if (painter && !mayActOn(staff, painter)) {
+      kept++;
+      continue;
+    }
+    if (pixel && pixel.colorId !== 0) wrong++;
+    else missing++;
+    writes.push({ tileKey, pixelKey, colorId });
+  }
+  if (total === 0) throw refuse("Only a template at the size of its picture, with at least one pixel, can be restored");
+  const toRestore = wrong + missing;
+  return { template, preview: { total, wrong, missing, toRestore, kept, cap: MAX_ROLLBACK_PIXELS, overCap: toRestore > MAX_ROLLBACK_PIXELS }, writes };
+}
+
 /** The live pixels an area rollback takes: painted in the window, in the box, by the player when given. */
 function rollbackSelection(
   admin: MockUser, x0: number, y0: number, x1: number, y1: number, from: string, to: string, userId?: number,
@@ -4648,6 +4960,56 @@ function rollbackSelection(
     }
   }
   return { hits, kept };
+}
+
+/**
+ * Made-up uptime for the status page: about 40 days of history that began at
+ * 09:00 UTC (a partial first day), a 35-minute and a 2-hour outage, and one
+ * single missed check. Same maths as the server (services/uptime.ts).
+ */
+function mockStatusSummary(): StatusSummary {
+  const SLOT = 300_000;
+  const PER_DAY = 288;
+  const now = Date.now();
+  const current = Math.floor(now / SLOT);
+  const today = Math.floor(current / PER_DAY);
+  const since = DATASET === "empty" ? null : DATASET === "one" ? current - 1 : (today - 40) * PER_DAY + 108;
+  // [first missing slot, slots missing]
+  const gaps: Array<[number, number]> =
+    DATASET === "empty" || DATASET === "one"
+      ? []
+      : [
+          [(today - 3) * PER_DAY + 190, 7],
+          [(today - 9) * PER_DAY + 61, 1],
+          [(today - 17) * PER_DAY + 30, 24],
+        ];
+  const missing = new Set(gaps.flatMap(([from, length]) => Array.from({ length }, (_, i) => from + i)));
+  const count = (from: number, to: number) => {
+    const start = Math.max(from, since ?? current);
+    const end = Math.min(to, current);
+    let seen = 0;
+    for (let slot = start; slot < end; slot++) if (!missing.has(slot)) seen++;
+    return { expected: Math.max(0, end - start), seen };
+  };
+  const percent = (days: number) => {
+    const window = count(current - days * PER_DAY, current);
+    return window.expected === 0 ? null : Math.round((window.seen / window.expected) * 1_000_000) / 10_000;
+  };
+  const iso = (slot: number) => new Date(slot * SLOT).toISOString();
+  return {
+    now: new Date(now).toISOString(),
+    since: since === null ? null : iso(since),
+    state: DATASET === "worst" ? "degraded" : "operational",
+    uptime: { day: percent(1), week: percent(7), month: percent(30), quarter: percent(90) },
+    days: Array.from({ length: 90 }, (_, i) => {
+      const day = today - 89 + i;
+      return { date: iso(day * PER_DAY).slice(0, 10), ...count(day * PER_DAY, (day + 1) * PER_DAY) };
+    }),
+    incidents: gaps
+      .filter(([, length]) => length >= 2)
+      .map(([from, length]) => ({ from: iso(from), to: iso(from + length), minutes: length * 5 })),
+    lastSnapshotAt: since === null ? null : iso(Math.floor(current / 72) * 72),
+  };
 }
 
 /** Made-up activity for the staff activity page: steady growth, a weekly and a daily wave. */

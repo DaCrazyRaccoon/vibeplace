@@ -1,6 +1,7 @@
 /**
- * Alliance dialog for players: my alliance with its stats and member
- * ranking, create one, join with an invite, leave. A leader also gets the
+ * Alliance dialog for players: my alliance with its stats, member ranking
+ * and shared template (AllianceTemplate.tsx), create one, join with an
+ * invite, leave. A leader also gets the
  * invite link, the description, the headquarters, the member list (make
  * leader, remove) and the list of removed players (allow back).
  *
@@ -48,6 +49,7 @@ import { useT, type TranslationKey } from "@/i18n";
 import { PlayerBadges } from "@/components/PlayerBadges";
 import { parseInvite, unescapeDescription } from "@/game/alliance";
 import { useMapUi } from "./map-ui-store";
+import { AllianceTemplateSection } from "./AllianceTemplate";
 import { Flag } from "./Flag";
 
 /** Server limits (AllianceService): name 1-16 characters, description 500. */
@@ -701,13 +703,17 @@ function MyAlliance({
 
       {leader ? (
         <Tabs defaultValue="ranking" className="gap-3">
-          <TabsList className="grid w-full grid-cols-3 max-sm:h-12">
-            <TabsTrigger value="ranking">{t("alliance.tab.ranking")}</TabsTrigger>
-            <TabsTrigger value="members">{t("alliance.members")}</TabsTrigger>
-            <TabsTrigger value="removed">{t("alliance.tab.removed")}</TabsTrigger>
+          <TabsList className="grid w-full grid-cols-4 max-sm:h-12">
+            <TabsTrigger value="ranking" className="px-1 max-sm:text-xs">{t("alliance.tab.ranking")}</TabsTrigger>
+            <TabsTrigger value="template" className="px-1 max-sm:text-xs">{t("alliance.tab.template")}</TabsTrigger>
+            <TabsTrigger value="members" className="px-1 max-sm:text-xs">{t("alliance.members")}</TabsTrigger>
+            <TabsTrigger value="removed" className="px-1 max-sm:text-xs">{t("alliance.tab.removed")}</TabsTrigger>
           </TabsList>
           <TabsContent value="ranking" className="mt-0">
             <Ranking onFly={fly} />
+          </TabsContent>
+          <TabsContent value="template" className="mt-0">
+            <AllianceTemplateSection summary={alliance.template} leader myId={myId} close={close} onChanged={reload} />
           </TabsContent>
           <TabsContent value="members" className="mt-0">
             <Members myId={myId} onChanged={reload} />
@@ -717,12 +723,18 @@ function MyAlliance({
           </TabsContent>
         </Tabs>
       ) : (
-        <section aria-label={t("alliance.tab.ranking")} className="space-y-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">
-            {t("alliance.tab.ranking")}
-          </h3>
-          <Ranking onFly={fly} />
-        </section>
+        <Tabs defaultValue="ranking" className="gap-3">
+          <TabsList className="grid w-full grid-cols-2 max-sm:h-12">
+            <TabsTrigger value="ranking">{t("alliance.tab.ranking")}</TabsTrigger>
+            <TabsTrigger value="template">{t("alliance.tab.template")}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="ranking" className="mt-0">
+            <Ranking onFly={fly} />
+          </TabsContent>
+          <TabsContent value="template" className="mt-0">
+            <AllianceTemplateSection summary={alliance.template} leader={false} myId={myId} close={close} onChanged={reload} />
+          </TabsContent>
+        </Tabs>
       )}
 
       <div className="flex justify-end border-t border-border pt-3">

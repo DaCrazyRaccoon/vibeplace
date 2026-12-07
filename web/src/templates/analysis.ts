@@ -8,7 +8,7 @@
  */
 import { WORLD_PIXELS } from "@/game/coords";
 import type { Template } from "./model";
-import { computeProgress, withoutColors } from "./progress";
+import { computeProgress, withoutColors, stepMissing } from "./progress";
 import { quantizeTemplate, readCanvasRegion } from "./raster";
 import { useTemplates } from "./store";
 
@@ -35,6 +35,8 @@ interface Runtime {
   /** `grid.indices` without the left-out colours. */
   target?: { key: string; indices: Int16Array; of: Int16Array };
   measured?: Measured;
+  /** The missing pixel visited last, per colour. */
+  cursor?: { color: number; p: number };
 }
 
 const runtimes = new Map<string, Runtime>();
@@ -103,6 +105,31 @@ export function measureTemplate(id: string): Promise<void> {
   });
   chain = job.catch(() => {});
   return job;
+}
+
+export interface MissingSpot {
+  gx: number;
+  gy: number;
+  at: number;
+  count: number;
+}
+
+/**
+ * The next (or previous) missing pixel of one colour, as of the last
+ * measurement. Null when there is none, too many, or no measurement that
+ * fits the template as it is now.
+ */
+export function stepMissingPixel(t: Template, colorIndex: number, back = false): MissingSpot | null {
+  const entry = runtime(t.id);
+  const m = entry.measured;
+  const target = entry.target?.key === t.disabled.join(",") ? entry.target.indices : undefined;
+  if (!m || !target || m.gx !== t.gx || m.gy !== t.gy || m.w !== t.w || m.h !== t.h || m.disabledKey !== t.disabled.join(",")) return null;
+  if (target.length !== m.correctMask.length) return null;
+  const cursor = entry.cursor?.color === colorIndex ? entry.cursor.p : null;
+  const step = stepMissing(target, m.correctMask, colorIndex, cursor, back);
+  if (!step) return null;
+  entry.cursor = { color: colorIndex, p: step.p };
+  return { gx: (t.gx + (step.p % t.w)) % WORLD_PIXELS, gy: t.gy + Math.floor(step.p / t.w), at: step.at, count: step.count };
 }
 
 /** Index of world pixel (gx, gy) inside the template, or -1 when outside. X wraps around the world. */

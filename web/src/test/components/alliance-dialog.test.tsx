@@ -174,7 +174,8 @@ describe("AllianceDialog as a member", () => {
     expect(rows[0]).toHaveTextContent("Me");
     expect(rows[0]).toHaveTextContent("900 px");
     expect(apiMock.getAllianceLeaderboard).toHaveBeenCalledWith("all-time");
-    expect(screen.queryByRole("tab")).toBeNull();
+    // Ranking and the alliance template; the leader lists are not offered.
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Ranking", "Template"]);
     expect(screen.queryByRole("button", { name: "Edit description" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Set headquarters to map centre" })).toBeNull();
     expect(apiMock.getAllianceInvites).not.toHaveBeenCalled();
