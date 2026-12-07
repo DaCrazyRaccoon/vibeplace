@@ -22,11 +22,16 @@ const RANGE_LABEL: Record<HeatmapWindow, TranslationKey> = {
 
 /**
  * On a phone: above the paint bar and left of the tool rail, like the measure
- * panel, with thumb-sized buttons. Wider screens: beside the tool rail.
+ * panel, with thumb-sized buttons. Wider screens: top right, under the Map
+ * view toggles that open it.
  */
 const PANEL =
   "pointer-events-auto absolute bottom-40 left-2 right-14 z-20 rounded-xl border border-border bg-surface-raised p-3 shadow-panel " +
-  "sm:bottom-3 sm:left-auto sm:right-16 sm:w-64 [@media(pointer:coarse)]:[&_button]:min-h-11";
+  "sm:left-auto sm:w-64 [@media(pointer:coarse)]:[&_button]:min-h-11";
+// Left of the tool rail's column: More opens upwards there.
+const TOP_RIGHT = "sm:bottom-auto sm:right-16 sm:top-28";
+/** The templates panel has the top right corner: beside it when there is room, else by the tool rail. */
+const BESIDE_TEMPLATES = "sm:bottom-3 sm:right-16 lg:bottom-auto lg:right-[27rem] lg:top-28";
 
 const LEGEND = `linear-gradient(to right, ${HEATMAP_COLORS[0]}66, ${HEATMAP_COLORS[1]}cc, ${HEATMAP_COLORS[2]})`;
 
@@ -43,6 +48,7 @@ export function HeatmapPanel() {
   // The measure panel (phones) and the template placement bar use the same spot.
   const measuring = useMapUi((s) => s.measureActive);
   const placing = useTemplates((s) => s.placing != null);
+  const templatesOpen = useTemplates((s) => s.panelOpen);
 
   if (!on || placing || (isMobile && measuring)) return null;
 
@@ -56,7 +62,7 @@ export function HeatmapPanel() {
       // Non-modal panel: map shortcuts keep working inside it (hotkeys.ts).
       data-map-panel=""
       aria-label={t("heatmap.title")}
-      className={PANEL}
+      className={cn(PANEL, templatesOpen ? BESIDE_TEMPLATES : TOP_RIGHT)}
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">{t("heatmap.title")}</h2>

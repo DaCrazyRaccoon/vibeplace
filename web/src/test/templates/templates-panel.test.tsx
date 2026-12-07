@@ -941,7 +941,7 @@ describe("TemplatesPanel one-colour note", () => {
       usePaintQueue.setState({ selectedColor: 7 });
     });
     const note = screen.getByRole("button", { name: `Showing ${PALETTE[7]!.name} only. Show every colour` });
-    expect(note).toHaveTextContent(`${PALETTE[7]!.name} only`);
+    expect(note).toHaveTextContent(`Only ${PALETTE[7]!.name}`);
     await user.click(note);
     expect(state().settings.onlySelectedColor).toBe(false);
     expect(screen.queryByTestId("template-color-filter")).toBeNull();

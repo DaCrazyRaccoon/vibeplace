@@ -1142,7 +1142,7 @@ export const en = {
   "tpl.display": "Display",
   "tpl.display.dots": "Dots when zoomed in",
   "tpl.display.onlyColor": "My colour only",
-  "tpl.display.onlyColor.on": "{name} only",
+  "tpl.display.onlyColor.on": "Only {name}",
   "tpl.display.onlyColor.off": "Showing {name} only. Show every colour",
   "tpl.display.hideDone": "Hide finished colours",
   "tpl.add.unreadable": "That file is not an image the game can read.",

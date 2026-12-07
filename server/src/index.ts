@@ -13,6 +13,7 @@ import { antibotEnabled, backfillCanonicalEmails, liveDetector, logDays, purgePa
 import { decryptEmail } from "./services/account-security.js";
 import { archiveDir, archiveIntervalHours, runScheduledSnapshot } from "./services/archive.js";
 import { prisma } from "./config/database.js";
+import { applyBaseCooldown, COOLDOWN_APPLY_TO_ALL, COOLDOWN_MS } from "./services/user.js";
 import { startDisposableDomainRefresh } from "./services/disposable-domains.js";
 import { discordBot } from "./discord/bot.js";
 import { drainServer, trackInFlightRequests } from "./utils/graceful-shutdown.js";
@@ -39,6 +40,12 @@ const timers: NodeJS.Timeout[] = [];
 
 const server = app.listen(port, async () => {
 	console.log(`Server running on port ${port}`);
+
+	if (COOLDOWN_APPLY_TO_ALL) {
+		applyBaseCooldown(prisma)
+			.then(count => console.log(`COOLDOWN_MS (${COOLDOWN_MS} ms) applied to ${count} existing accounts`))
+			.catch(error => console.error("Applying COOLDOWN_MS to existing accounts failed:", error));
+	}
 
 	console.log("Starting global leaderboard warmup scheduler (every 1 minute)");
 	leaderboardService.warmupGlobalLeaderboards()

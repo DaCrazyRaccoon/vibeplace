@@ -11,6 +11,7 @@ import { useMap } from "@/map";
 import { cn } from "@/lib/utils";
 import { useMapUi } from "./map-ui-store";
 import { useTemplates } from "@/templates/store";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
 
 const BTN =
@@ -31,6 +32,7 @@ export function NavControls() {
   const setTemplatesOpen = useTemplates((s) => s.setPanelOpen);
   const openEditor = useTemplates((s) => s.openEditor);
   const [moreOpen, setMoreOpen] = useState(false);
+  const isMobile = useIsMobile();
   const rail = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   // A tap anywhere else folds More again.
@@ -75,6 +77,19 @@ export function NavControls() {
     );
   };
 
+  // A new player has to find this one: on a wide screen it stays out of More.
+  const help = (
+    <button
+      type="button"
+      onClick={() => setAboutOpen(true)}
+      aria-label={t("mapx.help")}
+      title={t("about.help")}
+      className={BTN}
+    >
+      <CircleHelp className="size-5" aria-hidden />
+    </button>
+  );
+
   const secondary = (
     <>
       <button
@@ -103,15 +118,7 @@ export function NavControls() {
       >
         <History className="size-5" aria-hidden />
       </Link>
-      <button
-        type="button"
-        onClick={() => setAboutOpen(true)}
-        aria-label={t("mapx.help")}
-        title={t("about.help")}
-        className={BTN}
-      >
-        <CircleHelp className="size-5" aria-hidden />
-      </button>
+      {isMobile ? help : null}
     </>
   );
 
@@ -125,6 +132,7 @@ export function NavControls() {
           {secondary}
         </div>
       ) : null}
+      {isMobile ? null : help}
       <button
         type="button"
         onClick={locate}

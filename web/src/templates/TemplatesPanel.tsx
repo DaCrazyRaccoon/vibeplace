@@ -565,13 +565,14 @@ export function TemplatesPanel() {
       <Sheet open={open} onOpenChange={setOpen}>
         {/* Only the list scrolls: the title and the close button stay in reach. */}
         <SheetContent side="bottom" className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden">
-          <SheetHeader className="shrink-0">
-            <SheetTitle className="flex items-center gap-2">
+          {/* One row: the chip takes what the title and its count leave, and shortens itself. */}
+          <SheetHeader className="shrink-0 flex-row items-center gap-2 pr-14">
+            <SheetTitle className="flex shrink-0 items-center gap-2">
               <LayoutTemplate className="size-4" aria-hidden />
               {t("tpl.title")}
               {countText ? <span className="shrink-0 text-xs font-normal tabular-nums text-text-muted">{countText}</span> : null}
             </SheetTitle>
-            <ColorFilterChip className="absolute right-14 top-1.5 max-w-[45%]" />
+            <ColorFilterChip className="-my-2 ml-auto" />
             <SheetDescription className="sr-only">{t("about.templates.body")}</SheetDescription>
           </SheetHeader>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 pb-4">
@@ -614,7 +615,7 @@ function DesktopPanel({ countText, onClose }: { countText: string | null; onClos
       style={{ maxHeight: "calc(100dvh - 8rem)" }}
     >
       <div className="flex items-center justify-between gap-2 px-4 pb-1 pt-3">
-        <h2 className="flex min-w-0 items-center gap-2 text-sm font-semibold">
+        <h2 className="flex shrink-0 items-center gap-2 text-sm font-semibold">
           <LayoutTemplate className="size-4 shrink-0" aria-hidden />
           {t("tpl.title")}
           {countText ? <span className="shrink-0 text-xs font-normal tabular-nums text-text-muted">{countText}</span> : null}

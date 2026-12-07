@@ -21,6 +21,21 @@ export const ACTIVE_COOLDOWN_MS = envNumber("ACTIVE_COOLDOWN_MS", 15_000, 1);
 export const BOOSTER_COOLDOWN_MS = envNumber("BOOSTER_COOLDOWN_MS", 10_000, 1);
 export const SPECIAL_COOLDOWN_MS = envNumber("SPECIAL_COOLDOWN_MS", 5000, 1);
 export const COOLDOWN_OVERRIDE_FOR_SPECIAL = (process.env["COOLDOWN_OVERRIDE_FOR_SPECIAL"] ?? "false") === "true";
+export const COOLDOWN_APPLY_TO_ALL = (process.env["COOLDOWN_APPLY_TO_ALL"] ?? "false") === "true";
+
+/**
+ * COOLDOWN_MS is stored on an account when it registers, so a change of it
+ * reaches only new accounts. With COOLDOWN_APPLY_TO_ALL=true the server calls
+ * this at start: every account gets the current COOLDOWN_MS, except those on
+ * a Discord role interval. Returns how many accounts changed.
+ */
+export async function applyBaseCooldown(prisma: PrismaClient, baseMs = COOLDOWN_MS): Promise<number> {
+	const result = await prisma.user.updateMany({
+		where: { chargesCooldownMs: { notIn: [baseMs, ACTIVE_COOLDOWN_MS, BOOSTER_COOLDOWN_MS, SPECIAL_COOLDOWN_MS] } },
+		data: { chargesCooldownMs: baseMs }
+	});
+	return result.count;
+}
 
 export const MAX_FAVORITE_LOCATIONS = 10;
 
