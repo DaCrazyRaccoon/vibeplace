@@ -281,11 +281,10 @@ export default function MapChrome() {
 
       {/* Chrome corners */}
       <div
-        className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between"
+        className="pointer-events-none absolute inset-0 z-10"
         style={{
           paddingTop: "max(0.75rem, env(safe-area-inset-top))",
           paddingRight: "max(0.75rem, env(safe-area-inset-right))",
-          paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
           paddingLeft: "max(0.75rem, env(safe-area-inset-left))",
         }}
       >
@@ -320,8 +319,16 @@ export default function MapChrome() {
           </div>
         </div>
 
-        {/* Bottom row */}
-        <div className={placing ? "hidden" : "flex items-end justify-between gap-2"}>
+        {/* Bottom row: pinned to the bottom edge. On a short screen (a phone held sideways) it
+            overlaps the top row instead of being pushed below the screen, out of reach. */}
+        <div
+          className={placing ? "hidden" : "absolute flex items-end justify-between gap-2"}
+          style={{
+            right: "max(0.75rem, env(safe-area-inset-right))",
+            bottom: "max(0.75rem, env(safe-area-inset-bottom))",
+            left: "max(0.75rem, env(safe-area-inset-left))",
+          }}
+        >
           {/* Paint cluster */}
           <div className="mb-8 min-w-0 sm:mb-6" onClickCapture={guardSuspended}>
             <PaintControls />

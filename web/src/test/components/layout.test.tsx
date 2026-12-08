@@ -106,7 +106,7 @@ describe("Layout account menu", () => {
     // Hardcoded English label (AUDIT F3-15) — locked as-is.
     expect(menu).toHaveTextContent("#42 · Lv 3 · 12,345 droplets");
     const items = within(menu).getAllByRole("menuitem").map((el) => el.textContent);
-    expect(items).toEqual(["Account & security", "Profile picture", "Sign out"]);
+    expect(items).toEqual(["Store", "Account & security", "Profile picture", "Sign out"]);
   });
 
   it("adds Moderation for moderators and Administration for admins", async () => {
@@ -115,7 +115,7 @@ describe("Layout account menu", () => {
     const view = renderLayout();
     await user.click(screen.getByRole("button", { name: "Account" }));
     let items = within(await screen.findByRole("menu")).getAllByRole("menuitem").map((el) => el.textContent);
-    expect(items).toEqual(["Account & security", "Profile picture", "Moderation", "Sign out"]);
+    expect(items).toEqual(["Store", "Account & security", "Profile picture", "Moderation", "Sign out"]);
     await user.keyboard("{Escape}");
     view.unmount();
 
@@ -123,7 +123,7 @@ describe("Layout account menu", () => {
     renderLayout();
     await user.click(screen.getByRole("button", { name: "Account" }));
     items = within(await screen.findByRole("menu")).getAllByRole("menuitem").map((el) => el.textContent);
-    expect(items).toEqual(["Account & security", "Profile picture", "Moderation", "Administration", "Sign out"]);
+    expect(items).toEqual(["Store", "Account & security", "Profile picture", "Moderation", "Administration", "Sign out"]);
   });
 
   it.each([

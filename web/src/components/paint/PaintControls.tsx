@@ -22,6 +22,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
+  PopoverAnchor,
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
@@ -92,6 +93,8 @@ export function PaintControls() {
   // (memoised, audit P-52h) as they are.
   const closePalette = useCallback(() => setPaletteOpen(false), [setPaletteOpen]);
   const toolbar = useRef<HTMLDivElement>(null);
+  // The palette opens above the whole cluster, so it never covers the counters.
+  const cluster = useRef<HTMLDivElement>(null);
   useToolHotkeys(toolbar);
 
   // Desktop: the palette opens with paint mode and stays beside the map until
@@ -290,7 +293,7 @@ export function PaintControls() {
   );
 
   return (
-    <div className="pointer-events-auto flex min-w-0 max-w-full flex-col items-start gap-2" aria-label={t("paint.controls")}>
+    <div ref={cluster} className="pointer-events-auto flex min-w-0 max-w-full flex-col items-start gap-2" aria-label={t("paint.controls")}>
       {/* Status hints ABOVE the counters — text, not colour-only */}
       {belowPaintZoom ? (
         <p className={cn("px-3 py-1.5 text-xs", CONTROL_BG)} role="status">
@@ -381,6 +384,7 @@ export function PaintControls() {
           // precedence) can close it — an uncontrolled popover ignored both.
           <Popover open={paletteOpen} onOpenChange={setPaletteOpen}>
             <PopoverTrigger asChild>{paletteButton}</PopoverTrigger>
+            <PopoverAnchor virtualRef={cluster as React.RefObject<HTMLDivElement>} />
             {/* Non-modal popover: map shortcuts keep working inside it (hotkeys.ts). */}
             <PopoverContent
               side="top"

@@ -7,7 +7,7 @@
  */
 import { useLayoutEffect, useRef } from "react";
 import { Link, Outlet, useNavigate } from "react-router";
-import { ArrowLeft, LogOut, Shield, ShieldCheck, ShieldHalf, UserRound } from "lucide-react";
+import { ArrowLeft, LogOut, Shield, ShieldCheck, ShieldHalf, ShoppingBag, UserRound } from "lucide-react";
 import { randomMajorCityUrl } from "@/game/major-cities";
 import { useAuthStore } from "@/stores/auth";
 import { roleSatisfies } from "@/lib/roles";
@@ -136,6 +136,10 @@ function AccountMenuSlot() {
             </div>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => navigate("/store")}>
+            <ShoppingBag className="mr-2 size-4" aria-hidden />
+            {t("acct.store")}
+          </DropdownMenuItem>
           <DropdownMenuItem onSelect={() => navigate("/account")}>
             <ShieldCheck className="mr-2 size-4" aria-hidden />
             {t("account.title")}
