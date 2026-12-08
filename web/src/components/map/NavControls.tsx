@@ -11,7 +11,6 @@ import { useMap } from "@/map";
 import { cn } from "@/lib/utils";
 import { useMapUi } from "./map-ui-store";
 import { useTemplates } from "@/templates/store";
-import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
 
 const BTN =
@@ -51,7 +50,6 @@ export function NavControls() {
       /* private mode: it lasts for this visit only */
     }
   };
-  const isMobile = useIsMobile();
   const rail = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -80,7 +78,6 @@ export function NavControls() {
     );
   };
 
-  // A new player has to find this one: on a wide screen it stays out of More.
   const help = (
     <button
       type="button"
@@ -121,7 +118,7 @@ export function NavControls() {
       >
         <History className="size-5" aria-hidden />
       </Link>
-      {isMobile ? help : null}
+      {help}
     </>
   );
 
@@ -129,7 +126,8 @@ export function NavControls() {
     // A phone held sideways is too short for one column: the rail folds into two.
     <div ref={rail} className="pointer-events-auto flex flex-col items-end gap-1.5 [@media(max-height:520px)]:grid [@media(max-height:520px)]:grid-flow-col [@media(max-height:520px)]:grid-rows-4">
       {/* The lesser buttons wait behind More, so the rail covers less of the map. They open above the
-          rail, which hangs from the bottom: the main buttons stay where they are. */}
+          rail, which hangs from the bottom: the main buttons stay where they are. More sits at the top
+          of the rail, right under the buttons it reveals. */}
       {moreOpen ? (
         <div
           id="nav-more"
@@ -138,7 +136,18 @@ export function NavControls() {
           {secondary}
         </div>
       ) : null}
-      {isMobile ? null : help}
+      <button
+        type="button"
+        ref={moreButton}
+        onClick={() => setMoreOpen(!moreOpen)}
+        aria-expanded={moreOpen}
+        aria-controls={moreOpen ? "nav-more" : undefined}
+        aria-label={t("mapx.more")}
+        title={t("mapx.more")}
+        className={cn(BTN, moreOpen && "border-primary bg-surface-sunken")}
+      >
+        <Ellipsis className={cn("size-5 transition-transform duration-150 ease-out motion-reduce:transition-none", moreOpen && "rotate-90")} aria-hidden />
+      </button>
       <button
         type="button"
         onClick={locate}
@@ -183,18 +192,6 @@ export function NavControls() {
         className={BTN}
       >
         <Pencil className="size-5" aria-hidden />
-      </button>
-      <button
-        type="button"
-        ref={moreButton}
-        onClick={() => setMoreOpen(!moreOpen)}
-        aria-expanded={moreOpen}
-        aria-controls={moreOpen ? "nav-more" : undefined}
-        aria-label={t("mapx.more")}
-        title={t("mapx.more")}
-        className={cn(BTN, moreOpen && "border-primary bg-surface-sunken")}
-      >
-        <Ellipsis className={cn("size-5 transition-transform duration-150 ease-out motion-reduce:transition-none", moreOpen && "rotate-90")} aria-hidden />
       </button>
     </div>
   );

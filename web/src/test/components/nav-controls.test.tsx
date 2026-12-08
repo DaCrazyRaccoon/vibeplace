@@ -164,7 +164,7 @@ describe("NavControls launchers", () => {
     expect(screen.queryByRole("button", { name: "Leaderboards" })).toBeNull();
     expect(
       [...document.querySelectorAll("button, a")].map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["About & help", "Fly to my location", "Measure an area", "Templates", "Image editor", "More"]);
+    ).toEqual(["More", "Fly to my location", "Measure an area", "Templates", "Image editor"]);
     fireEvent.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: "Archive" })).toBeInTheDocument();
