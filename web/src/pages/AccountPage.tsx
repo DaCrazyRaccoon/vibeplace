@@ -339,9 +339,9 @@ export default function AccountPage() {
                   onCheckedChange={setChargesFullDm}
                 />
               </label>
-              {linked ? null : (
-                <p className="text-sm text-text-muted">{t("account.discord.chargesFullDmHint")}</p>
-              )}
+              <p className="text-sm text-text-muted">
+                {t(linked ? "account.discord.chargesFullDmPrivacy" : "account.discord.chargesFullDmHint")}
+              </p>
             </div>
           ) : null}
         </CardContent>

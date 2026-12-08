@@ -494,6 +494,7 @@ export const en = {
   "account.discord.unlink.confirm": "Unlink your Discord account?",
   "account.discord.chargesFullDm": "Discord message when charges are full",
   "account.discord.chargesFullDmHint": "Link Discord first.",
+  "account.discord.chargesFullDmPrivacy": "Allow direct messages from our Discord server first.",
 
   "admin.users.sendReset": "Send password reset",
   "admin.users.sendReset.confirm": "Send {name} a password reset link?",

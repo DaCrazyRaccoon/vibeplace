@@ -23,6 +23,7 @@ vi.mock("sonner", () => ({
 const mockApi = api as unknown as MockApi;
 const LABEL = t("account.discord.chargesFullDm");
 const HINT = t("account.discord.chargesFullDmHint");
+const PRIVACY = t("account.discord.chargesFullDmPrivacy");
 
 function withUser(overrides: Partial<MeProfile> = {}) {
   useAuthStore.setState({ user: makeUser(overrides), status: "authenticated" });
@@ -62,15 +63,17 @@ describe("AccountPage: charges-full Discord message", () => {
     expect(control).toBeDisabled();
     expect(control).toHaveAttribute("aria-checked", "false");
     expect(screen.getByText(HINT)).toBeInTheDocument();
+    expect(screen.queryByText(PRIVACY)).not.toBeInTheDocument();
     await userEvent.click(control);
     expect(mockApi.setChargesFullDm).not.toHaveBeenCalled();
   });
 
-  it("shows the stored state of a linked account, without the hint", async () => {
+  it("shows the stored state of a linked account, with the privacy hint only", async () => {
     withUser({ discordUserId: "123", chargesFullDm: true });
     renderAt(<AccountPage />, "/account");
     expect(await findSwitch()).toHaveAttribute("aria-checked", "true");
     expect(screen.queryByText(HINT)).not.toBeInTheDocument();
+    expect(screen.getByText(PRIVACY)).toBeInTheDocument();
   });
 
   it("turns on at once, waits for the answer and shows no toast", async () => {
