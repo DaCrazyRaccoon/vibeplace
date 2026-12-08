@@ -190,6 +190,20 @@ describe("charges-full Discord DM", () => {
 			expect(await claimedIds()).toEqual([]);
 		});
 
+		it("counts the refill under way when the switch goes on, once", async () => {
+			const painter = await linkedPainter({ maxCharges: 30, currentCharges: 30 });
+			expect((await paint(painter.agent, nextTile(), [5], [1, 1])).status).toBe(200);
+			expect((await painter.agent.post("/me/charges-full-dm")
+				.send({ enabled: true })).status).toBe(200);
+			expect((await stored(painter.user.id)).chargesFullNotifiedAt).toBeNull();
+			expect(await claimedIds()).toEqual([]);
+
+			await prisma.user.update({ where: { id: painter.user.id }, data: { chargesCooldownMs: FAST_MS } });
+			await pause(20);
+			expect(await claimedIds()).toEqual([painter.user.id]);
+			expect(await claimedIds()).toEqual([]);
+		});
+
 		it("leaves out a player who is not yet full", async () => {
 			const painter = await optedIn();
 			await pause(5);

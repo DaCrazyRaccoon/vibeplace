@@ -271,15 +271,16 @@ and the index `User_chargesFullDm_idx`.
 `POST /me/charges-full-dm` (session), body `{ enabled: boolean }`: `200 { success: true,
 chargesFullDm }`. `400 "Bad Request"` without a boolean. Turning it on needs the bot routes
 (`503 "Discord linking is not configured"`) and a linked Discord account (`400 "Link your Discord
-account first"`); off is always allowed. Turning it on stamps `chargesFullNotifiedAt`, so the
-first DM comes only after the player next spends charges. Every unlink (`POST /discord/unlink`,
+account first"`); off is always allowed. Turning it on with full charges stamps
+`chargesFullNotifiedAt`, so the first DM comes after the player next spends charges; turning it on
+during a refill clears the stamp, so that refill gives the DM. Every unlink (`POST /discord/unlink`,
 `POST /bot/unlink`, account deletion) switches it off.
 
 `POST /bot/charges-full/claim` returns each due player once and stamps `chargesFullNotifiedAt` in
 the same call; the bot sends the DM and does not report back (a DM that fails is not retried). A
 player is due when all of this holds: the switch is on; a Discord account is linked; not banned,
 not timed out, role not `deleted` or `disabled`; they painted after the last stamp
-(`chargesLastUpdatedAt > chargesFullNotifiedAt`) and that paint left them below the maximum; the
+(`chargesLastUpdatedAt > chargesFullNotifiedAt`, or there is no stamp) and that paint left them below the maximum; the
 charge formula of `GET /me` (with a lower-cooldown event) says they are full now; and they have no
 open `GET /live` stream (a player with the site open is not stamped and becomes due when the
 stream closes). `charges` and `maxCharges` are whole numbers; `name` is the nickname or the login

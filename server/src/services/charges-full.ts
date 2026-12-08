@@ -22,8 +22,9 @@ export type SwitchResult = "ok" | "not-configured" | "not-linked";
 
 /**
  * Turns the DM on or off. On needs the outside-bot link feature and a linked
- * Discord account. Turning it on stamps chargesFullNotifiedAt, so the first
- * DM comes only after the player next spends charges.
+ * Discord account. A player whose charges are full at that moment is stamped
+ * (chargesFullNotifiedAt), so their first DM comes after they next spend
+ * charges; anyone still refilling gets the DM for the refill under way.
  */
 export async function setChargesFullDm(userId: number, enabled: boolean): Promise<SwitchResult> {
 	if (!enabled) {
@@ -31,13 +32,26 @@ export async function setChargesFullDm(userId: number, enabled: boolean): Promis
 		return "ok";
 	}
 	if (!botLinkEnabled()) return "not-configured";
-	const user = await prisma.user.findUnique({ where: { id: userId }, select: { discordUserId: true, chargesFullDm: true } });
+	const user = await prisma.user.findUnique({
+		where: { id: userId },
+		select: {
+			discordUserId: true,
+			chargesFullDm: true,
+			emailVerified: true,
+			currentCharges: true,
+			maxCharges: true,
+			chargesCooldownMs: true,
+			chargesLastUpdatedAt: true
+		}
+	});
 	if (!user?.discordUserId) return "not-linked";
 	if (!user.chargesFullDm) {
+		const cooldownMs = await effectiveCooldownMs(prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified, true));
+		const full = calculateChargeRecharge(user.currentCharges, user.maxCharges, user.chargesLastUpdatedAt, cooldownMs) >= user.maxCharges;
 		// The link is tested again in the write: an unlink may have run in between.
 		const changed = await prisma.user.updateMany({
 			where: { id: userId, discordUserId: { not: null } },
-			data: { chargesFullDm: true, chargesFullNotifiedAt: new Date() }
+			data: { chargesFullDm: true, chargesFullNotifiedAt: full ? new Date() : null }
 		});
 		if (changed.count === 0) return "not-linked";
 	}
@@ -74,7 +88,8 @@ interface Candidate {
  * chargesLastUpdatedAt to that moment; the recharge itself is never stored.
  * So a player is due when
  *   - chargesLastUpdatedAt > chargesFullNotifiedAt: they painted after the
- *     last DM (or after they turned the switch on),
+ *     last DM (or after they turned the switch on with full charges); no
+ *     stamp at all means the switch went on during a refill,
  *   - the stored currentCharges is below maxCharges: that paint left them
  *     short of full (not a paint from a bought surplus), and
  *   - the server's charge formula says they are full now.
