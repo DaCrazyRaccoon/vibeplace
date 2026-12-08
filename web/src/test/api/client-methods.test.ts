@@ -205,6 +205,8 @@ const rows: Row[] = [
   { name: "setChargesFullDm", call: (a) => a.setChargesFullDm(true), method: "POST", path: "/me/charges-full-dm", body: { enabled: true } },
   { name: "setAutoBuy", call: (a) => a.setAutoBuy(80), method: "POST", path: "/me/auto-buy", body: { product: 80 } },
   { name: "setAutoBuy off", call: (a) => a.setAutoBuy(null), method: "POST", path: "/me/auto-buy", body: { product: null } },
+  { name: "setRailButtons", call: (a) => a.setRailButtons(["help"]), method: "POST", path: "/me/rail-buttons", body: { pinned: ["help"] } },
+  { name: "setRailButtons default", call: (a) => a.setRailButtons(null), method: "POST", path: "/me/rail-buttons", body: { pinned: null } },
 
   /* Misc */
   { name: "health", call: (a) => a.health(), method: "GET", path: "/health" },

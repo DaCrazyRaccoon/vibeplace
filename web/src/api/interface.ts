@@ -387,6 +387,8 @@ export interface OpenplaceApi {
   setChargesFullDm(enabled: boolean): Promise<{ success: true; chargesFullDm: boolean }>;
   /** The auto buy choice of the account: a repeatable upgrade (70 or 80) or null for off. 400 for anything else. */
   setAutoBuy(product: number | null): Promise<{ success: true; autoBuyProduct: number | null }>;
+  /** The map rail buttons the account keeps in view; null = the default set. 400 for unknown or repeated ids. */
+  setRailButtons(pinned: string[] | null): Promise<{ success: true; railButtons: string[] | null }>;
 
   /* ---------------- Misc ---------------- */
   health(): Promise<Record<string, never>>;

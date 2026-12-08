@@ -3,15 +3,34 @@
  * templates, leaderboards, alliance, archive and about/help, anchored to the corner, with the
  * vector/satellite toggle on mobile.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router";
-import { CircleHelp, Ellipsis, History, LayoutTemplate, Loader2, LocateFixed, Ruler, Pencil, Trophy, UsersRound } from "lucide-react";
+import {
+  CircleHelp,
+  Ellipsis,
+  History,
+  LayoutTemplate,
+  Loader2,
+  LocateFixed,
+  Ruler,
+  Pencil,
+  SlidersHorizontal,
+  Trophy,
+  UsersRound,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useMap } from "@/map";
 import { cn } from "@/lib/utils";
 import { useMapUi } from "./map-ui-store";
 import { useTemplates } from "@/templates/store";
 import { useT } from "@/i18n";
+import { useAuthStore } from "@/stores/auth";
+import {
+  RAIL_BUTTONS,
+  useRailPinned,
+  type RailButton,
+} from "@/lib/rail-buttons";
+import { RailButtonsDialog } from "./RailButtonsDialog";
 
 const BTN =
   "flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-map-control-bg text-map-control-text shadow-panel transition-colors hover:bg-surface-sunken";
@@ -50,6 +69,10 @@ export function NavControls() {
       /* private mode: it lasts for this visit only */
     }
   };
+  // The player chooses which buttons stay in view (kept on the account); the rest wait behind More.
+  const pinned = useRailPinned();
+  const signedIn = useAuthStore((s) => s.user !== null);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const rail = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -78,21 +101,10 @@ export function NavControls() {
     );
   };
 
-  const help = (
-    <button
-      type="button"
-      onClick={() => setAboutOpen(true)}
-      aria-label={t("mapx.help")}
-      title={t("about.help")}
-      className={BTN}
-    >
-      <CircleHelp className="size-5" aria-hidden />
-    </button>
-  );
-
-  const secondary = (
-    <>
+  const element: Record<RailButton, ReactNode> = {
+    leaderboard: (
       <button
+        key="leaderboard"
         type="button"
         onClick={() => setLeaderboardOpen(true)}
         aria-label={t("mapx.leaderboard")}
@@ -101,7 +113,10 @@ export function NavControls() {
       >
         <Trophy className="size-5" aria-hidden />
       </button>
+    ),
+    alliance: (
       <button
+        key="alliance"
         type="button"
         onClick={() => setAllianceOpen(true)}
         aria-label={t("mapx.alliance")}
@@ -110,7 +125,10 @@ export function NavControls() {
       >
         <UsersRound className="size-5" aria-hidden />
       </button>
+    ),
+    archive: (
       <Link
+        key="archive"
         to={{ pathname: "/archive", search }}
         aria-label={t("mapx.archive")}
         title={t("mapx.archive")}
@@ -118,37 +136,22 @@ export function NavControls() {
       >
         <History className="size-5" aria-hidden />
       </Link>
-      {help}
-    </>
-  );
-
-  return (
-    // A phone held sideways is too short for one column: the rail folds into two.
-    <div ref={rail} className="pointer-events-auto flex flex-col items-end gap-1.5 [@media(max-height:520px)]:grid [@media(max-height:520px)]:grid-flow-col [@media(max-height:520px)]:grid-rows-4">
-      {/* The lesser buttons wait behind More, so the rail covers less of the map. They open above the
-          rail, which hangs from the bottom: the main buttons stay where they are. More sits at the top
-          of the rail, right under the buttons it reveals. */}
-      {moreOpen ? (
-        <div
-          id="nav-more"
-          className="flex flex-col items-end gap-1.5 duration-150 ease-out animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none [@media(max-height:520px)]:contents"
-        >
-          {secondary}
-        </div>
-      ) : null}
+    ),
+    help: (
       <button
+        key="help"
         type="button"
-        ref={moreButton}
-        onClick={() => setMoreOpen(!moreOpen)}
-        aria-expanded={moreOpen}
-        aria-controls={moreOpen ? "nav-more" : undefined}
-        aria-label={t("mapx.more")}
-        title={t("mapx.more")}
-        className={cn(BTN, moreOpen && "border-primary bg-surface-sunken")}
+        onClick={() => setAboutOpen(true)}
+        aria-label={t("mapx.help")}
+        title={t("about.help")}
+        className={BTN}
       >
-        <Ellipsis className={cn("size-5 transition-transform duration-150 ease-out motion-reduce:transition-none", moreOpen && "rotate-90")} aria-hidden />
+        <CircleHelp className="size-5" aria-hidden />
       </button>
+    ),
+    locate: (
       <button
+        key="locate"
         type="button"
         onClick={locate}
         disabled={locating}
@@ -162,28 +165,45 @@ export function NavControls() {
           <LocateFixed className="size-5" aria-hidden />
         )}
       </button>
+    ),
+    measure: (
       <button
+        key="measure"
         type="button"
         onClick={() => setMeasureActive(!measureActive)}
         aria-pressed={measureActive}
         aria-label={measureActive ? t("mapx.measure.exit") : t("mapx.measure")}
         title={measureActive ? t("mapx.measure.exit") : t("mapx.measure")}
-        className={cn(BTN, measureActive && "bg-primary text-primary-foreground hover:bg-primary/90")}
+        className={cn(
+          BTN,
+          measureActive &&
+            "bg-primary text-primary-foreground hover:bg-primary/90",
+        )}
       >
         <Ruler className="size-5" aria-hidden />
       </button>
+    ),
+    templates: (
       <button
+        key="templates"
         type="button"
         onClick={() => setTemplatesOpen(!templatesOpen)}
         aria-expanded={templatesOpen}
         aria-controls="templates-panel"
         aria-label={t("mapx.templates")}
         title={t("mapx.templates")}
-        className={cn(BTN, templatesOpen && "bg-primary text-primary-foreground hover:bg-primary/90")}
+        className={cn(
+          BTN,
+          templatesOpen &&
+            "bg-primary text-primary-foreground hover:bg-primary/90",
+        )}
       >
         <LayoutTemplate className="size-5" aria-hidden />
       </button>
+    ),
+    editor: (
       <button
+        key="editor"
         type="button"
         onClick={() => openEditor()}
         aria-haspopup="dialog"
@@ -193,6 +213,103 @@ export function NavControls() {
       >
         <Pencil className="size-5" aria-hidden />
       </button>
+    ),
+  };
+  const hidden = RAIL_BUTTONS.filter((id) => !pinned.includes(id));
+  // More is there while it has something to reveal: hidden buttons, or the chooser.
+  const hasMore = hidden.length > 0 || signedIn;
+  const names: Record<RailButton, { icon: ReactNode; label: string }> = {
+    leaderboard: {
+      icon: <Trophy className="size-5" aria-hidden />,
+      label: t("mapx.leaderboard"),
+    },
+    alliance: {
+      icon: <UsersRound className="size-5" aria-hidden />,
+      label: t("mapx.alliance"),
+    },
+    archive: {
+      icon: <History className="size-5" aria-hidden />,
+      label: t("mapx.archive"),
+    },
+    help: {
+      icon: <CircleHelp className="size-5" aria-hidden />,
+      label: t("mapx.help"),
+    },
+    locate: {
+      icon: <LocateFixed className="size-5" aria-hidden />,
+      label: t("mapx.locate"),
+    },
+    measure: {
+      icon: <Ruler className="size-5" aria-hidden />,
+      label: t("mapx.measure"),
+    },
+    templates: {
+      icon: <LayoutTemplate className="size-5" aria-hidden />,
+      label: t("mapx.templates"),
+    },
+    editor: {
+      icon: <Pencil className="size-5" aria-hidden />,
+      label: t("tpl.editor"),
+    },
+  };
+
+  return (
+    // A phone held sideways is too short for one column: the rail folds into two.
+    <div
+      ref={rail}
+      className="pointer-events-auto flex flex-col items-end gap-1.5 [@media(max-height:520px)]:grid [@media(max-height:520px)]:grid-flow-col [@media(max-height:520px)]:grid-rows-4"
+    >
+      {/* The lesser buttons wait behind More, so the rail covers less of the map. They open above the
+          rail, which hangs from the bottom: the main buttons stay where they are. More sits at the top
+          of the rail, right under the buttons it reveals. */}
+      {hasMore && moreOpen ? (
+        <div
+          id="nav-more"
+          className="flex flex-col items-end gap-1.5 duration-150 ease-out animate-in fade-in-0 slide-in-from-bottom-2 motion-reduce:animate-none [@media(max-height:520px)]:contents"
+        >
+          {signedIn ? (
+            <button
+              type="button"
+              onClick={() => setCustomizeOpen(true)}
+              aria-haspopup="dialog"
+              aria-label={t("mapx.rail.customize")}
+              title={t("mapx.rail.customize")}
+              className={BTN}
+            >
+              <SlidersHorizontal className="size-5" aria-hidden />
+            </button>
+          ) : null}
+          {hidden.map((id) => element[id])}
+        </div>
+      ) : null}
+      {hasMore ? (
+        <button
+          type="button"
+          ref={moreButton}
+          onClick={() => setMoreOpen(!moreOpen)}
+          aria-expanded={moreOpen}
+          aria-controls={moreOpen ? "nav-more" : undefined}
+          aria-label={t("mapx.more")}
+          title={t("mapx.more")}
+          className={cn(BTN, moreOpen && "border-primary bg-surface-sunken")}
+        >
+          <Ellipsis
+            className={cn(
+              "size-5 transition-transform duration-150 ease-out motion-reduce:transition-none",
+              moreOpen && "rotate-90",
+            )}
+            aria-hidden
+          />
+        </button>
+      ) : null}
+      {pinned.map((id) => element[id])}
+      {signedIn ? (
+        <RailButtonsDialog
+          open={customizeOpen}
+          onOpenChange={setCustomizeOpen}
+          buttons={names}
+        />
+      ) : null}
     </div>
   );
 }

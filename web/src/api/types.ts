@@ -125,6 +125,8 @@ export interface MeProfile {
   chargesFullDm?: boolean;
   /** Auto buy (lib/auto-buy.ts): the store upgrade to buy when the droplets are there; null = off. */
   autoBuyProduct?: number | null;
+  /** Map rail (lib/rail-buttons.ts): ids of the buttons kept in view; null = the default set. */
+  railButtons?: string[] | null;
   allianceId: number | null;
   /** role INSIDE the alliance */
   allianceRole: AllianceRole;

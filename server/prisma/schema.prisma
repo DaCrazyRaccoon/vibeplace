@@ -58,6 +58,8 @@ model User {
   chargesFullNotifiedAt  DateTime?
   /** Auto buy: the store upgrade to buy when the droplets are there (70 or 80); null = off. */
   autoBuyProduct         Int?
+  /** Map rail: ids of the buttons kept in view, comma separated; null = the default set. */
+  railButtons            String?                @db.VarChar(100)
   /** When the login name was last changed by its owner; NULL = never. */
   usernameChangedAt      DateTime?
   picture                String?                @db.MediumText

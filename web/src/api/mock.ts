@@ -196,6 +196,8 @@ interface MockUser {
   chargesFullDm?: boolean;
   /** Auto buy choice; absent in a stored world from before it = off. */
   autoBuyProduct?: number | null;
+  /** Map rail buttons kept in view; absent or null = the default set. */
+  railButtons?: string[] | null;
   picture: string | null;
   profilePictures: { id: number; url: string }[];
   allianceId: number | null;
@@ -1457,6 +1459,7 @@ function toMeProfile(user: MockUser): MeProfile {
     showLastPixel: user.showLastPixel,
     chargesFullDm: user.chargesFullDm ?? false,
     autoBuyProduct: user.autoBuyProduct ?? null,
+    railButtons: user.railButtons ?? null,
     allianceId: user.allianceId,
     allianceRole: user.allianceRole,
   };
@@ -3603,6 +3606,18 @@ export function createMockClient(): OpenplaceApi {
       user.autoBuyProduct = product;
       saveDB();
       return { success: true as const, autoBuyProduct: product };
+    },
+
+    setRailButtons: async (pinned) => {
+      await delay();
+      const user = currentUser();
+      const known = ["leaderboard", "alliance", "archive", "help", "locate", "measure", "templates", "editor"];
+      if (pinned !== null && (!pinned.every((id) => known.includes(id)) || new Set(pinned).size !== pinned.length)) {
+        throw new ApiError(400, "Bad Request", { error: "Bad Request", status: 400 });
+      }
+      user.railButtons = pinned;
+      saveDB();
+      return { success: true as const, railButtons: pinned };
     },
 
     getDiscordAuthUrl: async () => {

@@ -69,6 +69,7 @@ describe("GET /me", () => {
 			showLastPixel: true,
 			chargesFullDm: false,
 			autoBuyProduct: null,
+			railButtons: null,
 			allianceId: null,
 			allianceRole: "member"
 		});

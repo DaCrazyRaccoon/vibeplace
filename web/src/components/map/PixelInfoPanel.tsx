@@ -60,7 +60,7 @@ function CoordsRow({
   );
 }
 
-function PixelInfoBody({ onClose }: { onClose: () => void }) {
+function PixelInfoBody() {
   const t = useT();
   const selection = useMapUi((s) => s.selection);
   const setReportTarget = useMapUi((s) => s.setReportTarget);
@@ -264,10 +264,6 @@ function PixelInfoBody({ onClose }: { onClose: () => void }) {
           </div>
         </>
       ) : null}
-
-      <Button variant="ghost" size="sm" onClick={onClose} className="w-full sm:hidden">
-        {t("pixel.close")}
-      </Button>
     </div>
   );
 }
@@ -297,13 +293,13 @@ export function PixelInfoPanel() {
   if (isMobile) {
     return (
       <Sheet open={open} onOpenChange={(next) => !next && closePixelInfo()}>
-        <SheetContent side="bottom" className="max-h-[75dvh] overflow-y-auto">
+        <SheetContent side="bottom" className="max-h-[75dvh]">
           <SheetHeader>
             <SheetTitle>{t("pixel.title")}</SheetTitle>
             <SheetDescription className="sr-only">{t("pixel.title")}</SheetDescription>
           </SheetHeader>
-          <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-            <PixelInfoBody onClose={closePixelInfo} />
+          <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+            <PixelInfoBody />
           </div>
         </SheetContent>
       </Sheet>
@@ -335,7 +331,7 @@ export function PixelInfoPanel() {
           <X className="size-4" aria-hidden />
         </button>
       </div>
-      <PixelInfoBody onClose={closePixelInfo} />
+      <PixelInfoBody />
     </div>
   );
 }

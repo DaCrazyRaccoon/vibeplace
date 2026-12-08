@@ -68,24 +68,15 @@ describe("PixelInfoPanel shell", () => {
     expect(dialog).toHaveClass("right-3");
   });
 
-  it("closes from the desktop close button (header X) and from the body close button", async () => {
+  it("closes from the single close button in the header", async () => {
     const user = userEvent.setup();
     apiMock.getPixelInfo.mockResolvedValue(makePixelInfo());
     openPanel();
     render(<PixelInfoPanel />);
-    // Two close controls exist in the DOM: the header X and the mobile-only
-    // (CSS-hidden) full-width button at the end of the body.
-    const closers = screen.getAllByRole("button", { name: "Close pixel info" });
-    expect(closers).toHaveLength(2);
-    expect(closers[1]).toHaveClass("sm:hidden");
-    await user.click(closers[0]);
+    await user.click(screen.getByRole("button", { name: "Close pixel info" }));
     expect(useMapUi.getState().pixelInfoOpen).toBe(false);
     expect(useMapUi.getState().selection).toBe(SELECTION);
     expect(screen.queryByRole("dialog")).toBeNull();
-
-    act(() => openPanel());
-    await user.click(screen.getAllByRole("button", { name: "Close pixel info" })[1]);
-    expect(useMapUi.getState().pixelInfoOpen).toBe(false);
   });
 
   it("uses a bottom sheet on mobile and closes it with Escape", async () => {
@@ -96,7 +87,7 @@ describe("PixelInfoPanel shell", () => {
     render(<PixelInfoPanel />);
     const dialog = await screen.findByRole("dialog", { name: "Pixel" });
     expect(dialog).toHaveClass("bottom-0");
-    expect(within(dialog).getByRole("button", { name: "Close pixel info" })).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button", { name: /^Close/ })).toHaveLength(1);
     await user.keyboard("{Escape}");
     expect(useMapUi.getState().pixelInfoOpen).toBe(false);
   });

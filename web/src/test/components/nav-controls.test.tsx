@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { NavControls } from "@/components/map/NavControls";
 import { useMapUi } from "@/components/map/map-ui-store";
@@ -9,7 +9,10 @@ import { installLocalStorage } from "./helpers/dom";
 
 installLocalStorage();
 import { resetToastMock, toastMock } from "./helpers/ui-mocks";
-import { resetStores } from "./helpers/stores";
+import { resetStores, signIn } from "./helpers/stores";
+import { makeUser } from "./helpers/fixtures";
+import { api } from "@/api";
+import { useAuthStore } from "@/stores/auth";
 
 vi.mock("@/map", async () => (await import("./helpers/map-mock")).mapModule());
 vi.mock("sonner", async () => (await import("./helpers/ui-mocks")).sonnerModule());
@@ -188,5 +191,71 @@ describe("NavControls launchers", () => {
     renderNav("/?lat=45.5&lng=-73.5&zoom=9");
     openMore();
     expect(screen.getByRole("link", { name: "Archive" })).toHaveAttribute("href", "/archive?lat=45.5&lng=-73.5&zoom=9");
+  });
+
+  const labels = () => [...document.querySelectorAll("button, a")].map((b) => b.getAttribute("aria-label"));
+
+  it("a guest gets the default buttons and no chooser", () => {
+    renderNav();
+    openMore();
+    expect(screen.queryByRole("button", { name: "Choose buttons" })).toBeNull();
+    expect(labels()).toEqual([
+      "Leaderboards", "Alliance", "Archive", "About & help",
+      "More", "Fly to my location", "Measure an area", "Templates", "Image editor",
+    ]);
+  });
+
+  it("shows the buttons the account keeps in view and hides the rest behind More", () => {
+    signIn(makeUser({ railButtons: ["alliance", "leaderboard", "templates", "gone-in-this-build"] }));
+    renderNav();
+    expect(labels()).toEqual(["More", "Leaderboards", "Alliance", "Templates"]);
+    openMore();
+    expect(labels()).toEqual([
+      "Choose buttons", "Archive", "About & help", "Fly to my location", "Measure an area", "Image editor",
+      "More", "Leaderboards", "Alliance", "Templates",
+    ]);
+  });
+
+  it("the chooser saves each switch on the account and the rail follows", async () => {
+    signIn(makeUser());
+    const save = vi.spyOn(api, "setRailButtons").mockResolvedValue({ success: true, railButtons: [] });
+    renderNav();
+    openMore();
+    fireEvent.click(screen.getByRole("button", { name: "Choose buttons" }));
+    const dialog = screen.getByRole("dialog", { name: "Buttons on the map" });
+    expect(within(dialog).getByRole("switch", { name: "Measure an area" })).toBeChecked();
+    expect(within(dialog).getByRole("switch", { name: "Alliance" })).not.toBeChecked();
+    expect(within(dialog).getByRole("button", { name: "Reset" })).toBeDisabled();
+
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Alliance" }));
+    expect(save).toHaveBeenLastCalledWith(["alliance", "locate", "measure", "templates", "editor"]);
+    fireEvent.click(within(dialog).getByRole("switch", { name: "Measure an area" }));
+    expect(save).toHaveBeenLastCalledWith(["alliance", "locate", "templates", "editor"]);
+    expect(useAuthStore.getState().user?.railButtons).toEqual(["alliance", "locate", "templates", "editor"]);
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Reset" }));
+    expect(save).toHaveBeenLastCalledWith(null);
+    expect(useAuthStore.getState().user?.railButtons).toBeNull();
+    save.mockRestore();
+  });
+
+  it("goes back and says so when the save fails", async () => {
+    signIn(makeUser({ railButtons: ["help"] }));
+    const save = vi.spyOn(api, "setRailButtons").mockRejectedValue(new Error("offline"));
+    renderNav();
+    openMore();
+    fireEvent.click(screen.getByRole("button", { name: "Choose buttons" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Alliance" }));
+    expect(useAuthStore.getState().user?.railButtons).toEqual(["alliance", "help"]);
+    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("Could not save your buttons. Try again."));
+    expect(useAuthStore.getState().user?.railButtons).toEqual(["help"]);
+    save.mockRestore();
+  });
+
+  it("with every button in view More only holds the chooser", () => {
+    signIn(makeUser({ railButtons: ["leaderboard", "alliance", "archive", "help", "locate", "measure", "templates", "editor"] }));
+    renderNav();
+    openMore();
+    expect(labels().slice(0, 2)).toEqual(["Choose buttons", "More"]);
   });
 });

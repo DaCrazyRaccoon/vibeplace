@@ -153,6 +153,7 @@ export class UserService {
 				showLastPixel: true,
 				chargesFullDm: true,
 				autoBuyProduct: true,
+				railButtons: true,
 				allianceId: true,
 				allianceRole: true,
 				favoriteLocations: true
@@ -237,6 +238,8 @@ export class UserService {
 			showLastPixel: user.showLastPixel,
 			chargesFullDm: user.chargesFullDm,
 			autoBuyProduct: user.autoBuyProduct,
+			railButtons: user.railButtons?.split(",")
+				.filter(Boolean) ?? null,
 			allianceId: user.allianceId,
 			allianceRole: user.allianceRole
 		};

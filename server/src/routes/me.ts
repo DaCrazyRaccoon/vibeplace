@@ -16,6 +16,8 @@ import { AuthenticatedRequest } from "../types/index.js";
 
 /** The store upgrades that can be bought again and again: max charges (70) and paint charges (80). */
 const AUTO_BUY_PRODUCTS: ReadonlySet<unknown> = new Set([70, 80]);
+/** The buttons of the map's rail; the player chooses which of them stay in view. */
+const RAIL_BUTTONS: ReadonlySet<unknown> = new Set(["leaderboard", "alliance", "archive", "help", "locate", "measure", "templates", "editor"]);
 
 // Security validation functions
 function validateImageContent(buffer: Buffer, mimeType: string): boolean {
@@ -411,6 +413,26 @@ export default function (app: App) {
 	 * wants bought as soon as the droplets are there. The choice only; the
 	 * purchases still go through POST /purchase from the open game.
 	 */
+	app.post("/me/rail-buttons", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const pinned: unknown = req.body?.pinned;
+			const valid = pinned === null || (Array.isArray(pinned)
+				&& pinned.every(id => RAIL_BUTTONS.has(id))
+				&& new Set(pinned).size === pinned.length);
+			if (!valid) {
+				return res.status(HTTP_STATUS.BAD_REQUEST)
+					.json(createErrorResponse("Bad Request", HTTP_STATUS.BAD_REQUEST));
+			}
+			const railButtons = pinned as string[] | null;
+			await prisma.user.update({ where: { id: req.user!.id }, data: { railButtons: railButtons === null ? null : railButtons.join(",") } });
+			return res.json({ success: true, railButtons });
+		} catch (error) {
+			console.error("Error saving the rail buttons:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
+
 	app.post("/me/auto-buy", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const product: unknown = req.body?.product;
