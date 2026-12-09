@@ -20,6 +20,7 @@ import type {
 } from "./types";
 import { GAME_EVENT_TYPES } from "./types";
 import { CLASH_PRESETS, MAX_CLASH_TEAM_COLORS, clashTeamColors, clashTeamName } from "@/game/clash";
+import { isPickableColor } from "@/game/palette";
 
 const TILE_SIZE = 1000;
 const TILE_COUNT = 2048;
@@ -202,7 +203,7 @@ export function validateMockEventConfig(type: GameEventType, raw: unknown): Vali
     // A team is `{ preset }`, `{ colors }` (1 to 3) or `{ colorId }` (server validateClash).
     const teams: ClashEventConfig["teams"] = [];
     const taken = new Set<number>();
-    const isPaint = (colorId: number) => Number.isInteger(colorId) && colorId >= 1 && colorId <= 63;
+    const isPaint = (colorId: number) => isPickableColor(colorId);
     for (const entry of list) {
       let team: ClashEventConfig["teams"][number];
       if (entry?.preset != null) {

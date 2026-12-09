@@ -46,12 +46,15 @@ export type ModerationAction =
 	| "alliance-rename"
 	| "alliance-ban-all"
 	| "alliance-set-owner"
+	| "alliance-image-delete"
 	| "password-reset"
 	| "recovery-code-check"
 	| "botflag-clear"
 	| "botflag-action"
 	| "area-rollback"
-	| "template-restore";
+	| "template-restore"
+	| "palette-add"
+	| "palette-edit";
 
 export interface ModLogInput {
 	/** Staff user id; 0 = automatic/system. */

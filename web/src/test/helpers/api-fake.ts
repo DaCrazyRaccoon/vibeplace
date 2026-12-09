@@ -43,7 +43,7 @@ export class UnexpectedApiCallError extends Error {
 /** The real client doubles as the list of method names and the URL builders. */
 const REAL_CLIENT = createRealClient();
 const METHOD_NAMES = new Set(Object.keys(REAL_CLIENT));
-const URL_BUILDERS = new Set<string>(["moderationLogImageUrl", "batchPreviewUrl"]);
+const URL_BUILDERS = new Set<string>(["moderationLogImageUrl", "batchPreviewUrl", "allianceImageUrl"]);
 
 /*
  * The log lives on globalThis: vi.resetModules() can load this module twice
@@ -91,6 +91,12 @@ export function createApiMock(_options: ApiMockOptions = { onUnexpected: "throw"
       const real = REAL_CLIENT[name as keyof OpenplaceApi] as (...args: unknown[]) => unknown;
       return (...args: unknown[]) => real(...args);
     }
+    // The app asks for the palette when it opens; a test that does not care
+    // keeps the built-in colours, as a server without the route does.
+    if (name === "getPalette") return () => Promise.reject(new Error("no palette in this test"));
+    // The map asks for the public headquarters when it opens; a test that
+    // does not care gets none.
+    if (name === "getAllianceHqs") return () => Promise.resolve([]);
     return (...args: unknown[]) => {
       const message = `api.${name}(${describeArgs(args)}) was called but the test did not stub it`;
       unexpectedLog().push(message);

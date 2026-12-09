@@ -459,3 +459,39 @@ describe("AdminAlliancesPage set owner", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("not a member"));
   });
 });
+
+describe("AdminAlliancesPage alliance images", () => {
+  it("deletes the avatar after a destructive question, toasts and refetches", async () => {
+    await openFoo();
+    mockApi.deleteAllianceImage.mockResolvedValue({ success: true });
+    fireEvent.click(screen.getByRole("button", { name: "Delete avatar" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("Delete the avatar of Foo?");
+    expect(dialog).toHaveTextContent("The alliance gets no droplets back.");
+    expect(mockApi.deleteAllianceImage).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete avatar" }));
+    expect(mockApi.deleteAllianceImage).toHaveBeenCalledWith(7, "avatar");
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Avatar deleted."));
+    await waitFor(() => expect(mockApi.getAdminAllianceFull).toHaveBeenCalledTimes(2));
+  });
+
+  it("deletes the banner, and toasts the api error when it fails", async () => {
+    await openFoo();
+    mockApi.deleteAllianceImage.mockRejectedValue(new ApiError(404, "Alliance not found"));
+    fireEvent.click(screen.getByRole("button", { name: "Delete banner" }));
+    await confirmDialog("Delete banner");
+    expect(mockApi.deleteAllianceImage).toHaveBeenCalledWith(7, "banner");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Alliance not found"));
+  });
+
+  it("offers no button for an image the server says is not set", async () => {
+    mockApi.searchAdminAlliances.mockResolvedValue({ results: RESULTS });
+    mockApi.getAdminAllianceFull.mockResolvedValue({ ...FULL, avatarHash: null, bannerHash: "bn1" });
+    renderPage();
+    search("fo");
+    fireEvent.click(await screen.findByRole("button", { name: /Foo/ }));
+    await screen.findByText("We paint");
+    expect(screen.queryByRole("button", { name: "Delete avatar" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete banner" })).toBeInTheDocument();
+  });
+});

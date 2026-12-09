@@ -43,7 +43,7 @@ export function RequireRole({
   role,
   children,
 }: {
-  role: "moderator" | "admin";
+  role: "moderator" | "admin" | "owner";
   children: ReactNode;
 }) {
   const status = useRequireReady();
@@ -57,7 +57,7 @@ export function RequireRole({
   return <>{children}</>;
 }
 
-export function ForbiddenPage({ requiredRole }: { requiredRole: "moderator" | "admin" }) {
+export function ForbiddenPage({ requiredRole }: { requiredRole: "moderator" | "admin" | "owner" }) {
   const t = useT();
   const user = useAuthStore((s) => s.user);
   return (

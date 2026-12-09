@@ -17,4 +17,5 @@ export const TILE_COUNT = 2048;
 // Paint request limits (audit D22/D23). The per-user cap is the player's
 // charge budget (services/pixel.ts); this is the absolute ceiling.
 export const MAX_PIXELS_PER_REQUEST = envNumber("MAX_PIXELS_PER_REQUEST", 10_000, 1);
-export const COLOR_COUNT = 64;
+/** Largest colour id there can be; which ids exist is the live palette (utils/colors.ts). */
+export { MAX_COLOR_ID } from "../utils/colors.js";

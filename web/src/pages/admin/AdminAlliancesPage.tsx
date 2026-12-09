@@ -7,9 +7,9 @@
  */
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Crown, Pencil, Search, ShieldOff, UsersRound } from "lucide-react";
+import { Crown, ImageOff, Pencil, Search, ShieldOff, UsersRound } from "lucide-react";
 import { api, ApiError } from "@/api";
-import type { AdminAllianceFull, AdminAllianceSummary } from "@/api/types";
+import type { AdminAllianceFull, AdminAllianceSummary, AllianceImageKind } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -18,6 +18,8 @@ import { Label } from "@/components/ui/label";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
 import { useLatestRequest } from "@/lib/use-latest-request";
 import { useT } from "@/i18n";
+
+const IMAGE_KINDS: AllianceImageKind[] = ["avatar", "banner"];
 
 export default function AdminAlliancesPage() {
   const t = useT();
@@ -30,7 +32,10 @@ export default function AdminAlliancesPage() {
   const [renameDraft, setRenameDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirmAction, setConfirmAction] = useState<
-    { type: "ban-all" } | { type: "set-owner"; userId: number; name: string } | null
+    | { type: "ban-all" }
+    | { type: "set-owner"; userId: number; name: string }
+    | { type: "image"; kind: AllianceImageKind }
+    | null
   >(null);
 
   // The last search and the last clicked alliance win: a slower, older
@@ -115,9 +120,13 @@ export default function AdminAlliancesPage() {
               );
             }
           })
-        : api.setAllianceOwner(detail.id, action.userId).then(() => {
-            toast.success(t("admin.alliances.setOwner.success", { name: action.name }));
-          });
+        : action.type === "image"
+          ? api.deleteAllianceImage(detail.id, action.kind).then(() => {
+              toast.success(t(`admin.alliances.image.success.${action.kind}`));
+            })
+          : api.setAllianceOwner(detail.id, action.userId).then(() => {
+              toast.success(t("admin.alliances.setOwner.success", { name: action.name }));
+            });
     call
       .then(() => openDetail(detail.id, true))
       .catch(fail)
@@ -258,6 +267,20 @@ export default function AdminAlliancesPage() {
                 <ShieldOff className="mr-1.5 size-4" aria-hidden />
                 {t("admin.alliances.banAll")}
               </Button>
+              {/* An image the server says is not set has nothing to delete. */}
+              {IMAGE_KINDS.map((kind) =>
+                detail[`${kind}Hash`] !== null ? (
+                  <Button
+                    key={kind}
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => setConfirmAction({ type: "image", kind })}
+                  >
+                    <ImageOff className="mr-1.5 size-4" aria-hidden />
+                    {t(`admin.alliances.image.${kind}`)}
+                  </Button>
+                ) : null,
+              )}
             </div>
             {detail.members && detail.members.length > 0 ? (
               <div>
@@ -316,23 +339,29 @@ export default function AdminAlliancesPage() {
       <ConfirmDialog
         open={confirmAction !== null}
         onOpenChange={(open) => !open && setConfirmAction(null)}
-        destructive={confirmAction?.type === "ban-all"}
+        destructive={confirmAction?.type === "ban-all" || confirmAction?.type === "image"}
         title={
           confirmAction?.type === "ban-all"
             ? t("admin.alliances.banAll.confirm.title", { name: detail?.name ?? "" })
-            : t("admin.alliances.setOwner.confirm.title", {
+            : confirmAction?.type === "image"
+              ? t(`admin.alliances.image.confirm.title.${confirmAction.kind}`, { name: detail?.name ?? "" })
+              : t("admin.alliances.setOwner.confirm.title", {
                 name: confirmAction?.type === "set-owner" ? confirmAction.name : "",
               })
         }
         description={
           confirmAction?.type === "ban-all"
             ? t("admin.alliances.banAll.confirm.body")
-            : t("admin.alliances.setOwner.confirm.body")
+            : confirmAction?.type === "image"
+              ? t("admin.alliances.image.confirm.body")
+              : t("admin.alliances.setOwner.confirm.body")
         }
         confirmLabel={
           confirmAction?.type === "ban-all"
             ? t("admin.alliances.banAll")
-            : t("admin.alliances.makeOwner")
+            : confirmAction?.type === "image"
+              ? t(`admin.alliances.image.${confirmAction.kind}`)
+              : t("admin.alliances.makeOwner")
         }
         onConfirm={runConfirm}
       />

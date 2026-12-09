@@ -128,8 +128,10 @@ describe("POST /alliance/update-headquarters — range validation", () => {
 
 	it("overwrites a previous HQ", async () => {
 		const { agent: a } = await signedIn();
-		await createAllianceVia(a);
+		const allianceId = await createAllianceVia(a);
 		await a.post("/alliance/update-headquarters").send({ latitude: 1, longitude: 2 });
+		// A move is paid from the treasury (alliance additions).
+		await prisma.allianceExtra.create({ data: { allianceId, treasury: 5000 } });
 		await a.post("/alliance/update-headquarters").send({ latitude: 3.5, longitude: 4.5 });
 		expect((await a.get("/alliance")).body.hq).toEqual({ latitude: 3.5, longitude: 4.5 });
 	});

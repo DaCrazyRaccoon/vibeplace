@@ -414,9 +414,9 @@ describe("API on the preview sample", () => {
 	});
 
 	describe("leaderboards", () => {
-		it("player all-time ranks the fixture users with role user and pixels > 0 by pixelsPainted", async () => {
+		it("player all-time ranks the fixture users with pixels > 0, staff included, by pixelsPainted", async () => {
 			const expected = sidecar.users
-				.filter(u => u.role === "user" && u.pixelsPainted > 0)
+				.filter(u => u.pixelsPainted > 0)
 				.sort((a, b) => b.pixelsPainted - a.pixelsPainted)
 				.map(u => ({ id: u.id, pixelsPainted: u.pixelsPainted }));
 			expect(expected.length).toBeGreaterThan(1);

@@ -10,6 +10,10 @@
  */
 import type { RegionInfo } from "./types";
 import type {
+  PaletteColorInput,
+  PaletteColorPatch,
+  PaletteEntry,
+  PaletteResponse,
   DiscordLinkCode,
   ActiveGameEvent,
   ActivityHeatmap,
@@ -34,6 +38,10 @@ import type {
   AdminUserTicketStats,
   Alliance,
   AllianceBannedMember,
+  AllianceHqMarker,
+  AllianceImageKind,
+  AllianceProgress,
+  AllianceTreasury,
   AllianceLeaderboardEntry,
   AllianceMember,
   AllianceTemplateInfo,
@@ -165,7 +173,16 @@ export interface OpenplaceApi {
   /** CORE paint. 403 charges/colour, 451 suspension, 401 refresh. */
   paint(season: Season, tileX: number, tileY: number, req: PaintRequest, options?: PaintRequestOptions): Promise<PaintResponse>;
 
+  /* ---------------- Palette ---------------- */
+  /** Every colour of the game, built-in and custom. Public. */
+  getPalette(): Promise<PaletteResponse>;
+  /** Owner only. 409 when the colour exists already or no id is left. */
+  addPaletteColor(input: PaletteColorInput): Promise<{ color: PaletteEntry }>;
+  /** Owner only. 409 when a colour in use changes its hex. */
+  updatePaletteColor(id: number, patch: PaletteColorPatch): Promise<{ color: PaletteEntry }>;
+
   /* ---------------- Store & flags ---------------- */
+  /** Product 100 (a colour): `variant` is the colour id, charged at that colour's price. */
   purchase(req: PurchaseRequest): Promise<SuccessResponse>;
   /** id 0 = unequip; 1..251 must be owned in flagsBitmap. */
   equipFlag(id: number): Promise<SuccessResponse>;
@@ -181,7 +198,8 @@ export interface OpenplaceApi {
   getAllianceInvites(): Promise<string[]>;
   /** Server returns {"success":"true"} (string!) — normalized to SuccessResponse here. */
   joinAlliance(invite: string): Promise<SuccessResponse>;
-  updateAllianceHeadquarters(latitude: number, longitude: number): Promise<SuccessResponse>;
+  /** Leader. The first headquarters is free; a move is paid from the treasury (costs.hqMove). */
+  updateAllianceHeadquarters(latitude: number, longitude: number): Promise<SuccessResponse & { treasury?: number }>;
   getAllianceMembers(page: number): Promise<Page<AllianceMember>>;
   getAllianceBannedMembers(page: number): Promise<Page<AllianceBannedMember>>;
   leaveAlliance(): Promise<SuccessResponse>;
@@ -197,6 +215,22 @@ export interface OpenplaceApi {
   setAllianceTemplate(templateId: number): Promise<SuccessResponse>;
   /** Leader: remove the alliance template. */
   removeAllianceTemplate(): Promise<SuccessResponse>;
+  /** Give my droplets to the alliance treasury (whole droplets, never taken back). */
+  donateToAllianceTreasury(amount: number): Promise<{ success: true; treasury: number; droplets: number }>;
+  getAllianceTreasury(): Promise<AllianceTreasury>;
+  /** Achievements and missions of my alliance, with what I claimed. */
+  getAllianceProgress(): Promise<AllianceProgress>;
+  claimAllianceReward(key: string): Promise<{ success: true; reward: number; droplets: number }>;
+  /** Leader: upload the avatar or banner (a png, jpeg or webp data URL), paid from the treasury. */
+  setAllianceImage(kind: AllianceImageKind, image: string): Promise<{ success: true; hash: string; treasury: number }>;
+  /** Leader: remove the avatar or banner (free, no refund). */
+  removeAllianceImage(kind: AllianceImageKind): Promise<SuccessResponse>;
+  /** Public URL of an alliance avatar or banner (no request). */
+  allianceImageUrl(hash: string): string;
+  /** Leader: show the headquarters on everyone's map (paid once from the treasury). */
+  showAllianceHeadquarters(): Promise<{ success: true; treasury: number }>;
+  /** Public: every headquarters shown on the map. */
+  getAllianceHqs(): Promise<AllianceHqMarker[]>;
 
   /* ---------------- Favorite locations ---------------- */
   addFavoriteLocation(req: {
@@ -298,6 +332,8 @@ export interface OpenplaceApi {
   ): Promise<{ success: boolean; banned: number; skipped: number; failed?: number[] }>;
   /** Admin: transfer alliance leadership to a member (sole admin). */
   setAllianceOwner(allianceId: number, userId: number): Promise<SuccessResponse>;
+  /** Admin: delete an alliance's avatar or banner (logged, no refund). */
+  deleteAllianceImage(allianceId: number, kind: AllianceImageKind): Promise<SuccessResponse>;
   getAdminTickets(): Promise<AdminTicketsResponse>;
   getAdminClosedTickets(range?: { start: string; end: string }): Promise<AdminTicketsResponse | ModeratorStats>;
   getAdminClosedReports(range?: { start: string; end: string }): Promise<AdminTicketsResponse | ModeratorStats>;

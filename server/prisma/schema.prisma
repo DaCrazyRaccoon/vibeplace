@@ -663,7 +663,7 @@ model UserTemplate {
   aspectLock Boolean
   easyPaint  Boolean  @default(false)
   /// Hidden palette ids, ascending, joined with commas; "" when none.
-  disabled   String   @db.VarChar(255)
+  disabled   String   @db.VarChar(1024)
   sortOrder  Int      @default(0)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -811,4 +811,97 @@ model UserPixelsPaintedPrePatch {
 
   @@map("User_pixelsPainted_pre_patch")
   @@ignore
+}
+
+/// The live palette (utils/colors.ts): one row per colour the owner added
+/// (custom, id 64 to 255, never reused or deleted) and one row per built-in
+/// colour (1 to 63) whose name, premium flag or price the owner changed
+/// (r, g, b are then a copy of the built-in).
+model PaletteColor {
+  id        Int      @id @db.UnsignedSmallInt
+  name      String   @db.VarChar(32)
+  r         Int      @db.UnsignedTinyInt
+  g         Int      @db.UnsignedTinyInt
+  b         Int      @db.UnsignedTinyInt
+  paid      Boolean
+  /// Droplets; read only while `paid`.
+  price     Int
+  /// false: no new paint, purchase or upload; painted pixels still render.
+  enabled   Boolean  @default(true)
+  custom    Boolean
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+/// A premium colour a player bought that has no bit in User.extraColorsBitmap
+/// (every id outside 32 to 63).
+model UserColor {
+  userId    Int
+  colorId   Int      @db.UnsignedSmallInt
+  createdAt DateTime @default(now())
+
+  @@id([userId, colorId])
+}
+
+/// Alliance additions (services/alliance-additions.ts): the pooled droplets
+/// of an alliance and whether its headquarters is on the public map. One row
+/// per alliance, written on first use and removed with the alliance.
+model AllianceExtra {
+  allianceId Int     @id
+  treasury   Int     @default(0)
+  hqPublic   Boolean @default(false)
+}
+
+/// Every change of an alliance treasury: a gift (amount above 0) or a
+/// purchase (below 0). Removed with the alliance.
+model AllianceLedger {
+  id         Int      @id @default(autoincrement())
+  allianceId Int
+  userId     Int
+  /// "donate", "avatar", "banner", "hq-show" or "hq-move".
+  kind       String   @db.VarChar(16)
+  amount     Int
+  createdAt  DateTime @default(now())
+
+  @@index([allianceId, id])
+}
+
+/// Avatar and banner of an alliance, stored as uploaded (300 KB at most).
+model AllianceImage {
+  id          Int      @id @default(autoincrement())
+  allianceId  Int
+  /// "avatar" or "banner".
+  kind        String   @db.VarChar(8)
+  mime        String   @db.VarChar(32)
+  image       Bytes    @db.MediumBlob
+  /// SHA-256 of `image`, hex.
+  hash        String   @db.Char(64)
+  setByUserId Int
+  setAt       DateTime @default(now())
+
+  @@unique([allianceId, kind])
+  @@index([hash])
+}
+
+/// A paid goal or mission reward. The unique key makes a second payout
+/// impossible: per player for ever for a goal (period ""), per player and
+/// period (the UTC day, or the Monday of the week) for a mission.
+model AllianceClaim {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  claimKey   String   @db.VarChar(32)
+  period     String   @db.VarChar(16)
+  allianceId Int
+  droplets   Int
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, claimKey, period])
+  @@index([createdAt])
+}
+
+/// Pixels a player painted near the alliance headquarters that have not
+/// paid a droplet yet (always below hqBonus.pixelsPerDroplet after a paint).
+model AllianceCashback {
+  userId Int @id
+  pixels Int @default(0)
 }

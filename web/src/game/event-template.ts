@@ -8,7 +8,7 @@
  * nearest palette colour; pixels that are mostly transparent are no target.
  */
 import { TILE_COUNT, TILE_SIZE } from "@/game/coords";
-import { PAID_PALETTE_INDEX, PALETTE, TRANSPARENT_INDEX } from "@/game/palette";
+import { PALETTE, TRANSPARENT_INDEX, isPaidColor, paletteDerived } from "@/game/palette";
 
 export const GRID_BYTES = TILE_SIZE * TILE_SIZE;
 /** Longest image edge accepted: 10 tiles. */
@@ -32,7 +32,7 @@ export interface TemplateImage {
 /** Nearest palette colour of an opaque pixel, remembered per RGB value. */
 function colorMatcher(usePaid: boolean): (r: number, g: number, b: number) => number {
   const candidates = PALETTE.filter(
-    (color) => color.index !== TRANSPARENT_INDEX && (usePaid || color.index < PAID_PALETTE_INDEX),
+    (color) => color.index !== TRANSPARENT_INDEX && color.enabled !== false && (usePaid || color.access !== "paid"),
   ).map((color) => ({ index: color.index, r: color.rgba[0], g: color.rgba[1], b: color.rgba[2] }));
   const known = new Map<number, number>();
   return (r, g, b) => {
@@ -98,7 +98,7 @@ export function orderTiles<T extends { tileX: number; tileY: number }>(tiles: T[
 
 /** True when the grid uses a colour players have to buy. */
 export function usesPaidColors(tiles: TemplateTile[]): boolean {
-  return tiles.some((tile) => tile.grid.some((colorId) => colorId >= PAID_PALETTE_INDEX));
+  return tiles.some((tile) => tile.grid.some((colorId) => isPaidColor(colorId)));
 }
 
 /** Reads an image file into RGBA pixels. Rejects when it is no image or too large. */
@@ -145,7 +145,7 @@ export async function deflateGrid(grid: Uint8Array): Promise<Uint8Array> {
   return packed;
 }
 
-const PALETTE_RGB = new Map(PALETTE.map((color) => [color.index, color.rgba]));
+const paletteRgb = paletteDerived(() => new Map(PALETTE.map((color) => [color.index, color.rgba])));
 
 /**
  * A small picture of a grid: `size` x `size` RGBA pixels. Each one takes the
@@ -170,7 +170,7 @@ export function gridThumbnail(grid: Uint8Array, size: number): Uint8ClampedArray
           }
         }
       }
-      const color = colorId === 0 ? undefined : PALETTE_RGB.get(colorId);
+      const color = colorId === 0 ? undefined : paletteRgb().get(colorId);
       if (!color) continue;
       const offset = (ty * size + tx) * 4;
       rgba[offset] = color[0];

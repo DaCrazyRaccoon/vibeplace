@@ -139,6 +139,87 @@ describe("PaintLayer tool hotkeys", () => {
     expect(paintMode()).toBe(false);
   });
 
+  it("Space on a clicked menu button never reaches the button's own key handler (the account menu opened with the brush)", () => {
+    signIn(makeUser());
+    const opened = vi.fn();
+    const { getByRole } = render(
+      <>
+        <PaintLayer />
+        <button type="button" onKeyDown={opened}>
+          Account
+        </button>
+      </>,
+    );
+    const button = getByRole("button", { name: "Account" });
+    act(() => {
+      fireEvent.pointerDown(button);
+      button.focus();
+    });
+    key(" ", button);
+    expect(paintMode()).toBe(true);
+    expect(opened).not.toHaveBeenCalled();
+    expect(document.activeElement).not.toBe(button);
+  });
+
+  it("a visitor's Space still reaches a clicked menu button", () => {
+    const opened = vi.fn();
+    const { getByRole } = render(
+      <>
+        <PaintLayer />
+        <button type="button" onKeyDown={opened}>
+          Account
+        </button>
+      </>,
+    );
+    const button = getByRole("button", { name: "Account" });
+    act(() => {
+      fireEvent.pointerDown(button);
+      button.focus();
+    });
+    key(" ", button);
+    expect(opened).toHaveBeenCalledTimes(1);
+    expect(paintMode()).toBe(false);
+  });
+
+  it("pressing the map takes the focus out of a text field, so the map keys work again (the search bar kept them)", () => {
+    signIn(makeUser());
+    const { getByRole, getByTestId } = render(
+      <>
+        <PaintLayer />
+        <input aria-label="Search" />
+        <div className="maplibregl-map">
+          <canvas data-testid="map" />
+        </div>
+      </>,
+    );
+    const input = getByRole("textbox", { name: "Search" });
+    act(() => input.focus());
+    key(" ", input);
+    expect(paintMode()).toBe(false);
+    act(() => {
+      fireEvent.pointerDown(getByTestId("map"));
+    });
+    expect(document.activeElement).toBe(document.body);
+    key(" ");
+    expect(paintMode()).toBe(true);
+  });
+
+  it("pressing anything but the map leaves a text field focused", () => {
+    const { getByRole } = render(
+      <>
+        <PaintLayer />
+        <input aria-label="Search" />
+        <button type="button">Clear</button>
+      </>,
+    );
+    const input = getByRole("textbox", { name: "Search" });
+    act(() => input.focus());
+    act(() => {
+      fireEvent.pointerDown(getByRole("button", { name: "Clear" }));
+    });
+    expect(document.activeElement).toBe(input);
+  });
+
   it("an arrow key (it moves the map) does not give Space back to a clicked button", () => {
     signIn(makeUser());
     render(

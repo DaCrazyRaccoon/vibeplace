@@ -1,9 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/api";
 import AdminLayout, { ModsSubTabs } from "@/pages/admin/AdminLayout";
-import { type ApiMock, resetApiMock } from "./helpers";
+import { useAuthStore } from "@/stores/auth";
+import { type ApiMock, makeMe, resetApiMock } from "./helpers";
 
 vi.mock("@/api", async () => {
   const types = await vi.importActual<typeof import("@/api/types")>("@/api/types");
@@ -32,6 +33,7 @@ function renderLayout(path: string) {
           <Route path="mods" element={<p>mods outlet</p>} />
           <Route path="mods/reports-leaderboard" element={<p>reports outlet</p>} />
           <Route path="users" element={<p>users outlet</p>} />
+          <Route path="palette" element={<p>palette outlet</p>} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -86,6 +88,44 @@ describe("AdminLayout tabs", () => {
     expect(mods.className).toContain("bg-surface-sunken");
     expect(screen.getByRole("link", { name: "Dashboard" })).not.toHaveAttribute("aria-current");
     expect(screen.getByText("reports outlet")).toBeInTheDocument();
+  });
+
+  it("the owner gets the Colours tab after the live ones, linking to /admin/palette", () => {
+    useAuthStore.setState({ user: makeMe({ role: "owner" }), status: "authenticated" });
+    renderLayout("/admin/dashboard");
+    const links = within(screen.getByRole("navigation", { name: "Administration" })).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([...LIVE_TABS.map(([label]) => label), "Colours"]);
+    expect(screen.getByRole("link", { name: "Colours" })).toHaveAttribute("href", "/admin/palette");
+  });
+
+  it.each(["admin", "moderator", "user"] as const)("hides the Colours tab from a signed-in %s", (role) => {
+    useAuthStore.setState({ user: makeMe({ role }), status: "authenticated" });
+    renderLayout("/admin/dashboard");
+    expect(screen.queryByRole("link", { name: "Colours" })).toBeNull();
+    expect(within(screen.getByRole("navigation", { name: "Administration" })).getAllByRole("link")).toHaveLength(LIVE_TABS.length);
+  });
+
+  it("hides the Colours tab while nobody is signed in", () => {
+    renderLayout("/admin/dashboard");
+    expect(screen.queryByRole("link", { name: "Colours" })).toBeNull();
+  });
+
+  it("marks the Colours tab active on /admin/palette", () => {
+    useAuthStore.setState({ user: makeMe({ role: "owner" }), status: "authenticated" });
+    renderLayout("/admin/palette");
+    expect(screen.getByRole("link", { name: "Colours" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Dashboard" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByText("palette outlet")).toBeInTheDocument();
+  });
+
+  it("shows and hides the Colours tab when the role changes while the layout is open", () => {
+    useAuthStore.setState({ user: makeMe({ role: "admin" }), status: "authenticated" });
+    renderLayout("/admin/dashboard");
+    expect(screen.queryByRole("link", { name: "Colours" })).toBeNull();
+    act(() => useAuthStore.setState({ user: makeMe({ role: "owner" }) }));
+    expect(screen.getByRole("link", { name: "Colours" })).toBeInTheDocument();
+    act(() => useAuthStore.setState({ user: makeMe({ role: "admin" }) }));
+    expect(screen.queryByRole("link", { name: "Colours" })).toBeNull();
   });
 
   it("renders the matched child route through the outlet", () => {

@@ -34,6 +34,12 @@ const ALLIANCE: Alliance = {
   role: "member",
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
+  treasury: 0,
+  hqPublic: false,
+  avatarHash: null,
+  bannerHash: null,
+  costs: { avatar: 5000, banner: 10000, hqShow: 10000, hqMove: 5000 },
+  hqBonus: { radius: 500, pixelsPerDroplet: 20 },
 };
 const SUMMARY = { name: "Owl banner", imageHash: "hash-1", setAt: "2026-06-01T00:00:00.000Z" };
 
@@ -103,6 +109,7 @@ beforeEach(() => {
   signIn(makeUser({ id: 2 }));
   apiMock.getAllianceLeaderboard.mockResolvedValue([]);
   apiMock.getAllianceInvites.mockResolvedValue(["inv-1"]);
+  apiMock.getAllianceProgress.mockResolvedValue({ achievements: [], missions: [] });
   apiMock.getAllianceTemplateImage.mockResolvedValue(IMAGE);
 });
 

@@ -227,6 +227,10 @@ export function createRealClient(): OpenplaceApi {
     logout: () => post("/auth/logout"),
 
     /* Anti-bot */
+    getPalette: () => get("/palette"),
+    addPaletteColor: (input) => post("/owner/palette", input),
+    updatePaletteColor: (id, patch) => request(`/owner/palette/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+
     getAntibotConfig: () => get("/antibot/config"),
     getPaintTicket: () => get("/antibot/ticket"),
     verifyHuman: (token) => post("/antibot/verify", { token }),
@@ -330,6 +334,15 @@ export function createRealClient(): OpenplaceApi {
     },
     setAllianceTemplate: (templateId) => request("/alliance/template", { method: "PUT", body: JSON.stringify({ templateId }) }),
     removeAllianceTemplate: () => request("/alliance/template", { method: "DELETE" }),
+    donateToAllianceTreasury: (amount) => post("/alliance/treasury/donate", { amount }),
+    getAllianceTreasury: () => get("/alliance/treasury"),
+    getAllianceProgress: () => get("/alliance/progress"),
+    claimAllianceReward: (key) => post("/alliance/progress/claim", { key }),
+    setAllianceImage: (kind, image) => request(`/alliance/${kind}`, { method: "PUT", body: JSON.stringify({ image }) }),
+    removeAllianceImage: (kind) => request(`/alliance/${kind}`, { method: "DELETE" }),
+    allianceImageUrl: (hash) => `${API_BASE}/alliance/image/${encodeURIComponent(hash)}`,
+    showAllianceHeadquarters: () => post("/alliance/hq/show"),
+    getAllianceHqs: () => get("/alliances/hq"),
 
     /* Favorites */
     addFavoriteLocation: (req) => post("/favorite-location", req),
@@ -418,6 +431,7 @@ export function createRealClient(): OpenplaceApi {
       post("/admin/alliances/ban-all", { allianceId, ...(reason ? { reason } : {}) }),
     setAllianceOwner: (allianceId, userId) =>
       post("/admin/alliances/set-owner", { allianceId, userId }),
+    deleteAllianceImage: (allianceId, kind) => post("/admin/alliances/image-delete", { allianceId, kind }),
     getAdminTickets: () => get("/admin/tickets"),
     getAdminClosedTickets: (range) => get(withQuery("/admin/closed-tickets", range ?? {})),
     getAdminClosedReports: (range) => get(withQuery("/admin/closed-reports", range ?? {})),

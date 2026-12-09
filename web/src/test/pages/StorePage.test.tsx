@@ -1,18 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { api, ApiError } from "@/api";
 import type { MeProfile } from "@/api/types";
 import { COUNTRIES } from "@/game/countries";
 import { encodeFlagsBitmap } from "@/game/flags";
-import { PALETTE } from "@/game/palette";
+import { PAID_INDICES, PALETTE, applyPalette } from "@/game/palette";
 import { translate as t } from "@/i18n";
 import { useAuthStore } from "@/stores/auth";
 import StorePage from "@/pages/StorePage";
 import { MAX_QUANTITY, parseQuantity } from "@/lib/store-quantity";
 import { useAutoBuy } from "@/lib/auto-buy";
 import { deferred, makeUser, renderAt, resetMockApi, type MockApi } from "./helpers";
+import { builtInColors, paletteWith } from "../helpers/palette";
 
 vi.mock("@/api", async () => {
   const types = await vi.importActual<typeof import("@/api/types")>("@/api/types");
@@ -94,7 +95,7 @@ describe("StorePage", () => {
       renderAt(<StorePage />, "/store");
       await userEvent.click(screen.getByRole("tab", { name: t("store.tabs.colours") }));
       await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/store?tab=colours"));
-      expect(screen.getByText(t("store.colours.body", { price: fmt(2000) }))).toBeInTheDocument();
+      expect(screen.getByText(t("store.colours.body"))).toBeInTheDocument();
     });
   });
 
@@ -286,21 +287,62 @@ describe("StorePage", () => {
       // bit 1 → colour 33 is owned
       withUser({ extraColorsBitmap: 1 << 1 });
       renderAt(<StorePage />, "/store?tab=colours");
-      expect(screen.getByText(t("store.colours.body", { price: fmt(2000) }))).toBeInTheDocument();
+      expect(screen.getByText(t("store.colours.body"))).toBeInTheDocument();
       const rows = screen.getAllByRole("listitem");
       expect(rows).toHaveLength(PAID.length);
       expect(PAID).toHaveLength(32);
       expect(rowFor(PAID[1].name).getByText(t("store.owned"))).toBeInTheDocument();
       expect(rowFor(PAID[1].name).queryByRole("button")).toBeNull();
-      expect(rowFor(PAID[0].name).getByRole("button", { name: t("store.buy") })).toBeEnabled();
-      expect(screen.getAllByRole("button", { name: t("store.buy") })).toHaveLength(31);
+      expect(rowFor(PAID[0].name).getByRole("button", { name: `Buy ${PAID[0].name}, ${fmt(2000)} droplets` })).toBeEnabled();
+      expect(screen.getAllByRole("button", { name: /^Buy .+, 2,000 droplets$/ })).toHaveLength(31);
+    });
+
+    it("a colour button is finger-sized on a phone, as wide as its neighbours, and still shows Buy and the price", () => {
+      withUser({ extraColorsBitmap: 1 << 1 });
+      renderAt(<StorePage />, "/store?tab=colours");
+      const button = rowFor(PAID[0].name).getByRole("button");
+      expect(button).toHaveTextContent(t("store.buyFor", { price: fmt(2000) }));
+      expect(button).toHaveClass("max-sm:h-11", "min-w-28");
+      // The Owned mark takes the same room: the column is not ragged.
+      expect(rowFor(PAID[1].name).getByText(t("store.owned"))).toHaveClass("max-sm:h-11", "min-w-28");
+    });
+
+    it("?colour=<id> scrolls that row into view and rings it for a moment", () => {
+      vi.useFakeTimers();
+      const scrolled = vi.fn();
+      Element.prototype.scrollIntoView = scrolled;
+      try {
+        withUser();
+        renderAt(<StorePage />, `/store?tab=colours&colour=${PAID[3].index}`);
+        const row = screen.getByText(PAID[3].name).closest("li") as HTMLElement;
+        expect(scrolled).toHaveBeenCalledTimes(1);
+        expect(scrolled.mock.contexts[0]).toBe(row);
+        expect(row).toHaveAttribute("data-highlighted");
+        expect(row).toHaveClass("ring-2", "ring-focus", "motion-reduce:transition-none");
+        // Every row has the (clear) ring: the highlight takes no room.
+        const other = screen.getByText(PAID[0].name).closest("li") as HTMLElement;
+        expect(other).toHaveClass("ring-2", "ring-transparent");
+        expect(other).not.toHaveAttribute("data-highlighted");
+        act(() => vi.advanceTimersByTime(3000));
+        expect(row).not.toHaveAttribute("data-highlighted");
+        expect(row).not.toHaveClass("ring-focus");
+      } finally {
+        vi.useRealTimers();
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    });
+
+    it("an unknown ?colour= value is ignored", () => {
+      withUser();
+      renderAt(<StorePage />, "/store?tab=colours&colour=nope");
+      expect(document.querySelector("[data-highlighted]")).toBeNull();
     });
 
     it("buys a colour with {product:{id:100, variant:<index>}}", async () => {
       withUser();
       mockApi.purchase.mockResolvedValue({ success: true });
       renderAt(<StorePage />, "/store?tab=colours");
-      await userEvent.click(rowFor(PAID[0].name).getByRole("button", { name: t("store.buy") }));
+      await userEvent.click(rowFor(PAID[0].name).getByRole("button", { name: `Buy ${PAID[0].name}, ${fmt(2000)} droplets` }));
       await waitFor(() =>
         expect(mockApi.purchase).toHaveBeenCalledWith({ product: { id: 100, variant: PAID[0].index } }),
       );
@@ -310,7 +352,132 @@ describe("StorePage", () => {
     it("disables colour purchases below 2,000 droplets", () => {
       withUser({ droplets: 1999 });
       renderAt(<StorePage />, "/store?tab=colours");
-      for (const b of screen.getAllByRole("button", { name: t("store.buy") })) expect(b).toBeDisabled();
+      for (const b of screen.getAllByRole("button", { name: /^Buy .+, 2,000 droplets$/ })) expect(b).toBeDisabled();
+    });
+
+    describe("with the owner's palette", () => {
+      /** Custom premium "Rose" (64) at 750, custom free "Mint" (65), built-in Dark Red (33) repriced to 1,234. */
+      const ownerPalette = () =>
+        paletteWith([{ name: "Rose", hex: "#FF0077", paid: true, price: 750 }, { name: "Mint", hex: "#AAFFCC" }], { 33: { price: 1234 } });
+
+      it("each row shows its own price: Buy · 750 for the custom colour, Buy · 1,234 for the repriced one", () => {
+        applyPalette(ownerPalette());
+        withUser();
+        renderAt(<StorePage />, "/store?tab=colours");
+        expect(screen.getAllByRole("listitem")).toHaveLength(33);
+        expect(rowFor("Rose").getByRole("button", { name: "Buy Rose, 750 droplets" })).toBeEnabled();
+        expect(rowFor("Dark Red").getByRole("button", { name: "Buy Dark Red, 1,234 droplets" })).toBeEnabled();
+        expect(screen.getAllByRole("button", { name: /^Buy .+, 750 droplets$/ })).toHaveLength(1);
+        expect(screen.getAllByRole("button", { name: /^Buy .+, 1,234 droplets$/ })).toHaveLength(1);
+        expect(screen.getAllByRole("button", { name: /^Buy .+, 2,000 droplets$/ })).toHaveLength(31);
+        expect(screen.queryByText("Mint")).toBeNull();
+      });
+
+      it("lists the custom premium colour after the built-in ones, in id order", () => {
+        applyPalette(ownerPalette());
+        withUser();
+        renderAt(<StorePage />, "/store?tab=colours");
+        const names = screen.getAllByRole("listitem").map((row) => row.querySelector("span.truncate")?.textContent);
+        expect(names).toEqual(PAID_INDICES.map((index) => PALETTE[index].name));
+        expect(names[names.length - 1]).toBe("Rose");
+      });
+
+      it("a colour owned through ownedColors shows Owned and no button", () => {
+        applyPalette(ownerPalette());
+        withUser({ ownedColors: [64] });
+        renderAt(<StorePage />, "/store?tab=colours");
+        expect(rowFor("Rose").getByText(t("store.owned"))).toBeInTheDocument();
+        expect(rowFor("Rose").queryByRole("button")).toBeNull();
+        expect(rowFor("Dark Red").getByRole("button", { name: "Buy Dark Red, 1,234 droplets" })).toBeInTheDocument();
+      });
+
+      it("a full bitmap owns the built-in colours but not the custom one", () => {
+        applyPalette(ownerPalette());
+        withUser({ extraColorsBitmap: -1 });
+        renderAt(<StorePage />, "/store?tab=colours");
+        expect(screen.getAllByText(t("store.owned"))).toHaveLength(32);
+        expect(rowFor("Rose").getByRole("button", { name: "Buy Rose, 750 droplets" })).toBeEnabled();
+      });
+
+      it("a built-in free colour made premium is listed and owned only through ownedColors", () => {
+        applyPalette(builtInColors({ 5: { paid: true, price: 300 } }));
+        withUser({ extraColorsBitmap: -1 });
+        const first = renderAt(<StorePage />, "/store?tab=colours");
+        expect(screen.getAllByRole("listitem")).toHaveLength(33);
+        expect(rowFor("White").getByRole("button", { name: "Buy White, 300 droplets" })).toBeEnabled();
+        first.unmount();
+        withUser({ extraColorsBitmap: -1, ownedColors: [5] });
+        renderAt(<StorePage />, "/store?tab=colours");
+        expect(rowFor("White").getByText(t("store.owned"))).toBeInTheDocument();
+      });
+
+      it("a built-in premium colour made free and a retired colour are not for sale", () => {
+        applyPalette(paletteWith([{ name: "Rose", paid: true, price: 750, enabled: false }], { 32: { paid: false, price: 0 } }));
+        withUser();
+        renderAt(<StorePage />, "/store?tab=colours");
+        expect(screen.getAllByRole("listitem")).toHaveLength(31);
+        expect(screen.queryByText("Rose")).toBeNull();
+        expect(screen.queryByText("Medium Gray")).toBeNull();
+      });
+
+      it("the purchase carries the custom colour's id as the variant", async () => {
+        applyPalette(ownerPalette());
+        withUser();
+        mockApi.purchase.mockResolvedValue({ success: true });
+        renderAt(<StorePage />, "/store?tab=colours");
+        await userEvent.click(rowFor("Rose").getByRole("button", { name: "Buy Rose, 750 droplets" }));
+        await waitFor(() => expect(mockApi.purchase).toHaveBeenCalledWith({ product: { id: 100, variant: 64 } }));
+        await waitFor(() => expect(refreshMock).toHaveBeenCalledTimes(1));
+      });
+
+      it("each button is disabled when the droplets are below that colour's price", () => {
+        applyPalette(ownerPalette());
+        withUser({ droplets: 749 });
+        const first = renderAt(<StorePage />, "/store?tab=colours");
+        expect(rowFor("Rose").getByRole("button", { name: "Buy Rose, 750 droplets" })).toBeDisabled();
+        first.unmount();
+        withUser({ droplets: 750 });
+        const second = renderAt(<StorePage />, "/store?tab=colours");
+        expect(rowFor("Rose").getByRole("button", { name: "Buy Rose, 750 droplets" })).toBeEnabled();
+        expect(rowFor("Dark Red").getByRole("button", { name: "Buy Dark Red, 1,234 droplets" })).toBeDisabled();
+        second.unmount();
+        withUser({ droplets: 1234 });
+        renderAt(<StorePage />, "/store?tab=colours");
+        expect(rowFor("Dark Red").getByRole("button", { name: "Buy Dark Red, 1,234 droplets" })).toBeEnabled();
+        for (const b of screen.getAllByRole("button", { name: /^Buy .+, 2,000 droplets$/ })) expect(b).toBeDisabled();
+      });
+
+      it("with no premium colour the tab says so and lists nothing", () => {
+        applyPalette(builtInColors(Object.fromEntries(PAID_INDICES.map((id) => [id, { paid: false, price: 0 }]))));
+        withUser();
+        renderAt(<StorePage />, "/store?tab=colours");
+        expect(screen.getByText(t("store.colours.empty"))).toBeInTheDocument();
+        expect(screen.queryByText(t("store.colours.body"))).toBeNull();
+        expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+      });
+
+      it("follows a palette that changes while the page is open", () => {
+        withUser();
+        renderAt(<StorePage />, "/store?tab=colours");
+        expect(screen.getAllByRole("listitem")).toHaveLength(32);
+        act(() => {
+          applyPalette(ownerPalette());
+        });
+        expect(screen.getAllByRole("listitem")).toHaveLength(33);
+        expect(rowFor("Rose").getByRole("button", { name: "Buy Rose, 750 droplets" })).toBeEnabled();
+        expect(rowFor("Dark Red").getByRole("button", { name: "Buy Dark Red, 1,234 droplets" })).toBeEnabled();
+      });
+
+      it("a colour bought while the page is open turns to Owned when /me brings ownedColors", () => {
+        applyPalette(ownerPalette());
+        const user = withUser();
+        renderAt(<StorePage />, "/store?tab=colours");
+        expect(rowFor("Rose").getByRole("button", { name: "Buy Rose, 750 droplets" })).toBeInTheDocument();
+        act(() => {
+          useAuthStore.setState({ user: { ...user, ownedColors: [64] } });
+        });
+        expect(rowFor("Rose").getByText(t("store.owned"))).toBeInTheDocument();
+      });
     });
   });
 

@@ -10,7 +10,7 @@
  * repaired, unknown fields are dropped.
  */
 import { WORLD_PIXELS, wrapGlobalX } from "@/game/coords";
-import { PALETTE, TRANSPARENT_INDEX } from "@/game/palette";
+import { isPaletteIndex } from "@/game/palette";
 
 /** Limits the account storage enforces; the app applies them to every new template. */
 export const TEMPLATE_LIMITS = {
@@ -70,8 +70,7 @@ export type TemplateFields = Pick<
   "name" | "image" | "naturalW" | "naturalH" | "gx" | "gy" | "w" | "h" | "opacity" | "visible" | "locked" | "aspectLock" | "easyPaint" | "disabled"
 >;
 
-export const isPaletteIndex = (value: unknown): value is number =>
-  Number.isInteger(value) && (value as number) > TRANSPARENT_INDEX && (value as number) < PALETTE.length;
+export { isPaletteIndex };
 
 /** Unique valid palette indices, ascending. */
 export function paletteIndices(list: unknown): number[] {

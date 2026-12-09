@@ -6,28 +6,32 @@
  * template plus any canvas region (an alliance template, a restore check).
  * The backend has the same idea for link previews (template-progress.ts).
  */
-import { PALETTE, TRANSPARENT_INDEX } from "@/game/palette";
+import { PALETTE, TRANSPARENT_INDEX, paletteDerived } from "@/game/palette";
 
 /** Alpha at or below this is "no pixel", as everywhere in the game. */
 export const ALPHA_CUTOFF = 128;
 
-const BY_RGB = new Map<number, number>();
-for (const color of PALETTE) {
-  if (color.index !== TRANSPARENT_INDEX) BY_RGB.set((color.rgba[0] << 16) | (color.rgba[1] << 8) | color.rgba[2], color.index);
-}
+/** Exact colours, retired ones included: they are still on the canvas. */
+const byRgb = paletteDerived(() => {
+  const map = new Map<number, number>();
+  for (const color of PALETTE) {
+    if (color.index !== TRANSPARENT_INDEX) map.set((color.rgba[0] << 16) | (color.rgba[1] << 8) | color.rgba[2], color.index);
+  }
+  return map;
+});
 const MEMO_LIMIT = 65_536;
 
 /** Palette index of an opaque colour: exact when it is a palette colour, else the nearest. */
 export function paletteIndexOf(r: number, g: number, b: number, memo: Map<number, number>): number {
   const key = (r << 16) | (g << 8) | b;
-  const exact = BY_RGB.get(key);
+  const exact = byRgb().get(key);
   if (exact !== undefined) return exact;
   let index = memo.get(key);
   if (index === undefined) {
     let best = Infinity;
     index = -1;
     for (const color of PALETTE) {
-      if (color.index === TRANSPARENT_INDEX) continue;
+      if (color.index === TRANSPARENT_INDEX || color.enabled === false) continue;
       const dr = r - color.rgba[0];
       const dg = g - color.rgba[1];
       const db = b - color.rgba[2];

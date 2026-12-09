@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Eraser, Hand, Paintbrush, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
-import { PALETTE } from "@/game/palette";
+import { PALETTE, paletteDerived } from "@/game/palette";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -44,8 +44,8 @@ interface ImageTransform {
   offsetY: number;
 }
 
-/** Paintable colours: the full game palette minus the transparent slot. */
-const SWATCHES = PALETTE.filter((color) => color.index !== 0);
+/** Paintable colours: the game palette minus the transparent slot and retired colours. */
+const swatches = paletteDerived(() => PALETTE.filter((color) => color.index !== 0 && color.enabled !== false));
 
 /**
  * The transparency checkerboard at display size, drawn once and blitted on
@@ -363,7 +363,7 @@ export function PfpEditor({ open, file, price, busy, onCancel, onConfirm }: PfpE
             <div>
               <p className="mb-1.5 text-xs font-medium text-text-muted">{t("pfp.palette")}</p>
               <div className="grid max-h-40 grid-cols-8 gap-1 overflow-y-auto pr-1">
-                {SWATCHES.map((color) => (
+                {swatches().map((color) => (
                   <button
                     key={color.index}
                     type="button"

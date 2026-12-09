@@ -1,9 +1,10 @@
 /**
- * Alliance dialog for players: my alliance with its stats, member ranking
- * and shared template (AllianceTemplate.tsx), create one, join with an
- * invite, leave. A leader also gets the
- * invite link, the description, the headquarters, the member list (make
- * leader, remove) and the list of removed players (allow back).
+ * Alliance dialog for players: my alliance with its stats, member ranking,
+ * goals, treasury (AlliancePerks.tsx) and shared template
+ * (AllianceTemplate.tsx), create one, join with an
+ * invite, leave. A leader also gets the description, the member list (make
+ * leader, remove), the list of removed players (allow back) and a Manage tab:
+ * avatar and banner, headquarters, invite link.
  *
  * Only what the server routes do (src/routes/alliance.ts): there is no
  * rename for players, a removed player is on the alliance ban list until a
@@ -14,6 +15,17 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEve
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { MapPin, Pencil, UsersRound } from "lucide-react";
+import {
+  AllianceAvatar,
+  AllianceBanner,
+  AllianceGoalsTab,
+  AllianceHeadquarters,
+  AllianceHqControls,
+  AllianceImageControls,
+  AllianceTreasuryTab,
+  claimableCount,
+  useAllianceGoals,
+} from "./AlliancePerks";
 import {
   api,
   ApiError,
@@ -137,9 +149,9 @@ function NoAlliance({ onJoined }: { onJoined: () => void }) {
             onChange={(e) => setInvite(e.target.value)}
             placeholder={t("alliance.join.placeholder")}
             autoComplete="off"
-            className="h-10 min-w-0 flex-1"
+            className="h-10 min-w-0 flex-1 max-sm:h-11"
           />
-          <Button type="submit" className="h-10" disabled={busy || parseInvite(invite).length === 0}>
+          <Button type="submit" className="h-10 max-sm:h-11" disabled={busy || parseInvite(invite).length === 0}>
             {t("alliance.join")}
           </Button>
         </div>
@@ -154,9 +166,9 @@ function NoAlliance({ onJoined }: { onJoined: () => void }) {
             maxLength={ALLIANCE_NAME_MAX}
             placeholder={t("alliance.create.placeholder")}
             autoComplete="off"
-            className="h-10 min-w-0 flex-1"
+            className="h-10 min-w-0 flex-1 max-sm:h-11"
           />
-          <Button type="submit" variant="outline" className="h-10" disabled={busy || name.trim().length === 0}>
+          <Button type="submit" variant="outline" className="h-10 max-sm:h-11" disabled={busy || name.trim().length === 0}>
             {t("alliance.create")}
           </Button>
         </div>
@@ -210,7 +222,7 @@ function Ranking({ onFly }: { onFly: (lat: number, lng: number) => void }) {
         className="grid w-full grid-cols-4"
       >
         {PERIODS.map((period) => (
-          <ToggleGroupItem key={period} value={period} className="px-0.5 text-xs max-sm:h-10 max-[359px]:text-[11px] sm:px-1 sm:text-sm">
+          <ToggleGroupItem key={period} value={period} className="px-0.5 text-xs max-sm:h-11 max-[359px]:text-[11px] sm:px-1 sm:text-sm">
             {t(PERIOD_KEYS[period])}
           </ToggleGroupItem>
         ))}
@@ -252,7 +264,7 @@ function Ranking({ onFly }: { onFly: (lat: number, lng: number) => void }) {
                     onClick={() => onFly(row.lastLatitude!, row.lastLongitude!)}
                     aria-label={t("common.flyTo", { name: row.name })}
                     title={t("common.flyTo", { name: row.name })}
-                    className="flex size-8 shrink-0 max-sm:size-10 items-center justify-center rounded-md text-primary active:bg-surface-raised [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-raised touch-manipulation select-none transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97]"
+                    className="flex size-8 shrink-0 max-sm:size-11 items-center justify-center rounded-md text-primary active:bg-surface-raised [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-raised touch-manipulation select-none transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97]"
                   >
                     <MapPin className="size-4" aria-hidden />
                   </button>
@@ -275,10 +287,10 @@ function PageNav({ page, hasNext, onPage }: { page: number; hasNext: boolean; on
   if (page === 0 && !hasNext) return null;
   return (
     <div className="flex items-center justify-between pt-2">
-      <Button variant="outline" size="sm" className="max-sm:h-10" disabled={page === 0} onClick={() => onPage(page - 1)}>
+      <Button variant="outline" size="sm" className="max-sm:h-11" disabled={page === 0} onClick={() => onPage(page - 1)}>
         {t("common.previous")}
       </Button>
-      <Button variant="outline" size="sm" className="max-sm:h-10" disabled={!hasNext} onClick={() => onPage(page + 1)}>
+      <Button variant="outline" size="sm" className="max-sm:h-11" disabled={!hasNext} onClick={() => onPage(page + 1)}>
         {t("common.next")}
       </Button>
     </div>
@@ -360,7 +372,7 @@ function Members({ myId, onChanged }: { myId: number; onChanged: () => void }) {
                 {member.role !== "admin" ? (
                   <Button
                     variant="outline"
-                    size="sm" className="max-sm:h-10"
+                    size="sm" className="max-sm:h-11"
                     aria-label={t("alliance.promote.label", { name: member.name })}
                     onClick={() => setAction({ kind: "promote", member })}
                   >
@@ -370,7 +382,7 @@ function Members({ myId, onChanged }: { myId: number; onChanged: () => void }) {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="text-danger max-sm:h-10"
+                  className="text-danger max-sm:h-11"
                   aria-label={t("alliance.remove.label", { name: member.name })}
                   onClick={() => setAction({ kind: "remove", member })}
                 >
@@ -431,7 +443,7 @@ function Removed() {
             <span dir="auto" className="min-w-0 flex-1 text-left text-sm font-medium [overflow-wrap:anywhere]">{player.name}</span>
             <Button
               variant="outline"
-              size="sm" className="max-sm:h-10"
+              size="sm" className="max-sm:h-11"
               disabled={busyId === player.id}
               aria-label={t("alliance.allow.label", { name: player.name })}
               onClick={() => allowBack(player)}
@@ -449,6 +461,20 @@ function Removed() {
 /* ------------------------------------------------------------------ */
 /* My alliance                                                         */
 /* ------------------------------------------------------------------ */
+
+const MEMBER_TABS = ["ranking", "goals", "treasury", "template"] as const;
+const LEADER_TABS = [...MEMBER_TABS, "members", "removed", "manage"] as const;
+const TAB_KEYS: Record<(typeof LEADER_TABS)[number], TranslationKey> = {
+  ranking: "alliance.tab.ranking",
+  goals: "alliance.tab.goals",
+  treasury: "alliance.tab.treasury",
+  template: "alliance.tab.template",
+  members: "alliance.members",
+  removed: "alliance.tab.removed",
+  manage: "alliance.tab.manage",
+};
+
+const SECTION_HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
 
 function DescriptionEditor({
   value,
@@ -486,10 +512,10 @@ function DescriptionEditor({
         aria-label={t("alliance.description")}
       />
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" className="max-sm:h-10" onClick={onCancel} disabled={busy}>
+        <Button type="button" variant="outline" size="sm" className="max-sm:h-11" onClick={onCancel} disabled={busy}>
           {t("common.cancel")}
         </Button>
-        <Button type="submit" size="sm" className="max-sm:h-10" disabled={busy}>
+        <Button type="submit" size="sm" className="max-sm:h-11" disabled={busy}>
           {t("alliance.save")}
         </Button>
       </div>
@@ -520,11 +546,11 @@ function InviteLink() {
   }, []);
 
   // The block has its final height while the code loads (two lines of link
-  // on a phone, one on desktop): the tabs under it do not move when it arrives.
+  // on a phone, one on desktop): nothing under it moves when it arrives.
   if (failed) return null;
   return (
-    <div className="space-y-1">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{t("alliance.invite")}</h3>
+    <section className="space-y-1.5" aria-label={t("alliance.invite")}>
+      <h3 className={SECTION_HEADING}>{t("alliance.invite")}</h3>
       {code ? (
         <CopyValue
           value={`${window.location.origin}/join?invite=${encodeURIComponent(code)}`}
@@ -535,7 +561,7 @@ function InviteLink() {
       ) : (
         <Skeleton className="h-[46px] w-full sm:h-9" />
       )}
-    </div>
+    </section>
   );
 }
 
@@ -553,35 +579,27 @@ function MyAlliance({
   close: () => void;
 }) {
   const t = useT();
-  const { map, flyTo } = useMap();
+  const { flyTo } = useMap();
   const leader = alliance.role === "admin";
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [overflows, setOverflows] = useState(false);
   const descriptionRef = useRef<HTMLParagraphElement>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
-  const [replaceHqOpen, setReplaceHqOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const description = unescapeDescription(alliance.description);
+  const goals = useAllianceGoals();
+  const toClaim = claimableCount(goals.progress);
 
   const fly = (lat: number, lng: number) => {
     flyTo({ lng, lat }, 12);
     close();
   };
 
-  const setHeadquarters = () => {
-    const center = map?.getCenter();
-    if (!center) return;
-    setBusy(true);
-    api
-      .updateAllianceHeadquarters(center.lat, center.lng)
-      .then(() => {
-        toast.success(t("alliance.hq.saved"));
-        setReplaceHqOpen(false);
-        reload();
-      })
-      .catch(() => toast.error(t("alliance.error.action")))
-      .finally(() => setBusy(false));
+  // A gift, a claim or a payment moves droplets: the profile has mine, the alliance its treasury.
+  const paid = () => {
+    void useAuthStore.getState().refresh();
+    reload();
   };
 
   const leave = () => {
@@ -611,19 +629,24 @@ function MyAlliance({
   }, [description, expanded, editing]);
 
   return (
-    <div className="-ml-1 -mr-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pb-1 pl-1 pr-2">
-      <div className="flex items-start gap-2">
+    <div data-alliance-mine className="-ml-1 -mr-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pb-1 pl-1 pr-2">
+      <AllianceBanner hash={alliance.bannerHash} />
+      <div className="flex items-center gap-3">
+        <AllianceAvatar name={alliance.name} hash={alliance.avatarHash} />
         <h2 dir="auto" className="min-w-0 flex-1 text-lg font-semibold [overflow-wrap:anywhere]">{alliance.name}</h2>
-        <Badge variant="secondary">{t(leader ? "alliance.role.leader" : "alliance.role.member")}</Badge>
+        <Badge variant="secondary" className="self-start">{t(leader ? "alliance.role.leader" : "alliance.role.member")}</Badge>
       </div>
-
-      <dl className="grid grid-cols-2 gap-2">
-        <div className="min-w-0 rounded-lg border border-border bg-surface-sunken px-3 py-2">
-          <dt className="text-xs text-text-muted">{t("alliance.members")}</dt>
+      <dl className="grid grid-cols-3 gap-2">
+        <div className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-surface-sunken px-3 py-2">
+          <dt className="whitespace-nowrap text-xs text-text-muted">{t("alliance.treasury")}</dt>
+          <dd className="text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{alliance.treasury.toLocaleString()}</dd>
+        </div>
+        <div className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-surface-sunken px-3 py-2">
+          <dt className="whitespace-nowrap text-xs text-text-muted">{t("alliance.members")}</dt>
           <dd className="text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{alliance.members.toLocaleString()}</dd>
         </div>
-        <div className="min-w-0 rounded-lg border border-border bg-surface-sunken px-3 py-2">
-          <dt className="text-xs text-text-muted">{t("alliance.pixels")}</dt>
+        <div className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-surface-sunken px-3 py-2">
+          <dt className="whitespace-nowrap text-xs text-text-muted">{t("alliance.pixels")}</dt>
           <dd className="text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{alliance.pixelsPainted.toLocaleString()}</dd>
         </div>
       </dl>
@@ -652,7 +675,7 @@ function MyAlliance({
                 type="button"
                 onClick={() => setExpanded(!expanded)}
                 aria-expanded={expanded}
-                className="text-left text-sm font-medium text-primary max-sm:min-w-10 sm:mt-1 touch-manipulation select-none active:underline [@media(hover:hover)_and_(pointer:fine)]:hover:underline max-sm:min-h-10"
+                className="text-left text-sm font-medium text-primary max-sm:min-w-11 sm:mt-1 touch-manipulation select-none active:underline [@media(hover:hover)_and_(pointer:fine)]:hover:underline max-sm:min-h-11"
               >
                 {t(expanded ? "alliance.description.less" : "alliance.description.more")}
               </button>
@@ -664,7 +687,7 @@ function MyAlliance({
               onClick={() => setEditing(true)}
               aria-label={t("alliance.description.edit")}
               title={t("alliance.description.edit")}
-              className="flex size-8 shrink-0 max-sm:size-10 items-center justify-center rounded-md text-text-muted active:bg-surface-sunken active:text-text [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-sunken [@media(hover:hover)_and_(pointer:fine)]:hover:text-text touch-manipulation select-none transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97]"
+              className="flex size-8 shrink-0 max-sm:size-11 items-center justify-center rounded-md text-text-muted active:bg-surface-sunken active:text-text [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-sunken [@media(hover:hover)_and_(pointer:fine)]:hover:text-text touch-manipulation select-none transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97]"
             >
               <Pencil className="size-4" aria-hidden />
             </button>
@@ -672,85 +695,82 @@ function MyAlliance({
         </div>
       ) : null}
 
-      {alliance.hq || leader ? (
-        <div className="flex flex-wrap gap-2">
-          {alliance.hq ? (
-            <Button
-              variant="outline"
-              size="sm" className="max-sm:h-10"
-              onClick={() => fly(alliance.hq!.latitude, alliance.hq!.longitude)}
-            >
-              <MapPin className="size-4" aria-hidden />
-              {t("alliance.hq.go")}
-            </Button>
-          ) : null}
+      <AllianceHeadquarters alliance={alliance} onFly={fly} />
+
+      {/* At least as tall as the scroll area: with the tab list stuck to the
+          top, a shorter tab cannot pull the scroll position back up. */}
+      <div className="flex min-h-full shrink-0 flex-col gap-3">
+        <Tabs defaultValue="ranking" className="flex-1 gap-3">
+          {/* Stays in view while the tab scrolls. The solid strip hides the rows passing under it. */}
+          <div className="sticky top-0 z-10 -mx-1 bg-background px-1 pb-1">
+            {/* A leader has seven tabs: two rows, so no label is cut on a phone. */}
+            <TabsList className="grid h-auto w-full grid-cols-4">
+              {(leader ? LEADER_TABS : MEMBER_TABS).map((tab) => (
+                <TabsTrigger
+                  key={tab}
+                  value={tab}
+                  className="h-8 px-1 max-sm:h-11 max-sm:text-xs"
+                  aria-label={
+                    tab === "goals" && toClaim > 0
+                      ? t("alliance.goals.tab.ready", { label: t(TAB_KEYS[tab]), count: toClaim.toLocaleString() })
+                      : undefined
+                  }
+                >
+                  {t(TAB_KEYS[tab])}
+                  {tab === "goals" && toClaim > 0 ? (
+                    <span
+                      aria-hidden
+                      data-testid="goals-to-claim"
+                      className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground"
+                    >
+                      {toClaim.toLocaleString()}
+                    </span>
+                  ) : null}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+          <TabsContent value="ranking" className="mt-0">
+            <Ranking onFly={fly} />
+          </TabsContent>
+          <TabsContent value="goals" className="mt-0">
+            <AllianceGoalsTab goals={goals} onChanged={paid} />
+          </TabsContent>
+          <TabsContent value="treasury" className="mt-0">
+            <AllianceTreasuryTab alliance={alliance} onChanged={paid} />
+          </TabsContent>
+          <TabsContent value="template" className="mt-0">
+            <AllianceTemplateSection summary={alliance.template} leader={leader} myId={myId} close={close} onChanged={reload} />
+          </TabsContent>
           {leader ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="max-sm:h-10"
-              // A headquarters that exists is not replaced by one stray tap.
-              onClick={alliance.hq ? () => setReplaceHqOpen(true) : setHeadquarters}
-              disabled={busy || !map}
-            >
-              {t("alliance.hq.set")}
-            </Button>
+            <>
+              <TabsContent value="members" className="mt-0">
+                <Members myId={myId} onChanged={reload} />
+              </TabsContent>
+              <TabsContent value="removed" className="mt-0">
+                <Removed />
+              </TabsContent>
+              <TabsContent value="manage" className="mt-0 space-y-4">
+                <section className="space-y-1.5" aria-label={t("alliance.manage.images")}>
+                  <h3 className={SECTION_HEADING}>{t("alliance.manage.images")}</h3>
+                  <AllianceImageControls alliance={alliance} onChanged={paid} />
+                </section>
+                <section className="space-y-1.5" aria-label={t("alliance.manage.hq")}>
+                  <h3 className={SECTION_HEADING}>{t("alliance.manage.hq")}</h3>
+                  <AllianceHqControls alliance={alliance} onChanged={paid} />
+                </section>
+                <InviteLink />
+              </TabsContent>
+            </>
           ) : null}
+        </Tabs>
+
+        <div className="flex justify-end border-t border-border pt-3">
+          <Button variant="outline" size="sm" className="text-danger max-sm:h-11" onClick={() => setLeaveOpen(true)}>
+            {t("alliance.leave")}
+          </Button>
         </div>
-      ) : null}
-
-      {leader ? <InviteLink /> : null}
-
-      {leader ? (
-        <Tabs defaultValue="ranking" className="gap-3">
-          <TabsList className="grid w-full grid-cols-4 max-sm:h-12">
-            <TabsTrigger value="ranking" className="px-1 max-sm:text-xs">{t("alliance.tab.ranking")}</TabsTrigger>
-            <TabsTrigger value="template" className="px-1 max-sm:text-xs">{t("alliance.tab.template")}</TabsTrigger>
-            <TabsTrigger value="members" className="px-1 max-sm:text-xs">{t("alliance.members")}</TabsTrigger>
-            <TabsTrigger value="removed" className="px-1 max-sm:text-xs">{t("alliance.tab.removed")}</TabsTrigger>
-          </TabsList>
-          <TabsContent value="ranking" className="mt-0">
-            <Ranking onFly={fly} />
-          </TabsContent>
-          <TabsContent value="template" className="mt-0">
-            <AllianceTemplateSection summary={alliance.template} leader myId={myId} close={close} onChanged={reload} />
-          </TabsContent>
-          <TabsContent value="members" className="mt-0">
-            <Members myId={myId} onChanged={reload} />
-          </TabsContent>
-          <TabsContent value="removed" className="mt-0">
-            <Removed />
-          </TabsContent>
-        </Tabs>
-      ) : (
-        <Tabs defaultValue="ranking" className="gap-3">
-          <TabsList className="grid w-full grid-cols-2 max-sm:h-12">
-            <TabsTrigger value="ranking">{t("alliance.tab.ranking")}</TabsTrigger>
-            <TabsTrigger value="template">{t("alliance.tab.template")}</TabsTrigger>
-          </TabsList>
-          <TabsContent value="ranking" className="mt-0">
-            <Ranking onFly={fly} />
-          </TabsContent>
-          <TabsContent value="template" className="mt-0">
-            <AllianceTemplateSection summary={alliance.template} leader={false} myId={myId} close={close} onChanged={reload} />
-          </TabsContent>
-        </Tabs>
-      )}
-
-      <div className="flex justify-end border-t border-border pt-3">
-        <Button variant="outline" size="sm" className="text-danger max-sm:h-10" onClick={() => setLeaveOpen(true)}>
-          {t("alliance.leave")}
-        </Button>
       </div>
-      <ConfirmDialog
-        open={replaceHqOpen}
-        onOpenChange={setReplaceHqOpen}
-        title={t("alliance.hq.replace.title")}
-        description={t("alliance.hq.replace.body")}
-        confirmLabel={t("alliance.hq.replace")}
-        busy={busy}
-        onConfirm={setHeadquarters}
-      />
       <ConfirmDialog
         open={leaveOpen}
         onOpenChange={setLeaveOpen}
@@ -839,7 +859,9 @@ export function AllianceDialog() {
         // Hung from the top, not centred: the content loads in steps and
         // changes with the tab, and a centred box moves its title, its
         // tabs and the control under the finger each time its height changes.
-        className="top-[7dvh] flex max-h-[86dvh] max-w-lg translate-y-0 flex-col"
+        // On a phone the height is fixed: a tab with less in it does not
+        // shrink the box.
+        className="top-[7dvh] flex max-h-[86dvh] max-w-lg translate-y-0 flex-col max-sm:has-[[data-alliance-mine]]:h-[86dvh]"
       >
         <DialogHeader>
           <DialogTitle>{t("alliance.title")}</DialogTitle>

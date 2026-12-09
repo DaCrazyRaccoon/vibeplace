@@ -66,6 +66,9 @@ const ACTIONS = [
   "alliance-ban-all",
   "alliance-rename",
   "alliance-set-owner",
+  "alliance-image-delete",
+  "palette-add",
+  "palette-edit",
 ] as const;
 
 function actionKind(action: string): StatusKind {

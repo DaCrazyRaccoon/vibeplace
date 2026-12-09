@@ -10,6 +10,9 @@ const MOSAIC =
   "<p><strong>Final pool</strong> 100,000 droplets, split by correct pixels.</p>" +
   "<p><strong>Ends</strong> 12/19/2026, 5:00:00 PM</p>";
 
+/** The time as the reader's own clock shows it. */
+const local = (at: number) => new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }).replace(/\s/g, " ");
+
 describe("parseNotificationBody", () => {
   it("splits a notice into text, labelled lines and their rows", () => {
     expect(parseNotificationBody(MOSAIC)).toEqual([
@@ -19,7 +22,7 @@ describe("parseNotificationBody", () => {
         fields: [
           { label: "Milestones", value: "Paid to everyone who helped.", rows: ["20%: 10,000 droplets", "40%: 10,000 droplets"] },
           { label: "Final pool", value: "100,000 droplets, split by correct pixels.", rows: [] },
-          { label: "Ends", value: "12/19/2026, 5:00:00 PM", rows: [] },
+          { label: "Ends", value: local(Date.UTC(2026, 11, 19, 17, 0)), rows: [] },
         ],
       },
     ]);
@@ -51,6 +54,28 @@ describe("NotificationBody", () => {
     expect(within(rows[0]).getByText("20%")).toBeInTheDocument();
     expect(within(rows[0]).getByText("10,000 droplets")).toBeInTheDocument();
     expect(screen.getByText("Ends").tagName).toBe("DT");
+  });
+
+  it("writes the end time in the reader's time zone, however the server wrote it", () => {
+    const ends = (text: string) => {
+      const part = parseNotificationBody(`<p><strong>Ends</strong> ${text}</p>`)[0];
+      return part.kind === "fields" ? part.fields[0].value : "";
+    };
+    const at = local(Date.UTC(2026, 11, 19, 17, 0));
+    expect(ends("2026-12-19T17:00:00.000Z")).toBe(at);
+    // Notices sent before: the server's own zone, UTC.
+    expect(ends("Dec 19, 2026, 5:00 PM")).toBe(at);
+    expect(ends("12/19/2026, 5:00:00 PM.")).toBe(at);
+    expect(ends("when it is done")).toBe("when it is done");
+  });
+
+  it("a UTC timestamp anywhere in the text reads as local time; other labels keep a written date", () => {
+    expect(parseNotificationBody("<p>Back at 2026-12-19T17:00:00.000Z, see you.</p>")).toEqual([
+      { kind: "text", text: `Back at ${local(Date.UTC(2026, 11, 19, 17, 0))}, see you.` },
+    ]);
+    expect(parseNotificationBody("<p><strong>Sent</strong> Dec 19, 2026, 5:00 PM</p>")).toEqual([
+      { kind: "fields", fields: [{ label: "Sent", value: "Dec 19, 2026, 5:00 PM", rows: [] }] },
+    ]);
   });
 
   it("never injects markup from the message", () => {

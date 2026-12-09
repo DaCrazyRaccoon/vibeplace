@@ -328,7 +328,7 @@ describe("picking", () => {
     fake.click(0, 0);
     await waitFor(() => expect(useMapUi.getState().colorPickerActive).toBe(false));
     expect(toastMock.info).toHaveBeenCalledWith(
-      "Medium Gray is a paid colour you don't own yet. Find it in the store.",
+      "Medium Gray is a premium colour you don't own yet. Find it in the store.",
     );
     expect(toastMock.success).not.toHaveBeenCalled();
     expect(usePaintQueue.getState().selectedColor).toBe(7);

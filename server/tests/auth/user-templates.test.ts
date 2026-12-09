@@ -141,16 +141,16 @@ describe("normalizeTemplateInput", () => {
 		}
 	});
 
-	it("disabled: unique colour ids 1 to 63, ascending, stored joined with commas", () => {
+	it("disabled: unique colour ids 1 to 255, ascending, stored joined with commas", () => {
 		expect(normalizeTemplateInput({ ...base, disabled: [5, 3, 5, 63, 1, 3] }).disabled).toBe("1,3,5,63");
 		expect(normalizeTemplateInput({ ...base, disabled: [] }).disabled).toBe("");
 		expect(parseDisabled("1,3,5,63")).toEqual([1, 3, 5, 63]);
 		expect(parseDisabled("")).toEqual([]);
-		const all = Array.from({ length: 63 }, (_, i) => 63 - i);
+		const all = Array.from({ length: 255 }, (_, i) => 255 - i);
 		const stored = normalizeTemplateInput({ ...base, disabled: [...all, ...all] }).disabled!;
 		expect(parseDisabled(stored)).toEqual([...all].reverse());
-		expect(stored.length).toBeLessThanOrEqual(255);
-		for (const bad of [[0], [64], [-1], [1.5], ["3"], [null], "1,2", { 0: 1 }, null]) {
+		expect(stored.length).toBeLessThanOrEqual(1024);
+		for (const bad of [[0], [256], [-1], [1.5], ["3"], [null], "1,2", { 0: 1 }, null]) {
 			expect(refused(() => normalizeTemplateInput({ ...base, disabled: bad })).status, JSON.stringify(bad)).toBe(400);
 		}
 	});
@@ -423,7 +423,7 @@ describe("/me/templates", () => {
 			[{ w: 2001, h: 2000 }, "Template too large (max 4000000 pixels)"],
 			[{ opacity: "1" }, "Invalid opacity"],
 			[{ visible: "yes" }, "Invalid visible"],
-			[{ disabled: [0] }, "Invalid disabled (colour ids 1 to 63)"],
+			[{ disabled: [0] }, "Invalid disabled (colour ids 1 to 255)"],
 			[{ disabled: "1" }, "Invalid disabled"],
 			[{ sortOrder: "first" }, "Invalid sortOrder"],
 			[{ image: undefined }, "Image is required (a PNG, JPEG, WebP or GIF data URL)"],
@@ -642,7 +642,7 @@ describe("/me/templates", () => {
 			[{ name: "" }, "Name is required"],
 			[{ w: 5000 }, "Invalid w (1 to 4000)"],
 			[{ name: "ok", opacity: null }, "Invalid opacity"],
-			[{ disabled: [64] }, "Invalid disabled (colour ids 1 to 63)"],
+			[{ disabled: [256] }, "Invalid disabled (colour ids 1 to 255)"],
 			[{ name: "ok", image: "data:image/png;base64,AAAA" }, "Image content does not match its type"],
 			[{ image: null }, "Image is required (a PNG, JPEG, WebP or GIF data URL)"]
 		];

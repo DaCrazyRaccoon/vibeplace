@@ -6,6 +6,8 @@
  *   <p><strong>Milestones</strong> Paid to all who helped.</p>   field
  *   <ul><li>20%: 10,000 droplets</li></ul>                       the field's rows
  */
+import { localEndTime, localTimes } from "./notice-time";
+
 export interface NoticeField {
   label: string;
   value: string;
@@ -19,7 +21,8 @@ export type NoticePart =
 
 const BLOCKS = new Set(["P", "UL", "OL", "DIV", "BLOCKQUOTE", "PRE", "H1", "H2", "H3", "H4", "H5", "H6", "TABLE", "HR"]);
 
-const clean = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+const squash = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
+const clean = (text: string | null | undefined) => localTimes(squash(text));
 
 export function parseNotificationBody(html: string): NoticePart[] {
   let nodes: ChildNode[];
@@ -57,7 +60,8 @@ export function parseNotificationBody(html: string): NoticePart[] {
     const first = node.firstChild;
     const label = first instanceof Element && first.tagName === "STRONG" ? clean(first.textContent) : "";
     if (node.tagName === "P" && label) {
-      const field: NoticeField = { label, value: clean(clean(node.textContent).slice(label.length)), rows: [] };
+      const value = squash(squash(node.textContent).slice(label.length));
+      const field: NoticeField = { label, value: label === "Ends" ? localEndTime(value) : localTimes(value), rows: [] };
       const before = last();
       if (before?.kind === "fields") before.fields.push(field);
       else parts.push({ kind: "fields", fields: [field] });

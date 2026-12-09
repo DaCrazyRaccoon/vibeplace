@@ -34,8 +34,9 @@ import { useMapUi } from "@/components/map/map-ui-store";
 import { useAuthStore } from "@/stores/auth";
 import { useClashTeam } from "@/stores/clash-team";
 import { PalettePanel } from "@/components/paint/PalettePanel";
-import { FREE_INDICES, PAID_INDICES, PALETTE, getColor } from "@/game/palette";
+import { FREE_INDICES, PAID_INDICES, PALETTE, applyPalette, getColor } from "@/game/palette";
 import { makeUser, resetPaintStores } from "./helpers";
+import { builtInColors, paletteWith } from "../helpers/palette";
 
 function signIn(extraColorsBitmap = 0) {
   useAuthStore.setState({ user: makeUser({ extraColorsBitmap }), status: "authenticated" });
@@ -63,14 +64,14 @@ describe("layout", () => {
     const group = screen.getByRole("group", { name: "Colour palette" });
     expect(group).toHaveAttribute("data-openplace-palette");
     expect(screen.getByRole("region", { name: "Free colours" })).toBeInTheDocument();
-    expect(screen.getByRole("region", { name: "Paid colours" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Premium colours" })).toBeInTheDocument();
   });
 
   it("shows 31 free swatches + the transparent swatch, and 32 paid swatches", () => {
     signIn();
     render(<PalettePanel />);
     const free = within(screen.getByRole("region", { name: "Free colours" })).getAllByRole("button");
-    const paid = within(screen.getByRole("region", { name: "Paid colours" })).getAllByRole("button");
+    const paid = within(screen.getByRole("region", { name: "Premium colours" })).getAllByRole("button");
     expect(FREE_INDICES).toHaveLength(31);
     expect(PAID_INDICES).toHaveLength(32);
     expect(free).toHaveLength(32);
@@ -165,7 +166,7 @@ describe("store subscriptions (audit P-52h)", () => {
     render(<PalettePanel />);
     act(() => useAuthStore.setState({ user: makeUser({ extraColorsBitmap: 1, droplets: 5 }) }));
     expect(screen.getByRole("button", { name: PALETTE[32].name })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: `${PALETTE[33].name} (locked, unlock in store)` })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `${PALETTE[33].name} (locked, 2,000 droplets)` })).toBeInTheDocument();
   });
 });
 
@@ -174,12 +175,13 @@ describe("paid colours", () => {
     signIn(0);
     const onPicked = vi.fn();
     render(<PalettePanel onPicked={onPicked} />);
-    const locked = screen.getByRole("button", { name: "Medium Gray (locked, unlock in store)" });
-    expect(locked).toHaveTextContent("Medium Gray · 32 · locked");
-    expect(locked).toHaveClass("cursor-not-allowed");
+    const locked = screen.getByRole("button", { name: "Medium Gray (locked, 2,000 droplets)" });
+    // The tip names the price; the click works, so the cursor does not say "not allowed".
+    expect(locked).toHaveTextContent("Medium Gray · 2,000 droplets");
+    expect(locked).not.toHaveClass("cursor-not-allowed");
     expect(locked.querySelector("svg.lucide-lock")).not.toBeNull();
     fireEvent.click(locked);
-    expect(navigateMock).toHaveBeenCalledWith("/store?tab=colours");
+    expect(navigateMock).toHaveBeenCalledWith("/store?tab=colours&colour=32");
     expect(usePaintQueue.getState().selectedColor).toBe(7);
     expect(onPicked).not.toHaveBeenCalled();
   });
@@ -192,15 +194,171 @@ describe("paid colours", () => {
     fireEvent.click(unlocked);
     expect(usePaintQueue.getState().selectedColor).toBe(32);
     expect(navigateMock).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Dark Red (locked, unlock in store)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Dark Red \(locked, / })).toBeInTheDocument();
   });
 
   it("treats every paid colour as locked while signed out", () => {
     render(<PalettePanel />);
-    const paid = within(screen.getByRole("region", { name: "Paid colours" })).getAllByRole("button");
-    expect(paid.every((b) => b.getAttribute("aria-label")?.endsWith("(locked, unlock in store)"))).toBe(true);
+    const paid = within(screen.getByRole("region", { name: "Premium colours" })).getAllByRole("button");
+    expect(paid.every((b) => b.getAttribute("aria-label")?.endsWith(" droplets)"))).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Blue" }));
     expect(usePaintQueue.getState().selectedColor).toBe(19);
+  });
+});
+
+describe("custom colours (the owner's palette)", () => {
+  const MINT = { name: "Mint", hex: "#AAFFCC" };
+  const ROSE = { name: "Rose", hex: "#FF0077", paid: true, price: 750 };
+
+  it("a custom free colour is the last colour of the free grid, before the eraser, and can be picked", () => {
+    applyPalette(paletteWith([MINT]));
+    signIn();
+    const onPicked = vi.fn();
+    render(<PalettePanel onPicked={onPicked} />);
+    const free = within(screen.getByRole("region", { name: "Free colours" })).getAllByRole("button");
+    expect(free).toHaveLength(33);
+    expect(free[31]).toHaveAccessibleName("Mint");
+    expect(free[32]).toHaveAccessibleName("Transparent (E)");
+    expect(free[31]).toHaveStyle({ backgroundColor: "#AAFFCC" });
+    expect(free[31]).toHaveTextContent("Mint · 64");
+    fireEvent.click(free[31]);
+    expect(usePaintQueue.getState()).toMatchObject({ selectedColor: 64, eraser: false });
+    expect(onPicked).toHaveBeenCalledTimes(1);
+    expect(free[31]).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("selected-colour")).toHaveTextContent("Mint · 64");
+    expect(within(screen.getByRole("region", { name: "Premium colours" })).getAllByRole("button")).toHaveLength(32);
+  });
+
+  it("a custom premium colour is locked in the paid grid, also with a full bitmap, and routes to the store", () => {
+    applyPalette(paletteWith([ROSE]));
+    signIn(-1);
+    render(<PalettePanel />);
+    const paid = within(screen.getByRole("region", { name: "Premium colours" }));
+    expect(paid.getAllByRole("button")).toHaveLength(33);
+    const locked = paid.getByRole("button", { name: `Rose (locked, ${ROSE.price.toLocaleString()} droplets)` });
+    expect(locked).toHaveTextContent(`Rose · ${ROSE.price.toLocaleString()} droplets`);
+    fireEvent.click(locked);
+    expect(navigateMock).toHaveBeenCalledWith("/store?tab=colours&colour=64");
+    expect(usePaintQueue.getState().selectedColor).toBe(7);
+    expect(paid.getByRole("button", { name: "Medium Gray" })).toBeInTheDocument();
+  });
+
+  it("a custom premium colour in ownedColors of the account is open and can be picked", () => {
+    applyPalette(paletteWith([ROSE]));
+    useAuthStore.setState({ user: makeUser({ ownedColors: [64] }), status: "authenticated" });
+    render(<PalettePanel />);
+    const rose = screen.getByRole("button", { name: "Rose" });
+    expect(rose.querySelector("svg.lucide-lock")).toBeNull();
+    fireEvent.click(rose);
+    expect(usePaintQueue.getState().selectedColor).toBe(64);
+    expect(navigateMock).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /^Medium Gray \(locked, / })).toBeInTheDocument();
+  });
+
+  it("a purchase unlocks the swatch at once: ownedColors arrives while the panel is open", () => {
+    applyPalette(paletteWith([ROSE]));
+    signIn();
+    render(<PalettePanel />);
+    expect(screen.getByRole("button", { name: /^Rose \(locked, / })).toBeInTheDocument();
+    act(() => useAuthStore.setState({ user: makeUser({ ownedColors: [64] }) }));
+    expect(screen.getByRole("button", { name: "Rose" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Rose \(locked, / })).toBeNull();
+  });
+
+  it("signing out locks a custom premium colour again", () => {
+    applyPalette(paletteWith([ROSE]));
+    useAuthStore.setState({ user: makeUser({ ownedColors: [64] }), status: "authenticated" });
+    render(<PalettePanel />);
+    act(() => useAuthStore.setState({ user: null, status: "unauthenticated" }));
+    expect(screen.getByRole("button", { name: /^Rose \(locked, / })).toBeInTheDocument();
+  });
+
+  it("a built-in free colour made premium moves to the paid grid and is locked, also with a full bitmap", () => {
+    applyPalette(builtInColors({ 5: { paid: true, price: 300 } }));
+    signIn(-1);
+    render(<PalettePanel />);
+    const free = within(screen.getByRole("region", { name: "Free colours" }));
+    const paid = within(screen.getByRole("region", { name: "Premium colours" }));
+    expect(free.queryByRole("button", { name: /^White/ })).toBeNull();
+    expect(paid.getAllByRole("button")[0]).toHaveAccessibleName("White (locked, 300 droplets)");
+  });
+
+  it("a built-in premium colour made free moves to the free grid and needs no bitmap bit", () => {
+    applyPalette(builtInColors({ 32: { paid: false, price: 0 } }));
+    signIn(0);
+    render(<PalettePanel />);
+    const free = within(screen.getByRole("region", { name: "Free colours" }));
+    fireEvent.click(free.getByRole("button", { name: "Medium Gray" }));
+    expect(usePaintQueue.getState().selectedColor).toBe(32);
+    expect(within(screen.getByRole("region", { name: "Premium colours" })).getAllByRole("button")).toHaveLength(31);
+  });
+
+  it("a retired colour has no swatch", () => {
+    applyPalette(paletteWith([{ ...MINT, enabled: false }, { ...ROSE, enabled: false }]));
+    signIn();
+    render(<PalettePanel />);
+    expect(screen.queryByRole("button", { name: /Mint/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Rose/ })).toBeNull();
+    expect(screen.getAllByRole("button")).toHaveLength(65);
+  });
+
+  it("the paid section disappears when no colour is premium", () => {
+    applyPalette(builtInColors(Object.fromEntries(PAID_INDICES.map((id) => [id, { paid: false, price: 0 }]))));
+    signIn();
+    render(<PalettePanel />);
+    expect(screen.queryByRole("region", { name: "Premium colours" })).toBeNull();
+    const free = within(screen.getByRole("region", { name: "Free colours" })).getAllByRole("button");
+    expect(free).toHaveLength(64);
+    expect(free[63]).toHaveAccessibleName("Transparent (E)");
+  });
+
+  it("follows a palette that changes while the panel is open: new swatches appear, the paid section comes and goes", () => {
+    signIn();
+    render(<PalettePanel />);
+    expect(screen.queryByRole("button", { name: "Mint" })).toBeNull();
+    act(() => {
+      applyPalette(paletteWith([MINT, ROSE]));
+    });
+    expect(screen.getByRole("button", { name: "Mint" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Rose \(locked, / })).toBeInTheDocument();
+    act(() => {
+      applyPalette(builtInColors(Object.fromEntries(Array.from({ length: 32 }, (_, i) => [i + 32, { paid: false, price: 0 }]))));
+    });
+    expect(screen.queryByRole("region", { name: "Premium colours" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mint" })).toBeNull();
+    act(() => {
+      applyPalette(builtInColors());
+    });
+    expect(within(screen.getByRole("region", { name: "Premium colours" })).getAllByRole("button")).toHaveLength(32);
+  });
+
+  it("a colour the owner retires while it is selected leaves the grid and the selection goes back to Red", () => {
+    applyPalette(paletteWith([MINT]));
+    signIn();
+    usePaintQueue.getState().setSelectedColor(64);
+    render(<PalettePanel />);
+    expect(screen.getByRole("button", { name: "Mint" })).toHaveAttribute("aria-pressed", "true");
+    act(() => {
+      applyPalette(paletteWith([{ ...MINT, enabled: false }]));
+    });
+    expect(screen.queryByRole("button", { name: "Mint" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Red" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("selected-colour")).toHaveTextContent("Red · 7");
+  });
+
+  // Source bug (src/components/paint/PalettePanel.tsx:66 and :203): ColorSwatch
+  // is memoised on its props (index, selected, locked, ...) and reads the
+  // colour itself, so a palette change that keeps those props (a new name or
+  // colour value for a colour that stays in its grid) leaves the old swatch.
+  it("a swatch that stays in its grid shows the new name and colour value after the owner edits it", () => {
+    applyPalette(paletteWith([MINT]));
+    signIn();
+    render(<PalettePanel />);
+    act(() => {
+      applyPalette(paletteWith([{ name: "Sea", hex: "#00AABB" }]));
+    });
+    expect(screen.queryByRole("button", { name: "Mint" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Sea" })).toHaveStyle({ backgroundColor: "#00AABB" });
   });
 });
 
@@ -217,16 +375,16 @@ describe("colour clash team colours", () => {
     const onPicked = vi.fn();
     render(<PalettePanel onPicked={onPicked} />);
     const sections = screen.getAllByRole("region").map((section) => section.getAttribute("aria-label"));
-    expect(sections).toEqual(["Team colours", "Free colours", "Paid colours"]);
+    expect(sections).toEqual(["Team colours", "Free colours", "Premium colours"]);
     const team = within(screen.getByRole("region", { name: "Team colours" })).getAllByRole("button");
     expect(team.map((button) => button.getAttribute("aria-label"))).toEqual([PALETTE[6].name, PALETTE[7].name, PALETTE[33].name]);
     fireEvent.click(team[2]);
     expect(usePaintQueue.getState().selectedColor).toBe(33);
     expect(onPicked).toHaveBeenCalledTimes(1);
     // The same colour in the paid grid is open too; the other paid colours stay locked.
-    const paid = within(screen.getByRole("region", { name: "Paid colours" }));
+    const paid = within(screen.getByRole("region", { name: "Premium colours" }));
     expect(paid.getByRole("button", { name: PALETTE[33].name })).toHaveAttribute("aria-pressed", "true");
-    expect(paid.getByRole("button", { name: `${PALETTE[34].name} (locked, unlock in store)` })).toBeInTheDocument();
+    expect(paid.getByRole("button", { name: `${PALETTE[34].name} (locked, 2,000 droplets)` })).toBeInTheDocument();
   });
 
   it("drops the section when the clash is over", () => {

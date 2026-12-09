@@ -1,10 +1,10 @@
 /**
  * Palette panel — all 64 canonical game colours (src/game/palette is game
  * data, exact IDs). Free colours 1–31, paid 32–63 gated by the user's
- * extraColorsBitmap; locked colours show a lock affordance that routes to
- * the store. Includes the transparent/eraser swatch (index 0).
+ * extraColorsBitmap; a locked colour shows a lock and its price, and a click
+ * opens the store on that colour. Includes the transparent/eraser swatch (index 0).
  */
-import { memo, useCallback } from "react";
+import { memo, useCallback, useMemo } from "react";
 import { Check, Eraser, Lock, Pipette } from "lucide-react";
 import { usePaintQueue } from "@/map";
 import { useAuthStore } from "@/stores/auth";
@@ -15,12 +15,14 @@ import {
   PAID_INDICES,
   PALETTE,
   TRANSPARENT_INDEX,
+  colorPrice,
   getColor,
   isColorUnlocked,
 } from "@/game/palette";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
 import { useStableNavigate } from "@/lib/use-stable-navigate";
+import { usePaletteVersion } from "@/game/use-palette";
 
 /** Checkerboard swatch background for the transparent/eraser colour. */
 const CHECKERBOARD =
@@ -76,25 +78,28 @@ const ColorSwatch = memo(function ColorSwatch({
   locked: boolean;
   align: TipAlign;
   compact: boolean;
-  onLockedPick: () => void;
+  onLockedPick: (index: number) => void;
   onPicked?: () => void;
 }) {
   const t = useT();
+  // Re-reads the colour when the owner edits it: the memo props stay the same.
+  usePaletteVersion();
   const color = getColor(index)!;
+  const price = locked ? colorPrice(index).toLocaleString() : "";
 
   return (
     <button
       type="button"
       onClick={() => {
         if (locked) {
-          onLockedPick();
+          onLockedPick(index);
           return;
         }
         selectColor(index);
         onPicked?.();
       }}
       aria-pressed={selected}
-      aria-label={locked ? t("paint.color.locked", { name: color.name }) : color.name}
+      aria-label={locked ? t("paint.color.locked", { name: color.name, price }) : color.name}
       aria-description={t("paint.color.id", { id: index })}
       className={cn(
         SWATCH,
@@ -102,7 +107,6 @@ const ColorSwatch = memo(function ColorSwatch({
         selected
           ? "z-10 scale-110 border-focus ring-2 ring-focus ring-offset-2 ring-offset-surface-raised"
           : "border-text/20 hover:scale-105",
-        locked && "cursor-not-allowed",
       )}
       style={{ backgroundColor: color.hex }}
     >
@@ -121,7 +125,7 @@ const ColorSwatch = memo(function ColorSwatch({
         />
       ) : null}
       <SwatchTip
-        text={t(locked ? "paint.color.tipLocked" : "paint.color.tip", { name: color.name, id: index })}
+        text={locked ? t("paint.color.tipLocked", { name: color.name, price }) : t("paint.color.tip", { name: color.name, id: index })}
         align={align}
       />
     </button>
@@ -179,7 +183,7 @@ function SwatchGrid({
   selectedColor: number;
   extraColorsBitmap: number;
   compact: boolean;
-  onLockedPick: () => void;
+  onLockedPick: (index: number) => void;
   onPicked?: () => void;
   /** Rendered as the grid's final cell (the transparent swatch). */
   extra?: React.ReactNode;
@@ -233,6 +237,14 @@ export function PalettePanel({ onPicked, compact = false }: { onPicked?: () => v
   const [navigate, navigateBridge] = useStableNavigate();
   // The bitmap, not the profile: every /me answer is a new user object.
   const extraColorsBitmap = useAuthStore((s) => s.user?.extraColorsBitmap ?? 0);
+  // Colours bought outside the bitmap: a purchase unlocks its swatch at once.
+  useAuthStore((s) => (s.user?.ownedColors ?? []).join(","));
+  // The lists change in place when the owner edits the palette.
+  const paletteVersion = usePaletteVersion();
+  /* eslint-disable react-hooks/exhaustive-deps -- the version keys both lists */
+  const freeIndices = useMemo(() => [...FREE_INDICES], [paletteVersion]);
+  const paidIndices = useMemo(() => [...PAID_INDICES], [paletteVersion]);
+  /* eslint-enable react-hooks/exhaustive-deps */
   const selectedColor = usePaintQueue((s) => s.selectedColor);
   const setColorPickerActive = useMapUi((s) => s.setColorPickerActive);
   const setPaletteOpen = useMapUi((s) => s.setPaletteOpen);
@@ -240,7 +252,8 @@ export function PalettePanel({ onPicked, compact = false }: { onPicked?: () => v
   // While the player is in a colour clash team its colours come first.
   const teamColors = useClashTeam((s) => s.team?.colors);
 
-  const goToStore = useCallback(() => navigate("/store?tab=colours"), [navigate]);
+  // The store opens on the colour that was clicked.
+  const goToStore = useCallback((index: number) => navigate(`/store?tab=colours&colour=${index}`), [navigate]);
 
   return (
     // data-openplace-palette: open-state hook for community userscripts.
@@ -284,7 +297,7 @@ export function PalettePanel({ onPicked, compact = false }: { onPicked?: () => v
       ) : null}
       <SwatchGrid
         title={t("paint.free")}
-        indices={FREE_INDICES}
+        indices={freeIndices}
         selectedColor={selectedColor}
         extraColorsBitmap={extraColorsBitmap}
         compact={compact}
@@ -293,16 +306,18 @@ export function PalettePanel({ onPicked, compact = false }: { onPicked?: () => v
         teamColors={teamColors}
         extra={<TransparentSwatch selected={selectedColor === TRANSPARENT_INDEX} compact={compact} onPicked={onPicked} />}
       />
-      <SwatchGrid
-        title={t("paint.paid")}
-        indices={PAID_INDICES}
-        selectedColor={selectedColor}
-        extraColorsBitmap={extraColorsBitmap}
-        compact={compact}
-        onLockedPick={goToStore}
-        onPicked={onPicked}
-        teamColors={teamColors}
-      />
+      {paidIndices.length > 0 ? (
+        <SwatchGrid
+          title={t("paint.paid")}
+          indices={paidIndices}
+          selectedColor={selectedColor}
+          extraColorsBitmap={extraColorsBitmap}
+          compact={compact}
+          onLockedPick={goToStore}
+          onPicked={onPicked}
+          teamColors={teamColors}
+        />
+      ) : null}
     </div>
   );
 }

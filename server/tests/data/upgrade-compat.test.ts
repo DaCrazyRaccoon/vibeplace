@@ -610,7 +610,7 @@ describe("5. the patched game reads the upgraded data", () => {
 			.get("/leaderboard/player/all-time");
 		expect(allTime.status).toBe(200);
 		const expected = rows(before, "User")
-			.filter(u => u["role"] === "user" && Number(u["pixelsPainted"]) > 0)
+			.filter(u => Number(u["pixelsPainted"]) > 0)
 			.sort((a, b) => Number(b["pixelsPainted"]) - Number(a["pixelsPainted"]))
 			.slice(0, 50)
 			.map((u) => {
@@ -677,7 +677,14 @@ describe("5. the patched game reads the upgraded data", () => {
 			pixelsPainted: Number(alliance["pixelsPainted"]),
 			role: "admin",
 			createdAt: iso(alliance["createdAt"]),
-			updatedAt: iso(alliance["updatedAt"])
+			updatedAt: iso(alliance["updatedAt"]),
+			// Alliance additions: an upstream alliance starts with nothing.
+			treasury: 0,
+			hqPublic: false,
+			avatarHash: null,
+			bannerHash: null,
+			costs: { avatar: 5000, banner: 10_000, hqShow: 10_000, hqMove: 5000 },
+			hqBonus: { radius: 500, pixelsPerDroplet: 20 }
 		});
 	});
 

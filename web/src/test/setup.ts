@@ -8,7 +8,7 @@ const actWarnings = installActWarningGuard();
 /**
  * Nothing a test changes may leak into the next one (audit T-25): the DOM,
  * fake timers, stubbed globals and env variables, spies, the app's zustand
- * stores and local storage are reset after every test. A test that called
+ * stores, the live palette and local storage are reset after every test. A test that called
  * an api method it did not stub fails here (audit T-17, helpers/api-fake.ts),
  * and so does a test that let React log an act(...) warning (audit T-24).
  *
@@ -99,6 +99,11 @@ async function resetAppStores(): Promise<void> {
   ]);
   resetTemplatesForTests();
   resetAnalysisForTests();
+  // The palette is module state: a custom palette or bought colours of one
+  // test must not reach the next (its cached copy goes with local storage).
+  const { resetPalette, setOwnedColors } = await import("@/game/palette");
+  resetPalette();
+  setOwnedColors([]);
 }
 
 // jsdom lacks matchMedia and ResizeObserver, which the theme engine and map chrome touch.

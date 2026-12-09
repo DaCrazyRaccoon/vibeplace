@@ -11,6 +11,7 @@ import Layout from "@/components/Layout";
 import { Toaster } from "@/components/ui/sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { RequireAuth, RequireRole } from "@/components/guards";
+import { PaletteSync } from "@/game/PaletteSync";
 import { LoadingState } from "@/components/ui/state";
 import { useAuthStore } from "@/stores/auth";
 import { onLive } from "@/lib/live";
@@ -55,6 +56,7 @@ const TermsOfServicePage = lazy(() => import("@/pages/terms/TermsOfServicePage")
 const AdminLayout = lazy(() => import("@/pages/admin/AdminLayout"));
 const AdminDashboardPage = lazy(() => import("@/pages/admin/AdminDashboardPage"));
 const AdminEventsPage = lazy(() => import("@/pages/admin/AdminEventsPage"));
+const AdminPalettePage = lazy(() => import("@/pages/admin/AdminPalettePage"));
 const AdminModerationLogsPage = lazy(() => import("@/pages/admin/AdminModerationLogsPage"));
 const AdminModsLeaderboardPage = lazy(() => import("@/pages/admin/AdminModsLeaderboardPage"));
 const AdminModsReportsLeaderboardPage = lazy(() => import("@/pages/admin/AdminModsReportsLeaderboardPage"));
@@ -158,6 +160,7 @@ export default function App() {
 
   return (
     <AppErrorBoundary>
+    <PaletteSync />
     <Routes>
       {/* Map experience — no chrome */}
       <Route
@@ -279,6 +282,7 @@ export default function App() {
           <Route path="alliances" element={page(AdminAlliancesPage)} />
           <Route path="moderation-logs" element={page(AdminModerationLogsPage)} />
           <Route path="activity" element={page(AdminActivityPage)} />
+          <Route path="palette" element={<RequireRole role="owner">{page(AdminPalettePage)}</RequireRole>} />
           <Route path="audit-logs" element={page(AdminAuditLogsPage)} />
           <Route path="ban-waves" element={page(AdminBanWavesPage)} />
         </Route>

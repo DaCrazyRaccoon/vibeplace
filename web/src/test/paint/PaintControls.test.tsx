@@ -516,7 +516,7 @@ describe("palette button", () => {
     fireEvent.click(screen.getByRole("button", { name: "Colour palette" }));
     expect(useMapUi.getState().paletteOpen).toBe(true);
     expect(screen.getByText("Free colours")).toBeInTheDocument();
-    expect(screen.getByText("Paid colours")).toBeInTheDocument();
+    expect(screen.getByText("Premium colours")).toBeInTheDocument();
   });
 
   it("desktop: renders the panel when the store already says open", () => {
@@ -592,7 +592,7 @@ describe("submit", () => {
 
   it.each([
     [401, "Your session expired. Sign in again, then retry. Queued pixels are kept."],
-    [403, "Not enough charges, or a paid colour isn't unlocked. The queue was kept."],
+    [403, "Not enough charges, or a premium colour isn't unlocked. The queue was kept."],
     [429, "Rate limited by the server. Wait a moment and retry. The queue was kept."],
     [500, "The server rejected the paint. Retry. Queued pixels are kept."],
     [0, "The server rejected the paint. Retry. Queued pixels are kept."],

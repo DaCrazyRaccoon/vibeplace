@@ -5,11 +5,13 @@ import sharp from "sharp";
 import fs from "fs";
 import path from "path";
 import inquirer from "inquirer";
-import { COLOR_PALETTE } from "../src/utils/colors.js";
+import { COLOR_PALETTE, loadPalette } from "../src/utils/colors.js";
 
 const prisma = new PrismaClient();
 
 async function main() {
+	// The custom colours of the owner (table PaletteColor).
+	await loadPalette(prisma);
 	const answers = await inquirer.prompt([
 		{
 			type: "input",

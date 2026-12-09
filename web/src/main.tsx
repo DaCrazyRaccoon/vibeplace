@@ -1,3 +1,5 @@
+// First: the saved palette is in place before any other module reads it.
+import "@/game/palette-cache";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router";
 import "@fontsource-variable/mona-sans/index.css";

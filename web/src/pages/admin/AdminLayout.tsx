@@ -8,6 +8,8 @@ import { NavLink, Outlet } from "react-router";
 import { API_MODE } from "@/api";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
+import { useAuthStore } from "@/stores/auth";
+import { isOwnerRole } from "@/lib/roles";
 
 const TAB_LINKS = [
   { to: "/admin/dashboard", key: "admin.tabs.dashboard" },
@@ -27,13 +29,18 @@ const TAB_LINKS = [
     : []),
 ] as const;
 
+/** The owner's own pages. */
+const OWNER_TABS = [{ to: "/admin/palette", key: "admin.tabs.palette" }] as const;
+
 export default function AdminLayout() {
   const t = useT();
+  const owner = useAuthStore((s) => isOwnerRole(s.user?.role));
+  const tabs = owner ? [...TAB_LINKS, ...OWNER_TABS] : TAB_LINKS;
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">{t("admin.title")}</h1>
       <nav aria-label={t("admin.title")} className="flex flex-wrap gap-1 border-b border-border">
-        {TAB_LINKS.map((tab) => (
+        {tabs.map((tab) => (
           // No `end`: a tab stays highlighted on its sub-routes, e.g. "Mods"
           // on /admin/mods/reports-leaderboard (audit R-72, owner Q8z).
           <NavLink

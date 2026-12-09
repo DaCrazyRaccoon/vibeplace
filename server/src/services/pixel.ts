@@ -7,7 +7,7 @@ import { clashRuleFor, effectiveCooldownMs, onPaintCommitted } from "./game-even
 import { ValidationError } from "../utils/error.js";
 import { logModAction, renderBinPreview } from "./moderation-log.js";
 import sharp from "sharp";
-import { checkColorUnlocked, COLOR_PALETTE } from "../utils/colors.js";
+import { checkColorUnlocked, COLOR_PALETTE, colorIsPaid, colorUsesBitmap, ensurePaletteLoaded, isPaintableColor } from "../utils/colors.js";
 import { calculateChargeRecharge } from "../utils/charges.js";
 import { Region, RegionService } from "./region.js";
 import { LEVEL_BASE_PIXEL, LEVEL_EXPONENT, LEVEL_UP_DROPLETS_REWARD, LEVEL_UP_MAX_CHARGES_REWARD, MAX_PIXELS_PER_REQUEST, PAINTED_DROPLETS_REWARD, TILE_SIZE } from "../config/pixel.js";
@@ -18,6 +18,7 @@ import { WplaceBitMap } from "../utils/bitmap.js";
 import { prisma as sharedPrisma } from "../config/database.js";
 import { accountCooldownMs } from "../config/cooldown.js";
 import { dayBucket } from "../utils/day-bucket.js";
+import { bookHqCashback, countHqBonusPixels, hqPixelOf } from "./alliance-additions.js";
 
 /**
  * Worth another attempt (audit B-24): MariaDB deadlocks and lock-wait
@@ -65,7 +66,9 @@ const PAINT_USER_SELECT = {
 	currentCharges: true,
 	extraColorsBitmap: true,
 	flagsBitmap: true,
-	createdAt: true
+	createdAt: true,
+	// For the headquarters cashback (services/alliance-additions.ts).
+	allianceId: true
 } satisfies Prisma.UserSelect;
 
 export type PaintUser = Prisma.UserGetPayload<{ select: typeof PAINT_USER_SELECT }>;
@@ -462,6 +465,7 @@ export class PixelService {
 
 	/** Renders the tile PNG from the Pixel table and stores it (moderation redraws, scripts/redraw-tiles.ts). */
 	async updatePixelTile(tileX: number, tileY: number, season = 0): Promise<{ buffer: Buffer; updatedAt: Date }> {
+		await ensurePaletteLoaded(this.prisma);
 		return await this.renderTile(tileX, tileY, season, false);
 	}
 
@@ -789,9 +793,18 @@ export class PixelService {
 			}
 		}
 
+		// A premium colour outside 32 to 63 is owned through a UserColor row
+		// (utils/colors.ts); the rows are read only when the request holds one.
+		let ownedColors: ReadonlySet<number> | undefined;
+		if (colors.some(colorId => colorIsPaid(colorId) && !colorUsesBitmap(colorId))) {
+			const owned = await this.prisma.userColor.findMany({ where: { userId }, select: { colorId: true } });
+			ownedColors = new Set(owned.map(row => row.colorId));
+		}
+
+		// A disabled or unknown colour is refused like one that is not owned.
 		for (const colorId of colors) {
-			if (clashRule?.colors?.includes(colorId)) continue;
-			if (!checkColorUnlocked(colorId, user.extraColorsBitmap)) {
+			if (clashRule?.colors?.includes(colorId) && isPaintableColor(colorId)) continue;
+			if (!checkColorUnlocked(colorId, user.extraColorsBitmap, ownedColors)) {
 				throw new Error("attempted to paint with a colour that was not purchased.");
 			}
 		}
@@ -854,6 +867,12 @@ export class PixelService {
 				// The event part of the recharge cooldown, read before the user
 				// row is locked (audit P-16): it may need its own connection.
 				const cooldownCapMs = isClearingPixels ? Number.POSITIVE_INFINITY : await effectiveCooldownMs(this.prisma, Number.POSITIVE_INFINITY);
+				// Headquarters cashback (services/alliance-additions.ts): the
+				// painted colours near the HQ of the painter's alliance, counted
+				// before the user row is locked for the same reason.
+				const hqAllianceId = !isClearingPixels && season === 0 ? user.allianceId : null;
+				const hq = hqAllianceId ? await hqPixelOf(this.prisma, hqAllianceId) : null;
+				const hqBonusPixels = hq ? countHqBonusPixels(hq, tileX, tileY, validPixels) : 0;
 				await this.prisma.$transaction(async (tx) => {
 					let allianceId: number | null = null;
 					if (!isClearingPixels) {
@@ -918,6 +937,10 @@ export class PixelService {
 						// Region stats credit the painter only; an erase is not
 						// painting (D32). Inside the paint transaction (audit D-14).
 						await this.writeRegionStats(tx, userId, allianceId, validPixels);
+						// Only for the alliance the locked user row is in.
+						if (hqBonusPixels > 0 && allianceId !== null && allianceId === hqAllianceId) {
+							await bookHqCashback(tx, userId, hqBonusPixels);
+						}
 					}
 
 					if (allianceId) {

@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { resetBadgeCache } from "../../src/services/badges.js";
 import { prisma } from "../../src/config/database.js";
+import { loadPalette } from "../../src/utils/colors.js";
 import { UserRole } from "../../src/types/index.js";
 import { assertTestDatabase } from "./test-db.js";
 
@@ -24,6 +25,8 @@ export async function resetDb(): Promise<void> {
 		await prisma.$executeRawUnsafe(`TRUNCATE TABLE \`${TABLE_NAME}\``);
 	}
 	await prisma.$executeRawUnsafe("SET FOREIGN_KEY_CHECKS = 1");
+	// PaletteColor is empty again: the palette of this process goes back to the built-in colours.
+	await loadPalette(prisma);
 }
 
 export interface TestUserInput {

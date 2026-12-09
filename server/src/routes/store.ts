@@ -7,10 +7,12 @@ import { calculateChargeRecharge } from "../utils/charges.js";
 import { AuthenticatedRequest } from "../types/index.js";
 import { Prisma, User } from "@prisma/client";
 import { effectiveCooldownMs } from "../services/game-event.js";
+import { COLOR_PALETTE, colorUsesBitmap } from "../utils/colors.js";
 
 const STORE_ITEMS = {
 	70: { name: "+5 Max. Charges", price: 500, type: "charges" },
 	80: { name: "+30 Paint Charges", price: 500, type: "paint" },
+	// The price of a colour is its own (utils/colors.ts); this one is the default.
 	100: { name: "Unlock Paid Colors", price: 2000, type: "color" },
 	110: { name: "Unlock Flag", price: 20_000, type: "flag" }
 };
@@ -59,13 +61,13 @@ export default function (app: App) {
 			// B-18, owner decision Q8l). Amount 2 charged twice for one flag.
 			const unlock = item.type === "color" || item.type === "flag";
 			const amount = unlock ? 1 : requestedAmount;
-			const totalCost = item.price * amount;
+			let totalCost = item.price * amount;
 
 			// Colour and flag purchases need a valid variant (audit BUG-26): a
 			// missing variant used to charge the droplets and unlock nothing.
 			let variant = 0;
 			if (unlock) {
-				const [min, max] = item.type === "color" ? [32, 63] : [1, 251];
+				const [min, max] = item.type === "color" ? [1, Number.MAX_SAFE_INTEGER] : [1, 251];
 				variant = Number(product.variant);
 				if (product.variant === undefined || product.variant === null || !Number.isInteger(variant) || variant < min || variant > max) {
 					console.warn(`[${new Date()
@@ -73,6 +75,21 @@ export default function (app: App) {
 					return res.status(400)
 						.json({ error: "Bad Request", status: 400 });
 				}
+			}
+
+			// A colour is bought at its own price, and only while it is a known,
+			// enabled premium colour of the live palette.
+			if (item.type === "color") {
+				const color = COLOR_PALETTE[variant];
+				let refusal: string | null = null;
+				if (!color) refusal = "Unknown colour";
+				else if (!color.enabled) refusal = "This colour is no longer available";
+				else if (!color.paid) refusal = "This colour is free and needs no purchase";
+				if (!color || refusal) {
+					return res.status(400)
+						.json({ error: refusal, status: 400 });
+				}
+				totalCost = color.price;
 			}
 
 			// The read, the balance check and the write run under one row lock
@@ -89,7 +106,12 @@ export default function (app: App) {
 				// An owned colour or flag is refused before the balance check and
 				// charges nothing (audit B-18, owner decision Q8l): a double click
 				// used to pay twice for one unlock.
-				const colorMask = item.type === "color" ? 1 << (variant - 32) : 0;
+				// A premium colour of 32 to 63 is a bit of the bitmap; any other is a row of UserColor.
+				const colorMask = item.type === "color" && colorUsesBitmap(variant) ? 1 << (variant - 32) : 0;
+				const colorRow = item.type === "color" && !colorUsesBitmap(variant);
+				if (colorRow && await tx.userColor.findUnique({ where: { userId_colorId: { userId: user.id, colorId: variant } }, select: { colorId: true } })) {
+					return "owned";
+				}
 				const flagsBitmap = item.type === "flag"
 					? (user.flagsBitmap
 							? WplaceBitMap.fromBase64(Buffer.from(user.flagsBitmap)
@@ -128,7 +150,11 @@ export default function (app: App) {
 				}
 
 				case "color":
-					updateData.extraColorsBitmap = user.extraColorsBitmap | colorMask;
+					if (colorRow) {
+						await tx.userColor.create({ data: { userId: user.id, colorId: variant } });
+					} else {
+						updateData.extraColorsBitmap = user.extraColorsBitmap | colorMask;
+					}
 					break;
 
 				case "flag":

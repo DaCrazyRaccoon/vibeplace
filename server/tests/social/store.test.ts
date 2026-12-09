@@ -226,12 +226,17 @@ describe("POST /purchase — product 100 (paid colour, 2000 droplets)", () => {
 		expect(row.droplets).toBe(0);
 	});
 
-	it("answers 400 Bad Request for a variant outside 32..63 or non-numeric, and deducts nothing", async () => {
+	it("answers 400 for a free colour, an unknown colour or a non-numeric variant, and deducts nothing", async () => {
 		const { user, agent: a } = await signedIn({ droplets: 2000 });
-		for (const variant of [31, 64, "abc", 40.5]) {
+		for (const [variant, body] of [
+			[31, { error: "This colour is free and needs no purchase", status: 400 }],
+			[64, { error: "Unknown colour", status: 400 }],
+			["abc", BAD],
+			[40.5, BAD]
+		] as const) {
 			const res = await a.post("/purchase").send({ product: { id: 100, variant } });
 			expect(res.status).toBe(400);
-			expect(res.body).toEqual(BAD);
+			expect(res.body).toEqual(body);
 		}
 		const row = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
 		expect(row.droplets).toBe(2000);

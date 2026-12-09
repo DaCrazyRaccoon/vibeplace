@@ -5,7 +5,7 @@
  * arrays, no DOM: the canvas work is in raster.ts, the dialog in
  * TemplateEditor.tsx.
  */
-import { PAID_PALETTE_INDEX, PALETTE, TRANSPARENT_INDEX, isColorUnlocked } from "@/game/palette";
+import { PALETTE, isColorUnlocked, isPaidColor, isPickableColor, onPaletteChange } from "@/game/palette";
 import { fitSize } from "./model";
 import { ALPHA_CUTOFF } from "./progress";
 
@@ -35,8 +35,15 @@ const BAYER8 = [
 /** Strength does nothing without a dither. */
 export const ditherHasStrength = (dither: Dither) => dither !== "none";
 
-/** Every colour a picture can be made of. */
-export const ALL_COLORS: readonly number[] = PALETTE.filter((c) => c.index !== TRANSPARENT_INDEX).map((c) => c.index);
+const allColors: number[] = [];
+const listColors = () => {
+  allColors.length = 0;
+  for (const color of PALETTE) if (isPickableColor(color.index)) allColors.push(color.index);
+};
+listColors();
+onPaletteChange(listColors);
+/** Every colour a picture can be made of. Follows the palette (updated in place). */
+export const ALL_COLORS: readonly number[] = allColors;
 
 export const COLOR_SETS = ["full", "free", "mine", "gray", "bw", "rgb", "cmyk"] as const;
 export type ColorSet = (typeof COLOR_SETS)[number];
@@ -45,7 +52,7 @@ export type ColorSet = (typeof COLOR_SETS)[number];
 export function colorSet(set: ColorSet, extraColorsBitmap: number): number[] {
   switch (set) {
     case "free":
-      return ALL_COLORS.filter((index) => index < PAID_PALETTE_INDEX);
+      return ALL_COLORS.filter((index) => !isPaidColor(index));
     case "mine":
       return ALL_COLORS.filter((index) => isColorUnlocked(index, extraColorsBitmap));
     case "gray":

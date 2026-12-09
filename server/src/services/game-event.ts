@@ -5,7 +5,7 @@ import { emitToAll } from "./live.js";
 import { NotificationService } from "./notification.js";
 import { logModAction } from "./moderation-log.js";
 import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
-import { COLOR_PALETTE } from "../utils/colors.js";
+import { COLOR_PALETTE, onPaletteChange } from "../utils/colors.js";
 import { ValidationError } from "../utils/error.js";
 import {
 	ClashConfig,
@@ -301,6 +301,8 @@ async function cachedScan(prisma: PrismaClient, eventId: number, stop: number, s
 
 const pngCache = new Map<string, Buffer>();
 const PNG_CACHE_SIZE = 32;
+// The cached pictures hold palette RGB.
+onPaletteChange(() => pngCache.clear());
 
 /** Forget every cached scan and template image (tests). */
 export function resetEventScans(): void {
@@ -329,7 +331,10 @@ export async function renderTargetPng(prisma: PrismaClient, eventId: number, sto
 	for (let i = 0; i < TARGET_BYTES; i++) {
 		const colorId = grid[i]!;
 		if (colorId === 0) continue;
-		const [r, g, b] = COLOR_PALETTE[colorId]!.rgb;
+		// An id the palette does not know stays transparent.
+		const color = COLOR_PALETTE[colorId];
+		if (!color) continue;
+		const [r, g, b] = color.rgb;
 		rgba[i * 4] = r;
 		rgba[i * 4 + 1] = g;
 		rgba[i * 4 + 2] = b;

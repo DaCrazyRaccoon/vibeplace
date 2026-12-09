@@ -6,7 +6,7 @@
  */
 import { TILE_SIZE } from "@/game/coords";
 import type { TemplateTile } from "@/game/event-template";
-import { PALETTE } from "@/game/palette";
+import { PALETTE, paletteDerived } from "@/game/palette";
 import { SHARE_SERVICE_ORIGIN } from "@/lib/template-preview";
 
 /** Largest image a share code is made for: 25 game tiles' worth of pixels. */
@@ -46,7 +46,7 @@ export function templateBounds(tiles: TemplateTile[]): ShareBounds | null {
   return { gx: minX, gy: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
 }
 
-const RGB = new Map(PALETTE.map((color) => [color.index, color.rgba] as const));
+const rgbOf = paletteDerived(() => new Map(PALETTE.map((color) => [color.index, color.rgba] as const)));
 
 /** The template inside `bounds` as RGBA, transparent where there is no target. */
 export function templateRgba(tiles: TemplateTile[], bounds: ShareBounds): Uint8ClampedArray {
@@ -59,7 +59,7 @@ export function templateRgba(tiles: TemplateTile[], bounds: ShareBounds): Uint8C
         const colorId = tile.grid[y * TILE_SIZE + x];
         if (colorId === 0) continue;
         const px = tile.tileX * TILE_SIZE + x - bounds.gx;
-        const color = RGB.get(colorId);
+        const color = rgbOf().get(colorId);
         if (px < 0 || px >= bounds.w || !color) continue;
         const offset = (py * bounds.w + px) * 4;
         rgba[offset] = color[0];

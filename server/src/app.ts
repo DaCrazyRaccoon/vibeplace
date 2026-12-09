@@ -28,6 +28,7 @@ import linkPreview, { linkPreviewPages } from "./routes/link-preview.js";
 import me from "./routes/me.js";
 import moderator from "./routes/moderator.js";
 import notification from "./routes/notification.js";
+import palette from "./routes/palette.js";
 import payment from "./routes/payment.js";
 import pixel from "./routes/pixel.js";
 import reportUser from "./routes/report-user.js";
@@ -323,6 +324,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	me(app);
 	moderator(app);
 	notification(app);
+	palette(app);
 	payment(app);
 	pixel(app);
 	reportUser(app);

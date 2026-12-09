@@ -51,7 +51,14 @@ describe("GET /alliance", () => {
 			pixelsPainted: 0,
 			role: "admin",
 			createdAt: row.createdAt.toISOString(),
-			updatedAt: row.updatedAt.toISOString()
+			updatedAt: row.updatedAt.toISOString(),
+			// Alliance additions (tests/social/alliance-additions.test.ts).
+			treasury: 0,
+			hqPublic: false,
+			avatarHash: null,
+			bannerHash: null,
+			costs: { avatar: 5000, banner: 10_000, hqShow: 10_000, hqMove: 5000 },
+			hqBonus: { radius: 500, pixelsPerDroplet: 20 }
 		});
 	});
 
@@ -363,7 +370,8 @@ describe("POST /alliance/update-headquarters", () => {
 		await createAllianceVia(a);
 		const res = await a.post("/alliance/update-headquarters").send({ latitude: 48.85, longitude: 2.35 });
 		expect(res.status).toBe(200);
-		expect(res.body).toEqual({ success: true });
+		// The first headquarters is free; the treasury is part of the answer (alliance additions).
+		expect(res.body).toEqual({ success: true, treasury: 0 });
 		const me = await a.get("/alliance");
 		expect(me.body.hq).toEqual({ latitude: 48.85, longitude: 2.35 });
 	});

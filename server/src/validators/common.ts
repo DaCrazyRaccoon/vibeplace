@@ -1,4 +1,5 @@
-import { COLOR_COUNT, TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
+import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
+import { COLOR_PALETTE, MAX_COLOR_ID } from "../utils/colors.js";
 
 export function validateSeason(season: string): boolean {
 	return season === "s0";
@@ -10,8 +11,9 @@ export function validateTileCoordinates(tileX: number, tileY: number): boolean {
 		   tileY >= 0 && tileY < TILE_COUNT;
 }
 
+/** Colour 0 (erase) or an id of the live palette, disabled colours included: whether it may be painted is the paint path's check. */
 export function validateColorId(colorId: number): boolean {
-	return Number.isInteger(colorId) && colorId >= 0 && colorId < COLOR_COUNT;
+	return Number.isInteger(colorId) && colorId >= 0 && colorId <= MAX_COLOR_ID && (colorId === 0 || COLOR_PALETTE[colorId] !== undefined);
 }
 
 export function validatePixelCoordinates(x: number, y: number): boolean {

@@ -3,6 +3,7 @@ import { agent } from "../helpers/app.js";
 import { createUser, ensureRegion, ensureSystemUsers, prisma, resetDb } from "../helpers/db.js";
 import { UserRole } from "../../src/types/index.js";
 import { clearTables, utcMidnight } from "./helpers.js";
+import { createPainter, getUser, nextTile, paint } from "../paint/helpers.js";
 
 /*
  * The leaderboard service keeps a process-wide memory cache (60 s) and a
@@ -122,7 +123,7 @@ describe("mode and parameter validation", () => {
 });
 
 describe("GET /leaderboard/player/:mode", () => {
-	it("all-time: users with role user and pixels > 0, ordered desc, with optional fields only when set", async () => {
+	it("all-time: users with pixels > 0, staff included, ordered desc, with optional fields only when set", async () => {
 		await clearTables(["User"]);
 		await ensureSystemUsers();
 		const alliance = await prisma.alliance.create({ data: { name: "LbAll", pixelsPainted: 0 } });
@@ -133,18 +134,20 @@ describe("GET /leaderboard/player/:mode", () => {
 		});
 		const mid = await createUser({ pixelsPainted: 200 });
 		await createUser({ pixelsPainted: 0 });
-		await createUser({ pixelsPainted: 900, role: UserRole.Moderator });
-		await createUser({ pixelsPainted: 950, role: UserRole.Admin });
+		const mod = await createUser({ pixelsPainted: 900, role: UserRole.Moderator });
+		const admin = await createUser({ pixelsPainted: 950, role: UserRole.Admin });
 
 		const res = await (await agent()).get("/leaderboard/player/all-time");
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual([
+			{ id: admin.id, name: admin.name, pixelsPainted: 950 },
+			{ id: mod.id, name: mod.name, pixelsPainted: 900 },
 			{ id: top.id, name: "Topper", picture: "data:top", allianceId: alliance.id, allianceName: "LbAll", equippedFlag: 3, discord: "top#1", pixelsPainted: 300 },
 			{ id: mid.id, name: mid.name, pixelsPainted: 200 }
 		]);
 	});
 
-	it("today: reads LeaderboardView rows in rank order, enriches users, drops non-user roles and missing users", async () => {
+	it("today: reads LeaderboardView rows in rank order, enriches users, keeps staff and drops missing users", async () => {
 		const a = await createUser({ pixelsPainted: 1 });
 		const b = await createUser({ pixelsPainted: 1 });
 		const mod = await createUser({ role: UserRole.Moderator });
@@ -158,6 +161,7 @@ describe("GET /leaderboard/player/:mode", () => {
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual([
 			{ id: b.id, name: b.name, pixelsPainted: 50 },
+			{ id: mod.id, name: mod.name, pixelsPainted: 40 },
 			{ id: a.id, name: a.name, pixelsPainted: 20 }
 		]);
 	});
@@ -316,7 +320,7 @@ describe("GET /leaderboard/region/:mode/:country", () => {
 });
 
 describe("GET /leaderboard/region/players/:city/:mode", () => {
-	it("all-time: sums UserRegionStats per user for the city; only role user; zero rows dropped", async () => {
+	it("all-time: sums UserRegionStats per user for the city; staff included; zero rows dropped", async () => {
 		const alliance = await prisma.alliance.create({ data: { name: "RpAl", pixelsPainted: 1 } });
 		const u1 = await createUser();
 		await prisma.user.update({ where: { id: u1.id }, data: { nickname: "Uno", allianceId: alliance.id, equippedFlag: 2, discord: "uno", picture: "data:u1" } });
@@ -333,6 +337,7 @@ describe("GET /leaderboard/region/players/:city/:mode", () => {
 		const res = await (await agent()).get("/leaderboard/region/players/6001/all-time");
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual([
+			{ id: mod.id, name: mod.name, pixelsPainted: 300, allianceId: 0, allianceName: "" },
 			{ id: u2.id, name: u2.name, pixelsPainted: 30, allianceId: 0, allianceName: "" },
 			{ id: u1.id, name: "Uno", pixelsPainted: 11, allianceId: alliance.id, allianceName: "RpAl", picture: "data:u1", equippedFlag: 2, discord: "uno" }
 		]);
@@ -414,5 +419,36 @@ describe("empty boards (these queue background rebuilds, so they run last)", () 
 	it("answers [] for a country with no stats and no view rows", async () => {
 		const res = await (await agent()).get("/leaderboard/region/today/99_999");
 		expect(res.body).toEqual([]);
+	});
+});
+
+describe("moderation does not count on the boards", () => {
+	it("an admin erasing another player's pixels gains no pixelsPainted and no UserRegionStats", async () => {
+		const tile = nextTile();
+		const victim = await createPainter({ currentCharges: 30, maxCharges: 30 });
+		expect((await paint(victim.agent, tile, [5, 6, 7], [1, 1, 2, 2, 3, 3])).body)
+			.toEqual({ painted: 3 });
+		expect((await getUser(victim.user.id)).pixelsPainted)
+			.toBe(3);
+
+		const admin = await createPainter({ role: UserRole.Admin, currentCharges: 30, maxCharges: 30, pixelsPainted: 4 });
+		const res = await paint(admin.agent, tile, [0, 0], [1, 1, 2, 2]);
+		expect(res.status)
+			.toBe(200);
+		expect(res.body)
+			.toEqual({ painted: 2 });
+
+		expect((await prisma.pixel.findMany({ where: { tileX: tile.x, tileY: tile.y } })).map(p => [p.x, p.y, p.paintedBy]))
+			.toEqual([[3, 3, victim.user.id]]);
+		expect((await getUser(admin.user.id)).pixelsPainted)
+			.toBe(4);
+		expect(await prisma.userRegionStats.count({ where: { userId: admin.user.id } }))
+			.toBe(0);
+		// The erased pixels leave the victim's counters instead.
+		expect((await getUser(victim.user.id)).pixelsPainted)
+			.toBe(1);
+		const victimStats = await prisma.userRegionStats.findMany({ where: { userId: victim.user.id } });
+		expect(victimStats.map(s => s.pixelsPainted))
+			.toEqual([1]);
 	});
 });

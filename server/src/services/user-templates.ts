@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
+import { MAX_COLOR_ID } from "../utils/colors.js";
 
 /**
  * Templates a player saves to the account (table UserTemplate): the limits,
@@ -25,7 +26,7 @@ export const MAX_SIDE = 4000;
 export const MAX_NAME_LENGTH = 200;
 /** Palette colour ids a template can hide. */
 export const MIN_COLOR_INDEX = 1;
-export const MAX_COLOR_INDEX = 63;
+export const MAX_COLOR_INDEX = MAX_COLOR_ID;
 /** Width and height of the canvas in pixels. */
 export const WORLD_PIXELS = TILE_COUNT * TILE_SIZE;
 

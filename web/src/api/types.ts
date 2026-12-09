@@ -106,6 +106,8 @@ export interface MeProfile {
   equippedFlag: number;
   /** Bitmask; bit (colorId-32) unlocks paid colors 32..63. */
   extraColorsBitmap: number;
+  /** Paid colours outside 32..63 this account bought (absent on an older server). */
+  ownedColors?: number[];
   favoriteLocations: FavoriteLocation[];
   /** base64 big-endian-bit-order bitmap of owned flags (ids 1..251). */
   flagsBitmap: string;
@@ -283,6 +285,38 @@ export const STORE_PRODUCTS: readonly StoreProduct[] = [
   { id: 110, name: "Unlock Flag", price: 20000, type: "flag" },
 ] as const;
 
+/** One colour of GET /palette (the same shape as game/palette.ts ServerPaletteColor). */
+export interface PaletteEntry {
+  id: number;
+  name: string;
+  /** "#RRGGBB" */
+  hex: string;
+  /** Premium: players buy it in the store. */
+  paid: boolean;
+  /** Droplets; counts only while `paid`. */
+  price: number;
+  /** False: retired, no longer paintable or for sale. */
+  enabled: boolean;
+  /** Added by the owner (id 64 and up). */
+  custom: boolean;
+}
+
+export interface PaletteResponse {
+  version: number;
+  colors: PaletteEntry[];
+}
+
+/** Owner: a new custom colour. */
+export interface PaletteColorInput {
+  name: string;
+  hex: string;
+  paid: boolean;
+  price: number;
+}
+
+/** Owner: changes to a colour. `hex` and `enabled` are for custom colours only. */
+export type PaletteColorPatch = Partial<PaletteColorInput & { enabled: boolean }>;
+
 export const PRODUCT_MAX_CHARGES = 70;
 export const PRODUCT_PAINT_CHARGES = 80;
 export const PRODUCT_PAID_COLOR = 100;
@@ -339,6 +373,90 @@ export interface Alliance {
   updatedAt: string;
   /** The alliance template, when one is set (GET /alliance/template has the rest). */
   template?: AllianceTemplateSummary;
+  /** Droplets the members pooled. They are spent by the leader, never taken back. */
+  treasury: number;
+  /** The headquarters is a marker on everyone's map (paid once). */
+  hqPublic: boolean;
+  avatarHash: string | null;
+  bannerHash: string | null;
+  /** Treasury prices, sent by the server so the UI never hard-codes them. */
+  costs: AllianceCosts;
+  hqBonus: AllianceHqBonus;
+}
+
+export interface AllianceCosts {
+  avatar: number;
+  banner: number;
+  hqShow: number;
+  hqMove: number;
+}
+
+/** Cashback for painting near the headquarters. */
+export interface AllianceHqBonus {
+  /** World pixels around the headquarters pixel, on both axes. */
+  radius: number;
+  pixelsPerDroplet: number;
+}
+
+export type AllianceImageKind = "avatar" | "banner";
+
+export type AllianceTreasuryKind = "donate" | "avatar" | "banner" | "hq-show" | "hq-move";
+
+export interface AllianceTreasuryEntry {
+  id: number;
+  userId: number;
+  name: string;
+  kind: AllianceTreasuryKind;
+  /** Positive for a gift, negative for spending. */
+  amount: number;
+  createdAt: string;
+}
+
+/** GET /alliance/treasury: the balance and the 50 newest entries. */
+export interface AllianceTreasury {
+  treasury: number;
+  entries: AllianceTreasuryEntry[];
+}
+
+export interface AllianceAchievement {
+  key: string;
+  kind: "pixels" | "members" | "active";
+  goal: number;
+  progress: number;
+  reward: number;
+  done: boolean;
+  claimed: boolean;
+}
+
+export interface AllianceMission {
+  key: string;
+  period: "daily" | "weekly";
+  goal: number;
+  /** Capped at goal. */
+  progress: number;
+  reward: number;
+  /** My own pixels in the period; a claim needs minPixels of them. */
+  myPixels: number;
+  minPixels: number;
+  done: boolean;
+  claimed: boolean;
+  /** ISO time the period ends. */
+  endsAt: string;
+}
+
+/** GET /alliance/progress. */
+export interface AllianceProgress {
+  achievements: AllianceAchievement[];
+  missions: AllianceMission[];
+}
+
+/** One row of GET /alliances/hq: a headquarters shown on everyone's map. */
+export interface AllianceHqMarker {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  avatarHash: string | null;
 }
 
 export interface AllianceTemplateSummary {
@@ -803,6 +921,8 @@ export interface AdminAllianceFull extends AdminAllianceSummary {
   hqLongitude?: number | null;
   members?: AdminAllianceMember[];
   bannedUsers?: AdminAllianceBanRow[];
+  avatarHash?: string | null;
+  bannerHash?: string | null;
   createdAt?: string;
   updatedAt?: string;
 }

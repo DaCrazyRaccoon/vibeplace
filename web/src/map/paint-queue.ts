@@ -24,7 +24,7 @@ import { isAdminRole } from "@/lib/roles";
 import { getAvailableCharges, spendCharges } from "@/components/paint/use-charges";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { TILE_SIZE, WORLD_PIXELS } from "@/game/coords";
-import { PALETTE, TRANSPARENT_INDEX, isColorUnlocked } from "@/game/palette";
+import { PALETTE, TRANSPARENT_INDEX, isColorUnlocked, isPickableColor, onPaletteChange } from "@/game/palette";
 import { isFlagOwned } from "@/game/flags";
 import { newCommitId, paintTicket } from "@/lib/antibot";
 
@@ -155,7 +155,7 @@ function isPaintColor(index: unknown): index is number {
 export function readStoredPaintColor(): number {
   try {
     const raw = window.localStorage.getItem(PAINT_COLOR_STORAGE_KEY);
-    if (raw === null || !/^\d{1,2}$/.test(raw)) return DEFAULT_PAINT_COLOR;
+    if (raw === null || !/^\d{1,3}$/.test(raw)) return DEFAULT_PAINT_COLOR;
     const index = Number(raw);
     return isPaintColor(index) ? index : DEFAULT_PAINT_COLOR;
   } catch {
@@ -672,7 +672,17 @@ function dropLockedColor(bitmap: number | undefined): void {
 dropLockedColor(useAuthStore.getState().user?.extraColorsBitmap);
 useAuthStore.subscribe((state, previous) => {
   const bitmap = state.user?.extraColorsBitmap;
-  if (bitmap !== previous.user?.extraColorsBitmap) dropLockedColor(bitmap);
+  if (bitmap !== previous.user?.extraColorsBitmap || state.user?.ownedColors !== previous.user?.ownedColors) dropLockedColor(bitmap);
+});
+// A colour the owner retired or made premium is put down too.
+onPaletteChange(() => {
+  // A retired colour goes for everyone, signed in or not.
+  const { selectedColor, brushColor } = usePaintQueue.getState();
+  const patch: Partial<PaintQueueState> = {};
+  if (!isPickableColor(brushColor)) patch.brushColor = DEFAULT_PAINT_COLOR;
+  if (selectedColor !== TRANSPARENT_INDEX && !isPickableColor(selectedColor)) patch.selectedColor = DEFAULT_PAINT_COLOR;
+  if (Object.keys(patch).length > 0) usePaintQueue.setState(patch);
+  dropLockedColor(useAuthStore.getState().user?.extraColorsBitmap);
 });
 
 // The eraser can also come on through the palette's transparent swatch: the

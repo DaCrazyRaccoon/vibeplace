@@ -6,6 +6,7 @@
  * The grid is computed once per image and size; measuring reads the canvas
  * tiles under the template. One job runs at a time.
  */
+import { paletteVersion } from "@/game/palette";
 import { WORLD_PIXELS } from "@/game/coords";
 import type { Template } from "./model";
 import { computeProgress, withoutColors, stepMissing } from "./progress";
@@ -18,6 +19,8 @@ interface Grid {
   h: number;
   /** Palette index per pixel, every colour of the image. */
   indices: Int16Array;
+  /** The palette it was matched against (game/palette.ts paletteVersion). */
+  palette: number;
 }
 
 interface Measured {
@@ -46,7 +49,7 @@ const runtime = (id: string): Runtime => {
   return entry;
 };
 
-const gridFits = (grid: Grid | undefined, t: Template): grid is Grid => !!grid && grid.image === t.image && grid.w === t.w && grid.h === t.h;
+const gridFits = (grid: Grid | undefined, t: Template): grid is Grid => !!grid && grid.image === t.image && grid.w === t.w && grid.h === t.h && grid.palette === paletteVersion();
 
 /** The palette grid of a template at its placed size. */
 export function templateGrid(t: Template): Promise<Grid> {
@@ -55,8 +58,9 @@ export function templateGrid(t: Template): Promise<Grid> {
   const image = t.image;
   const w = t.w;
   const h = t.h;
+  const palette = paletteVersion();
   const promise = quantizeTemplate(t).then((indices) => {
-    const grid = { image, w, h, indices };
+    const grid = { image, w, h, indices, palette };
     if (runtimes.get(t.id) === entry && entry.gridPromise === promise) {
       entry.grid = grid;
       entry.gridPromise = undefined;

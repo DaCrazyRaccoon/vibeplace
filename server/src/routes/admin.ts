@@ -6,6 +6,7 @@ import { authMiddleware, requireRole } from "../middleware/auth.js";
 import { parsePositiveInt } from "../validators/common.js";
 import { validateUpdateUser } from "../validators/user.js";
 import { AllianceService } from "../services/alliance.js";
+import { adminRemoveAllianceImage, allianceAdditionsSummary } from "../services/alliance-additions.js";
 import { AuthenticatedRequest, BanReason, UserRole } from "../types/index.js";
 import { Prisma, Ticket } from "@prisma/client";
 import fs from "fs/promises";
@@ -1121,8 +1122,12 @@ export default function (app: App) {
 			// (allianceRole "admin"); fall back to the first member.
 			const owner = alliance.members?.find(m => m.allianceRole === "admin") ?? alliance.members?.[0];
 
+			// The pictures staff can remove (POST /admin/alliances/image-delete).
+			const additions = isFull ? await allianceAdditionsSummary(prisma, id) : null;
+
 			const result = {
 				...alliance,
+				...(additions && { treasury: additions.treasury, hqPublic: additions.hqPublic, avatarHash: additions.avatarHash, bannerHash: additions.bannerHash }),
 				membersCount: alliance.members?.length || 0,
 				ownerId: owner?.id,
 				ownerName: owner?.nickname || owner?.name
@@ -1311,6 +1316,38 @@ export default function (app: App) {
 			return res.json({ success: true });
 		} catch (error) {
 			console.error("Error setting alliance owner:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
+
+	/** Removes the avatar or banner of an alliance (no refund to its treasury). */
+	app.post("/admin/alliances/image-delete", authMiddleware, adminMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const allianceId = parsePositiveInt(req.body?.allianceId);
+			const kind = req.body?.kind;
+			if (allianceId === null || (kind !== "avatar" && kind !== "banner")) {
+				return res.status(400)
+					.json({ error: "Bad Request", status: 400 });
+			}
+			const alliance = await prisma.alliance.findUnique({ where: { id: allianceId }, select: { id: true, name: true } });
+			if (!alliance) {
+				return res.status(404)
+					.json({ error: "Alliance not found", status: 404 });
+			}
+			const hash = await adminRemoveAllianceImage(prisma, allianceId, kind);
+			if (hash === null) {
+				return res.status(404)
+					.json({ error: "Image not found", status: 404 });
+			}
+			void logModAction(prisma, {
+				actorId: req.user!.id,
+				action: "alliance-image-delete",
+				details: { allianceId, name: alliance.name, kind, hash }
+			});
+			return res.json({ success: true });
+		} catch (error) {
+			console.error("Error deleting alliance image:", error);
 			return res.status(500)
 				.json({ error: "Internal Server Error", status: 500 });
 		}

@@ -517,6 +517,8 @@ describe("game events", () => {
 				expect(broadcast).toMatchObject({ icon: "event", sticky: false, locationZoom: 12, templateCode: "ABC123" });
 				expect(broadcast!.locationLat).toBeCloseTo(center.lat, 9);
 				expect(broadcast!.message).toContain("Come paint!\n\n**Reward pool** 1,000 droplets, split by pixels painted in the event area.\n\n**Boost** Pixel recharge is 2 seconds for everyone while the event runs.\n\n**Ends** ");
+				// A UTC timestamp: the site shows it in the reader's time zone.
+				expect(broadcast!.message).toMatch(/\*\*Ends\*\* \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
 
 				// Filter on THIS event's id: an earlier test in this describe also
 				// logged an event-create row for the same admin, and the audit write

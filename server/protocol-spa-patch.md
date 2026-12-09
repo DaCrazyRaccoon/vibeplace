@@ -292,7 +292,7 @@ gives no DM by itself.
 One list, `MILESTONES` in `src/services/badges.ts`, is the ladder of lifetime pixels painted
 (1 000 up to 100 000 000). A player card carries two optional fields: `milestone` (the highest
 step reached, a number of the list; absent below the first) and `topPainter` (`true` only for the
-head of the all-time player board: role `user`, most pixels, lower id on a tie; kept 60 seconds).
+head of the all-time player board: staff included, most pixels, lower id on a tie; kept 60 seconds).
 They are on `GET /me`, on `paintedBy` of `GET /:season/pixel/:tileX/:tileY` (not for a suspended
 painter), on the rows of the player boards and on the rows of the alliance member board. On a
 period board `pixelsPainted` is the count of the period; the badge fields always come from the
@@ -421,6 +421,70 @@ reads 4,000,000 rows. Membership is read on every request, so a player who left 
 at once. A template placed at another size than its picture is scaled on the server; the
 template tool scales in the browser, so edge pixels of a resized template can differ.
 
+## Alliance additions
+
+Treasury, goals and missions, avatar and banner, and the public headquarters (tables
+`AllianceExtra`, `AllianceLedger`, `AllianceImage`, `AllianceClaim`, `AllianceCashback`, migration
+`20261211000000_alliance_additions`; code in `services/alliance-additions.ts`). Every route needs
+a session and a membership (a player in no alliance gets 403 `Forbidden`) unless it says public.
+Leader = alliance role `admin`. Errors are `{ error, status }`.
+
+- `GET /alliance` gains `treasury`, `hqPublic`, `avatarHash`, `bannerHash` (null without a
+  picture), `costs: { avatar: 5000, banner: 10000, hqShow: 10000, hqMove: 5000 }` and
+  `hqBonus: { radius: 500, pixelsPerDroplet: 20 }`.
+- `POST /alliance/treasury/donate`, body `{ amount }` (a whole number from 1 to the caller's
+  droplets): `{ success: true, treasury, droplets }`. 400 `The amount must be a whole number of
+  at least 1`, 403 `Not enough droplets`. Droplets never leave a treasury again except through
+  the purchases below; an alliance that loses its last member takes its treasury with it.
+- `GET /alliance/treasury`: `{ treasury, entries: [{ id, userId, name, kind, amount, createdAt }] }`,
+  newest first, 50 at most. `kind`: `donate` (amount above 0), `avatar`, `banner`, `hq-show`,
+  `hq-move` (amount below 0).
+- `GET /alliance/progress`: `{ achievements: [{ key, kind, goal, progress, reward, done, claimed }],
+  missions: [{ key, period, goal, progress, reward, myPixels, minPixels, done, claimed, endsAt }] }`.
+  `progress` stops at `goal`.
+  - Goals (`kind`): `pixels-100k`, `pixels-1m`, `pixels-10m` (`pixels`: the alliance's lifetime
+    count; rewards 250, 1000, 5000); `members-10`, `members-25`, `members-50` (`members`: members
+    now; 100, 250, 500); `active-5`, `active-15`, `active-30` (`active`: members now who painted
+    today or in the 7 UTC days before; 100, 300, 750).
+  - Missions: `daily-2k` (2000 pixels this UTC day, reward 50, `minPixels` 50) and `weekly-20k`
+    (20,000 pixels since Monday 00:00 UTC, reward 300, `minPixels` 300). `myPixels` is the
+    caller's share; `endsAt` is when the period ends.
+  - Pixels per day come from `UserRegionStats`, the counter of the leaderboards: pixels that
+    moderation removed are taken off, and a player's rows move with them on a join or a leave.
+- `POST /alliance/progress/claim`, body `{ key }`: `{ success: true, reward, droplets }`. Checked
+  in this order: 400 `Unknown goal`, 409 `Already claimed`, 400 `Not completed yet`, 403 `Rewards
+  can be claimed after 24 hours in the alliance`, 403 `Paint at least N pixels in this period to
+  claim`. A goal pays a player once for ever, also after a move to another alliance; a mission
+  once per player and period. The claim row (unique on player, key, period) and the droplets
+  commit together. Mission claims are deleted after 60 days.
+- `PUT /alliance/avatar` and `PUT /alliance/banner`, body `{ image }` (a PNG, JPEG or WebP data
+  URL; leader): stored as sent. Avatar 256x256 at most, banner 960x320, each 300 KB at most.
+  Paid from the treasury on every upload: `{ success: true, hash, treasury }`. 400 for a bad
+  image (the text says why), 403 `Forbidden` for a member who is not leader, 403 `The treasury
+  needs N droplets to set the avatar` (or `banner`). A body over 1 MB is 413 like on any route.
+- `DELETE /alliance/avatar`, `DELETE /alliance/banner` (leader, free, no refund):
+  `{ success: true }`, also when none was set.
+- `GET /alliance/image/:hash` (public): the bytes with the stored type, `nosniff`,
+  `Content-Disposition: attachment`, `Cache-Control: public, max-age=31536000, immutable`. 404
+  once the picture was replaced or removed.
+- `POST /admin/alliances/image-delete`, body `{ allianceId, kind: "avatar" | "banner" }` (admin):
+  `{ success: true }`; 404 `Alliance not found` or `Image not found`. Moderation log action
+  `alliance-image-delete`. `GET /admin/alliances/:id/full` gains `treasury`, `hqPublic`,
+  `avatarHash`, `bannerHash`.
+- `POST /alliance/update-headquarters`: the first headquarters is free; another place costs
+  `costs.hqMove` from the treasury (403 `The treasury needs 5000 droplets to move the
+  headquarters`); the same place again is free. The answer gains `treasury`.
+- `POST /alliance/hq/show` (leader): pays `costs.hqShow` once and sets `hqPublic`:
+  `{ success: true, treasury }`. 400 `Set a headquarters first`, 409 `The headquarters is already
+  shown`, 403 `The treasury needs 10000 droplets to show the headquarters`.
+- `GET /alliances/hq` (public, `Cache-Control: public, max-age=60`, kept 60 s on the server):
+  `[{ id, name, latitude, longitude, avatarHash }]` for alliances with `hqPublic` and a
+  headquarters.
+- Cashback: a pixel a member paints with a colour (not the eraser) at most `hqBonus.radius`
+  world pixels from the headquarters pixel on both axes counts; every 20 pay 1 droplet in the
+  paint transaction and the rest waits in `AllianceCashback` until the player leaves the
+  alliance. The headquarters pixel is read at most every 30 s per alliance and process.
+
 ## Area rollback
 
 Admins and the owner (a moderator gets 403). Body of both routes:
@@ -466,6 +530,48 @@ Moderators, admins and the owner (a player gets 403, banned or timed-out staff t
 - A moderator's run keeps the pixels of other staff, an admin's the owner's (`kept`).
 - One moderation log entry, action `template-restore`: template id and name, rectangle, counts,
   batch and paint time, with a picture of the replaced pixels.
+
+## Custom colours
+
+The palette is live (`utils/colors.ts`, migration `20261210000000_custom_colors`). The 64 built-in
+colours keep their ids and RGB (0 transparent, 1 to 31 free by default, 32 to 63 premium at 2000
+droplets by default). The owner adds custom colours and sets the name, premium flag and price of
+any colour.
+
+| Route | Auth | Body | Purpose |
+|---|---|---|---|
+| `GET /palette` | public | — | `{ version, colors: [{ id, name, hex, paid, price, enabled, custom }] }`: every colour but 0, by id ascending, without a gap (ids 1 to N). `hex` is `#RRGGBB`, upper case. `price` is in droplets and means something only while `paid`. `version` is a number that differs whenever the palette differs (0 for the untouched built-in palette); compare it with `!==`. `Cache-Control: public, max-age=30`. |
+| `POST /owner/palette` | owner | `{ name, hex, paid, price }` | Add a custom colour. It gets the next id (64, 65, … 255). `200 { color }`, the same shape as a list entry. `400` for a bad field (`name` 1 to 32 characters after trimming; `hex` `#RRGGBB`; `paid` a boolean; `price` a whole number 0 to 1,000,000, at least 1 when `paid`; `price` may be left out when not `paid`). `409` when another colour has this hex, or when id 255 is taken. |
+| `PATCH /owner/palette/:id` | owner | any of `{ name, hex, paid, price, enabled }` | Change a colour. `200 { color }`. `404` for an unknown id and for 0. `400` for a bad field, an empty body, `hex` or `enabled` on a built-in colour, or a premium colour whose price would be 0. `409` when another colour has the new hex, or when the hex would change while a pixel on the canvas or in the recycle bin has this colour. |
+
+- Ids: a colour id is 255 at most (several grids hold one byte per pixel). An id is never reused and
+  no colour is ever deleted, so clients can index by id.
+- Disabled (`enabled: false`, custom colours only): no paint, no purchase, not accepted in a new
+  event template; painted pixels still render and the colour stays in `GET /palette`. A paint with
+  it is refused like a colour that is not owned (`403 attempted to paint with a colour that was not
+  purchased.`), also for a player who bought it. Enabling it again gives it back.
+- No two colours share a hex, built-in or custom, enabled or not: readers of the canvas map RGB
+  back to one id.
+- Ownership: a colour that is not `paid` is everyone's. A `paid` colour of 32 to 63 is owned through
+  bit `id - 32` of `extraColorsBitmap`, as upstream. Any other `paid` colour (1 to 31 made premium,
+  or a custom one) is owned through a `UserColor` row; `GET /me` lists these ids as
+  `ownedColors: number[]` (ascending) next to `extraColorsBitmap`. A colour made free and premium
+  again is still owned by those who bought it. The team colours of a colour clash need no
+  ownership, as before.
+- `POST /purchase` with `product: { id: 100, variant }`: `variant` is the colour id and the price is
+  that colour's `price`. `400` with `Unknown colour`, `This colour is no longer available`
+  (disabled) or `This colour is free and needs no purchase`; `409 Already owned`; `403` without
+  the droplets. The answer is `{ success: true }`, as before.
+- A paint with an id the palette does not have answers `400`, as ids above 63 did before.
+- Account templates: `disabled` takes colour ids 1 to 255 (the column is now `VARCHAR(1024)`).
+- The server reads the palette before it listens, after every owner write, and once a minute (for
+  a second process on the same database). Template progress, alliance template counts and event
+  template pictures kept in memory are dropped when it changes.
+- Both owner writes go to the moderation log: actions `palette-add` and `palette-edit`, with the
+  colour as it is after the write.
+- Tables: `PaletteColor` (one row per custom colour, and one per built-in colour the owner
+  changed: `custom` false, `r`, `g`, `b` a copy of the built-in) and `UserColor` (`userId`,
+  `colorId`). The rollback moves both to the archive database.
 
 ## Changed upstream routes
 

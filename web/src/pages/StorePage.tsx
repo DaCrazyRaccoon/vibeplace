@@ -8,7 +8,7 @@
  * always one. Real-money droplet packs are NOT offered — the backend has no
  * payment provider. All balances re-read from /me after each purchase.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Check, Droplets, Grid2x2, Grid3x3, ImagePlus, Lock, PaintBucket, Paintbrush, Search, Slash, Zap } from "lucide-react";
@@ -21,7 +21,8 @@ import {
   STORE_PRODUCTS,
 } from "@/api/types";
 import { useAuthStore } from "@/stores/auth";
-import { PALETTE } from "@/game/palette";
+import { PAID_INDICES, PALETTE, colorPrice, isColorUnlocked } from "@/game/palette";
+import { usePaletteVersion } from "@/game/use-palette";
 import { levelProgress, pixelsForLevel } from "@/game/levels";
 import { BUCKET_TOOL_LEVEL, LINE_TOOL_LEVEL } from "@/game/tool-unlocks";
 import { BRUSH_SIZES } from "@/map/brush";
@@ -42,6 +43,9 @@ import { useT } from "@/i18n";
 
 const TABS = ["upgrades", "colours", "flags", "tools"] as const;
 type StoreTab = (typeof TABS)[number];
+
+/** How long the row a palette swatch linked to stays ringed. */
+const HIGHLIGHT_MS = 2500;
 
 function priceOf(productId: number): number {
   return STORE_PRODUCTS.find((p) => p.id === productId)?.price ?? 0;
@@ -74,7 +78,9 @@ export default function StorePage() {
     [user?.flagsBitmap],
   );
 
-  const paidColors = useMemo(() => PALETTE.filter((c) => c.access === "paid"), []);
+  const paletteVersion = usePaletteVersion();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the palette list changes in place; its version keys the memo
+  const paidColors = useMemo(() => PAID_INDICES.map((index) => PALETTE[index]!), [paletteVersion]);
 
   const filteredCountries = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -86,6 +92,22 @@ export default function StorePage() {
     });
   }, [query, flagFilter, ownedFlags]);
 
+  // ?colour=<id> (a locked swatch of the palette): that row scrolls into view
+  // and is ringed for a moment. A ring takes no room: nothing shifts.
+  const colourParam = tab === "colours" ? searchParams.get("colour") : null;
+  const [highlightDone, setHighlightDone] = useState<string | null>(null);
+  const signedIn = user != null;
+  useEffect(() => {
+    if (!signedIn || colourParam == null) return;
+    const row = document.querySelector<HTMLElement>(`[data-colour-id="${CSS.escape(colourParam)}"]`);
+    if (!row) return;
+    const calm = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    row.scrollIntoView?.({ block: "center", behavior: calm ? "auto" : "smooth" });
+    const timer = window.setTimeout(() => setHighlightDone(colourParam), HIGHLIGHT_MS);
+    return () => window.clearTimeout(timer);
+  }, [colourParam, signedIn, paletteVersion]);
+  const highlighted = colourParam != null && highlightDone !== colourParam ? colourParam : null;
+
   if (!user) {
     return <EmptyState title={t("store.signedOut")} />;
   }
@@ -93,7 +115,8 @@ export default function StorePage() {
   const droplets = user.droplets;
 
   const purchase = (productId: number, variant?: number, amount = 1) => {
-    if (droplets < priceOf(productId) * amount) {
+    const cost = productId === PRODUCT_PAID_COLOR && variant !== undefined ? colorPrice(variant) : priceOf(productId) * amount;
+    if (droplets < cost) {
       toast.error(t("store.notEnough"));
       return;
     }
@@ -289,34 +312,42 @@ export default function StorePage() {
           <Card>
             <CardHeader>
               <CardDescription>
-                {t("store.colours.body", { price: priceOf(PRODUCT_PAID_COLOR).toLocaleString() })}
+                {t(paidColors.length > 0 ? "store.colours.body" : "store.colours.empty")}
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <ul className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 sm:grid-cols-3">
+              <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {paidColors.map((color) => {
-                  const owned = (user.extraColorsBitmap & (1 << (color.index - 32))) !== 0;
+                  const owned = isColorUnlocked(color.index, user.extraColorsBitmap);
+                  const price = colorPrice(color.index);
                   return (
                     <li
                       key={color.index}
-                      className="flex items-center gap-2 rounded-lg border border-border p-2"
+                      data-colour-id={color.index}
+                      data-highlighted={highlighted === String(color.index) || undefined}
+                      className={cn(
+                        "flex items-center gap-2 rounded-lg border border-border p-2 ring-2 ring-transparent transition-shadow duration-300 motion-reduce:transition-none",
+                        highlighted === String(color.index) && "ring-focus",
+                      )}
                     >
                       <span
                         aria-hidden
                         className="size-6 shrink-0 rounded-md border border-border"
                         style={{ backgroundColor: color.hex }}
                       />
-                      <span className="flex-1 truncate text-xs font-medium">{color.name}</span>
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium" title={color.name}>{color.name}</span>
                       {owned ? (
-                        <span className="text-xs text-text-muted">{t("store.owned")}</span>
+                        <span className="flex min-w-28 items-center justify-center text-xs text-text-muted max-sm:h-11">{t("store.owned")}</span>
                       ) : (
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={busy || droplets < priceOf(PRODUCT_PAID_COLOR)}
+                          className="min-w-28 tabular-nums max-sm:h-11"
+                          aria-label={t("store.colours.buy.label", { name: color.name, price: price.toLocaleString() })}
+                          disabled={busy || droplets < price}
                           onClick={() => purchase(PRODUCT_PAID_COLOR, color.index)}
                         >
-                          {t("store.buy")}
+                          {t("store.buyFor", { price: price.toLocaleString() })}
                         </Button>
                       )}
                     </li>

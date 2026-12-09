@@ -22,7 +22,7 @@ import {
   usesPaidColors,
   type TemplateTile,
 } from "@/game/event-template";
-import { PAID_PALETTE_INDEX, PALETTE } from "@/game/palette";
+import { PALETTE, isPaidColor } from "@/game/palette";
 import { CLASH_PRESETS } from "@/game/clash";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -707,7 +707,7 @@ export function ClashForm({ value, onChange }: { value: ClashDraft; onChange: (n
           : value.presets,
     });
   const paidPicked = CLASH_PRESETS.filter((preset) => value.presets.includes(preset.key)).flatMap((preset) =>
-    preset.colors.filter((c) => c >= PAID_PALETTE_INDEX),
+    preset.colors.filter((c) => isPaidColor(c)),
   );
   return (
     <>
@@ -717,7 +717,7 @@ export function ClashForm({ value, onChange }: { value: ClashDraft; onChange: (n
         <div role="group" aria-labelledby={labelId} className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
           {CLASH_PRESETS.map((preset) => {
             const picked = value.presets.includes(preset.key);
-            const paid = preset.colors.some((c) => c >= PAID_PALETTE_INDEX);
+            const paid = preset.colors.some((c) => isPaidColor(c));
             const colorNames = preset.colors.map((c) => PALETTE[c]?.name ?? String(c)).join(", ");
             return (
               <button

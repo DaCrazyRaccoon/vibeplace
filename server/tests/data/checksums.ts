@@ -73,6 +73,13 @@ export const TABLES_IN_FK_ORDER = [
 	"UptimeSample",
 	"UserTemplate",
 	"AllianceTemplate",
+	"PaletteColor",
+	"UserColor",
+	"AllianceExtra",
+	"AllianceLedger",
+	"AllianceImage",
+	"AllianceClaim",
+	"AllianceCashback",
 	...UPGRADE_BACKUP_TABLES
 ] as const;
 

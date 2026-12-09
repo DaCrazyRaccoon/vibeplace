@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 import type { PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
-import { COLOR_PALETTE } from "../utils/colors.js";
+import { COLOR_PALETTE, onPaletteChange, paletteIds } from "../utils/colors.js";
 import { shareOrigin } from "./event-share.js";
 
 /**
@@ -47,24 +47,35 @@ const WORLD_PIXELS = TILE_COUNT * TILE_SIZE;
 const SHARE_CODE = /^[\dA-Za-z]{10}$/;
 const PAYLOAD = /^OPTT1([GJ])\.([\w-]+)$/;
 
-/** The palette as packed RGB by colour id (0 = no colour). */
-const PALETTE_IDS = Object.keys(COLOR_PALETTE)
-	.map(Number)
-	.filter(id => id > 0);
+/**
+ * The palette as packed RGB by colour id (0 = no colour), rebuilt whenever
+ * the palette changes. PACKED and ID_BY_RGB hold every known colour, the
+ * disabled ones too (their pixels are still on the canvas); MATCH_IDS, the
+ * colours a picture is matched to, holds only the enabled ones.
+ */
 const pack = (r: number, g: number, b: number) => (r << 16) | (g << 8) | b;
 const PACKED = new Int32Array(256)
 	.fill(-1);
 const ID_BY_RGB = new Map<number, number>();
-for (const id of PALETTE_IDS) {
-	const [r, g, b] = COLOR_PALETTE[id]!.rgb;
-	PACKED[id] = pack(r, g, b);
-	if (!ID_BY_RGB.has(PACKED[id]!)) ID_BY_RGB.set(PACKED[id]!, id);
+let MATCH_IDS: number[] = [];
+function rebuildPaletteTables(): void {
+	PACKED.fill(-1);
+	ID_BY_RGB.clear();
+	MATCH_IDS = [];
+	for (const id of paletteIds()) {
+		const color = COLOR_PALETTE[id]!;
+		PACKED[id] = pack(color.rgb[0], color.rgb[1], color.rgb[2]);
+		if (!ID_BY_RGB.has(PACKED[id]!)) ID_BY_RGB.set(PACKED[id]!, id);
+		if (color.enabled) MATCH_IDS.push(id);
+	}
 }
+rebuildPaletteTables();
+onPaletteChange(rebuildPaletteTables);
 
 function nearestColorId(r: number, g: number, b: number): number {
 	let best = 0;
 	let bestDistance = Infinity;
-	for (const id of PALETTE_IDS) {
+	for (const id of MATCH_IDS) {
 		const [pr, pg, pb] = COLOR_PALETTE[id]!.rgb;
 		const distance = (r - pr) ** 2 + (g - pg) ** 2 + (b - pb) ** 2;
 		if (distance < bestDistance) {
@@ -244,6 +255,11 @@ export const shareTransport = {
 
 const answers = new Map<string, { at: number; value: Promise<TemplateProgress | null> }>();
 const targets = new Map<string, TemplateTarget | null>();
+// A kept target or answer was matched to the palette of its time.
+onPaletteChange(() => {
+	answers.clear();
+	targets.clear();
+});
 let running = 0;
 
 async function targetOf(code: string): Promise<TemplateTarget | null> {

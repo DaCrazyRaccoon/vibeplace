@@ -1,11 +1,17 @@
 /**
- * Canonical 64-color game palette — GAME DATA, not UI styling.
- * Source: the upstream frontend's frontend2/app/utils/palette.ts. All color picking, overlay dithering and
- * paint API requests MUST use these exact numeric IDs.
+ * The game palette: GAME DATA, not UI styling. All colour picking, overlay
+ * dithering and paint requests use these numeric ids.
  *
  * - index 0  = Transparent (eraser)
- * - 1..31    = free / default
- * - 32..63   = paid, unlocked via bit (colorId - 32) of extraColorsBitmap
+ * - 1..63    = the built-in ("default") colours; 1..31 free and 32..63 paid
+ *              unless the owner changed that
+ * - 64..255  = custom colours the owner added (GET /palette)
+ *
+ * The list is live: `applyPalette` replaces it in place when the server's
+ * copy arrives, so `PALETTE[id]` is always the colour with that id (ids have
+ * no gaps; a retired custom colour stays in the list with `enabled: false`).
+ * A paid colour 32..63 is owned through bit (id - 32) of extraColorsBitmap,
+ * any other paid colour through the account's `ownedColors` list.
  */
 
 export interface PaletteColor {
@@ -16,12 +22,24 @@ export interface PaletteColor {
   /** [r, g, b, a] with alpha as 0 | 1 float (NOT 0-255) — matches server data. */
   rgba: readonly [number, number, number, number];
   access: "default" | "paid";
+  /** Droplets to unlock it (paid colours). */
+  price?: number;
+  /** False: retired. It still shows on the canvas but cannot be picked. */
+  enabled?: boolean;
+  /** Added by the owner (id 64 and up). */
+  custom?: boolean;
 }
 
+/** First id of the bitmap-owned paid colours (32..63). */
 export const PAID_PALETTE_INDEX = 32;
+const BITMAP_END = 64;
 export const TRANSPARENT_INDEX = 0;
+/** The price of a built-in paid colour until the owner sets another. */
+export const DEFAULT_COLOR_PRICE = 2000;
+/** Colour ids are one byte in event templates and server grids. */
+export const MAX_COLOR_INDEX = 255;
 
-export const PALETTE: readonly PaletteColor[] = [
+const BUILT_IN: readonly PaletteColor[] = [
   { index: 0, name: "Transparent", hex: "#000000", rgba: [0, 0, 0, 0], access: "default" },
   { index: 1, name: "Black", hex: "#000000", rgba: [0, 0, 0, 1], access: "default" },
   { index: 2, name: "Dark Gray", hex: "#3C3C3C", rgba: [60, 60, 60, 1], access: "default" },
@@ -88,31 +106,187 @@ export const PALETTE: readonly PaletteColor[] = [
   { index: 63, name: "Light Stone", hex: "#CDC59E", rgba: [205, 197, 158, 1], access: "paid" },
 ] as const;
 
-export const FREE_INDICES: readonly number[] = PALETTE.filter(
-  (c) => c.index < PAID_PALETTE_INDEX && c.index !== TRANSPARENT_INDEX,
-).map((c) => c.index);
+/** The 64 built-in colours, as they are without any owner change. */
+export const DEFAULT_PALETTE: readonly PaletteColor[] = BUILT_IN.map((color) =>
+  Object.freeze({ ...color, price: color.access === "paid" ? DEFAULT_COLOR_PRICE : 0, enabled: true, custom: false }),
+);
 
-export const PAID_INDICES: readonly number[] = PALETTE.filter(
-  (c) => c.index >= PAID_PALETTE_INDEX,
-).map((c) => c.index);
+/** The live list, indexed by colour id. Replaced in place by `applyPalette`. */
+const live: PaletteColor[] = [...DEFAULT_PALETTE];
+export const PALETTE: readonly PaletteColor[] = live;
 
-export const TRANSPARENT_COLOR: PaletteColor = PALETTE[TRANSPARENT_INDEX];
+const freeIndices: number[] = [];
+const paidIndices: number[] = [];
+/** Pickable free colours (not the eraser), in id order. Updated in place. */
+export const FREE_INDICES: readonly number[] = freeIndices;
+/** Pickable paid colours, in id order. Updated in place. */
+export const PAID_INDICES: readonly number[] = paidIndices;
+
+export const TRANSPARENT_COLOR: PaletteColor = DEFAULT_PALETTE[TRANSPARENT_INDEX];
+
+let version = 0;
+const listeners = new Set<() => void>();
+
+function reindex(): void {
+  freeIndices.length = 0;
+  paidIndices.length = 0;
+  for (const color of live) {
+    if (color.index === TRANSPARENT_INDEX || color.enabled === false) continue;
+    (color.access === "paid" ? paidIndices : freeIndices).push(color.index);
+  }
+}
+reindex();
+
+/** Grows each time the list changes. */
+export function paletteVersion(): number {
+  return version;
+}
+
+/** Calls back after every change of the list (lookup tables rebuild there). */
+export function onPaletteChange(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** A value built from the palette, rebuilt when the palette changes. */
+export function paletteDerived<T>(build: () => T): () => T {
+  let builtAt = -1;
+  let value!: T;
+  return () => {
+    if (builtAt !== version) {
+      value = build();
+      builtAt = version;
+    }
+    return value;
+  };
+}
+
+/** One colour as GET /palette lists it. */
+export interface ServerPaletteColor {
+  id: number;
+  name: string;
+  hex: string;
+  paid: boolean;
+  price: number;
+  enabled: boolean;
+  custom: boolean;
+}
+
+function parseHex(hex: string): [number, number, number] | null {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  return match ? [parseInt(match[1], 16), parseInt(match[2], 16), parseInt(match[3], 16)] : null;
+}
+
+/** The server's list as palette entries, or null when it cannot be this palette (a gap, a bad colour). */
+export function paletteFromServer(colors: readonly ServerPaletteColor[]): PaletteColor[] | null {
+  if (!Array.isArray(colors) || colors.length < DEFAULT_PALETTE.length - 1 || colors.length > MAX_COLOR_INDEX) return null;
+  const next: PaletteColor[] = [DEFAULT_PALETTE[TRANSPARENT_INDEX]];
+  for (const [at, color] of colors.entries()) {
+    const rgb = color && typeof color.hex === "string" ? parseHex(color.hex) : null;
+    if (!rgb || color.id !== at + 1 || typeof color.name !== "string") return null;
+    next.push({
+      index: color.id,
+      name: color.name,
+      hex: color.hex.toUpperCase(),
+      rgba: [rgb[0], rgb[1], rgb[2], 1],
+      access: color.paid ? "paid" : "default",
+      price: Number.isFinite(color.price) ? Math.max(0, Math.trunc(color.price)) : 0,
+      enabled: color.enabled !== false,
+      custom: color.custom === true,
+    });
+  }
+  return next;
+}
+
+const same = (a: PaletteColor, b: PaletteColor) =>
+  a.index === b.index &&
+  a.name === b.name &&
+  a.hex === b.hex &&
+  a.access === b.access &&
+  (a.price ?? 0) === (b.price ?? 0) &&
+  (a.enabled !== false) === (b.enabled !== false) &&
+  (a.custom === true) === (b.custom === true);
+
+/** Replaces the live list. False when the list was refused or nothing changed. */
+export function applyPalette(colors: readonly ServerPaletteColor[]): boolean {
+  const next = paletteFromServer(colors);
+  if (!next) return false;
+  if (next.length === live.length && next.every((color, at) => same(color, live[at]))) return false;
+  live.length = 0;
+  live.push(...next);
+  reindex();
+  version++;
+  for (const listener of listeners) listener();
+  return true;
+}
+
+/** Back to the built-in colours (tests, and a server without the palette route). */
+export function resetPalette(): void {
+  applyPalette(
+    DEFAULT_PALETTE.slice(1).map((color) => ({
+      id: color.index,
+      name: color.name,
+      hex: color.hex,
+      paid: color.access === "paid",
+      price: color.price ?? 0,
+      enabled: true,
+      custom: false,
+    })),
+  );
+}
 
 export function getColor(index: number): PaletteColor | undefined {
-  return PALETTE[index];
+  return live[index];
+}
+
+/** A colour a player can pick: known, not the eraser, not retired. */
+export function isPickableColor(index: number): boolean {
+  const color = live[index];
+  return color != null && index !== TRANSPARENT_INDEX && color.enabled !== false;
+}
+
+/** A known colour id other than the eraser (retired colours included: they are still on the canvas). */
+export function isPaletteIndex(value: unknown): value is number {
+  return Number.isInteger(value) && (value as number) > TRANSPARENT_INDEX && (value as number) < live.length;
+}
+
+export function isPaidColor(index: number): boolean {
+  return live[index]?.access === "paid";
+}
+
+/** What a paid colour costs in the store. */
+export function colorPrice(index: number): number {
+  return live[index]?.price ?? DEFAULT_COLOR_PRICE;
+}
+
+/** Paid colours outside 32..63 that the signed-in account owns (`ownedColors` of /me). */
+let ownedColors: ReadonlySet<number> = new Set();
+let ownedKey = "";
+
+export function setOwnedColors(ids: readonly number[] | undefined): void {
+  const key = (ids ?? []).join(",");
+  if (key === ownedKey) return;
+  ownedKey = key;
+  ownedColors = new Set(ids ?? []);
 }
 
 /**
- * Paid colors 32..63 are unlocked by bit (colorIndex - 32) of the user's
- * extraColorsBitmap. Indices < 32 (incl. eraser 0) are always unlocked.
+ * May this account paint the colour? The eraser and free colours: always. A
+ * retired or unknown colour: never. A paid colour 32..63: bit (id - 32) of
+ * extraColorsBitmap. Any other paid colour: the account's owned list.
  */
 export function isColorUnlocked(
   colorIndex: number,
   extraColorsBitmap: number,
 ): boolean {
-  if (colorIndex < PAID_PALETTE_INDEX) return true;
-  const mask = 1 << (colorIndex - PAID_PALETTE_INDEX);
-  return (extraColorsBitmap & mask) !== 0;
+  if (colorIndex === TRANSPARENT_INDEX) return true;
+  const color = live[colorIndex];
+  if (!color || color.enabled === false) return false;
+  if (color.access !== "paid") return true;
+  if (colorIndex >= PAID_PALETTE_INDEX && colorIndex < BITMAP_END) {
+    return (extraColorsBitmap & (1 << (colorIndex - PAID_PALETTE_INDEX))) !== 0;
+  }
+  return ownedColors.has(colorIndex);
 }
 
 export interface RgbaInput {
@@ -126,7 +300,8 @@ export interface RgbaInput {
 /**
  * Closest palette color by Euclidean RGB distance.
  * - Input alpha <= 128 (of 0-255) rounds to Transparent (index 0).
- * - With usePaidColors=false only the free palette (1..31) is considered.
+ * - With usePaidColors=false only the free colours are considered.
+ * - Retired colours are never candidates.
  * - Transparent itself is never a distance candidate.
  */
 export function getClosestColor(
@@ -136,9 +311,9 @@ export function getClosestColor(
   if (color.a <= 128) return TRANSPARENT_COLOR;
   let best: PaletteColor = TRANSPARENT_COLOR;
   let bestDistance = Number.POSITIVE_INFINITY;
-  for (const candidate of PALETTE) {
-    if (candidate.index === TRANSPARENT_INDEX) continue;
-    if (!usePaidColors && candidate.index >= PAID_PALETTE_INDEX) continue;
+  for (const candidate of live) {
+    if (candidate.index === TRANSPARENT_INDEX || candidate.enabled === false) continue;
+    if (!usePaidColors && candidate.access === "paid") continue;
     const [r, g, b] = candidate.rgba;
     const dr = r - color.r;
     const dg = g - color.g;

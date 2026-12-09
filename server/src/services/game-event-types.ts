@@ -1,5 +1,5 @@
 import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
-import { COLOR_PALETTE } from "../utils/colors.js";
+import { isPaintableColor } from "../utils/colors.js";
 
 /**
  * Event types: the settings (`config`) and progress (`state`) of each kind
@@ -184,7 +184,7 @@ function shortText(value: unknown, max: number): string | null {
 
 /** True for a palette colour a player can paint with (never 0, the eraser). */
 export function isPaintColor(colorId: number): boolean {
-	return Number.isInteger(colorId) && colorId >= 1 && COLOR_PALETTE[colorId] !== undefined;
+	return isPaintableColor(colorId);
 }
 
 type Validated<T> = { config: T } | { error: string };

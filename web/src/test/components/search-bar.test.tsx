@@ -220,6 +220,22 @@ describe("SearchBar keyboard navigation", () => {
     expect(screen.queryByRole("listbox")).toBeNull();
   });
 
+  it("does not look the chosen place up again: the list stays closed over the map", async () => {
+    render(<SearchBar />);
+    await typeAndSettle("bru", collection(BRUSSELS, BRUGES));
+    fireEvent.keyDown(input(), { key: "Enter" });
+    const calls = apiMock.autocomplete.mock.calls.length;
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(apiMock.autocomplete).toHaveBeenCalledTimes(calls);
+    expect(input()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("No places found")).toBeNull();
+    // Typing again searches again.
+    await typeAndSettle("brug", collection(BRUGES));
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+  });
+
   it("Escape collapses the list and ArrowDown re-opens it", async () => {
     render(<SearchBar />);
     await typeAndSettle("bru", collection(BRUSSELS));

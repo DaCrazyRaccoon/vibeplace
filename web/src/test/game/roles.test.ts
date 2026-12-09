@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isAdminRole, mayActOn, roleSatisfies } from "@/lib/roles";
+import { isAdminRole, isOwnerRole, mayActOn, roleSatisfies } from "@/lib/roles";
 import type { UserRole } from "@/api/types";
 
 const ALL_ROLES: readonly UserRole[] = [
@@ -25,6 +25,28 @@ describe("roleSatisfies(required = 'admin')", () => {
   it("rejects an unknown role string", () => {
     expect(roleSatisfies("superadmin" as UserRole, "admin")).toBe(false);
     expect(roleSatisfies("" as UserRole, "admin")).toBe(false);
+  });
+});
+
+describe("roleSatisfies(required = 'owner')", () => {
+  it("accepts the owner alone", () => {
+    for (const role of ALL_ROLES) {
+      expect(roleSatisfies(role, "owner"), role).toBe(role === "owner");
+    }
+  });
+
+  it("rejects an unknown role string", () => {
+    expect(roleSatisfies("Owner" as UserRole, "owner")).toBe(false);
+    expect(roleSatisfies("" as UserRole, "owner")).toBe(false);
+  });
+
+  it("isOwnerRole is the owner only, and false without a role", () => {
+    expect(isOwnerRole("owner")).toBe(true);
+    expect(isOwnerRole("admin")).toBe(false);
+    expect(isOwnerRole("moderator")).toBe(false);
+    expect(isOwnerRole("user")).toBe(false);
+    expect(isOwnerRole(undefined)).toBe(false);
+    expect(isOwnerRole(null)).toBe(false);
   });
 });
 

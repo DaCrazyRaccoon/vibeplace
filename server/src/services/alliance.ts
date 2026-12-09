@@ -7,6 +7,7 @@ import { RegionService } from "./region.js";
 import { PixelService, pixelService } from "./pixel.js";
 import { badgeFields, topPainterId } from "./badges.js";
 import { allianceTemplateSummary, deleteAllianceTemplate } from "./alliance-template.js";
+import { allianceAdditionsSummary, deleteAllianceAdditions, deleteMemberAdditions, setHeadquarters } from "./alliance-additions.js";
 
 /** VARCHAR(500) since the Batch 6 migration (audit D19). */
 const ALLIANCE_DESCRIPTION_COLUMN_LENGTH = 500;
@@ -54,12 +55,15 @@ export async function detachFromAlliance(tx: Prisma.TransactionClient, userId: n
 		where: { id: userId },
 		data: { allianceId: null, allianceRole: "member", allianceJoinedAt: null }
 	});
+	// The cashback pixels counted near this alliance's headquarters.
+	await deleteMemberAdditions(tx, userId);
 
 	const remaining = await tx.user.count({ where: { allianceId } });
 	if (remaining === 0) {
 		await tx.allianceInvite.deleteMany({ where: { allianceId } });
 		await tx.bannedUser.deleteMany({ where: { allianceId } });
 		await deleteAllianceTemplate(tx, allianceId);
+		await deleteAllianceAdditions(tx, allianceId);
 		await tx.alliance.delete({ where: { id: allianceId } });
 		return { allianceId, dissolved: true };
 	}
@@ -186,6 +190,8 @@ export class AllianceService {
 		});
 		// Only when one is set: the dialog shows its entry point without another request.
 		const template = await allianceTemplateSummary(this.prisma, user.alliance.id);
+		// Treasury, pictures, and the prices and cashback rule the dialog shows.
+		const additions = await allianceAdditionsSummary(this.prisma, user.alliance.id);
 
 		return {
 			id: user.alliance.id,
@@ -204,7 +210,8 @@ export class AllianceService {
 			role: user.allianceRole,
 			createdAt: user.alliance.createdAt.toISOString(),
 			updatedAt: user.alliance.updatedAt.toISOString(),
-			...(template && { template })
+			...(template && { template }),
+			...additions
 		};
 	}
 
@@ -477,15 +484,9 @@ export class AllianceService {
 			throw new ValidationError("Invalid coordinates");
 		}
 
-		await this.prisma.alliance.update({
-			where: { id: user.allianceId },
-			data: {
-				hqLatitude: latitude,
-				hqLongitude: longitude
-			}
-		});
-
-		return { success: true };
+		// The first headquarters is free; moving it is paid from the treasury
+		// (services/alliance-additions.ts).
+		return await setHeadquarters(this.prisma, userId, latitude, longitude);
 	}
 
 	async getMembers(userId: number, page: number) {

@@ -9,6 +9,7 @@ import { PIXEL_APPEAL_DAYS, purgeExpiredDeletions, resumeInterruptedBanOps } fro
 import { advanceEvents, settleDueEvents } from "./services/game-event.js";
 import { runBootChecks } from "./services/boot-checks.js";
 import { purgeExpiredSessions } from "./services/session-cleanup.js";
+import { purgeOldMissionClaims } from "./services/alliance-additions.js";
 import { antibotEnabled, backfillCanonicalEmails, liveDetector, logDays, purgePaintLog, runBatchDetectors } from "./services/antibot.js";
 import { decryptEmail } from "./services/account-security.js";
 import { archiveDir, archiveIntervalHours, runScheduledSnapshot } from "./services/archive.js";
@@ -17,6 +18,7 @@ import { applyBaseCooldown, COOLDOWN_APPLY_TO_ALL, COOLDOWN_MS } from "./service
 import { startDisposableDomainRefresh } from "./services/disposable-domains.js";
 import { discordBot } from "./discord/bot.js";
 import { drainServer, trackInFlightRequests } from "./utils/graceful-shutdown.js";
+import { loadPalette, startPaletteRefresh } from "./utils/colors.js";
 
 // A rejected promise that nobody handles is logged; it does not stop the
 // server (audit B-1). Node's default since v15 is to exit, and a crash
@@ -35,8 +37,11 @@ const SHUTDOWN_GRACE_MS = 8000;
 // Legacy-email sweep and sentinel checks run BEFORE the server listens
 // (audit B5-30, D20); a failure here stops the start.
 await runBootChecks(prisma);
+// The palette (built-in colours plus the owner's, utils/colors.ts) is read
+// before the first request, then again every minute.
+await loadPalette(prisma);
 
-const timers: NodeJS.Timeout[] = [];
+const timers: NodeJS.Timeout[] = [startPaletteRefresh(prisma)];
 
 const server = app.listen(port, async () => {
 	console.log(`Server running on port ${port}`);
@@ -97,6 +102,15 @@ const server = app.listen(port, async () => {
 	timers.push(setInterval(() => {
 		purgeExpiredSessions(prisma)
 			.catch(error => console.error("Session cleanup error:", error));
+	}, 60 * 60 * 1000));
+
+	// Alliance mission claims of periods long over are dropped hourly
+	// (services/alliance-additions.ts); goal claims stay.
+	purgeOldMissionClaims(prisma)
+		.catch(error => console.error("Initial alliance claim cleanup failed:", error));
+	timers.push(setInterval(() => {
+		purgeOldMissionClaims(prisma)
+			.catch(error => console.error("Alliance claim cleanup error:", error));
 	}, 60 * 60 * 1000));
 
 	// Anti-bot layer (services/antibot.ts): batch detectors every 10 minutes,

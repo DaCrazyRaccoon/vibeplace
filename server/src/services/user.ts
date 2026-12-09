@@ -164,6 +164,8 @@ export class UserService {
 			throw new Error("User not found");
 		}
 
+		const ownedColors = await this.prisma.userColor.findMany({ where: { userId: user.id }, select: { colorId: true }, orderBy: { colorId: "asc" } });
+
 		// Lower-cooldown events drop everyone's effective recharge to 2s.
 		const cooldownMs = await effectiveCooldownMs(this.prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified, user.discordUserId != null));
 		const updatedCharges = calculateChargeRecharge(
@@ -221,6 +223,8 @@ export class UserService {
 			droplets: user.droplets,
 			equippedFlag: user.equippedFlag,
 			extraColorsBitmap: user.extraColorsBitmap,
+			/** Premium colours owned outside the bitmap (ids outside 32 to 63), ascending. */
+			ownedColors: ownedColors.map(row => row.colorId),
 			favoriteLocations: user.favoriteLocations.map(loc => ({
 				id: loc.id,
 				name: loc.name,

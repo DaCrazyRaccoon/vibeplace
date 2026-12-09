@@ -13,10 +13,20 @@ export interface AuthenticatedRequest extends Request {
 	file?: Express.Multer.File;
 }
 
-export type ColorPalette = Record<number, {
+export interface PaletteEntry {
 	rgb: [number, number, number];
+	/** Premium: a player must own it to paint with it. */
 	paid: boolean;
-}>;
+	/** Droplets; read only while `paid`. */
+	price: number;
+	name: string;
+	/** false: no new paint, purchase or upload; painted pixels still render. */
+	enabled: boolean;
+	/** Added by the owner (id 64 and above). */
+	custom: boolean;
+}
+
+export type ColorPalette = Record<number, PaletteEntry>;
 
 export interface BitMap {
 	bytes: Uint8Array;

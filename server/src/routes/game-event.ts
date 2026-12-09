@@ -135,7 +135,8 @@ function startNotice(event: { message: string | null; type: EventType; config: E
 		event.message,
 		...startLines(event.type, event.config, event.rewardDroplets),
 		event.lowerCooldown ? `**Boost** Pixel recharge is ${seconds} ${seconds === 1 ? "second" : "seconds"} for everyone while the event runs.` : null,
-		`**Ends** ${event.endsAt.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`,
+		// A UTC timestamp: the site writes it in the reader's own time zone.
+		`**Ends** ${event.endsAt.toISOString()}`,
 		event.type === "tilebuild" ? openTileLine((event.state as StopsState).stop, (event.config as StopsConfig).stops.length) : null
 	].filter(Boolean)
 		.join("\n\n");

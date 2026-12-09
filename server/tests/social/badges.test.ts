@@ -65,14 +65,17 @@ describe("badges", () => {
 	});
 
 	describe("the top painter", () => {
-		it("is the head of the all-time board: a normal player, the lower id on a tie", async () => {
+		it("is the head of the all-time board: staff included, the lower id on a tie", async () => {
 			expect(await topPainterId()).toBeNull();
-			await player(9_000_000, { role: UserRole.Admin });
-			const first = await player(5_000);
+			const first = await player(5_000, { role: UserRole.Moderator });
 			await player(5_000);
 			await player(0);
 			resetBadgeCache();
 			expect(await topPainterId()).toBe(first.id);
+			const admin = await player(9_000_000, { role: UserRole.Admin });
+			resetBadgeCache();
+			expect(await topPainterId())
+				.toBe(admin.id);
 		});
 
 		it("is kept for a minute", async () => {

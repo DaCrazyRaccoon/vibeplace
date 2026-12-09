@@ -3,6 +3,7 @@ import sharp from "sharp";
 import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { imageTarget, type TemplateTarget } from "./template-progress.js";
 import { MAX_IMAGE_PIXELS } from "./user-templates.js";
+import { onPaletteChange } from "../utils/colors.js";
 
 /**
  * The template of an alliance (table AllianceTemplate): one picture on the
@@ -73,6 +74,11 @@ const META = {
 
 const standings = new Map<number, { stamp: string; at: number; value: Promise<Standing> }>();
 const targets = new Map<number, { stamp: string; target: TemplateTarget | null }>();
+// A kept target or count was matched to the palette of its time.
+onPaletteChange(() => {
+	standings.clear();
+	targets.clear();
+});
 /** One count at a time on this process: each can read millions of rows. */
 let lane: Promise<unknown> = Promise.resolve();
 

@@ -233,7 +233,7 @@ export class LeaderboardService {
 			const userIds = stats.map((s: any) => s.userId)
 				.filter(Boolean) as number[];
 			const users = await prisma.user.findMany({
-				where: { id: { in: userIds }, role: "user" },
+				where: { id: { in: userIds } },
 				select: {
 					id: true,
 					name: true,
@@ -362,7 +362,7 @@ export class LeaderboardService {
 		if (mode === "all-time") {
 			if (type === "player") {
 				const users = await prisma.user.findMany({
-					where: { role: "user", pixelsPainted: { gt: 0 } },
+					where: { pixelsPainted: { gt: 0 } },
 					orderBy: { pixelsPainted: "desc" },
 					take: limit,
 					select: {
@@ -454,7 +454,7 @@ export class LeaderboardService {
 
 	private async enrichPlayerEntries(viewEntries: any[], userIds: number[]): Promise<LeaderboardEntry[]> {
 		const users = await prisma.user.findMany({
-			where: { id: { in: userIds }, role: "user" },
+			where: { id: { in: userIds } },
 			select: {
 				id: true,
 				name: true,

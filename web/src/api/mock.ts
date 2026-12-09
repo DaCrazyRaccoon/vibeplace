@@ -60,6 +60,7 @@ import {
 } from "./types";
 import type { TemplateLimits, TemplateMeta, TemplateWriteRequest } from "./types";
 import type { TemplateRestorePreview } from "./types";
+import type { PaletteColorPatch, PaletteEntry } from "./types";
 import type { ActivityHeatmap, HeatmapWindow } from "./types";
 import type { OpenplaceApi } from "./interface";
 import {
@@ -88,9 +89,27 @@ const MOCK_COOLDOWN_RANGE = "The event cooldown must be a whole number of second
 const mockValidCooldown = (ms: unknown) => typeof ms === "number" && Number.isInteger(ms) && ms % 1000 === 0 && ms >= 1000 && ms <= 30_000;
 const mockCooldownText = (ms = 2000) => `${ms / 1000} ${ms === 1000 ? "second" : "seconds"}`;
 import { levelForPixels } from "@/game/levels";
-import { PAID_PALETTE_INDEX, PALETTE, TRANSPARENT_INDEX } from "@/game/palette";
+import { DEFAULT_PALETTE, MAX_COLOR_INDEX, PAID_PALETTE_INDEX, PALETTE, TRANSPARENT_INDEX } from "@/game/palette";
 import { encodeFlagsBitmap } from "@/game/flags";
 import { lngLatToTilePixel } from "@/game/coords";
+import {
+  allianceExtras,
+  allianceImageByHash,
+  claimReward,
+  donateToTreasury,
+  headquartersMarkers,
+  payHeadquartersMove,
+  progressView,
+  recordPaint,
+  removeAllianceImage,
+  seedPaintDay,
+  setAllianceImage,
+  showHeadquarters,
+  treasuryView,
+  type AllianceClaim,
+  type PerksAlliance,
+  type PerksUser,
+} from "./mock-alliance";
 import { COUNTRIES } from "@/game/countries";
 import { cleanName } from "@/templates/model";
 
@@ -194,6 +213,8 @@ interface MockUser {
   chargesCooldownMs: number;
   chargesLastUpdatedAt: number;
   extraColorsBitmap: number;
+  /** Paid colours outside 32..63 (absent in older persisted DBs). */
+  ownedColors?: number[];
   ownedFlags: number[];
   equippedFlag: number;
   showLastPixel: boolean;
@@ -209,6 +230,9 @@ interface MockUser {
   allianceRole: "admin" | "member";
   /** When the user joined the current alliance (absent in older persisted DBs). */
   allianceJoinedAt?: string | null;
+  /** Pixels painted per UTC day, for the alliance missions (mock-alliance.ts). */
+  paintDays?: PerksUser["paintDays"];
+  hqBonusRemainder?: number;
   favoriteLocations: { id: number; name: string; latitude: number; longitude: number }[];
   /** Account templates (absent in older persisted DBs: seeded on first read). */
   templates?: MockTemplate[];
@@ -238,6 +262,12 @@ interface MockAlliance {
   bannedAt?: Record<string, string>;
   /** The alliance template (absent in older persisted DBs: seeded on first read; null: none). */
   template?: MockAllianceTemplate | null;
+  /** Treasury, images and the public headquarters (mock-alliance.ts; absent in older persisted DBs). */
+  treasury?: PerksAlliance["treasury"];
+  treasuryLog?: PerksAlliance["treasuryLog"];
+  hqPublic?: boolean;
+  avatar?: PerksAlliance["avatar"];
+  banner?: PerksAlliance["banner"];
   createdAt: string;
   updatedAt: string;
 }
@@ -445,7 +475,7 @@ function checkedTemplateFields(req: Partial<TemplateWriteRequest>): Partial<Mock
     if (req[key] !== undefined) out[key] = req[key] === true;
   }
   if (req.disabled !== undefined) {
-    out.disabled = [...new Set((Array.isArray(req.disabled) ? req.disabled : []).filter((n) => Number.isInteger(n) && n >= 1 && n <= 63))].sort((a, b) => a - b);
+    out.disabled = [...new Set((Array.isArray(req.disabled) ? req.disabled : []).filter((n) => Number.isInteger(n) && n >= 1 && n <= mockPalette().length))].sort((a, b) => a - b);
   }
   if (req.sortOrder !== undefined && whole(req.sortOrder)) out.sortOrder = Math.round(req.sortOrder);
   return out;
@@ -563,6 +593,10 @@ interface MockDB {
   pixelBin?: MockDeletionBatch[];
   /** Site events (absent in older persisted DBs). */
   gameEvents?: MockGameEvent[];
+  /** The palette once the owner changed it; absent = the built-in colours. */
+  palette?: PaletteEntry[];
+  /** Alliance rewards paid to players (absent in older persisted DBs). */
+  allianceClaims?: AllianceClaim[];
   nextIds: { appeal: number; audit: number; banWave: number; user: number; favorite: number; picture: number; note: number; notification: number };
 }
 
@@ -757,6 +791,11 @@ function seedUser(partial: Partial<MockUser> & { id: number; username: string })
   };
 }
 
+/** The seeded avatar of the Owls (the mock shows any data URL; an upload must be PNG, JPEG or WebP). */
+const OWLS_AVATAR = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#1f3a5f"/><circle cx="22" cy="28" r="10" fill="#f6d365"/><circle cx="42" cy="28" r="10" fill="#f6d365"/><circle cx="22" cy="28" r="4" fill="#1b1b1b"/><circle cx="42" cy="28" r="4" fill="#1b1b1b"/><path d="M32 34l-5 9h10z" fill="#f59e0b"/></svg>',
+)}`;
+
 function seedDB(): MockDB {
   const users: MockUser[] = [
     seedUser({
@@ -841,6 +880,15 @@ function seedDB(): MockDB {
     seedUser({ id: 11, username: "owner", nickname: "Site Owner", role: "owner", verified: true, email: "owner@example.com", emailVerified: true, country: "CA", pixelsPainted: 7_000, droplets: 50_000 }),
   ];
 
+  // The Owls reached today's mission (demo painted its share) and are part
+  // way through the week's; demo already claimed the first pixel goal.
+  const painter = (id: number) => users.find((u) => u.id === id)!;
+  seedPaintDay(painter(1), 0, 1_900);
+  seedPaintDay(painter(1), 1, 2_500);
+  seedPaintDay(painter(1), 2, 2_000);
+  seedPaintDay(painter(2), 0, 180);
+  seedPaintDay(painter(2), 1, 150);
+
   const alliances: MockAlliance[] = [
     {
       id: 1,
@@ -848,9 +896,16 @@ function seedDB(): MockDB {
       description: "Night-shift painters. We finish what we start.",
       hqLatitude: 52.52,
       hqLongitude: 13.405,
-      pixelsPainted: 24_000,
+      pixelsPainted: 124_000,
       invites: ["9f1c2ab4-0000-4000-8000-owlsinvite01"],
       bannedUserIds: [],
+      treasury: 12_500,
+      treasuryLog: [
+        { id: 3, userId: 2, name: "Demo Painter", kind: "donate", amount: 2_500, createdAt: iso(1) },
+        { id: 2, userId: 1, name: "Site Admin", kind: "avatar", amount: -5_000, createdAt: iso(6) },
+        { id: 1, userId: 1, name: "Site Admin", kind: "donate", amount: 15_000, createdAt: iso(7) },
+      ],
+      avatar: { hash: "seedowlsavatar", image: OWLS_AVATAR },
       createdAt: iso(80),
       updatedAt: iso(2),
     },
@@ -858,8 +913,9 @@ function seedDB(): MockDB {
       id: 2,
       name: "Foxes",
       description: "",
-      hqLatitude: null,
-      hqLongitude: null,
+      hqLatitude: 35.6812,
+      hqLongitude: 139.7671,
+      hqPublic: true,
       pixelsPainted: 12_000,
       invites: ["7ad39ce1-0000-4000-8000-foxesinvite1"],
       bannedUserIds: [],
@@ -1031,6 +1087,7 @@ function seedDB(): MockDB {
     notes: [
       { id: 1, authorId: 1, reportedUserId: 4, note: "Repeat offender — watch alts.", createdAt: iso(0, 2) },
     ],
+    allianceClaims: [{ userId: 2, key: "pixels-100k", period: "" }],
     nextIds: { appeal: 2, audit: 4, banWave: 3, user: 12, favorite: 3, picture: 1, note: 2, notification: 3 },
   };
 }
@@ -1077,12 +1134,16 @@ const pixelListeners = new Set<() => void>();
 const SAVE_DELAY_MS = 500;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** Set by "Reset mock data": the page that goes away must not write the old world back. */
+let dbDiscarded = false;
+
 /** Write the mock world to localStorage now (and cancel a pending write). */
 function flushDB() {
   if (saveTimer !== null) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
+  if (dbDiscarded) return;
   try {
     window.localStorage.setItem(DB_KEY, JSON.stringify(db));
   } catch {
@@ -1192,9 +1253,77 @@ function currentUser(): MockUser {
   return user;
 }
 
+/** The signed-in player and their alliance; 403 for a player in none. */
+function myAlliance(): { user: MockUser; alliance: MockAlliance } {
+  const user = currentUser();
+  const alliance = db.alliances.find((a) => a.id === user.allianceId);
+  if (!alliance) throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
+  return { user, alliance };
+}
+
 /** The staff roles (server utils/roles.ts STAFF_ROLES). */
 function isStaffRole(role: string): boolean {
   return role === "moderator" || role === "admin" || role === "owner";
+}
+
+/** The built-in colours as GET /palette lists them. */
+function defaultPalette(): PaletteEntry[] {
+  return DEFAULT_PALETTE.slice(1).map((color) => ({
+    id: color.index,
+    name: color.name,
+    hex: color.hex,
+    paid: color.access === "paid",
+    price: color.price ?? 0,
+    enabled: true,
+    custom: false,
+  }));
+}
+
+/** The palette of the mock world (index = id - 1). */
+function mockPalette(): PaletteEntry[] {
+  return db.palette ?? defaultPalette();
+}
+
+/** The server's ownership rule (utils/colors.ts checkColorUnlocked). */
+function mockOwnsColor(user: MockUser, id: number): boolean {
+  if (id === TRANSPARENT_INDEX) return true;
+  const color = mockPalette()[id - 1];
+  if (!color || !color.enabled) return false;
+  if (!color.paid) return true;
+  if (id >= PAID_PALETTE_INDEX && id < 64) return (user.extraColorsBitmap & (1 << (id - PAID_PALETTE_INDEX))) !== 0;
+  return (user.ownedColors ?? []).includes(id);
+}
+
+function paletteError(status: number, text: string): ApiError {
+  return new ApiError(status, text, { error: text, status });
+}
+
+/** Checks the owner's input; returns the clean values (server routes/palette.ts). */
+function cleanPaletteInput(input: PaletteColorPatch, current: PaletteEntry | null): PaletteColorPatch {
+  const out: PaletteColorPatch = {};
+  if (input.name !== undefined) {
+    const name = typeof input.name === "string" ? input.name.trim() : "";
+    if (name.length < 1 || name.length > 32) throw paletteError(400, "The name must be 1 to 32 characters");
+    out.name = name;
+  }
+  if (input.hex !== undefined) {
+    if (typeof input.hex !== "string" || !/^#[0-9a-fA-F]{6}$/.test(input.hex)) throw paletteError(400, "The colour must be a hex value like #1A2B3C");
+    out.hex = input.hex.toUpperCase();
+  }
+  if (input.paid !== undefined) out.paid = input.paid === true;
+  if (input.price !== undefined) {
+    if (!Number.isInteger(input.price) || input.price < 0 || input.price > 1_000_000) throw paletteError(400, "The price must be a whole number from 0 to 1,000,000");
+    out.price = input.price;
+  }
+  if (input.enabled !== undefined) out.enabled = input.enabled === true;
+  const paid = out.paid ?? current?.paid ?? false;
+  const price = out.price ?? current?.price ?? 0;
+  if (paid && price < 1) throw paletteError(400, "A premium colour needs a price of at least 1 droplet");
+  return out;
+}
+
+function mockColorInUse(id: number): boolean {
+  return Object.values(db.pixelsByTile).some((tile) => Object.values(tile).some((pixel) => pixel.colorId === id));
 }
 
 /** Admin rights: admins and the owner (server utils/roles.ts isAdminRole). */
@@ -1453,6 +1582,7 @@ function toMeProfile(user: MockUser): MeProfile {
     droplets: user.droplets,
     equippedFlag: user.equippedFlag,
     extraColorsBitmap: user.extraColorsBitmap,
+    ownedColors: [...(user.ownedColors ?? [])].sort((a, b) => a - b),
     favoriteLocations: user.favoriteLocations.map((f) => ({ ...f })),
     flagsBitmap: encodeFlagsBitmap(user.ownedFlags),
     role: user.role,
@@ -1699,6 +1829,46 @@ export function createMockClient(): OpenplaceApi {
       db.currentUserId = null;
       saveDB();
       return { success: true };
+    },
+
+    /* ---------------- Palette ---------------- */
+    getPalette: async () => {
+      await delay();
+      const colors = mockPalette().map((color) => ({ ...color }));
+      return { version: colors.length + colors.filter((c) => c.paid).length, colors };
+    },
+
+    addPaletteColor: async (input) => {
+      await delay();
+      requireRole((role) => role === "owner");
+      const clean = cleanPaletteInput({ name: input?.name ?? "", hex: input?.hex ?? "", paid: input?.paid === true, price: input?.price ?? 0 }, null);
+      const palette = mockPalette().map((color) => ({ ...color }));
+      if (palette.some((color) => color.hex.toUpperCase() === clean.hex)) throw paletteError(409, "This colour is in the palette already");
+      if (palette.length >= MAX_COLOR_INDEX) throw paletteError(409, "The palette is full");
+      const color: PaletteEntry = { id: palette.length + 1, name: clean.name!, hex: clean.hex!, paid: clean.paid!, price: clean.price!, enabled: true, custom: true };
+      db.palette = [...palette, color];
+      saveDB();
+      return { color: { ...color } };
+    },
+
+    updatePaletteColor: async (id, patch) => {
+      await delay();
+      requireRole((role) => role === "owner");
+      const palette = mockPalette().map((color) => ({ ...color }));
+      const current = palette[id - 1];
+      if (!Number.isInteger(id) || !current) throw paletteError(404, "Colour not found");
+      if (!current.custom && (patch?.hex !== undefined || patch?.enabled !== undefined)) {
+        throw paletteError(400, "A built-in colour keeps its colour value and cannot be retired");
+      }
+      const clean = cleanPaletteInput(patch ?? {}, current);
+      if (clean.hex !== undefined && clean.hex !== current.hex.toUpperCase()) {
+        if (palette.some((color) => color.id !== id && color.hex.toUpperCase() === clean.hex)) throw paletteError(409, "This colour is in the palette already");
+        if (mockColorInUse(id)) throw paletteError(409, "This colour is on the canvas already, its value can no longer change");
+      }
+      Object.assign(current, clean);
+      db.palette = palette;
+      saveDB();
+      return { color: { ...current } };
     },
 
     /* ---------------- Anti-bot ---------------- */
@@ -1981,7 +2151,7 @@ export function createMockClient(): OpenplaceApi {
       if (
         !Array.isArray(colors) ||
         !Array.isArray(coords) ||
-        colors.some((c) => !Number.isInteger(c) || c < 0 || c > 63) ||
+        colors.some((c) => !Number.isInteger(c) || c < 0 || c > mockPalette().length) ||
         coords.length !== colors.length * 2
       ) {
         throw new ApiError(400, "Bad Request", { error: "Bad Request", status: 400 });
@@ -2008,9 +2178,8 @@ export function createMockClient(): OpenplaceApi {
       // Paid-color gating (32..63 need the extraColorsBitmap bit; 0 eraser free).
       for (const color of colors) {
         if (clashRule?.colors?.includes(color)) continue;
-        if (color >= PAID_PALETTE_INDEX) {
-          const mask = 1 << (color - PAID_PALETTE_INDEX);
-          if ((user.extraColorsBitmap & mask) === 0) {
+        {
+          if (!mockOwnsColor(user, color)) {
             throw new ApiError(403, "attempted to paint with a colour that was not purchased.", {
               error: "attempted to paint with a colour that was not purchased.",
               status: 403,
@@ -2063,6 +2232,7 @@ export function createMockClient(): OpenplaceApi {
 
       const levelBefore = Math.floor(levelForPixels(user.pixelsPainted));
       let painted = 0;
+      const placed: Array<{ globalX: number; globalY: number }> = [];
       const tileKey = `${tileX},${tileY}`;
       for (const op of ops) {
         if (op.color === TRANSPARENT_INDEX) {
@@ -2080,7 +2250,10 @@ export function createMockClient(): OpenplaceApi {
         painted++;
         user.pixelsPainted += 1;
         user.droplets += 1; // +1 droplet per painted pixel
+        placed.push({ globalX: tileX * 1000 + op.x, globalY: tileY * 1000 + op.y });
       }
+      // Alliance missions count these pixels; near the headquarters they pay cashback.
+      recordPaint(user, db.alliances.find((a) => a.id === user.allianceId), placed);
 
       // Level-up rewards: +500 droplets, +2 maxCharges per integer level crossed.
       const levelAfter = Math.floor(levelForPixels(user.pixelsPainted));
@@ -2121,13 +2294,17 @@ export function createMockClient(): OpenplaceApi {
       if ((id === PRODUCT_PAID_COLOR || id === PRODUCT_FLAG) && variant === undefined) {
         throw new ApiError(400, "Bad Request", { error: "Bad Request", status: 400 });
       }
-      if (id === PRODUCT_PAID_COLOR && (variant! < PAID_PALETTE_INDEX || variant! > 63)) {
+      const colour = id === PRODUCT_PAID_COLOR ? mockPalette()[variant! - 1] : undefined;
+      if (id === PRODUCT_PAID_COLOR && (!Number.isInteger(variant) || !colour || !colour.enabled || !colour.paid)) {
         throw new ApiError(400, "Bad Request", { error: "Bad Request", status: 400 });
+      }
+      if (colour && mockOwnsColor(user, colour.id)) {
+        throw new ApiError(409, "Already owned", { error: "Already owned", status: 409 });
       }
       if (id === PRODUCT_FLAG && (variant! < 1 || variant! > 251)) {
         throw new ApiError(400, "Bad Request", { error: "Bad Request", status: 400 });
       }
-      const cost = product.price * amount;
+      const cost = colour ? colour.price : product.price * amount;
       if (user.droplets < cost) {
         throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
       }
@@ -2141,7 +2318,8 @@ export function createMockClient(): OpenplaceApi {
           user.currentCharges += 30 * amount; // may exceed max
           break;
         case PRODUCT_PAID_COLOR:
-          user.extraColorsBitmap |= 1 << (variant! - PAID_PALETTE_INDEX);
+          if (variant! >= PAID_PALETTE_INDEX && variant! < 64) user.extraColorsBitmap |= 1 << (variant! - PAID_PALETTE_INDEX);
+          else user.ownedColors = [...(user.ownedColors ?? []), variant!];
           break;
         case PRODUCT_FLAG:
           if (!user.ownedFlags.includes(variant!)) user.ownedFlags.push(variant!);
@@ -2212,6 +2390,7 @@ export function createMockClient(): OpenplaceApi {
         role: user.allianceRole,
         createdAt: alliance.createdAt,
         updatedAt: alliance.updatedAt,
+        ...allianceExtras(alliance),
         ...(template ? { template: { name: template.name, imageHash: template.imageHash, setAt: template.setAt } } : {}),
       } satisfies Alliance;
     },
@@ -2262,6 +2441,64 @@ export function createMockClient(): OpenplaceApi {
       alliance.template = null;
       saveDB();
       return { success: true };
+    },
+
+    donateToAllianceTreasury: async (amount) => {
+      await delay();
+      const { user, alliance } = myAlliance();
+      const result = donateToTreasury(user, alliance, amount);
+      saveDB();
+      return result;
+    },
+
+    getAllianceTreasury: async () => {
+      await delay();
+      return treasuryView(myAlliance().alliance);
+    },
+
+    getAllianceProgress: async () => {
+      await delay();
+      const { user, alliance } = myAlliance();
+      return progressView(db.users, alliance, user, db.allianceClaims ?? []);
+    },
+
+    claimAllianceReward: async (key) => {
+      await delay();
+      const { user, alliance } = myAlliance();
+      const result = claimReward(db.users, alliance, user, (db.allianceClaims ??= []), key);
+      saveDB();
+      return result;
+    },
+
+    setAllianceImage: async (kind, image) => {
+      await delay();
+      const { user, alliance } = myAlliance();
+      const result = setAllianceImage(user, alliance, kind, image);
+      saveDB();
+      return result;
+    },
+
+    removeAllianceImage: async (kind) => {
+      await delay();
+      const { user, alliance } = myAlliance();
+      const result = removeAllianceImage(user, alliance, kind);
+      saveDB();
+      return result;
+    },
+
+    allianceImageUrl: (hash) => allianceImageByHash(db.alliances, hash),
+
+    showAllianceHeadquarters: async () => {
+      await delay();
+      const { user, alliance } = myAlliance();
+      const result = showHeadquarters(user, alliance);
+      saveDB();
+      return result;
+    },
+
+    getAllianceHqs: async () => {
+      await delay();
+      return headquartersMarkers(db.alliances);
     },
 
     createAlliance: async (name) => {
@@ -2342,11 +2579,12 @@ export function createMockClient(): OpenplaceApi {
       const user = currentUser();
       const alliance = db.alliances.find((a) => a.id === user.allianceId);
       if (!alliance || user.allianceRole !== "admin") throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
+      payHeadquartersMove(user, alliance);
       alliance.hqLatitude = latitude;
       alliance.hqLongitude = longitude;
       alliance.updatedAt = new Date().toISOString();
       saveDB();
-      return { success: true };
+      return { success: true, treasury: alliance.treasury ?? 0 };
     },
 
     getAllianceMembers: async (page) => {
@@ -3154,6 +3392,18 @@ export function createMockClient(): OpenplaceApi {
       return { success: true };
     },
 
+    deleteAllianceImage: async (allianceId, kind) => {
+      await delay();
+      const admin = requireAdmin();
+      if (kind !== "avatar" && kind !== "banner") throw new ApiError(400, "Bad Request", { error: "Bad Request", status: 400 });
+      const alliance = db.alliances.find((a) => a.id === allianceId);
+      if (!alliance) throw new ApiError(404, "Alliance not found", { error: "Alliance not found", status: 404 });
+      alliance[kind] = null;
+      addAudit(admin, "alliance.image-delete", "alliance", allianceId, kind);
+      saveDB();
+      return { success: true };
+    },
+
     getAdminTickets: async () => {
       await delay();
       requireAdmin();
@@ -3321,6 +3571,8 @@ export function createMockClient(): OpenplaceApi {
         hqLatitude: alliance.hqLatitude,
         hqLongitude: alliance.hqLongitude,
         pixelsPainted: alliance.pixelsPainted,
+        avatarHash: alliance.avatar?.hash ?? null,
+        bannerHash: alliance.banner?.hash ?? null,
         members,
         // The mock keeps ban ids only; the row id is the list position.
         bannedUsers: alliance.bannedUserIds.map((userId, index) => ({
@@ -5261,7 +5513,17 @@ if (import.meta.env.DEV && import.meta.env.MODE !== "test" && typeof document !=
     "position:fixed;left:50%;bottom:2px;transform:translateX(-50%);z-index:2147483647;font:11px system-ui;padding:1px 4px;border-radius:999px;border:1px solid #999;background:#eee;color:#111;opacity:.85";
   const labels: Record<MockDataset, string> = { demo: "Demo data", worst: "Worst case", empty: "Empty", one: "One", huge: "1,284 users" };
   for (const value of MOCK_DATASETS) select.add(new Option(labels[value], value, false, value === DATASET));
+  // Not a dataset: forgets the saved world, so the chosen dataset is seeded again.
+  const RESET = "reset";
+  select.add(new Option("Reset mock data", RESET));
   select.addEventListener("change", () => {
+    if (select.value === RESET) {
+      dbDiscarded = true;
+      flushDB();
+      window.localStorage.removeItem(DB_KEY);
+      window.location.reload();
+      return;
+    }
     window.localStorage.setItem(DATASET_KEY, select.value);
     const url = new URL(window.location.href);
     url.searchParams.set("data", select.value);

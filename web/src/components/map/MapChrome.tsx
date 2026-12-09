@@ -71,6 +71,7 @@ import { PixelInfoPanel } from "./PixelInfoPanel";
 import { ReportDialog } from "./ReportDialog";
 import { FavoritesPanel } from "./FavoritesPanel";
 import { FavoritesMarkers } from "./FavoritesMarkers";
+import { AllianceHqMarkers } from "./AllianceHqMarkers";
 import { NotificationsPanel } from "./NotificationsPanel";
 import { LeaderboardDialog } from "./LeaderboardDialog";
 import { AllianceDialog } from "./AllianceDialog";
@@ -278,6 +279,7 @@ export default function MapChrome() {
         onSelect={onSelect}
       />
       <FavoritesMarkers />
+      <AllianceHqMarkers />
 
       {/* Chrome corners */}
       <div

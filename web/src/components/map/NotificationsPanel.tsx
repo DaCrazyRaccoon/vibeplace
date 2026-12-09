@@ -42,6 +42,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
 import { useMapUi } from "./map-ui-store";
 import { NotificationBody } from "./NotificationBody";
+import { localTimes } from "@/lib/notice-time";
 import { useStableNavigate } from "@/lib/use-stable-navigate";
 
 /**
@@ -458,7 +459,7 @@ export function NotificationsPanel() {
                         />
                       </span>
                       <span className="mt-0.5 line-clamp-2 text-xs text-text-muted [overflow-wrap:anywhere]">
-                        {htmlToText(item.message)}
+                        {localTimes(htmlToText(item.message))}
                       </span>
                       <span className="mt-1 block text-xs text-text-muted">
                         {item.isSystem

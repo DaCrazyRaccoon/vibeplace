@@ -29,6 +29,12 @@ const ALLIANCE: Alliance = {
   role: "member",
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
+  treasury: 12000,
+  hqPublic: false,
+  avatarHash: null,
+  bannerHash: null,
+  costs: { avatar: 5000, banner: 10000, hqShow: 10000, hqMove: 5000 },
+  hqBonus: { radius: 500, pixelsPerDroplet: 20 },
 };
 
 const noAlliance = () => new ApiError(404, "No Alliance", { error: "No Alliance", status: 404 });
@@ -55,6 +61,7 @@ beforeEach(() => {
     { userId: 2, name: "Me", equippedFlag: 0, pixelsPainted: 900, lastLatitude: 10, lastLongitude: 20 },
     { userId: 3, name: "Other", equippedFlag: 0, pixelsPainted: 100 },
   ]);
+  apiMock.getAllianceProgress.mockResolvedValue({ achievements: [], missions: [] });
 });
 
 describe("helpers", () => {
@@ -175,9 +182,10 @@ describe("AllianceDialog as a member", () => {
     expect(rows[0]).toHaveTextContent("900 px");
     expect(apiMock.getAllianceLeaderboard).toHaveBeenCalledWith("all-time");
     // Ranking and the alliance template; the leader lists are not offered.
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Ranking", "Template"]);
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Ranking", "Goals", "Treasury", "Template"]);
     expect(screen.queryByRole("button", { name: "Edit description" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Set headquarters to map centre" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /headquarters here/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Manage" })).toBeNull();
     expect(apiMock.getAllianceInvites).not.toHaveBeenCalled();
     expect(apiMock.getAllianceMembers).not.toHaveBeenCalled();
   });
@@ -262,8 +270,56 @@ describe("AllianceDialog as a leader", () => {
     apiMock.getAllianceBannedMembers.mockResolvedValue({ data: [{ id: 8, name: "Griefer", picture: null }], hasNext: false });
   });
 
-  it("shows the invite link as a value that copies itself", async () => {
+  it("keeps the header light: the management controls are in the Manage tab", async () => {
+    const user = userEvent.setup();
     openDialog();
+    await screen.findByRole("heading", { name: "Night Owls" });
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Ranking", "Goals", "Treasury", "Template", "Members", "Removed", "Manage",
+    ]);
+    // Every member's part stays under the description.
+    expect(screen.getByRole("button", { name: "Go to headquarters" })).toBeInTheDocument();
+    expect(screen.getByText("You earn 1 droplet per 20 pixels painted within 500 pixels of the headquarters.")).toBeInTheDocument();
+    for (const name of ["Change avatar", "Change banner", /^Move headquarters here/, /^Make public/]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+    expect(screen.queryByText("Invite link")).toBeNull();
+    expect(apiMock.getAllianceInvites).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("tab", { name: "Manage" }));
+    expect(screen.getByRole("button", { name: "Change avatar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change banner" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move headquarters here · 5,000" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make public · 10,000" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^Copy invite link: / })).toBeInTheDocument();
+  });
+
+  it("keeps the tab list in view (sticky) and gives the phone dialog a fixed height", async () => {
+    openDialog();
+    const list = await screen.findByRole("tablist");
+    expect(list.parentElement).toHaveClass("sticky", "top-0");
+    expect(screen.getByRole("dialog").className).toContain("max-sm:has-[[data-alliance-mine]]:h-[86dvh]");
+    for (const tab of screen.getAllByRole("tab")) expect(tab).toHaveClass("max-sm:h-11");
+    for (const period of screen.getAllByRole("radio")) expect(period).toHaveClass("max-sm:h-11");
+  });
+
+  it("shows on the Goals tab how many rewards wait", async () => {
+    apiMock.getAllianceProgress.mockResolvedValue({
+      achievements: [
+        { key: "a", kind: "members", goal: 10, progress: 10, reward: 100, done: true, claimed: false },
+        { key: "b", kind: "pixels", goal: 10, progress: 10, reward: 100, done: true, claimed: true },
+      ],
+      missions: [],
+    });
+    openDialog();
+    const tab = await screen.findByRole("tab", { name: "Goals, 1 to claim" });
+    expect(within(tab).getByTestId("goals-to-claim")).toHaveTextContent("1");
+  });
+
+  it("shows the invite link as a value that copies itself", async () => {
+    const user = userEvent.setup();
+    openDialog();
+    await user.click(await screen.findByRole("tab", { name: "Manage" }));
     const link = await screen.findByRole("button", { name: /^Copy invite link: / });
     expect(link).toHaveTextContent(`${window.location.origin}/join?invite=inv-1`);
   });
@@ -290,20 +346,24 @@ describe("AllianceDialog as a leader", () => {
     resetMapContext(map);
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("button", { name: "Set headquarters to map centre" }));
+    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await user.click(await screen.findByRole("button", { name: "Set headquarters here" }));
     await waitFor(() => expect(apiMock.updateAllianceHeadquarters).toHaveBeenCalledWith(41.9, 12.5));
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  it("asks before it replaces a headquarters; Cancel keeps the old one", async () => {
+  it("asks before it moves a headquarters and names the place; Cancel keeps the old one", async () => {
     apiMock.updateAllianceHeadquarters.mockResolvedValue({ success: true });
     const map = createFakeMap();
     map.getCenter.mockReturnValue({ lng: 12.5, lat: 41.9 });
     resetMapContext(map);
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("button", { name: "Set headquarters to map centre" }));
-    const question = await screen.findByRole("alertdialog", { name: "Replace the headquarters?" });
+    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await user.click(await screen.findByRole("button", { name: "Move headquarters here · 5,000" }));
+    const question = await screen.findByRole("alertdialog", { name: "Move headquarters?" });
+    // Where it lands, what it costs and what the treasury holds.
+    expect(question).toHaveTextContent("New place: 41.9000, 12.5000. The move costs 5,000 droplets. The treasury has 12,000.");
     expect(apiMock.updateAllianceHeadquarters).not.toHaveBeenCalled();
     // Cancel is the safe default: it has the focus.
     expect(within(question).getByRole("button", { name: "Cancel" })).toHaveFocus();
@@ -311,8 +371,8 @@ describe("AllianceDialog as a leader", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(apiMock.updateAllianceHeadquarters).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Set headquarters to map centre" }));
-    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Replace" }));
+    await user.click(screen.getByRole("button", { name: "Move headquarters here · 5,000" }));
+    await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(apiMock.updateAllianceHeadquarters).toHaveBeenCalledWith(41.9, 12.5));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });

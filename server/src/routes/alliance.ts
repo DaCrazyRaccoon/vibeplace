@@ -8,11 +8,13 @@ import { prisma } from "../config/database.js";
 import { AuthenticatedRequest } from "../types/index.js";
 import { isCrossSiteRequest } from "../utils/cross-site.js";
 import allianceTemplate from "./alliance-template.js";
+import allianceAdditions, { handleAllianceError } from "./alliance-additions.js";
 
 const allianceService = new AllianceService(prisma);
 
 export default function (app: App) {
 	allianceTemplate(app);
+	allianceAdditions(app);
 
 	app.get("/alliance", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
@@ -94,7 +96,8 @@ export default function (app: App) {
 			const result = await allianceService.updateHeadquarters(req.user!.id, { latitude, longitude });
 			return res.json(result);
 		} catch (error) {
-			return handleServiceError(error as Error, res);
+			// 403 with its own text when the treasury cannot pay a move.
+			return handleAllianceError(error, res);
 		}
 	});
 

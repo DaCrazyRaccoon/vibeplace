@@ -39,13 +39,13 @@ let loading: Promise<number | null> | null = null;
 
 /**
  * The player at the head of the all-time player board (the same rule as the
- * board: role "user", at least one pixel; the lower id wins a tie), or null.
+ * board: staff included, at least one pixel; the lower id wins a tie), or null.
  * Kept for a minute: every player card asks for it.
  */
 export async function topPainterId(now = Date.now()): Promise<number | null> {
 	if (cached && now - cached.at < TOP_PAINTER_TTL_MS) return cached.id;
 	loading ??= prisma.user.findFirst({
-		where: { role: "user", pixelsPainted: { gt: 0 } },
+		where: { pixelsPainted: { gt: 0 } },
 		orderBy: [{ pixelsPainted: "desc" }, { id: "asc" }],
 		select: { id: true }
 	})

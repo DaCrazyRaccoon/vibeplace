@@ -56,6 +56,7 @@ describe("GET /me", () => {
 			droplets: 42,
 			equippedFlag: 0,
 			extraColorsBitmap: 0,
+			ownedColors: [],
 			favoriteLocations: [],
 			flagsBitmap: "AA==",
 			role: "user",

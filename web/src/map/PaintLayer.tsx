@@ -23,7 +23,7 @@ import { useEffect } from "react";
 import type * as maplibregl from "maplibre-gl";
 import { useMap } from "./MapProvider";
 import { isMapUsable } from "./map-utils";
-import { isKeyboardBusy, shouldHandleShortcut, FOCUS_KEYS, isFocusByPointer, setFocusByPointer } from "./hotkeys";
+import { isKeyboardBusy, isTextField, shouldHandleShortcut, FOCUS_KEYS, isFocusByPointer, setFocusByPointer } from "./hotkeys";
 import { removeStyleLayers, watchStyleLayers } from "./style-layers";
 import { onPaintEvent, toggleBrushTool, toggleEraserTool, usePaintQueue, type QueuedPixel } from "./paint-queue";
 import { isSuspended, useMapUi } from "@/components/map/map-ui-store";
@@ -145,18 +145,35 @@ export function PaintLayer() {
       else toggleEraserTool();
     };
     // Capture: a control that stops its own pointer events is still seen.
-    const onPointerDown = () => {
+    const onPointerDown = (event: PointerEvent) => {
       setFocusByPointer(true);
+      // The map keeps a text field focused when it is pressed (it cancels the
+      // press): the field would go on swallowing every map key.
+      const target = event.target instanceof Element ? event.target : null;
+      const active = document.activeElement;
+      if (target?.closest("canvas, .maplibregl-map") && isTextField(active)) (active as HTMLElement).blur();
+    };
+    // A clicked menu button (the account menu) opens on Space from its own
+    // handler, ahead of the listener above: take the key before it gets there.
+    const onSpaceCapture = (event: KeyboardEvent) => {
+      if (event.key !== " " || !isFocusByPointer() || !shouldHandleShortcut(event)) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target?.closest("button, a, select, [role='button']")) return;
+      if (useAuthStore.getState().status !== "authenticated") return;
+      event.stopPropagation();
+      onKeyDown(event);
     };
     const onFocusKey = (event: KeyboardEvent) => {
       if (FOCUS_KEYS.has(event.key)) setFocusByPointer(false);
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keydown", onFocusKey, true);
+    window.addEventListener("keydown", onSpaceCapture, true);
     window.addEventListener("pointerdown", onPointerDown, true);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keydown", onFocusKey, true);
+      window.removeEventListener("keydown", onSpaceCapture, true);
       window.removeEventListener("pointerdown", onPointerDown, true);
     };
   }, []);

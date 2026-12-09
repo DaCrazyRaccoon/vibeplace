@@ -9,7 +9,7 @@ import { createRealClient } from "@/api/client";
 import type { OpenplaceApi } from "@/api/interface";
 import type { ReportUserRequest } from "@/api/types";
 
-type Method = "GET" | "POST" | "PUT" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
 interface Row {
   name: string;
@@ -28,6 +28,21 @@ const rows: Row[] = [
 
   /* Anti-bot */
   { name: "getAntibotConfig", call: (a) => a.getAntibotConfig(), method: "GET", path: "/antibot/config" },
+  { name: "getPalette", call: (a) => a.getPalette(), method: "GET", path: "/palette" },
+  {
+    name: "addPaletteColor",
+    call: (a) => a.addPaletteColor({ name: "Mint", hex: "#AAFFCC", paid: true, price: 500 }),
+    method: "POST",
+    path: "/owner/palette",
+    body: { name: "Mint", hex: "#AAFFCC", paid: true, price: 500 },
+  },
+  {
+    name: "updatePaletteColor",
+    call: (a) => a.updatePaletteColor(64, { paid: false }),
+    method: "PATCH",
+    path: "/owner/palette/64",
+    body: { paid: false },
+  },
   { name: "getPaintTicket", call: (a) => a.getPaintTicket(), method: "GET", path: "/antibot/ticket" },
   { name: "verifyHuman", call: (a) => a.verifyHuman("tok"), method: "POST", path: "/antibot/verify", body: { token: "tok" } },
   { name: "getBotFlags", call: (a) => a.getBotFlags("open"), method: "GET", path: "/moderator/bot-flags?status=open" },
@@ -96,6 +111,16 @@ const rows: Row[] = [
   { name: "getAllianceTemplate", call: (a) => a.getAllianceTemplate(), method: "GET", path: "/alliance/template" },
   { name: "setAllianceTemplate", call: (a) => a.setAllianceTemplate(7), method: "PUT", path: "/alliance/template", body: { templateId: 7 } },
   { name: "removeAllianceTemplate", call: (a) => a.removeAllianceTemplate(), method: "DELETE", path: "/alliance/template" },
+  { name: "donateToAllianceTreasury", call: (a) => a.donateToAllianceTreasury(250), method: "POST", path: "/alliance/treasury/donate", body: { amount: 250 } },
+  { name: "getAllianceTreasury", call: (a) => a.getAllianceTreasury(), method: "GET", path: "/alliance/treasury" },
+  { name: "getAllianceProgress", call: (a) => a.getAllianceProgress(), method: "GET", path: "/alliance/progress" },
+  { name: "claimAllianceReward", call: (a) => a.claimAllianceReward("daily-2k"), method: "POST", path: "/alliance/progress/claim", body: { key: "daily-2k" } },
+  { name: "setAllianceImage avatar", call: (a) => a.setAllianceImage("avatar", "data:image/png;base64,AAAA"), method: "PUT", path: "/alliance/avatar", body: { image: "data:image/png;base64,AAAA" } },
+  { name: "setAllianceImage banner", call: (a) => a.setAllianceImage("banner", "data:image/webp;base64,AAAA"), method: "PUT", path: "/alliance/banner", body: { image: "data:image/webp;base64,AAAA" } },
+  { name: "removeAllianceImage avatar", call: (a) => a.removeAllianceImage("avatar"), method: "DELETE", path: "/alliance/avatar" },
+  { name: "removeAllianceImage banner", call: (a) => a.removeAllianceImage("banner"), method: "DELETE", path: "/alliance/banner" },
+  { name: "showAllianceHeadquarters", call: (a) => a.showAllianceHeadquarters(), method: "POST", path: "/alliance/hq/show" },
+  { name: "getAllianceHqs", call: (a) => a.getAllianceHqs(), method: "GET", path: "/alliances/hq" },
 
   /* Favorites */
   { name: "addFavoriteLocation", call: (a) => a.addFavoriteLocation({ latitude: 1, longitude: 2, name: "Home" }), method: "POST", path: "/favorite-location", body: { latitude: 1, longitude: 2, name: "Home" } },
@@ -154,6 +179,7 @@ const rows: Row[] = [
   { name: "banAllianceMembers with reason", call: (a) => a.banAllianceMembers(2, "bot"), method: "POST", path: "/admin/alliances/ban-all", body: { allianceId: 2, reason: "bot" } },
   { name: "banAllianceMembers drops an empty reason", call: (a) => a.banAllianceMembers(2, ""), method: "POST", path: "/admin/alliances/ban-all", body: { allianceId: 2 } },
   { name: "setAllianceOwner", call: (a) => a.setAllianceOwner(2, 3), method: "POST", path: "/admin/alliances/set-owner", body: { allianceId: 2, userId: 3 } },
+  { name: "deleteAllianceImage", call: (a) => a.deleteAllianceImage(2, "banner"), method: "POST", path: "/admin/alliances/image-delete", body: { allianceId: 2, kind: "banner" } },
   { name: "getAdminTickets", call: (a) => a.getAdminTickets(), method: "GET", path: "/admin/tickets" },
   { name: "getAdminClosedTickets without range", call: (a) => a.getAdminClosedTickets(), method: "GET", path: "/admin/closed-tickets" },
   { name: "getAdminClosedTickets with range", call: (a) => a.getAdminClosedTickets({ start: "2026-01-01", end: "2026-02-01" }), method: "GET", path: "/admin/closed-tickets?start=2026-01-01&end=2026-02-01" },
@@ -303,6 +329,11 @@ describe("account templates", () => {
     expect(image).toBe(`data:image/webp;base64,${Buffer.from(bytes).toString("base64")}`);
   });
 
+  it("allianceImageUrl builds the public image URL without a request", () => {
+    expect(api.allianceImageUrl("ab/c1")).toMatch(/\/alliance\/image\/ab%2Fc1$/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("getAllianceTemplateImage GETs the bytes by hash and returns them as a data URL", async () => {
     const bytes = new Uint8Array(20_000);
     for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 11) % 256;
@@ -360,6 +391,8 @@ describe("JSON endpoints", () => {
       // Binary download of an account template's image: covered above.
       "getTemplateImage",
       "getAllianceTemplateImage",
+      // Sync URL builder of alliance avatars and banners: covered below.
+      "allianceImageUrl",
     ]);
     const covered = new Set(rows.map((row) => row.name.split(" ")[0].replace(/\(.*$/, "")));
     const missing = Object.keys(api).filter((key) => !special.has(key) && !covered.has(key));

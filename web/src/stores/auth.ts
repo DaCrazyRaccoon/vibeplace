@@ -4,6 +4,7 @@
  */
 import { create } from "zustand";
 import { api, ApiError } from "@/api";
+import { setOwnedColors } from "@/game/palette";
 import type { MeProfile } from "@/api/types";
 
 /** A transient boot failure (network, 5xx) is retried once after this pause (audit BUG-41/F1-9). */
@@ -160,6 +161,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 export function useAuthReady(): boolean {
   return useAuthStore((s) => s.status !== "idle" && s.status !== "loading");
 }
+
+// The palette's lock check reads the colours this account bought. First
+// subscriber: the ones below and in other modules see the new list.
+setOwnedColors(useAuthStore.getState().user?.ownedColors);
+useAuthStore.subscribe((state) => setOwnedColors(state.user?.ownedColors));
 
 // The embedded template overlay reads the profile from this event instead of
 // polling /me every 10 s (audit P13).

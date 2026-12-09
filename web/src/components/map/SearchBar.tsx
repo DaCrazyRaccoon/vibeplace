@@ -48,6 +48,8 @@ export function SearchBar({ className }: { className?: string }) {
   const [randomBusy, setRandomBusy] = useState(false);
   const seqRef = useRef(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  /** The label a chosen result wrote into the field: it is not looked up again. */
+  const chosenRef = useRef<string | null>(null);
 
   const coordTarget = parsePixelCopy(query);
 
@@ -58,6 +60,9 @@ export function SearchBar({ className }: { className?: string }) {
     // A superseded lookup is aborted, not just ignored.
     abortRef.current?.abort();
     abortRef.current = null;
+    // Looking the chosen place up again re-opened the list over the map.
+    if (text.length > 0 && query === chosenRef.current) return;
+    chosenRef.current = null;
     const timer = window.setTimeout(
       () => {
         if (text.length === 0) {
@@ -105,7 +110,10 @@ export function SearchBar({ className }: { className?: string }) {
   const choose = (feature: Feature) => {
     const [lng, lat] = feature.geometry.coordinates;
     flyTo({ lng, lat }, 12);
+    chosenRef.current = feature.properties.label;
     setQuery(feature.properties.label);
+    setResults([]);
+    setStatus("idle");
     setOpen(false);
     inputRef.current?.blur();
   };

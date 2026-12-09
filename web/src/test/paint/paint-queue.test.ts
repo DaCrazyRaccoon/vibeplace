@@ -32,7 +32,9 @@ import { useAuthStore } from "@/stores/auth";
 import { encodeFlagsBitmap } from "@/game/flags";
 import { TILE_SIZE, WORLD_PIXELS } from "@/game/coords";
 import type { MeProfile } from "@/api/types";
+import { applyPalette } from "@/game/palette";
 import { deferred, makeUser, region, resetPaintStores } from "./helpers";
+import { builtInColors, paletteWith } from "../helpers/palette";
 import { installLocalStorage } from "../components/helpers/dom";
 
 installLocalStorage();
@@ -209,6 +211,86 @@ describe("the chosen colour is kept between visits", () => {
     withCharges(10);
     usePaintQueue.getState().enqueueMany([px(1, 1), px(2, 2)]);
     expect(window.localStorage.length).toBe(0);
+  });
+});
+
+describe("the selected colour follows the owner's palette", () => {
+  it("a selected custom colour falls back to the default colour when the palette retires it", () => {
+    applyPalette(paletteWith([{ name: "Mint" }]));
+    signIn();
+    usePaintQueue.getState().setSelectedColor(64);
+    expect(usePaintQueue.getState()).toMatchObject({ selectedColor: 64, brushColor: 64 });
+    applyPalette(paletteWith([{ name: "Mint", enabled: false }]));
+    expect(usePaintQueue.getState()).toMatchObject({ selectedColor: DEFAULT_PAINT_COLOR, brushColor: DEFAULT_PAINT_COLOR, eraser: false });
+  });
+
+  it("a selected free colour falls back when the owner makes it premium and the account does not own it", () => {
+    signIn({ extraColorsBitmap: -1 });
+    usePaintQueue.getState().setSelectedColor(5);
+    applyPalette(builtInColors({ 5: { paid: true, price: 300 } }));
+    expect(usePaintQueue.getState().selectedColor).toBe(DEFAULT_PAINT_COLOR);
+  });
+
+  it("a colour made premium stays selected when the account owns it", () => {
+    applyPalette(paletteWith([{ name: "Mint" }]));
+    signIn({ ownedColors: [64] });
+    usePaintQueue.getState().setSelectedColor(64);
+    applyPalette(paletteWith([{ name: "Mint", paid: true, price: 50 }]));
+    expect(usePaintQueue.getState().selectedColor).toBe(64);
+  });
+
+  it("a palette change that leaves the selected colour paintable keeps it", () => {
+    applyPalette(paletteWith([{ name: "Mint" }]));
+    signIn();
+    usePaintQueue.getState().setSelectedColor(64);
+    applyPalette(paletteWith([{ name: "Sea" }, { name: "Rose" }], { 5: { paid: true, price: 300 } }));
+    expect(usePaintQueue.getState().selectedColor).toBe(64);
+  });
+
+  it("with the eraser on, only the remembered brush colour gives way when it is retired", () => {
+    applyPalette(paletteWith([{ name: "Mint" }]));
+    signIn();
+    usePaintQueue.getState().setSelectedColor(64);
+    usePaintQueue.getState().setSelectedColor(0);
+    applyPalette(paletteWith([{ name: "Mint", enabled: false }]));
+    expect(usePaintQueue.getState()).toMatchObject({ selectedColor: 0, eraser: true, brushColor: DEFAULT_PAINT_COLOR });
+  });
+
+  it("a selected colour that leaves the palette (the built-in colours come back) falls back", () => {
+    applyPalette(paletteWith([{ name: "Mint" }]));
+    signIn();
+    usePaintQueue.getState().setSelectedColor(64);
+    applyPalette(builtInColors());
+    expect(usePaintQueue.getState().selectedColor).toBe(DEFAULT_PAINT_COLOR);
+  });
+
+  it("a locked custom premium colour gives way at sign-in, and one in ownedColors stays", () => {
+    applyPalette(paletteWith([{ name: "Rose", paid: true, price: 750 }]));
+    usePaintQueue.setState({ selectedColor: 64, brushColor: 64 });
+    signIn({ extraColorsBitmap: -1 });
+    expect(usePaintQueue.getState().selectedColor).toBe(DEFAULT_PAINT_COLOR);
+    usePaintQueue.setState({ selectedColor: 64, brushColor: 64 });
+    signIn({ extraColorsBitmap: 0, ownedColors: [64] });
+    expect(usePaintQueue.getState().selectedColor).toBe(64);
+  });
+
+  it("picking a custom colour saves it, and it is read back while the palette has it", () => {
+    applyPalette(paletteWith([{ name: "Mint" }]));
+    usePaintQueue.getState().setSelectedColor(64);
+    expect(window.localStorage.getItem(PAINT_COLOR_STORAGE_KEY)).toBe("64");
+    expect(readStoredPaintColor()).toBe(64);
+    applyPalette(builtInColors());
+    expect(readStoredPaintColor()).toBe(DEFAULT_PAINT_COLOR);
+  });
+
+  // Source bug (src/map/paint-queue.ts:158): the saved value must match
+  // /^\d{1,2}$/, so a custom colour with a three-digit id (100..255) is
+  // saved but never restored: the next visit starts on Red.
+  it("reads back a saved custom colour with a three-digit id", () => {
+    applyPalette(paletteWith(Array.from({ length: 40 }, () => ({}))));
+    usePaintQueue.getState().setSelectedColor(100);
+    expect(window.localStorage.getItem(PAINT_COLOR_STORAGE_KEY)).toBe("100");
+    expect(readStoredPaintColor()).toBe(100);
   });
 });
 

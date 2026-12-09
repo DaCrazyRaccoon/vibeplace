@@ -69,6 +69,7 @@ vi.mock("@/pages/admin/AdminUsersPage", async () => (await import("./page-stubs"
 vi.mock("@/pages/admin/AdminAlliancesPage", async () => (await import("./page-stubs")).stubPage("AdminAlliancesPage"));
 vi.mock("@/pages/admin/AdminAuditLogsPage", async () => (await import("./page-stubs")).stubPage("AdminAuditLogsPage"));
 vi.mock("@/pages/admin/AdminActivityPage", async () => (await import("./page-stubs")).stubPage("AdminActivityPage"));
+vi.mock("@/pages/admin/AdminPalettePage", async () => (await import("./page-stubs")).stubPage("AdminPalettePage"));
 vi.mock("@/pages/admin/AdminBanWavesPage", async () => (await import("./page-stubs")).stubPage("AdminBanWavesPage"));
 
 installLocalStorage();
@@ -76,7 +77,7 @@ installLocalStorage();
 const mockApi = api as unknown as ApiMock;
 
 type Role = "anonymous" | Exclude<UserRole, "deleted" | "disabled">;
-const ROLES: Role[] = ["anonymous", "user", "moderator", "admin"];
+const ROLES: Role[] = ["anonymous", "user", "moderator", "admin", "owner"];
 
 function userFor(role: Role): MeProfile | null {
   return role === "anonymous" ? null : makeMeProfile({ name: `the-${role}`, role });
@@ -114,7 +115,7 @@ beforeEach(() => {
 /* The table                                                           */
 /* ------------------------------------------------------------------ */
 
-type Access = "public" | "signed-in" | "moderator" | "admin";
+type Access = "public" | "signed-in" | "moderator" | "admin" | "owner";
 
 /** [path, page it reaches, who may see it, where the router ends up when allowed]. */
 const ROUTES: Array<[path: string, page: string, access: Access, landsOn?: string]> = [
@@ -158,6 +159,8 @@ const ROUTES: Array<[path: string, page: string, access: Access, landsOn?: strin
   ["/admin/activity", "AdminActivityPage", "admin"],
   ["/admin/audit-logs", "AdminAuditLogsPage", "admin"],
   ["/admin/ban-waves", "AdminBanWavesPage", "admin"],
+  // The owner's own page sits inside the admin area, behind a second guard.
+  ["/admin/palette", "AdminPalettePage", "owner"],
 ];
 
 type Outcome = "page" | "login" | "403";
@@ -167,7 +170,13 @@ function outcome(access: Access, role: Role): Outcome {
   if (role === "anonymous") return "login";
   if (access === "signed-in") return "page";
   if (access === "moderator") return role === "user" ? "403" : "page";
-  return role === "admin" ? "page" : "403";
+  if (access === "admin") return role === "admin" || role === "owner" ? "page" : "403";
+  return role === "owner" ? "page" : "403";
+}
+
+/** The guard that answers 403: the admin area turns non-admins away before the owner guard is reached. */
+function refusedBy(access: Access, role: Role): Access {
+  return access === "owner" && role !== "admin" ? "admin" : access;
 }
 
 const CASES = ROUTES.flatMap(([path, page, access, landsOn]) =>
@@ -189,7 +198,7 @@ describe("App route table (path × role)", () => {
       else expect(shell).toBeInTheDocument();
       // The admin pages sit inside the real AdminLayout.
       const adminHeading = screen.queryByRole("heading", { level: 1, name: translate("admin.title") });
-      if (access === "admin") expect(adminHeading).toBeInTheDocument();
+      if (access === "admin" || access === "owner") expect(adminHeading).toBeInTheDocument();
       else expect(adminHeading).toBeNull();
     } else if (expected === "login") {
       await waitFor(() => expect(location()).toBe(`/login?r=${encodeURIComponent(path)}`));
@@ -198,12 +207,15 @@ describe("App route table (path × role)", () => {
       expect(
         await screen.findByRole("heading", { name: translate("guards.forbidden.title") }),
       ).toBeInTheDocument();
-      expect(screen.getByText(translate("guards.forbidden.body", { role: access }))).toBeInTheDocument();
+      expect(screen.getByText(translate("guards.forbidden.body", { role: refusedBy(access, role) }))).toBeInTheDocument();
       expect(
         screen.getByText(translate("guards.forbidden.yourRole", { name: user!.name, role: user!.role })),
       ).toBeInTheDocument();
       expect(screen.queryByTestId("page")).toBeNull();
-      expect(screen.queryByRole("heading", { level: 1, name: translate("admin.title") })).toBeNull();
+      // An admin on the owner's page is inside the admin area: its tabs stay, the page is the 403.
+      const adminHeading = screen.queryByRole("heading", { level: 1, name: translate("admin.title") });
+      if (access === "owner" && role === "admin") expect(adminHeading).toBeInTheDocument();
+      else expect(adminHeading).toBeNull();
       expect(location()).toBe(path);
     }
   });
