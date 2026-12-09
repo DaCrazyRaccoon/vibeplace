@@ -115,6 +115,16 @@ describe("alliance header", () => {
     expect(screen.queryByRole("button", { name: "Change banner" })).toBeNull();
   });
 
+  it("an avatar that does not load shows the shield, and a banner that does not load keeps its place", async () => {
+    apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, avatarHash: "av1", bannerHash: "bn1" });
+    openDialog();
+    fireEvent.error(await screen.findByRole("img", { name: "Night Owls avatar" }));
+    expect(screen.queryByRole("img", { name: "Night Owls avatar" })).toBeNull();
+    fireEvent.error(screen.getByTestId("alliance-banner"));
+    expect(screen.queryByTestId("alliance-banner")).toBeNull();
+    expect(screen.getByTestId("alliance-banner-missing")).toHaveClass("aspect-[3/1]");
+  });
+
   it("shows the avatar and the banner from their public address", async () => {
     apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, avatarHash: "av1", bannerHash: "bn1" });
     openDialog();
@@ -134,7 +144,9 @@ describe("alliance header", () => {
     expect(within(dialog).getByText("Cost").nextElementSibling).toHaveTextContent("5,000 droplets");
     expect(within(dialog).getByText("Treasury").nextElementSibling).toHaveTextContent("12,000 droplets");
     expect(within(dialog).queryByRole("button", { name: "Remove avatar" })).toBeNull();
-    expect(within(dialog).queryByRole("button", { name: "Pay 5,000 droplets" })).toBeNull();
+    // Pay and the frame of the image are there from the start (nothing moves when a file is chosen); Pay waits for the image.
+    expect(within(dialog).getByRole("button", { name: "Pay 5,000 droplets" })).toBeDisabled();
+    expect(within(dialog).getByTestId("alliance-image-frame")).toHaveClass("size-24");
 
     const file = new File(["x"], "a.png", { type: "image/png" });
     fireEvent.change(within(dialog).getByTestId("alliance-image-file"), { target: { files: [file] } });
@@ -343,6 +355,24 @@ describe("alliance goals tab", () => {
     expect(daily).not.toHaveTextContent("Your pixels");
   });
 
+  it("a claimed achievement stays in its place, muted, and the next Claim button does not move", async () => {
+    apiMock.claimAllianceReward.mockResolvedValue({ success: true, reward: 100, droplets: 1100 });
+    const user = userEvent.setup();
+    await openTab(user, "Goals");
+    const rows = () => within(screen.getByRole("region", { name: "Achievements" })).getAllByRole("listitem");
+    const before = rows().map((row) => row.textContent?.slice(0, 12));
+    const view = progress();
+    apiMock.getAllianceProgress.mockResolvedValue({
+      ...view,
+      achievements: view.achievements.map((goal) => (goal.key === "members-10" ? { ...goal, claimed: true } : goal)),
+    });
+    await user.click(within(rows()[0]).getByRole("button", { name: /^Claim 100 droplets/ }));
+    await waitFor(() => expect(rows()[0]).toHaveTextContent("Claimed"));
+    expect(rows()[0]).toHaveAttribute("data-claimed");
+    expect(within(rows()[0]).queryByRole("button")).toBeNull();
+    expect(rows().map((row) => row.textContent?.slice(0, 12))).toEqual(before);
+  });
+
   it("shows the server's message when the claim is refused", async () => {
     apiMock.claimAllianceReward.mockRejectedValue(new ApiError(403, "You can claim rewards after 24 hours in the alliance", {}));
     const user = userEvent.setup();
@@ -387,7 +417,7 @@ describe("alliance headquarters", () => {
     const user = userEvent.setup();
     openDialog();
     await user.click(await screen.findByRole("tab", { name: "Manage" }));
-    await user.click(await screen.findByRole("button", { name: "Move headquarters here · 5,000" }));
+    await user.click(await screen.findByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("New place: 41.9000, 12.5000, Rome.");
   });
 
@@ -397,7 +427,7 @@ describe("alliance headquarters", () => {
     const user = userEvent.setup();
     openDialog();
     await user.click(await screen.findByRole("tab", { name: "Manage" }));
-    await user.click(await screen.findByRole("button", { name: "Move headquarters here · 5,000" }));
+    await user.click(await screen.findByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     const question = await screen.findByRole("alertdialog", { name: "Move headquarters?" });
     expect(question).toHaveTextContent("New place: 41.9000, 12.5000. The move costs 5,000 droplets. The treasury has 12,000.");
     expect(apiMock.updateAllianceHeadquarters).not.toHaveBeenCalled();
@@ -412,9 +442,9 @@ describe("alliance headquarters", () => {
     const user = userEvent.setup();
     openDialog();
     await user.click(await screen.findByRole("tab", { name: "Manage" }));
-    await user.click(await screen.findByRole("button", { name: "Move headquarters here · 5,000" }));
+    await user.click(await screen.findByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     expect(toastMock.error).toHaveBeenLastCalledWith("A move costs 5,000 droplets. The treasury has 1,200.");
-    await user.click(screen.getByRole("button", { name: "Make public · 10,000" }));
+    await user.click(screen.getByRole("button", { name: "Make public, 10,000 droplets" }));
     expect(toastMock.error).toHaveBeenLastCalledWith("Making it public costs 10,000 droplets. The treasury has 1,200.");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(apiMock.updateAllianceHeadquarters).not.toHaveBeenCalled();
@@ -427,7 +457,7 @@ describe("alliance headquarters", () => {
     const user = userEvent.setup();
     openDialog();
     await user.click(await screen.findByRole("tab", { name: "Manage" }));
-    await user.click(await screen.findByRole("button", { name: "Move headquarters here · 5,000" }));
+    await user.click(await screen.findByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("The treasury needs 5000 droplets to move the headquarters"));
   });
@@ -438,7 +468,7 @@ describe("alliance headquarters", () => {
     const user = userEvent.setup();
     openDialog();
     await user.click(await screen.findByRole("tab", { name: "Manage" }));
-    const button = await screen.findByRole("button", { name: "Make public · 10,000" });
+    const button = await screen.findByRole("button", { name: "Make public, 10,000 droplets" });
     await user.click(button);
     const question = await screen.findByRole("alertdialog", { name: "Make the headquarters public?" });
     expect(question).toHaveTextContent("One payment of 10,000 droplets. The treasury has 12,000.");

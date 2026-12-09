@@ -108,6 +108,35 @@ describe("AllianceHqMarkers", () => {
     expect(foxes.getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("Escape closes an open name and goes no further; with no name open it is left alone", async () => {
+    render(<AllianceHqMarkers />);
+    await waitFor(() => expect(markers.instances).toHaveLength(2));
+    const owls = markers.instances[0].opts.element;
+    const reached = vi.fn();
+    window.addEventListener("keydown", reached);
+    try {
+      owls.click();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(owls.getAttribute("aria-expanded")).toBe("false");
+      expect(reached).not.toHaveBeenCalled();
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      expect(reached).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("keydown", reached);
+    }
+  });
+
+  it("an avatar that does not load gives way to the shield, and the open marker sits above its neighbours", async () => {
+    render(<AllianceHqMarkers />);
+    await waitFor(() => expect(markers.instances).toHaveLength(2));
+    const withAvatar = markers.instances.map((marker) => marker.opts.element).find((el) => el.querySelector("img"));
+    expect(withAvatar).toBeDefined();
+    withAvatar!.querySelector("img")!.dispatchEvent(new Event("error"));
+    expect(withAvatar!.querySelector("img")).toBeNull();
+    expect(withAvatar!.querySelector("svg")).not.toBeNull();
+    expect(withAvatar!).toHaveClass("aria-expanded:!z-10");
+  });
+
   it("shows the name after a tap and hides it on the next one", async () => {
     render(<AllianceHqMarkers />);
     await waitFor(() => expect(markers.instances).toHaveLength(2));

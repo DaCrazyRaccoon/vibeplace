@@ -186,7 +186,7 @@ const LONG_NOTE =
 const DATASET: MockDataset = readDataset();
 const DB_KEY = DATASET === "demo" ? "openplace:mock:db:v1" : `openplace:mock:db:v1:${DATASET}`;
 /** Fake network latency; none under vitest, so the adapter tests stay fast. */
-const MOCK_LATENCY_MS: [number, number] = import.meta.env.MODE === "test" ? [0, 0] : [60, 220];
+const MOCK_LATENCY_MS: [number, number] = import.meta.env.MODE === "test" ? [0, 0] : readLatency();
 
 interface MockUser {
   id: number;
@@ -5176,6 +5176,84 @@ function readDataset(): MockDataset {
   return "demo";
 }
 
+/**
+ * Dev only: `?latency=1500` makes every mock answer take that long (kept for
+ * the browser tab), so a screen can be watched while its data arrives.
+ * `?latency=0` goes back to the usual 60 to 220 ms.
+ */
+function readLatency(): [number, number] {
+  const usual: [number, number] = [60, 220];
+  if (!import.meta.env.DEV) return usual;
+  try {
+    const KEY = "openplace:mock:latency";
+    const fromUrl = new URLSearchParams(window.location.search).get("latency");
+    if (fromUrl != null) window.sessionStorage.setItem(KEY, fromUrl);
+    const ms = Number(window.sessionStorage.getItem(KEY) ?? "");
+    if (Number.isFinite(ms) && ms > 0) return [Math.min(ms, 10_000), Math.min(ms, 10_000)];
+  } catch {
+    /* storage blocked */
+  }
+  return usual;
+}
+
+/**
+ * Dev-only stress values for the alliance screens. Functions, not constants:
+ * the world is seeded while this module is still being read.
+ */
+function stressSvg(w: number, h: number): string {
+  return `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ed1c24"/><stop offset=".5" stop-color="#f9dd3b"/><stop offset="1" stop-color="#28509e"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#g)"/><circle cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 2}" fill="#fff"/></svg>`,
+  )}`;
+}
+/** An image address that never loads. */
+function stressBrokenImage(): string {
+  return "https://example.invalid/alliance-image-that-is-gone.png";
+}
+/** Long, one letter, emoji, right-to-left, CJK, widest glyphs, markup. */
+function stressNames(): string[] {
+  return [
+    "Aleksandra Wiśniewska-Kowalczyk",
+    "J",
+    "👩‍👩‍👧‍👦🏳️‍🌈 Zoë",
+    "محمد عبد الرحمن الفلاني",
+    "東京都渋谷区ピクセル画家連合会長様",
+    "WWWWMMMMWWWWMMMM",
+    "Nguyễn Thị Ánh Tuyết",
+    "<b>bold</b> &amp; O'Neil",
+    "x_xX_ModeratorRaven_Xx_x",
+    "Donaudampfschifffahrtsgesellschaft",
+  ];
+}
+
+/** 192 custom colours (ids 64 to 255): the palette is full. Names up to the 32 of the owner form. */
+function stressPalette(): PaletteEntry[] {
+  const special: Record<number, string> = {
+    64: "J",
+    65: "🦊🌈 Fuchsrot ✨",
+    66: "東京の夜空ミッドナイトブルー",
+    67: "أزرق سماوي فاتح",
+    68: "W".repeat(32),
+    69: "Đặng Thị Ngọc Hân's Lục Bảo",
+  };
+  const bases = ["Donaudampfschifffahrtsblau Nr.", "Northwind Holdings Signature No.", "Wiśniewska-Kowalczyk Memorial", "Świętokrzyskie Autumn Harvest"];
+  const taken = new Set(defaultPalette().map((color) => color.hex.toUpperCase()));
+  const colors = defaultPalette();
+  for (let id = 64; id <= MAX_COLOR_INDEX; id++) {
+    let value = (Math.imul(id, 2654435761) >>> 8) & 0xffffff;
+    let hex = `#${value.toString(16).padStart(6, "0").toUpperCase()}`;
+    while (taken.has(hex)) {
+      value = (value + 1) & 0xffffff;
+      hex = `#${value.toString(16).padStart(6, "0").toUpperCase()}`;
+    }
+    taken.add(hex);
+    const name = special[id] ?? `${bases[id % bases.length]} ${id}`.padEnd(32, "+").slice(0, 32);
+    // One free colour in eight, one retired in nine; the prices are the two ends of the owner form.
+    const paid = id % 8 !== 7;
+    colors.push({ id, name, hex, paid, price: paid ? (id % 2 ? 1_000_000 : 1) : 0, enabled: id % 9 !== 4, custom: true });
+  }
+  return colors;
+}
+
 /** The server's ladder (backend services/badges.ts MILESTONES); the mock mirrors it. */
 const MOCK_MILESTONES = [1_000, 10_000, 100_000, 500_000, 1_000_000, 2_500_000, 5_000_000, 10_000_000, 25_000_000, 50_000_000, 100_000_000];
 
@@ -5413,6 +5491,61 @@ function applyDataset(seed: MockDB): MockDB {
     }
     for (const id of [9, 10]) Object.assign(user(id), { allianceId: null, allianceRole: "member" });
     seed.alliances[0].bannedUserIds = [9, 10];
+    // Treasury, goals, images, headquarters and custom colours.
+    const kinds = ["donate", "donate", "banner", "avatar", "hq-move", "hq-show"] as const;
+    const ages = [0, 0, 1, 12, 330, 1100];
+    const names = stressNames();
+    Object.assign(seed.alliances[0], {
+      name: "Wiśniewska-Kowalczyk & Synowie🦊", // 32: the admin rename form's limit (players get 16)
+      treasury: 2_000_000_000, // server cap
+      treasuryLog: Array.from({ length: 50 }, (_, i) => {
+        const kind = kinds[i % kinds.length]!;
+        const gift = kind === "donate";
+        return {
+          id: 50 - i,
+          userId: 1 + (i % 8),
+          name: names[i % names.length]!,
+          kind,
+          amount: i === 0 ? 2_000_000_000 : i === 1 ? 1 : gift ? 1_284 * (i + 1) : -(kind === "avatar" || kind === "hq-move" ? 5_000 : 10_000),
+          createdAt: iso(ages[i % ages.length]! + Math.floor(i / 6), i),
+        };
+      }),
+      hqPublic: true,
+      avatar: { hash: "stress-broken-avatar", image: stressBrokenImage() },
+      banner: { hash: "stress-tall-banner", image: stressSvg(200, 4000) },
+    });
+    Object.assign(seed.alliances[1], { banner: { hash: "stress-broken-banner", image: stressBrokenImage() }, avatar: null });
+    // Twelve public headquarters within a few streets of the first one.
+    const hqNames = ["J", "Donaudampfschifffahrtsgesellschaft", "👩‍👩‍👧‍👦🏳️‍🌈 Zoë", "محمد عبد الرحمن", "東京都渋谷区ピクセル画家連合", "Ólafur", "dana", "Nguyễn Thị Ánh", "<b>bold</b>", "Owls II", "Owls III", "Owls IV"];
+    hqNames.forEach((name, i) => {
+      seed.alliances.push({
+        id: 3 + i,
+        name: i === 1 ? "Donaudampfschifffahrtsgesellsch." : name, // 32
+        description: "",
+        hqLatitude: 52.52 + ((i % 4) - 1.5) * 0.0004,
+        hqLongitude: 13.405 + (Math.floor(i / 4) - 1) * 0.0007,
+        hqPublic: true,
+        pixelsPainted: i,
+        invites: [],
+        bannedUserIds: [],
+        avatar: i % 3 === 0 ? { hash: `stress-hq-${i}`, image: stressSvg(4000, 200) } : i % 3 === 1 ? { hash: `stress-hq-${i}`, image: stressBrokenImage() } : null,
+        createdAt: iso(30 - i),
+        updatedAt: iso(1),
+      });
+    });
+    // Exactly ten members and five of them active: two goals sit at exactly their goal.
+    ["Ólafur Darri Ólafsson", "dana", "Seán O'Brien-Ó Súilleabháin"].forEach((nickname, i) => {
+      seed.users.push(seedUser({ id: 12 + i, username: `stress${12 + i}`, nickname, country: "IS", allianceId: 1, pixelsPainted: i }));
+    });
+    seed.nextIds.user = 15;
+    for (const member of seed.users) member.paintDays = {};
+    // Today's mission is at exactly its goal, with one pixel of mine (under the minimum).
+    seedPaintDay(user(1), 0, 1);
+    seedPaintDay(user(2), 0, 1_999);
+    for (const id of [4, 5, 6]) seedPaintDay(user(id), 1, 4_000);
+    seed.allianceClaims = [{ userId: 1, key: "pixels-100k", period: "" }];
+    seed.palette = stressPalette();
+    user(1).ownedColors = [64, 66, 68, 255];
     seed.tickets[0].notes = LONG_NOTE.repeat(6).slice(0, 2000); // report limit: 2000
     seed.tickets[1].notes = "Hi";
     seed.tickets[2].notes = LONG_URL;
@@ -5475,6 +5608,19 @@ function applyDataset(seed: MockDB): MockDB {
     Object.assign(user(1), { droplets: 1, pixelsPainted: 1, maxCharges: 1, currentCharges: 1, ownedFlags: [82], extraColorsBitmap: 1, favoriteLocations: [{ id: 1, name: "Home", latitude: 52.52, longitude: 13.405 }] });
     seed.alliances = seed.alliances.slice(0, 1);
     seed.alliances[0].pixelsPainted = 1;
+    // One member, one droplet, one entry, one custom colour; no headquarters, no images, every goal at 0.
+    Object.assign(seed.alliances[0], {
+      hqLatitude: null,
+      hqLongitude: null,
+      hqPublic: false,
+      avatar: null,
+      banner: null,
+      treasury: 1,
+      treasuryLog: [{ id: 1, userId: 1, name: "Site Admin", kind: "donate", amount: 1, createdAt: iso(0) }],
+    });
+    for (const member of seed.users) member.paintDays = {};
+    seed.allianceClaims = [];
+    seed.palette = [...defaultPalette(), { id: 64, name: "J", hex: "#12AB34", paid: true, price: 1, enabled: true, custom: true }];
     seed.tickets = [{ ...seed.tickets[0], reporterId: 1 }];
     seed.notifications = seed.notifications.slice(0, 1);
     seed.auditLogs = seed.auditLogs.slice(0, 1);
@@ -5486,6 +5632,8 @@ function applyDataset(seed: MockDB): MockDB {
       seed.users.push(seedUser({ id, username: `player${id}`, nickname: id % 7 ? `Player ${id}` : null, country: ["US", "DE", "JP", "BR", "PL"][id % 5], pixelsPainted: (id * 7919) % 250_000, droplets: id * 13, allianceId: id <= 1010 ? 1 : id % 3 ? 2 : null }));
     }
     seed.nextIds.user = 1285;
+    // A big alliance nobody gave to: the treasury list is empty.
+    Object.assign(seed.alliances[0], { treasury: 0, treasuryLog: [] });
     for (let i = 0; i < 500; i++) {
       seed.tickets.push({ ...seed.tickets[i % 3], id: `tkt-h${String(i).padStart(4, "0")}-0000-4000-8000-000000000000`, reporterId: 11 + (i % 900), reportedUserId: 20 + (i % 120), resolution: null, createdAt: iso(i % 60, i % 24) });
     }

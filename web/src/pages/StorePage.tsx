@@ -36,6 +36,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/ui/state";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DropletCost } from "@/components/ui/droplet-cost";
 import { useAutoBuy } from "@/lib/auto-buy";
 import { MAX_QUANTITY, parseQuantity } from "@/lib/store-quantity";
 import { cn } from "@/lib/utils";
@@ -127,7 +128,9 @@ export default function StorePage() {
           variant !== undefined ? { id: productId, variant } : amount > 1 ? { id: productId, amount } : { id: productId },
       })
       .then(async () => {
-        toast.success(t("store.purchase.success"));
+        // A colour is named: a list of 200 rows gives no other sign of which one it was.
+        const colour = productId === PRODUCT_PAID_COLOR && variant !== undefined ? PALETTE[variant] : undefined;
+        toast.success(colour ? t("store.colours.bought", { name: colour.name }) : t("store.purchase.success"));
         // The typed quantity was for this purchase.
         setQuantities((all) => ({ ...all, [productId]: "1" }));
         await refresh();
@@ -182,18 +185,20 @@ export default function StorePage() {
     <div className="mx-auto flex max-w-2xl flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{t("store.title")}</h1>
-        <span className="flex items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 py-1.5 text-sm font-medium">
+        <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface-raised px-3 py-1.5 text-sm font-medium tabular-nums">
           <Droplets className="size-4 text-primary" aria-hidden />
           {droplets === 1 ? t("store.balance.one") : t("store.balance", { droplets: droplets.toLocaleString() })}
         </span>
       </div>
 
       <Tabs value={tab} onValueChange={(value) => setSearchParams({ tab: value }, { replace: true })}>
-        <TabsList className="grid w-full grid-cols-4">
-          <TabsTrigger value="upgrades">{t("store.tabs.upgrades")}</TabsTrigger>
-          <TabsTrigger value="colours">{t("store.tabs.colours")}</TabsTrigger>
-          <TabsTrigger value="flags">{t("store.tabs.flags")}</TabsTrigger>
-          <TabsTrigger value="tools">{t("store.tabs.tools")}</TabsTrigger>
+        {/* On a phone each tab is 44 px high: a finger hits it. */}
+        <TabsList className="grid w-full grid-cols-4 max-sm:h-auto">
+          {TABS.map((value) => (
+            <TabsTrigger key={value} value={value} className="max-sm:h-11 max-sm:px-1">
+              {t(`store.tabs.${value}`)}
+            </TabsTrigger>
+          ))}
         </TabsList>
 
         <TabsContent value="upgrades" className="mt-4 flex flex-col gap-4">
@@ -236,11 +241,13 @@ export default function StorePage() {
                         {t("store.max")}
                       </Button>
                       <Button
-                        className="min-w-32 flex-1 tabular-nums sm:flex-none"
+                        className="min-w-32 flex-1 sm:flex-none"
                         disabled={busy || droplets < price * quantity}
+                        aria-label={t("store.buyFor", { price: (price * quantity).toLocaleString() })}
                         onClick={() => purchase(item.id, undefined, quantity)}
                       >
-                        {t("store.buyFor", { price: (price * quantity).toLocaleString() })}
+                        {t("store.buy")}
+                        <DropletCost amount={price * quantity} />
                       </Button>
                     </div>
                   </div>
@@ -325,9 +332,11 @@ export default function StorePage() {
                       key={color.index}
                       data-colour-id={color.index}
                       data-highlighted={highlighted === String(color.index) || undefined}
+                      // The ring comes at once and leaves slowly: it answers the click
+                      // on the palette, then gets out of the way.
                       className={cn(
-                        "flex items-center gap-2 rounded-lg border border-border p-2 ring-2 ring-transparent transition-shadow duration-300 motion-reduce:transition-none",
-                        highlighted === String(color.index) && "ring-focus",
+                        "flex items-center gap-2 rounded-lg border border-border p-2 ring-2 ring-transparent transition-shadow ease-out motion-reduce:transition-none",
+                        highlighted === String(color.index) ? "ring-focus duration-150" : "duration-700",
                       )}
                     >
                       <span
@@ -335,19 +344,22 @@ export default function StorePage() {
                         className="size-6 shrink-0 rounded-md border border-border"
                         style={{ backgroundColor: color.hex }}
                       />
-                      <span className="min-w-0 flex-1 truncate text-xs font-medium" title={color.name}>{color.name}</span>
+                      {/* The whole name, on as many lines as it needs: two long names often differ only at the end. */}
+                      <span dir="auto" className="min-w-0 flex-1 text-left text-xs font-medium [overflow-wrap:anywhere]">{color.name}</span>
                       {owned ? (
-                        <span className="flex min-w-28 items-center justify-center text-xs text-text-muted max-sm:h-11">{t("store.owned")}</span>
+                        // As tall as the button it replaces: buying a colour does not resize its row.
+                        <span className="flex h-8 min-w-28 shrink-0 items-center justify-center text-xs text-text-muted max-sm:h-11">{t("store.owned")}</span>
                       ) : (
                         <Button
                           size="sm"
                           variant="outline"
-                          className="min-w-28 tabular-nums max-sm:h-11"
-                          aria-label={t("store.colours.buy.label", { name: color.name, price: price.toLocaleString() })}
+                          className="min-w-28 shrink-0 max-sm:h-11 max-sm:px-2"
+                          aria-label={t(price === 1 ? "store.colours.buy.label.one" : "store.colours.buy.label", { name: color.name, price: price.toLocaleString() })}
                           disabled={busy || droplets < price}
                           onClick={() => purchase(PRODUCT_PAID_COLOR, color.index)}
                         >
-                          {t("store.buyFor", { price: price.toLocaleString() })}
+                          {t("store.buy")}
+                          <DropletCost amount={price} />
                         </Button>
                       )}
                     </li>
@@ -431,9 +443,11 @@ export default function StorePage() {
                             size="sm"
                             variant="outline"
                             disabled={busy || droplets < priceOf(PRODUCT_FLAG)}
+                            aria-label={t("store.buyFor", { price: priceOf(PRODUCT_FLAG).toLocaleString() })}
                             onClick={() => purchase(PRODUCT_FLAG, country.id)}
                           >
-                            {t("store.buyFor", { price: priceOf(PRODUCT_FLAG).toLocaleString() })}
+                            {t("store.buy")}
+                            <DropletCost amount={priceOf(PRODUCT_FLAG)} />
                           </Button>
                         )}
                       </li>

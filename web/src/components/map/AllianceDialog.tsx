@@ -149,6 +149,10 @@ function NoAlliance({ onJoined }: { onJoined: () => void }) {
             onChange={(e) => setInvite(e.target.value)}
             placeholder={t("alliance.join.placeholder")}
             autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="go"
             className="h-10 min-w-0 flex-1 max-sm:h-11"
           />
           <Button type="submit" className="h-10 max-sm:h-11" disabled={busy || parseInvite(invite).length === 0}>
@@ -166,6 +170,7 @@ function NoAlliance({ onJoined }: { onJoined: () => void }) {
             maxLength={ALLIANCE_NAME_MAX}
             placeholder={t("alliance.create.placeholder")}
             autoComplete="off"
+            enterKeyHint="done"
             className="h-10 min-w-0 flex-1 max-sm:h-11"
           />
           <Button type="submit" variant="outline" className="h-10 max-sm:h-11" disabled={busy || name.trim().length === 0}>
@@ -476,6 +481,62 @@ const TAB_KEYS: Record<(typeof LEADER_TABS)[number], TranslationKey> = {
 
 const SECTION_HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
 
+const STATS = "grid shrink-0 grid-cols-3 gap-2";
+const STAT = "flex min-w-0 flex-col justify-between rounded-lg border border-border bg-surface-sunken px-3 py-2 max-sm:px-2";
+
+/** "2.1B", "124K": for a phone, where a third of the dialog is too narrow for the digits. */
+const COMPACT_FROM = 100_000;
+const compactNumber = (value: number) =>
+  value < COMPACT_FROM ? value.toLocaleString() : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+
+/**
+ * One number of the alliance. A number is never broken over two lines: a
+ * phone shows a large one short ("2.1B"; the exact number is its title and
+ * what a screen reader reads), a wider screen shows every digit.
+ */
+function Stat({ label, value }: { label: string; value: number }) {
+  const full = value.toLocaleString();
+  const short = compactNumber(value);
+  return (
+    <div className={STAT}>
+      <dt className="whitespace-nowrap text-xs text-text-muted">{label}</dt>
+      <dd className="whitespace-nowrap text-base font-semibold tabular-nums">
+        {short === full ? (
+          full
+        ) : (
+          <>
+            <span className="max-sm:sr-only">{full}</span>
+            <span className="sm:hidden" aria-hidden title={full}>
+              {short}
+            </span>
+          </>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+/** The dialog while GET /alliance is on its way, for a player the profile says is in an alliance: the shape of what comes. */
+function MyAllianceSkeleton() {
+  const t = useT();
+  return (
+    <div data-alliance-mine className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden" aria-label={t("common.loading")}>
+      <div className="flex shrink-0 items-center gap-3">
+        <Skeleton className="size-12 shrink-0 rounded-lg" />
+        <Skeleton className="h-7 w-40" />
+      </div>
+      <div className={STATS}>
+        {Array.from({ length: 3 }, (_, i) => (
+          <Skeleton key={i} className="h-[3.875rem] rounded-lg" />
+        ))}
+      </div>
+      <Skeleton className="h-5 w-3/4 shrink-0" />
+      <Skeleton className="h-[2.375rem] w-full shrink-0 rounded-lg max-sm:h-[3.125rem]" />
+      <RowSkeleton />
+    </div>
+  );
+}
+
 function DescriptionEditor({
   value,
   onSaved,
@@ -590,6 +651,18 @@ function MyAlliance({
   const description = unescapeDescription(alliance.description);
   const goals = useAllianceGoals();
   const toClaim = claimableCount(goals.progress);
+  const [tab, setTab] = useState<string>("ranking");
+  const scroller = useRef<HTMLDivElement>(null);
+  const tabsBlock = useRef<HTMLDivElement>(null);
+
+  // With the tab list stuck to the top, a new tab starts at its first line:
+  // the scroll position of the tab before it means nothing here.
+  const changeTab = (next: string) => {
+    setTab(next);
+    const area = scroller.current;
+    const block = tabsBlock.current;
+    if (area && block && area.scrollTop > block.offsetTop) area.scrollTop = block.offsetTop;
+  };
 
   const fly = (lat: number, lng: number) => {
     flyTo({ lng, lat }, 12);
@@ -629,26 +702,20 @@ function MyAlliance({
   }, [description, expanded, editing]);
 
   return (
-    <div data-alliance-mine className="-ml-1 -mr-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pb-1 pl-1 pr-2">
+    // relative: the screen-reader-only texts inside (position: absolute) stay in
+    // this scroll area. Without it they hang from the dialog and give it a
+    // second scrollbar.
+    <div ref={scroller} data-alliance-mine className="relative -ml-1 -mr-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain pb-1 pl-1 pr-2">
       <AllianceBanner hash={alliance.bannerHash} />
       <div className="flex items-center gap-3">
         <AllianceAvatar name={alliance.name} hash={alliance.avatarHash} />
         <h2 dir="auto" className="min-w-0 flex-1 text-lg font-semibold [overflow-wrap:anywhere]">{alliance.name}</h2>
         <Badge variant="secondary" className="self-start">{t(leader ? "alliance.role.leader" : "alliance.role.member")}</Badge>
       </div>
-      <dl className="grid grid-cols-3 gap-2">
-        <div className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-surface-sunken px-3 py-2">
-          <dt className="whitespace-nowrap text-xs text-text-muted">{t("alliance.treasury")}</dt>
-          <dd className="text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{alliance.treasury.toLocaleString()}</dd>
-        </div>
-        <div className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-surface-sunken px-3 py-2">
-          <dt className="whitespace-nowrap text-xs text-text-muted">{t("alliance.members")}</dt>
-          <dd className="text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{alliance.members.toLocaleString()}</dd>
-        </div>
-        <div className="flex min-w-0 flex-col justify-between rounded-lg border border-border bg-surface-sunken px-3 py-2">
-          <dt className="whitespace-nowrap text-xs text-text-muted">{t("alliance.pixels")}</dt>
-          <dd className="text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{alliance.pixelsPainted.toLocaleString()}</dd>
-        </div>
+      <dl className={STATS}>
+        <Stat label={t("alliance.treasury")} value={alliance.treasury} />
+        <Stat label={t("alliance.members")} value={alliance.members} />
+        <Stat label={t("alliance.pixels")} value={alliance.pixelsPainted} />
       </dl>
 
       {editing ? (
@@ -699,8 +766,8 @@ function MyAlliance({
 
       {/* At least as tall as the scroll area: with the tab list stuck to the
           top, a shorter tab cannot pull the scroll position back up. */}
-      <div className="flex min-h-full shrink-0 flex-col gap-3">
-        <Tabs defaultValue="ranking" className="flex-1 gap-3">
+      <div ref={tabsBlock} className="flex min-h-full shrink-0 flex-col gap-3">
+        <Tabs value={tab} onValueChange={changeTab} className="flex-1 gap-3">
           {/* Stays in view while the tab scrolls. The solid strip hides the rows passing under it. */}
           <div className="sticky top-0 z-10 -mx-1 bg-background px-1 pb-1">
             {/* A leader has seven tabs: two rows, so no label is cut on a phone. */}
@@ -793,6 +860,8 @@ function MyAlliance({
 
 function AllianceBody({ userId, close }: { userId: number; close: () => void }) {
   const t = useT();
+  // The profile knows whether there is an alliance to wait for: the dialog opens at its final size.
+  const inAlliance = useAuthStore((s) => s.user?.allianceId != null);
   // undefined: loading. null: in no alliance.
   const [alliance, setAlliance] = useState<Alliance | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
@@ -832,7 +901,7 @@ function AllianceBody({ userId, close }: { userId: number; close: () => void }) 
   if (failed) {
     return <ErrorState description={t("alliance.error.load")} onRetry={reload} retryLabel={t("common.retry")} />;
   }
-  if (alliance === undefined) return <RowSkeleton />;
+  if (alliance === undefined) return inAlliance ? <MyAllianceSkeleton /> : <RowSkeleton />;
   if (alliance === null) return <NoAlliance onJoined={membershipChanged} />;
   return (
     <MyAlliance
@@ -859,9 +928,10 @@ export function AllianceDialog() {
         // Hung from the top, not centred: the content loads in steps and
         // changes with the tab, and a centred box moves its title, its
         // tabs and the control under the finger each time its height changes.
-        // On a phone the height is fixed: a tab with less in it does not
-        // shrink the box.
-        className="top-[7dvh] flex max-h-[86dvh] max-w-lg translate-y-0 flex-col max-sm:has-[[data-alliance-mine]]:h-[86dvh]"
+        // One height on every tab, on a phone and on a desktop: a tab with
+        // less in it does not shrink the box (and move "Leave alliance").
+        // The slide values follow the box's own position (no vertical centring).
+        className="top-[7dvh] flex max-h-[86dvh] max-w-lg translate-y-0 flex-col has-[[data-alliance-mine]]:h-[86dvh] sm:has-[[data-alliance-mine]]:h-[min(86dvh,46rem)] data-[state=closed]:!slide-out-to-top-0 data-[state=open]:!slide-in-from-top-0"
       >
         <DialogHeader>
           <DialogTitle>{t("alliance.title")}</DialogTitle>

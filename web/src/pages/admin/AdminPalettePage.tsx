@@ -44,28 +44,70 @@ export interface ColorDraft {
 }
 
 export type ColorField = "name" | "hex" | "price";
+const COLOR_FIELDS: readonly ColorField[] = ["name", "hex", "price"];
 export interface ColorProblem {
   field: ColorField;
   problem: TranslationKey;
 }
+/** What is wrong, per field. Empty: nothing. */
+export type ColorProblems = Partial<Record<ColorField, TranslationKey>>;
 
-type Checked = { ok: true; values: Required<PaletteColorPatch> } | ({ ok: false } & ColorProblem);
+type Checked =
+  | { ok: true; values: Required<PaletteColorPatch> }
+  /** `problems` has every wrong field; `field` and `problem` are the first one (name, colour, price). */
+  | ({ ok: false; problems: ColorProblems } & ColorProblem);
 
-/** The typed values as the server takes them, or what is wrong with which field. */
+/** The typed values as the server takes them, or what is wrong with each field (all of them at once). */
 export function checkColorDraft(draft: ColorDraft): Checked {
+  const problems: ColorProblems = {};
   const name = draft.name.trim();
-  if (name.length < 1 || name.length > COLOR_NAME_MAX) return { ok: false, field: "name", problem: "admin.palette.badName" };
+  if (name.length < 1 || name.length > COLOR_NAME_MAX) problems.name = "admin.palette.badName";
   const hex = normalizeHex(draft.hex);
-  if (!HEX.test(hex)) return { ok: false, field: "hex", problem: "admin.palette.badHex" };
+  if (!HEX.test(hex)) problems.hex = "admin.palette.badHex";
   const price = draft.paid ? parseWholeNumber(draft.price) : 0;
-  if (draft.paid && (price === null || price < 1 || price > MAX_COLOR_PRICE)) {
-    return { ok: false, field: "price", problem: "admin.palette.badPrice" };
-  }
+  if (draft.paid && (price === null || price < 1 || price > MAX_COLOR_PRICE)) problems.price = "admin.palette.badPrice";
+  const field = COLOR_FIELDS.find((key) => problems[key] != null);
+  if (field) return { ok: false, problems, field, problem: problems[field]! };
   return { ok: true, values: { name, hex, paid: draft.paid, price: price ?? 0, enabled: draft.enabled } };
+}
+
+/** Which problems a change of the draft clears: those of the fields it touched (Premium decides whether the price counts). */
+function withoutProblems(problems: ColorProblems, patch: Partial<ColorDraft>): ColorProblems {
+  const next = { ...problems };
+  if ("name" in patch) delete next.name;
+  if ("hex" in patch) delete next.hex;
+  if ("price" in patch || "paid" in patch) delete next.price;
+  return next;
+}
+
+/** The form's own state: the draft, what is wrong with it, and the check on submit (the first wrong field gets the focus). */
+function useColorDraft(initial: ColorDraft, idPrefix: string) {
+  const [draft, setDraft] = useState<ColorDraft>(initial);
+  const [problems, setProblems] = useState<ColorProblems>({});
+  const set = (patch: Partial<ColorDraft>) => {
+    setDraft((d) => ({ ...d, ...patch }));
+    setProblems((current) => withoutProblems(current, patch));
+  };
+  const check = (): Required<PaletteColorPatch> | null => {
+    const checked = checkColorDraft(draft);
+    if (checked.ok) return checked.values;
+    setProblems(checked.problems);
+    document.getElementById(`${idPrefix}-${checked.field}`)?.focus();
+    return null;
+  };
+  const reset = () => {
+    setDraft(initial);
+    setProblems({});
+  };
+  return { draft, problems, set, check, reset };
 }
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof ApiError && typeof error.message === "string" && error.message && error.status !== 500 ? error.message : fallback;
+
+/** On a phone a field and a button are 44 px high, and the text beside a checkbox is its 44 px target. */
+const FIELD = "max-sm:h-11";
+const CHECK_LABEL = "cursor-pointer font-normal max-sm:min-h-11";
 
 /** The line under a field: its error, else its hint. Always one line high, so an error moves nothing. */
 function FieldNote({ id, error, hint }: { id: string; error?: string; hint?: string }) {
@@ -80,7 +122,7 @@ function ColorFields({
   idPrefix,
   draft,
   set,
-  problem,
+  problems,
   fixedHex,
   canRetire,
   keepHint,
@@ -89,7 +131,7 @@ function ColorFields({
   idPrefix: string;
   draft: ColorDraft;
   set: (patch: Partial<ColorDraft>) => void;
-  problem: ColorProblem | null;
+  problems: ColorProblems;
   /** A built-in colour keeps its colour value. */
   fixedHex: boolean;
   canRetire: boolean;
@@ -100,7 +142,7 @@ function ColorFields({
 }) {
   const t = useT();
   const validHex = HEX.test(normalizeHex(draft.hex));
-  const errorOf = (field: ColorField) => (problem?.field === field ? t(problem.problem) : undefined);
+  const errorOf = (field: ColorField) => (problems[field] ? t(problems[field]) : undefined);
   return (
     <>
       <div className="grid gap-1.5">
@@ -109,9 +151,12 @@ function ColorFields({
           id={`${idPrefix}-name`}
           value={draft.name}
           maxLength={COLOR_NAME_MAX}
-          aria-invalid={problem?.field === "name"}
+          autoComplete="off"
+          enterKeyHint="next"
+          aria-invalid={problems.name != null}
           aria-describedby={`${idPrefix}-name-note`}
           onChange={(e) => set({ name: e.target.value })}
+          className={FIELD}
         />
         <FieldNote id={`${idPrefix}-name-note`} error={errorOf("name")} />
       </div>
@@ -124,7 +169,7 @@ function ColorFields({
               aria-label={t("admin.palette.field.picker")}
               value={validHex ? normalizeHex(draft.hex).toLowerCase() : EMPTY_HEX.toLowerCase()}
               onChange={(e) => set({ hex: e.target.value.toUpperCase() })}
-              className="size-9 shrink-0 cursor-pointer rounded-md border border-border bg-transparent p-0.5"
+              className="size-9 shrink-0 cursor-pointer rounded-md border border-border bg-transparent p-0.5 max-sm:size-11"
             />
             <Input
               id={`${idPrefix}-hex`}
@@ -134,13 +179,15 @@ function ColorFields({
               placeholder={EMPTY_HEX}
               autoCapitalize="characters"
               autoCorrect="off"
+              autoComplete="off"
               spellCheck={false}
-              aria-invalid={problem?.field === "hex"}
+              enterKeyHint="next"
+              aria-invalid={problems.hex != null}
               aria-describedby={`${idPrefix}-hex-note`}
               // A complete value takes its final form at once ("1a2b3c" is "#1A2B3C").
               onChange={(e) => set({ hex: normalizeHex(e.target.value) === e.target.value.trim() ? e.target.value : normalizeHex(e.target.value) })}
               onBlur={() => set({ hex: normalizeHex(draft.hex) })}
-              className="font-mono"
+              className={cn(FIELD, "font-mono")}
             />
           </div>
           <FieldNote id={`${idPrefix}-hex-note`} error={errorOf("hex")} hint={hints ? t("admin.palette.edit.hintHex") : undefined} />
@@ -149,7 +196,7 @@ function ColorFields({
       <div className="grid gap-1.5">
         <div className="flex w-fit items-center gap-2">
           <Checkbox id={`${idPrefix}-paid`} checked={draft.paid} onCheckedChange={(checked) => set({ paid: checked === true })} />
-          <Label htmlFor={`${idPrefix}-paid`} className="cursor-pointer font-normal">
+          <Label htmlFor={`${idPrefix}-paid`} className={CHECK_LABEL}>
             {t("admin.palette.field.paid")}
           </Label>
         </div>
@@ -163,12 +210,18 @@ function ColorFields({
         <Input
           id={`${idPrefix}-price`}
           inputMode="numeric"
+          pattern="[0-9]*"
+          autoComplete="off"
+          enterKeyHint="done"
+          // 1,000,000 has seven digits.
+          maxLength={7}
           value={draft.price}
           disabled={!draft.paid}
-          aria-invalid={problem?.field === "price"}
+          aria-invalid={problems.price != null}
           aria-describedby={`${idPrefix}-price-note`}
-          onChange={(e) => set({ price: e.target.value })}
-          className="max-w-40"
+          // Digits only, as in the treasury: a pasted "2,000" or "12.5" cannot become another price.
+          onChange={(e) => set({ price: e.target.value.replace(/\D/g, "") })}
+          className={cn(FIELD, "max-w-40 tabular-nums")}
         />
         <FieldNote id={`${idPrefix}-price-note`} error={errorOf("price")} />
       </div>
@@ -176,7 +229,7 @@ function ColorFields({
         <div className="grid gap-1.5">
           <div className="flex w-fit items-center gap-2">
             <Checkbox id={`${idPrefix}-enabled`} checked={draft.enabled} onCheckedChange={(checked) => set({ enabled: checked === true })} />
-            <Label htmlFor={`${idPrefix}-enabled`} className="cursor-pointer font-normal">
+            <Label htmlFor={`${idPrefix}-enabled`} className={CHECK_LABEL}>
               {t("admin.palette.field.enabled")}
             </Label>
           </div>
@@ -193,28 +246,20 @@ const EMPTY: ColorDraft = { name: "", hex: "", paid: false, price: String(DEFAUL
 
 function AddColor({ full, onAdded }: { full: boolean; onAdded: () => void }) {
   const t = useT();
-  const [draft, setDraft] = useState<ColorDraft>(EMPTY);
+  const { draft, problems, set, check, reset } = useColorDraft(EMPTY, "add-color");
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<ColorProblem | null>(null);
-  const set = (patch: Partial<ColorDraft>) => {
-    setDraft((d) => ({ ...d, ...patch }));
-    setProblem(null);
-  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const checked = checkColorDraft(draft);
-    if (!checked.ok) {
-      setProblem({ field: checked.field, problem: checked.problem });
-      return;
-    }
-    const { name, hex, paid, price } = checked.values;
+    const values = check();
+    if (!values) return;
+    const { name, hex, paid, price } = values;
     setBusy(true);
     api
       .addPaletteColor({ name, hex, paid, price })
       .then(({ color }) => {
         toast.success(t("admin.palette.added", { name: color.name }));
-        setDraft(EMPTY);
+        reset();
         onAdded();
       })
       .catch((error: unknown) => toast.error(errorText(error, t("admin.palette.saveError"))))
@@ -232,8 +277,8 @@ function AddColor({ full, onAdded }: { full: boolean; onAdded: () => void }) {
           <p className="text-sm text-text-muted">{t("admin.palette.full", { max: MAX_COLOR_INDEX })}</p>
         ) : (
           <form onSubmit={submit} noValidate className="grid max-w-md gap-3">
-            <ColorFields idPrefix="add-color" draft={draft} set={set} problem={problem} fixedHex={false} canRetire={false} />
-            <Button type="submit" disabled={busy} className="w-fit">
+            <ColorFields idPrefix="add-color" draft={draft} set={set} problems={problems} fixedHex={false} canRetire={false} />
+            <Button type="submit" disabled={busy} className="w-fit max-sm:h-11">
               <Plus className="size-4" aria-hidden />
               {t("admin.palette.add.submit")}
             </Button>
@@ -246,28 +291,22 @@ function AddColor({ full, onAdded }: { full: boolean; onAdded: () => void }) {
 
 function EditColor({ color, onClose, onSaved }: { color: PaletteEntry; onClose: () => void; onSaved: () => void }) {
   const t = useT();
-  const [draft, setDraft] = useState<ColorDraft>({
-    name: color.name,
-    hex: color.hex,
-    paid: color.paid,
-    price: String(color.price > 0 ? color.price : DEFAULT_COLOR_PRICE),
-    enabled: color.enabled,
-  });
+  const { draft, problems, set, check } = useColorDraft(
+    {
+      name: color.name,
+      hex: color.hex,
+      paid: color.paid,
+      price: String(color.price > 0 ? color.price : DEFAULT_COLOR_PRICE),
+      enabled: color.enabled,
+    },
+    "edit-color",
+  );
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<ColorProblem | null>(null);
-  const set = (patch: Partial<ColorDraft>) => {
-    setDraft((d) => ({ ...d, ...patch }));
-    setProblem(null);
-  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const checked = checkColorDraft(draft);
-    if (!checked.ok) {
-      setProblem({ field: checked.field, problem: checked.problem });
-      return;
-    }
-    const { values } = checked;
+    const values = check();
+    if (!values) return;
     const patch: PaletteColorPatch = {};
     if (values.name !== color.name) patch.name = values.name;
     if (color.custom && values.hex !== color.hex.toUpperCase()) patch.hex = values.hex;
@@ -300,9 +339,10 @@ function EditColor({ color, onClose, onSaved }: { color: PaletteEntry; onClose: 
         }}
       >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+          {/* A 32-character name without a space wraps inside the dialog (and clear of the close button). */}
+          <DialogTitle className="flex items-start gap-2 pr-6 text-left leading-snug">
             <span aria-hidden className="size-5 shrink-0 rounded-md border border-text/40" style={{ backgroundColor: color.hex }} />
-            {t("admin.palette.edit.title", { name: color.name })}
+            <span dir="auto" className="min-w-0 [overflow-wrap:anywhere]">{t("admin.palette.edit.title", { name: color.name })}</span>
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={submit} noValidate className="grid gap-3">
@@ -310,17 +350,17 @@ function EditColor({ color, onClose, onSaved }: { color: PaletteEntry; onClose: 
             idPrefix="edit-color"
             draft={draft}
             set={set}
-            problem={problem}
+            problems={problems}
             fixedHex={!color.custom}
             canRetire={color.custom}
             keepHint={color.paid}
             hints
           />
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
+            <Button type="button" variant="outline" className="max-sm:h-11" disabled={busy} onClick={onClose}>
               {t("common.cancel")}
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" className="max-sm:h-11" disabled={busy}>
               {t("admin.palette.edit.save")}
             </Button>
           </DialogFooter>
@@ -338,18 +378,27 @@ function ColorList({ colors, onEdit }: { colors: PaletteEntry[]; onEdit: (color:
         <li key={color.id} className="flex items-center gap-3 rounded-lg border border-border p-2">
           <span aria-hidden className="size-8 shrink-0 rounded-md border border-border" style={{ backgroundColor: color.hex }} />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium">{color.name}</p>
-            <p className="truncate text-xs text-text-muted">
+            {/* The whole name: two long names often differ only at the end. */}
+            <p dir="auto" className="text-left text-sm font-medium [overflow-wrap:anywhere]">{color.name}</p>
+            <p className="text-xs tabular-nums text-text-muted">
               <span className="font-mono">{color.hex}</span>
               {" · "}
               {!color.enabled
                 ? t("admin.palette.state.retired")
                 : color.paid
-                  ? t("admin.palette.state.paid", { price: color.price.toLocaleString() })
+                  ? color.price === 1
+                    ? t("admin.palette.state.paid.one")
+                    : t("admin.palette.state.paid", { price: color.price.toLocaleString() })
                   : t("admin.palette.state.free")}
             </p>
           </div>
-          <Button size="sm" variant="outline" aria-label={t("admin.palette.edit.label", { name: color.name })} onClick={() => onEdit(color)}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="shrink-0 max-sm:h-11"
+            aria-label={t("admin.palette.edit.label", { name: color.name })}
+            onClick={() => onEdit(color)}
+          >
             <Pencil className="size-3.5" aria-hidden />
             {t("admin.palette.edit")}
           </Button>

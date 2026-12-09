@@ -242,7 +242,9 @@ export default function AdminAlliancesPage() {
                 <div className="flex items-center gap-2">
                   <Input
                     id="alliance-rename"
-                    className="w-52"
+                    className="w-52 min-w-0 max-sm:h-11"
+                    autoComplete="off"
+                    enterKeyHint="done"
                     maxLength={32}
                     placeholder={detail.name}
                     value={renameDraft}
@@ -251,6 +253,7 @@ export default function AdminAlliancesPage() {
                   />
                   <Button
                     variant="outline"
+                    className="max-sm:h-11"
                     disabled={busy || renameDraft.trim().length === 0}
                     onClick={rename}
                   >
@@ -261,26 +264,29 @@ export default function AdminAlliancesPage() {
               </div>
               <Button
                 variant="destructive"
+                className="max-sm:h-11"
                 disabled={busy}
                 onClick={() => setConfirmAction({ type: "ban-all" })}
               >
                 <ShieldOff className="mr-1.5 size-4" aria-hidden />
                 {t("admin.alliances.banAll")}
               </Button>
-              {/* An image the server says is not set has nothing to delete. */}
-              {IMAGE_KINDS.map((kind) =>
-                detail[`${kind}Hash`] !== null ? (
-                  <Button
-                    key={kind}
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() => setConfirmAction({ type: "image", kind })}
-                  >
-                    <ImageOff className="mr-1.5 size-4" aria-hidden />
-                    {t(`admin.alliances.image.${kind}`)}
-                  </Button>
-                ) : null,
-              )}
+              {/* Both buttons are always there. An image the server says is not
+                  set has nothing to delete: its button is switched off. It does
+                  not go away, so deleting the avatar does not slide "Delete
+                  banner" under the pointer. */}
+              {IMAGE_KINDS.map((kind) => (
+                <Button
+                  key={kind}
+                  variant="outline"
+                  className="max-sm:h-11"
+                  disabled={busy || detail[`${kind}Hash`] === null}
+                  onClick={() => setConfirmAction({ type: "image", kind })}
+                >
+                  <ImageOff className="mr-1.5 size-4" aria-hidden />
+                  {t(`admin.alliances.image.${kind}`)}
+                </Button>
+              ))}
             </div>
             {detail.members && detail.members.length > 0 ? (
               <div>

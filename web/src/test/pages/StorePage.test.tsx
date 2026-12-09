@@ -301,7 +301,9 @@ describe("StorePage", () => {
       withUser({ extraColorsBitmap: 1 << 1 });
       renderAt(<StorePage />, "/store?tab=colours");
       const button = rowFor(PAID[0].name).getByRole("button");
-      expect(button).toHaveTextContent(t("store.buyFor", { price: fmt(2000) }));
+      // "Buy", the droplet icon and the number.
+      expect(button).toHaveTextContent(t("store.buy") + fmt(2000));
+      expect(button.querySelector("[data-slot=droplet-cost] svg")).not.toBeNull();
       expect(button).toHaveClass("max-sm:h-11", "min-w-28");
       // The Owned mark takes the same room: the column is not ragged.
       expect(rowFor(PAID[1].name).getByText(t("store.owned"))).toHaveClass("max-sm:h-11", "min-w-28");
@@ -377,9 +379,18 @@ describe("StorePage", () => {
         applyPalette(ownerPalette());
         withUser();
         renderAt(<StorePage />, "/store?tab=colours");
-        const names = screen.getAllByRole("listitem").map((row) => row.querySelector("span.truncate")?.textContent);
+        const names = screen.getAllByRole("listitem").map((row) => row.querySelector("span[dir=auto]")?.textContent);
         expect(names).toEqual(PAID_INDICES.map((index) => PALETTE[index].name));
         expect(names[names.length - 1]).toBe("Rose");
+      });
+
+      it("the toast names the colour that was bought", async () => {
+        applyPalette(ownerPalette());
+        withUser();
+        mockApi.purchase.mockResolvedValue({ success: true });
+        renderAt(<StorePage />, "/store?tab=colours");
+        await userEvent.click(rowFor("Rose").getByRole("button"));
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Rose bought."));
       });
 
       it("a colour owned through ownedColors shows Owned and no button", () => {

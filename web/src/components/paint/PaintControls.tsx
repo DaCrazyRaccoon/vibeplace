@@ -368,12 +368,13 @@ export function PaintControls() {
           <>
             <span className="flex shrink-0" onClick={() => setPaletteOpen(true)}>{paletteButton}</span>
             <Sheet open={paletteOpen} onOpenChange={setPaletteOpen}>
-              <SheetContent side="bottom" className="max-h-[75dvh] overflow-y-auto">
+              {/* The sheet keeps its height; the swatches scroll inside it (PalettePanel). */}
+              <SheetContent side="bottom" className="flex max-h-[75dvh] flex-col overflow-hidden">
                 <SheetHeader>
                   <SheetTitle>{t("paint.palette")}</SheetTitle>
                   <SheetDescription className="sr-only">{t("paint.palette")}</SheetDescription>
                 </SheetHeader>
-                <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                <div className="flex min-h-0 flex-1 flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
                   <PalettePanel onPicked={closePalette} />
                 </div>
               </SheetContent>
@@ -389,7 +390,9 @@ export function PaintControls() {
             <PopoverContent
               side="top"
               align="start"
-              className="w-[17rem] p-3"
+              // Never taller than the room over the toolbar: 192 custom colours scroll inside it.
+              className="flex max-h-[var(--radix-popover-content-available-height)] w-[17rem] flex-col p-3"
+              collisionPadding={8}
               data-map-panel=""
               // Painting on the map is not a reason to close it.
               onInteractOutside={(event) => {

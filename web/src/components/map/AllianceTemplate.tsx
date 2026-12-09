@@ -77,7 +77,7 @@ function SectionSkeleton() {
         </div>
         <Skeleton className="h-4 w-full" />
         <Skeleton className="h-2 w-full" />
-        <Skeleton className="h-8 w-32 max-sm:h-10" />
+        <Skeleton className="h-8 w-32 max-sm:h-11" />
       </div>
       <Skeleton className="h-4 w-28" />
       <div className="space-y-1">
@@ -153,7 +153,7 @@ function Picker({ myId, busy, onPick, onCancel }: { myId: number; busy: boolean;
     <section aria-label={t("alliance.tpl.choose.title")} className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{t("alliance.tpl.choose.title")}</h3>
-        <Button variant="outline" size="sm" className="max-sm:h-10" onClick={onCancel} disabled={busy}>
+        <Button variant="outline" size="sm" className="max-sm:h-11" onClick={onCancel} disabled={busy}>
           {t("common.cancel")}
         </Button>
       </div>
@@ -346,7 +346,7 @@ export function AllianceTemplateSection({
     return (
       <EmptyState
         title={t("alliance.tpl.none")}
-        action={leader ? <Button onClick={() => setChoosing(true)}>{t("alliance.tpl.choose")}</Button> : undefined}
+        action={leader ? <Button className="max-sm:h-11" onClick={() => setChoosing(true)}>{t("alliance.tpl.choose")}</Button> : undefined}
       />
     );
   }
@@ -400,16 +400,16 @@ export function AllianceTemplateSection({
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" className="max-sm:h-10" onClick={() => void showOnMap()} disabled={busy}>
+          <Button size="sm" className="max-sm:h-11" onClick={() => void showOnMap()} disabled={busy}>
             <MapPin className="size-4" aria-hidden />
             {t("alliance.tpl.show")}
           </Button>
           {leader ? (
             <>
-              <Button variant="outline" size="sm" className="max-sm:h-10" onClick={() => setChoosing(true)} disabled={busy}>
+              <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => setChoosing(true)} disabled={busy}>
                 {t("alliance.tpl.change")}
               </Button>
-              <Button variant="outline" size="sm" className="text-danger max-sm:h-10" onClick={() => setRemoveOpen(true)} disabled={busy}>
+              <Button variant="outline" size="sm" className="text-danger max-sm:h-11" onClick={() => setRemoveOpen(true)} disabled={busy}>
                 {t("alliance.tpl.remove")}
               </Button>
             </>

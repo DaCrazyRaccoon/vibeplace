@@ -4,7 +4,8 @@
  * extraColorsBitmap; a locked colour shows a lock and its price, and a click
  * opens the store on that colour. Includes the transparent/eraser swatch (index 0).
  */
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Check, Eraser, Lock, Pipette } from "lucide-react";
 import { usePaintQueue } from "@/map";
 import { useAuthStore } from "@/stores/auth";
@@ -31,33 +32,93 @@ const CHECKERBOARD =
 /** Picks a colour (a store action; stable, no subscription needed). */
 const selectColor = (index: number) => usePaintQueue.getState().setSelectedColor(index);
 
-/** Where the name tip sits over its swatch: the tips of the edge columns stay inside the panel. */
-type TipAlign = "start" | "center" | "end";
-const tipAlign = (column: number): TipAlign => (column < 2 ? "start" : column > 5 ? "end" : "center");
-
 /**
- * The small name tip of a swatch ("Dark Teal · 15"). CSS only: it shows on
- * mouse hover and on keyboard focus. A touch has no hover, so the panel also
- * names the selected colour (SelectedColor).
+ * The small name tip of a swatch ("Dark Teal · 15"), shown on mouse hover and
+ * on keyboard focus. A touch has no hover, so the panel also names the
+ * selected colour (SelectedColor).
+ *
+ * One tip for the whole panel, drawn over the page: the swatches sit in a
+ * scrolling area (the owner can add 192 colours), which would cut a tip of
+ * their own, and a long name has to stay inside the window. The tip keeps its
+ * own state, so showing it re-renders no swatch.
  */
-function SwatchTip({ text, align }: { text: string; align: TipAlign }) {
-  return (
+function SwatchTips({ panel }: { panel: RefObject<HTMLDivElement | null> }) {
+  const [tip, setTip] = useState<{ text: string; x: number; top: number; bottom: number } | null>(null);
+  const box = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const root = panel.current;
+    if (!root) return;
+    const show = (target: EventTarget | null) => {
+      const swatch = target instanceof Element ? target.closest<HTMLElement>("[data-tip]") : null;
+      if (!swatch) {
+        setTip(null);
+        return;
+      }
+      const rect = swatch.getBoundingClientRect();
+      setTip({ text: swatch.dataset.tip ?? "", x: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom });
+    };
+    const hide = () => setTip(null);
+    const onOver = (event: PointerEvent) => {
+      if (event.pointerType === "mouse") show(event.target);
+    };
+    const onFocus = (event: FocusEvent) => {
+      if (event.target instanceof Element && event.target.matches(":focus-visible")) show(event.target);
+    };
+    root.addEventListener("pointerover", onOver);
+    root.addEventListener("pointerleave", hide);
+    root.addEventListener("pointerdown", hide);
+    root.addEventListener("focusin", onFocus);
+    root.addEventListener("focusout", hide);
+    // The swatch moves away under a tip that stays: a scroll puts the tip away.
+    root.addEventListener("scroll", hide, true);
+    return () => {
+      root.removeEventListener("pointerover", onOver);
+      root.removeEventListener("pointerleave", hide);
+      root.removeEventListener("pointerdown", hide);
+      root.removeEventListener("focusin", onFocus);
+      root.removeEventListener("focusout", hide);
+      root.removeEventListener("scroll", hide, true);
+    };
+  }, [panel]);
+
+  // Over the swatch, centred on it; pushed back inside the window at its
+  // edges, and under the swatch when there is no room over it.
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || !tip) return;
+    const margin = 8;
+    const { width, height } = el.getBoundingClientRect();
+    const left = Math.max(margin, Math.min(tip.x - width / 2, window.innerWidth - width - margin));
+    const over = tip.top - height - 6;
+    el.style.left = `${left}px`;
+    el.style.top = `${over >= margin ? over : tip.bottom + 6}px`;
+    el.style.visibility = "visible";
+  }, [tip]);
+
+  if (!tip || typeof document === "undefined") return null;
+  return createPortal(
     <span
+      ref={box}
       aria-hidden
-      className={cn(
-        "pointer-events-none absolute bottom-full z-30 mb-1.5 whitespace-nowrap rounded-md bg-overlay px-2 py-1 text-xs font-medium text-white opacity-0 shadow-panel transition-opacity duration-100 group-focus-visible:opacity-100 [@media(hover:hover)_and_(pointer:fine)]:group-hover:opacity-100",
-        align === "start" ? "left-0" : align === "end" ? "right-0" : "left-1/2 -translate-x-1/2",
-      )}
+      data-testid="swatch-tip"
+      // No transition: the tip follows the pointer from swatch to swatch.
+      className="pointer-events-none fixed left-0 top-0 z-[60] w-max max-w-[min(16rem,calc(100vw-1rem))] rounded-md bg-overlay px-2 py-1 text-center text-xs font-medium text-white shadow-panel [overflow-wrap:anywhere]"
+      style={{ visibility: "hidden" }}
     >
-      {text}
-    </span>
+      {tip.text}
+    </span>,
+    document.body,
   );
 }
 
 const SWATCH =
-  "group relative flex w-full items-center justify-center rounded-md border transition-transform hover:z-20 focus-visible:z-20 focus-visible:outline-none";
-/** Swatch height: the desktop pop-up is compact so it covers little of the map; the phone sheet keeps finger-sized swatches. */
-const swatchSize = (compact: boolean) => (compact ? "h-6" : "h-9");
+  "relative flex w-full items-center justify-center rounded-md border transition-transform duration-150 ease-out hover:z-20 focus-visible:z-20 focus-visible:outline-none";
+/** Swatch height: the desktop pop-up is compact so it covers little of the map; the phone sheet has finger-sized swatches (44 px). */
+const swatchSize = (compact: boolean) => (compact ? "h-6" : "h-11");
+/** Not selected: a little larger under the mouse, a little smaller while pressed. */
+const SWATCH_IDLE = "border-text/20 hover:scale-105 active:scale-95";
+const SWATCH_SELECTED = "z-10 scale-110 border-focus ring-2 ring-focus ring-offset-2 ring-offset-surface-raised";
 
 /**
  * One grid swatch. The panel reads the selected colour ONCE and passes
@@ -68,7 +129,6 @@ const ColorSwatch = memo(function ColorSwatch({
   index,
   selected,
   locked,
-  align,
   compact,
   onLockedPick,
   onPicked,
@@ -76,7 +136,6 @@ const ColorSwatch = memo(function ColorSwatch({
   index: number;
   selected: boolean;
   locked: boolean;
-  align: TipAlign;
   compact: boolean;
   onLockedPick: (index: number) => void;
   onPicked?: () => void;
@@ -85,7 +144,9 @@ const ColorSwatch = memo(function ColorSwatch({
   // Re-reads the colour when the owner edits it: the memo props stay the same.
   usePaletteVersion();
   const color = getColor(index)!;
-  const price = locked ? colorPrice(index).toLocaleString() : "";
+  const cost = locked ? colorPrice(index) : 0;
+  const price = cost.toLocaleString();
+  const one = cost === 1;
 
   return (
     <button
@@ -99,15 +160,14 @@ const ColorSwatch = memo(function ColorSwatch({
         onPicked?.();
       }}
       aria-pressed={selected}
-      aria-label={locked ? t("paint.color.locked", { name: color.name, price }) : color.name}
+      aria-label={locked ? t(one ? "paint.color.locked.one" : "paint.color.locked", { name: color.name, price }) : color.name}
       aria-description={t("paint.color.id", { id: index })}
-      className={cn(
-        SWATCH,
-        swatchSize(compact),
-        selected
-          ? "z-10 scale-110 border-focus ring-2 ring-focus ring-offset-2 ring-offset-surface-raised"
-          : "border-text/20 hover:scale-105",
-      )}
+      data-tip={
+        locked
+          ? t(one ? "paint.color.tipLocked.one" : "paint.color.tipLocked", { name: color.name, price })
+          : t("paint.color.tip", { name: color.name, id: index })
+      }
+      className={cn(SWATCH, swatchSize(compact), selected ? SWATCH_SELECTED : SWATCH_IDLE)}
       style={{ backgroundColor: color.hex }}
     >
       {locked ? (
@@ -124,16 +184,12 @@ const ColorSwatch = memo(function ColorSwatch({
           aria-hidden
         />
       ) : null}
-      <SwatchTip
-        text={locked ? t("paint.color.tipLocked", { name: color.name, price }) : t("paint.color.tip", { name: color.name, id: index })}
-        align={align}
-      />
     </button>
   );
 });
 
-/** The transparent/eraser colour as a grid swatch (fills the free grid's
- *  last slot — 31 free colours + this = a complete 8×4 grid). */
+/** The transparent/eraser colour as a grid swatch (the last cell of the free
+ *  grid: 31 free colours + this = a complete 8×4 grid in the pop-up). */
 function TransparentSwatch({ selected, compact, onPicked }: { selected: boolean; compact: boolean; onPicked?: () => void }) {
   const t = useT();
   const label = `${PALETTE[TRANSPARENT_INDEX].name} (E)`;
@@ -148,21 +204,11 @@ function TransparentSwatch({ selected, compact, onPicked }: { selected: boolean;
       aria-pressed={selected}
       aria-label={label}
       aria-description={t("paint.color.id", { id: TRANSPARENT_INDEX })}
-      className={cn(
-        SWATCH,
-        swatchSize(compact),
-        selected
-          ? "z-10 scale-110 border-focus ring-2 ring-focus ring-offset-2 ring-offset-surface-raised"
-          : "border-text/20 hover:scale-105",
-      )}
+      data-tip={t("paint.color.tip", { name: PALETTE[TRANSPARENT_INDEX].name, id: TRANSPARENT_INDEX })}
+      className={cn(SWATCH, swatchSize(compact), selected ? SWATCH_SELECTED : SWATCH_IDLE)}
       style={{ background: CHECKERBOARD }}
     >
       <Eraser className={cn("size-4 drop-shadow", selected ? "text-danger" : "text-text")} aria-hidden />
-      {/* Always the last cell of the 8-column free grid. */}
-      <SwatchTip
-        text={t("paint.color.tip", { name: PALETTE[TRANSPARENT_INDEX].name, id: TRANSPARENT_INDEX })}
-        align="end"
-      />
     </button>
   );
 }
@@ -193,12 +239,12 @@ function SwatchGrid({
   return (
     <section aria-label={title} className={compact ? "space-y-1" : "space-y-1.5"}>
       <h4 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</h4>
-      <div className={cn("grid grid-cols-8", compact ? "gap-1" : "gap-1.5")}>
-        {indices.map((index, i) => (
+      {/* Pop-up: eight columns. Phone sheet: as many 44 px columns as fit (six at 320 px, seven at 390 px). */}
+      <div className={cn("grid gap-1", compact ? "grid-cols-8" : "grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))]")}>
+        {indices.map((index) => (
           <ColorSwatch
             key={index}
             index={index}
-            align={tipAlign(i % 8)}
             compact={compact}
             selected={selectedColor === index}
             locked={!isColorUnlocked(index, extraColorsBitmap) && !teamColors?.includes(index)}
@@ -213,7 +259,7 @@ function SwatchGrid({
 }
 
 /** Names the selected colour: the one place a touch player reads name and id. */
-function SelectedColor({ index }: { index: number }) {
+function SelectedColor({ index, compact }: { index: number; compact: boolean }) {
   const t = useT();
   // PALETTE, not getColor: the swatch render test counts getColor calls.
   const color = PALETTE[index];
@@ -225,8 +271,17 @@ function SelectedColor({ index }: { index: number }) {
         className="size-4 shrink-0 rounded border border-text/20"
         style={index === TRANSPARENT_INDEX ? { background: CHECKERBOARD } : { backgroundColor: color.hex }}
       />
-      <span className="text-text-muted">{t("paint.selected")}</span>
-      <span className="min-w-0 font-medium tabular-nums">{t("paint.color.tip", { name: color.name, id: index })}</span>
+      <span className="shrink-0 text-text-muted">{t("paint.selected")}</span>
+      {/* Pop-up: one line whatever the name (a second line would move the
+          swatches under the pointer; the tip has the whole name). Phone
+          sheet: the whole name, on two lines if it needs them. */}
+      <span
+        dir="auto"
+        className={cn("min-w-0 text-left font-medium tabular-nums", compact ? "truncate" : "[overflow-wrap:anywhere]")}
+        title={compact ? t("paint.color.tip", { name: color.name, id: index }) : undefined}
+      >
+        {t("paint.color.tip", { name: color.name, id: index })}
+      </span>
     </p>
   );
 }
@@ -255,10 +310,21 @@ export function PalettePanel({ onPicked, compact = false }: { onPicked?: () => v
   // The store opens on the colour that was clicked.
   const goToStore = useCallback((index: number) => navigate(`/store?tab=colours&colour=${index}`), [navigate]);
 
+  const panel = useRef<HTMLDivElement>(null);
+
   return (
     // data-openplace-palette: open-state hook for community userscripts.
-    <div className={compact ? "space-y-2" : "space-y-3"} role="group" aria-label={t("paint.palette")} data-openplace-palette>
+    // The eyedropper and the selected colour stay put; the swatches scroll
+    // under them when the palette is taller than its pop-up.
+    <div
+      ref={panel}
+      className={cn("flex min-h-0 flex-col", compact ? "gap-2" : "gap-3")}
+      role="group"
+      aria-label={t("paint.palette")}
+      data-openplace-palette
+    >
       {navigateBridge}
+      <SwatchTips panel={panel} />
       {/* Eyedropper: arm the picker; the next map click grabs that pixel's
           colour. (The transparent swatch lives in the free grid below.) */}
       <button
@@ -270,8 +336,8 @@ export function PalettePanel({ onPicked, compact = false }: { onPicked?: () => v
           onPicked?.();
         }}
         className={cn(
-          "flex w-full items-center gap-2.5 rounded-lg border border-border bg-surface-sunken text-sm font-medium text-text transition-colors hover:bg-table-row-hover",
-          compact ? "h-8 gap-2 px-2.5" : "h-10 px-3",
+          "flex w-full shrink-0 items-center gap-2.5 rounded-lg border border-border bg-surface-sunken text-sm font-medium text-text transition-[background-color,transform] duration-150 ease-out hover:bg-table-row-hover active:scale-[0.97]",
+          compact ? "h-8 gap-2 px-2.5" : "h-11 px-3",
         )}
       >
         <Pipette className="size-4 text-primary" aria-hidden />
@@ -281,43 +347,52 @@ export function PalettePanel({ onPicked, compact = false }: { onPicked?: () => v
         </kbd>
       </button>
 
-      <SelectedColor index={selectedColor} />
+      <SelectedColor index={selectedColor} compact={compact} />
 
-      {teamColors && teamColors.length > 0 ? (
+      {/* The padding gives the ring of the selected swatch room inside the scroll area. */}
+      <div
+        data-testid="palette-swatches"
+        className={cn(
+          "-m-1.5 min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5",
+          compact ? "space-y-2" : "space-y-3",
+        )}
+      >
+        {teamColors && teamColors.length > 0 ? (
+          <SwatchGrid
+            title={t("paint.team")}
+            indices={teamColors}
+            selectedColor={selectedColor}
+            extraColorsBitmap={extraColorsBitmap}
+            compact={compact}
+            onLockedPick={goToStore}
+            onPicked={onPicked}
+            teamColors={teamColors}
+          />
+        ) : null}
         <SwatchGrid
-          title={t("paint.team")}
-          indices={teamColors}
+          title={t("paint.free")}
+          indices={freeIndices}
           selectedColor={selectedColor}
           extraColorsBitmap={extraColorsBitmap}
           compact={compact}
           onLockedPick={goToStore}
           onPicked={onPicked}
           teamColors={teamColors}
+          extra={<TransparentSwatch selected={selectedColor === TRANSPARENT_INDEX} compact={compact} onPicked={onPicked} />}
         />
-      ) : null}
-      <SwatchGrid
-        title={t("paint.free")}
-        indices={freeIndices}
-        selectedColor={selectedColor}
-        extraColorsBitmap={extraColorsBitmap}
-        compact={compact}
-        onLockedPick={goToStore}
-        onPicked={onPicked}
-        teamColors={teamColors}
-        extra={<TransparentSwatch selected={selectedColor === TRANSPARENT_INDEX} compact={compact} onPicked={onPicked} />}
-      />
-      {paidIndices.length > 0 ? (
-        <SwatchGrid
-          title={t("paint.paid")}
-          indices={paidIndices}
-          selectedColor={selectedColor}
-          extraColorsBitmap={extraColorsBitmap}
-          compact={compact}
-          onLockedPick={goToStore}
-          onPicked={onPicked}
-          teamColors={teamColors}
-        />
-      ) : null}
+        {paidIndices.length > 0 ? (
+          <SwatchGrid
+            title={t("paint.paid")}
+            indices={paidIndices}
+            selectedColor={selectedColor}
+            extraColorsBitmap={extraColorsBitmap}
+            compact={compact}
+            onLockedPick={goToStore}
+            onPicked={onPicked}
+            teamColors={teamColors}
+          />
+        ) : null}
+      </div>
     </div>
   );
 }

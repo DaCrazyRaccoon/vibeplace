@@ -8,7 +8,7 @@
  * (GET /alliance): nothing is hard-coded here. The server's own message is
  * shown when it refuses a payment or a claim.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Check, ImagePlus, MapPin, Shield } from "lucide-react";
 import {
@@ -28,6 +28,7 @@ import { useMapUi } from "./map-ui-store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DropletCost } from "@/components/ui/droplet-cost";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -48,17 +49,24 @@ const HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
 
 const count = (value: number) => value.toLocaleString();
 
+/** "1 droplet", "2 droplets". */
+function useDroplets() {
+  const t = useT();
+  return (value: number) => (value === 1 ? t("alliance.droplets.one") : t("alliance.droplets", { count: count(value) }));
+}
+
 /** The server's sentence when it sent one, else ours. */
 function messageOf(error: unknown, fallback: string): string {
   return error instanceof ApiError && error.message ? error.message : fallback;
 }
 
-function ListSkeleton() {
+/** Rows of the height the list will have (an entry of the treasury, a goal): the first rows do not resize when they arrive. */
+function ListSkeleton({ row }: { row: string }) {
   const t = useT();
   return (
-    <div className="space-y-2" aria-label={t("common.loading")}>
+    <div className="space-y-1" aria-label={t("common.loading")}>
       {Array.from({ length: 3 }, (_, i) => (
-        <Skeleton key={i} className="h-14 w-full" />
+        <Skeleton key={i} className={cn("w-full", row)} />
       ))}
     </div>
   );
@@ -68,28 +76,51 @@ function ListSkeleton() {
 /* Avatar and banner                                                   */
 /* ------------------------------------------------------------------ */
 
+/** The hash of the image that did not load (deleted, offline): a new image gets its own try. */
+function useBrokenImage(hash: string | null) {
+  const [broken, setBroken] = useState<string | null>(null);
+  return { broken: hash != null && broken === hash, onError: () => setBroken(hash) };
+}
+
 export function AllianceAvatar({ name, hash, className }: { name: string; hash: string | null; className?: string }) {
   const t = useT();
+  const { broken, onError } = useBrokenImage(hash);
   const box = cn("size-12 shrink-0 rounded-lg border border-border bg-surface-sunken", className);
-  if (!hash) {
+  // No avatar, or one that does not load: the shield, in the same box.
+  if (!hash || broken) {
     return (
       <span className={cn(box, "flex items-center justify-center text-text-muted")} aria-hidden>
         <Shield className="size-1/2" />
       </span>
     );
   }
-  return <img src={api.allianceImageUrl(hash)} alt={t("alliance.avatar.alt", { name })} className={cn(box, "object-cover")} />;
+  return (
+    <img
+      src={api.allianceImageUrl(hash)}
+      alt={t("alliance.avatar.alt", { name })}
+      draggable={false}
+      onError={onError}
+      className={cn(box, "object-cover")}
+    />
+  );
 }
 
+const BANNER = "aspect-[3/1] w-full shrink-0 rounded-lg border border-border bg-surface-sunken";
+
 export function AllianceBanner({ hash }: { hash: string | null }) {
+  const { broken, onError } = useBrokenImage(hash);
   if (!hash) return null;
+  // A banner that does not load keeps its place (nothing under it moves) as a plain panel.
+  if (broken) return <div aria-hidden data-testid="alliance-banner-missing" className={BANNER} />;
   // Decorative: the name is the heading right under it.
   return (
     <img
       src={api.allianceImageUrl(hash)}
       alt=""
+      draggable={false}
+      onError={onError}
       data-testid="alliance-banner"
-      className="aspect-[3/1] w-full shrink-0 rounded-lg border border-border bg-surface-sunken object-cover"
+      className={cn(BANNER, "object-cover")}
     />
   );
 }
@@ -121,6 +152,10 @@ function ImageDialog({
   const affordable = alliance.treasury >= cost;
   const current = kind === "avatar" ? alliance.avatarHash : alliance.bannerHash;
   const size = ALLIANCE_IMAGE_SIZE[kind];
+  const droplets = useDroplets();
+  const { broken: currentBroken, onError: onCurrentError } = useBrokenImage(current);
+  /** The image of now, when it loads. */
+  const shown = current && !currentBroken ? current : null;
 
   const pick = (file: File) => {
     setBusy(true);
@@ -169,12 +204,20 @@ function ImageDialog({
         <dl className="grid grid-cols-2 gap-2">
           <div className={cn(ROW, "min-w-0")}>
             <dt className="text-xs text-text-muted">{t("alliance.image.cost")}</dt>
-            <dd className="text-sm font-semibold tabular-nums">{t("alliance.droplets", { count: count(cost) })}</dd>
+            <dd className="text-sm font-semibold">
+              <span aria-hidden>
+                <DropletCost amount={cost} />
+              </span>
+              <span className="sr-only">{droplets(cost)}</span>
+            </dd>
           </div>
           <div className={cn(ROW, "min-w-0")}>
             <dt className="text-xs text-text-muted">{t("alliance.treasury")}</dt>
-            <dd className="text-sm font-semibold tabular-nums [overflow-wrap:anywhere]">
-              {t("alliance.droplets", { count: count(alliance.treasury) })}
+            <dd className="text-sm font-semibold">
+              <span aria-hidden>
+                <DropletCost amount={alliance.treasury} />
+              </span>
+              <span className="sr-only">{droplets(alliance.treasury)}</span>
             </dd>
             {!affordable ? (
               <p role="status" className="text-xs font-medium tabular-nums text-danger">
@@ -183,36 +226,45 @@ function ImageDialog({
             ) : null}
           </div>
         </dl>
-        {image ? (
-          <img
-            src={image}
-            alt={t("alliance.image.preview")}
-            className={cn(
-              "rounded-lg border border-border bg-surface-sunken object-cover",
-              kind === "avatar" ? "mx-auto size-24" : "aspect-[3/1] w-full",
-            )}
-          />
-        ) : null}
-        <div className="flex flex-wrap justify-end gap-2">
+        {/* The frame is there from the start, with the image of now (or empty):
+            choosing a file fills it and moves nothing. */}
+        <div
+          data-testid="alliance-image-frame"
+          className={cn(
+            "flex items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-sunken text-text-muted",
+            kind === "avatar" ? "mx-auto size-24" : "aspect-[3/1] w-full",
+            !image && !shown && "border-dashed",
+          )}
+        >
+          {image ? (
+            <img src={image} alt={t("alliance.image.preview")} draggable={false} className="size-full object-cover" />
+          ) : shown ? (
+            <img src={api.allianceImageUrl(shown)} alt="" draggable={false} onError={onCurrentError} className="size-full object-cover" />
+          ) : (
+            <ImagePlus className="size-6" aria-hidden />
+          )}
+        </div>
+        {/* Both buttons from the start: Pay waits for an image, and no button moves when one is chosen.
+            On a phone they stack at full width, Pay on top. */}
+        <div className="flex flex-wrap justify-end gap-2 max-sm:flex-col-reverse max-sm:flex-nowrap max-sm:[&>*]:w-full">
           {current ? (
             <Button variant="outline" className="mr-auto text-danger max-sm:h-11" disabled={busy} onClick={() => setRemoveOpen(true)}>
               {t(`alliance.image.remove.${kind}`)}
             </Button>
           ) : null}
-          <Button
-            variant={image ? "outline" : "default"}
-            className="max-sm:h-11"
-            disabled={busy || !affordable}
-            onClick={() => fileInput.current?.click()}
-          >
+          <Button variant="outline" className="max-sm:h-11" disabled={busy || !affordable} onClick={() => fileInput.current?.click()}>
             <ImagePlus className="size-4" aria-hidden />
             {t("alliance.image.choose")}
           </Button>
-          {image ? (
-            <Button className="max-sm:h-11" disabled={busy || !affordable} onClick={pay}>
-              {t("alliance.image.pay", { cost: count(cost) })}
-            </Button>
-          ) : null}
+          <Button
+            className="max-sm:h-11"
+            disabled={busy || !affordable || !image}
+            aria-label={t("alliance.image.pay.label", { cost: droplets(cost) })}
+            onClick={pay}
+          >
+            {t("alliance.image.pay")}
+            <DropletCost amount={cost} />
+          </Button>
         </div>
         <input
           ref={fileInput}
@@ -232,7 +284,7 @@ function ImageDialog({
           open={removeOpen}
           onOpenChange={setRemoveOpen}
           title={t(`alliance.image.remove.title.${kind}`)}
-          description={t("alliance.image.remove.body", { cost: count(cost) })}
+          description={t("alliance.image.remove.body", { cost: droplets(cost) })}
           confirmLabel={t(`alliance.image.remove.${kind}`)}
           destructive
           busy={busy}
@@ -342,7 +394,22 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
     setConfirm(step);
   };
 
-  const withCost = (label: string, cost: number) => (cost > 0 ? t("alliance.hq.withCost", { label, cost: count(cost) }) : label);
+  const droplets = useDroplets();
+  /** The label, then the price with the droplet icon. Read aloud as "Move headquarters here, 5,000 droplets". */
+  const withCost = (label: string, cost: number): { label: string | undefined; content: ReactNode } =>
+    cost > 0
+      ? {
+          label: t("alliance.hq.withCost", { label, cost: droplets(cost) }),
+          content: (
+            <>
+              {label}
+              <DropletCost amount={cost} />
+            </>
+          ),
+        }
+      : { label: undefined, content: label };
+  const move = hq ? withCost(t("alliance.hq.move"), costs.hqMove) : { label: undefined, content: t("alliance.hq.set") };
+  const makePublic = withCost(t("alliance.hq.show"), costs.hqShow);
   const country = region ? countryById(region.countryId) : undefined;
   const regionName = region ? `${region.name}${country ? ` · ${country.name}` : ""}` : null;
   const balance = t("alliance.hq.balance", { treasury: count(treasury) });
@@ -357,12 +424,13 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
       <Button
         variant="outline"
         size="sm"
-        className="tabular-nums max-sm:h-11"
+        className="max-sm:h-11"
+        aria-label={move.label}
         // The first headquarters is free; a move is paid and asks first.
         onClick={hq ? () => ask("move") : () => setHeadquarters(map?.getCenter())}
         disabled={busy || !map}
       >
-        {hq ? withCost(t("alliance.hq.move"), costs.hqMove) : t("alliance.hq.set")}
+        {move.content}
       </Button>
       {hq && alliance.hqPublic ? (
         // As tall as the button it replaces: nothing moves after the payment.
@@ -371,8 +439,8 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
           {t("alliance.hq.public")}
         </span>
       ) : hq ? (
-        <Button variant="outline" size="sm" className="tabular-nums max-sm:h-11" onClick={() => ask("show")} disabled={busy}>
-          {withCost(t("alliance.hq.show"), costs.hqShow)}
+        <Button variant="outline" size="sm" className="max-sm:h-11" aria-label={makePublic.label} onClick={() => ask("show")} disabled={busy}>
+          {makePublic.content}
         </Button>
       ) : null}
       <ConfirmDialog
@@ -430,7 +498,7 @@ function GiveForm({ onChanged }: { onChanged: () => void }) {
     api
       .donateToAllianceTreasury(amount)
       .then(() => {
-        toast.success(t("alliance.treasury.given", { count: count(amount) }));
+        toast.success(t(amount === 1 ? "alliance.treasury.given.one" : "alliance.treasury.given", { count: count(amount) }));
         setText("");
         setConfirmOpen(false);
         onChanged();
@@ -454,6 +522,7 @@ function GiveForm({ onChanged }: { onChanged: () => void }) {
           inputMode="numeric"
           pattern="[0-9]*"
           autoComplete="off"
+          enterKeyHint="done"
           aria-invalid={error != null}
           aria-describedby="alliance-give-note"
           className="h-10 min-w-0 flex-1 tabular-nums max-sm:h-11"
@@ -472,7 +541,7 @@ function GiveForm({ onChanged }: { onChanged: () => void }) {
         </Button>
       </div>
       <p id="alliance-give-note" className="text-xs text-text-muted">
-        {t("alliance.treasury.note", { count: count(Math.floor(mine)) })}
+        {t(Math.floor(mine) === 1 ? "alliance.treasury.note.one" : "alliance.treasury.note", { count: count(Math.floor(mine)) })}
       </p>
       {/* The line is always there: an error does not push the list down. */}
       <div className="min-h-4">
@@ -493,6 +562,9 @@ function GiveForm({ onChanged }: { onChanged: () => void }) {
     </form>
   );
 }
+
+/** The height of one treasury entry (two lines of text in its padding). */
+const ENTRY_SKELETON = "h-[3.375rem]";
 
 export function AllianceTreasuryTab({ alliance, onChanged }: { alliance: Alliance; onChanged: () => void }) {
   const t = useT();
@@ -531,7 +603,7 @@ export function AllianceTreasuryTab({ alliance, onChanged }: { alliance: Allianc
             retryLabel={t("common.retry")}
           />
         ) : entries == null ? (
-          <ListSkeleton />
+          <ListSkeleton row={ENTRY_SKELETON} />
         ) : entries.length === 0 ? (
           <EmptyState title={t("alliance.treasury.empty")} />
         ) : (
@@ -539,7 +611,8 @@ export function AllianceTreasuryTab({ alliance, onChanged }: { alliance: Allianc
             {entries.map((entry) => (
               <li key={entry.id} className={cn(ROW, "flex items-center gap-3")}>
                 <div className="min-w-0 flex-1">
-                  <p dir="auto" className="text-sm font-medium [overflow-wrap:anywhere]">{entry.name}</p>
+                  {/* text-left: a right-to-left name stays over its own line of details. */}
+                  <p dir="auto" className="text-left text-sm font-medium [overflow-wrap:anywhere]">{entry.name}</p>
                   <p className="text-xs text-text-muted">
                     {t(`alliance.treasury.kind.${entry.kind}`)}, {formatRelativeTime(new Date(entry.createdAt))}
                   </p>
@@ -581,6 +654,19 @@ export function claimableCount(progress: AllianceProgress | null): number {
 const goalRank = (goal: Goal) => (isClaimable(goal) ? 0 : goal.claimed ? 2 : 1);
 const sortGoals = <T extends Goal>(goals: T[]): T[] => [...goals].sort((a, b) => goalRank(a) - goalRank(b));
 
+/** The keys of all goals in the order they are first shown. */
+const goalOrder = (progress: AllianceProgress): string[] =>
+  [...sortGoals(progress.missions), ...sortGoals(progress.achievements)].map((goal) => goal.key);
+
+/** The rows in the order of the first view (a goal that is new since then goes last). */
+function inOrder<T extends Goal>(goals: T[], order: string[]): T[] {
+  const place = (goal: T) => {
+    const at = order.indexOf(goal.key);
+    return at === -1 ? order.length : at;
+  };
+  return [...goals].sort((a, b) => place(a) - place(b));
+}
+
 function GoalRow({ goal, busy, onClaim }: { goal: Goal; busy: boolean; onClaim: (goal: Goal, name: string) => void }) {
   const t = useT();
   const mission = isMission(goal) ? goal : null;
@@ -591,10 +677,10 @@ function GoalRow({ goal, busy, onClaim }: { goal: Goal; busy: boolean; onClaim: 
   const shareShort = mission != null && mission.myPixels < mission.minPixels;
 
   return (
-    <li className={cn(ROW, "space-y-1.5")}>
+    <li className={cn(ROW, "space-y-1.5")} data-claimed={goal.claimed || undefined}>
       <div className="flex items-start justify-between gap-2">
-        <p className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{name}</p>
-        <span className="shrink-0 text-sm font-semibold tabular-nums text-primary">
+        <p className={cn("min-w-0 text-sm font-medium [overflow-wrap:anywhere]", goal.claimed && "text-text-muted")}>{name}</p>
+        <span className={cn("shrink-0 text-sm font-semibold tabular-nums", goal.claimed ? "text-text-muted" : "text-primary")}>
           {t("alliance.goals.reward", { count: count(goal.reward) })}
         </span>
       </div>
@@ -606,9 +692,13 @@ function GoalRow({ goal, busy, onClaim }: { goal: Goal; busy: boolean; onClaim: 
         aria-valuenow={percent}
         className="h-2 overflow-hidden rounded-full bg-text-muted/30"
       >
+        {/* Slides in from the left (not scaled): the round end keeps its shape at every value. */}
         <div
-          className={cn("h-full origin-left rounded-full transition-transform duration-300 ease-out", goal.done ? "bg-success" : "bg-primary")}
-          style={{ transform: `scaleX(${percent / 100})` }}
+          className={cn(
+            "h-full rounded-full transition-transform duration-300 ease-out",
+            goal.claimed ? "bg-text-muted" : goal.done ? "bg-success" : "bg-primary",
+          )}
+          style={{ transform: `translateX(${percent - 100}%)` }}
         />
       </div>
       {/* As tall as the Claim button in every state: a claim does not resize the card. */}
@@ -647,13 +737,18 @@ function GoalRow({ goal, busy, onClaim }: { goal: Goal; busy: boolean; onClaim: 
 
 export interface AllianceGoals {
   progress: AllianceProgress | null;
+  /** Goal keys in the order of the first view: a claimed row stays where it was. */
+  order: string[];
   failed: boolean;
   reload: () => void;
+  /** A reward was paid: its row says so at once, before the next read. */
+  markClaimed: (key: string) => void;
 }
 
 /** The goals, read when the dialog opens: the tab shows how many rewards wait. */
 export function useAllianceGoals(): AllianceGoals {
   const [progress, setProgress] = useState<AllianceProgress | null>(null);
+  const [order, setOrder] = useState<string[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -664,6 +759,9 @@ export function useAllianceGoals(): AllianceGoals {
       .then((view) => {
         if (stale) return;
         setProgress(view);
+        // Sorted once (claimable first, claimed last). After a claim the rows
+        // keep their places: the next Claim button does not slide under the finger.
+        setOrder((current) => current ?? goalOrder(view));
         setFailed(false);
       })
       .catch(() => {
@@ -675,10 +773,23 @@ export function useAllianceGoals(): AllianceGoals {
   }, [attempt]);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  return { progress, failed, reload };
+  const markClaimed = useCallback((key: string) => {
+    const claim = <T extends Goal>(goal: T): T => (goal.key === key ? { ...goal, claimed: true } : goal);
+    setProgress((view) => view && { missions: view.missions.map(claim), achievements: view.achievements.map(claim) });
+  }, []);
+  return { progress, order: order ?? [], failed, reload, markClaimed };
 }
 
-export function AllianceGoalsTab({ goals: { progress, failed, reload }, onChanged }: { goals: AllianceGoals; onChanged: () => void }) {
+/** The height of one goal row: name, bar and the line with the Claim button. */
+const GOAL_SKELETON = "h-[5.625rem] max-sm:h-[6.375rem]";
+
+export function AllianceGoalsTab({
+  goals: { progress, order, failed, reload, markClaimed },
+  onChanged,
+}: {
+  goals: AllianceGoals;
+  onChanged: () => void;
+}) {
   const t = useT();
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
@@ -688,6 +799,7 @@ export function AllianceGoalsTab({ goals: { progress, failed, reload }, onChange
       .claimAllianceReward(goal.key)
       .then(({ reward }) => {
         toast.success(t("alliance.goals.claim.done", { count: count(reward) }));
+        markClaimed(goal.key);
         reload();
         onChanged();
       })
@@ -698,11 +810,22 @@ export function AllianceGoalsTab({ goals: { progress, failed, reload }, onChange
   if (failed) {
     return <ErrorState description={t("alliance.goals.error")} onRetry={reload} retryLabel={t("common.retry")} />;
   }
-  if (progress == null) return <ListSkeleton />;
+  if (progress == null) {
+    // The shape of the loaded tab: the note, a heading, rows.
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-4 w-2/3" />
+        <div className="space-y-1.5">
+          <Skeleton className="h-4 w-20" />
+          <ListSkeleton row={GOAL_SKELETON} />
+        </div>
+      </div>
+    );
+  }
 
   const sections: Array<{ title: TranslationKey; goals: Goal[] }> = [
-    { title: "alliance.goals.missions", goals: sortGoals(progress.missions) },
-    { title: "alliance.goals.achievements", goals: sortGoals(progress.achievements) },
+    { title: "alliance.goals.missions", goals: inOrder(progress.missions, order) },
+    { title: "alliance.goals.achievements", goals: inOrder(progress.achievements, order) },
   ];
   return (
     <div className="space-y-4">

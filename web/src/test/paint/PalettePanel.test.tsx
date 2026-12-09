@@ -48,12 +48,32 @@ beforeEach(() => {
 });
 
 describe("layout", () => {
+  it("shows one tip over the page for the swatch under the mouse, and none for a touch", () => {
+    signIn();
+    render(<PalettePanel />);
+    const teal = screen.getByRole("button", { name: "Dark Teal" });
+    const over = (pointerType: string) => {
+      const event = new MouseEvent("pointerover", { bubbles: true });
+      Object.defineProperty(event, "pointerType", { value: pointerType });
+      fireEvent(teal, event);
+    };
+    over("touch");
+    expect(screen.queryByTestId("swatch-tip")).toBeNull();
+    over("mouse");
+    const tip = screen.getByTestId("swatch-tip");
+    expect(tip).toHaveTextContent("Dark Teal · 15");
+    expect(tip.parentElement).toBe(document.body);
+    // A scroll of the swatches puts it away.
+    fireEvent.scroll(screen.getByTestId("palette-swatches"));
+    expect(screen.queryByTestId("swatch-tip")).toBeNull();
+  });
+
   it("every swatch has a name tip with the colour id, and the panel names the selected colour", () => {
     signIn();
     usePaintQueue.getState().setSelectedColor(15);
     render(<PalettePanel />);
     const teal = screen.getByRole("button", { name: "Dark Teal" });
-    expect(teal).toHaveTextContent("Dark Teal · 15");
+    expect(teal).toHaveAttribute("data-tip", "Dark Teal · 15");
     expect(teal).toHaveAttribute("aria-description", "Colour 15");
     expect(screen.getByTestId("selected-colour")).toHaveTextContent("Selected" + "Dark Teal · 15");
   });
@@ -112,7 +132,7 @@ describe("selecting colours", () => {
     const onPicked = vi.fn();
     render(<PalettePanel onPicked={onPicked} />);
     const swatch = screen.getByRole("button", { name: "Transparent (E)" });
-    expect(swatch).toHaveTextContent("Transparent · 0");
+    expect(swatch).toHaveAttribute("data-tip", "Transparent · 0");
     fireEvent.click(swatch);
     expect(usePaintQueue.getState()).toMatchObject({ selectedColor: 0, eraser: true });
     expect(swatch).toHaveAttribute("aria-pressed", "true");
@@ -177,7 +197,7 @@ describe("paid colours", () => {
     render(<PalettePanel onPicked={onPicked} />);
     const locked = screen.getByRole("button", { name: "Medium Gray (locked, 2,000 droplets)" });
     // The tip names the price; the click works, so the cursor does not say "not allowed".
-    expect(locked).toHaveTextContent("Medium Gray · 2,000 droplets");
+    expect(locked).toHaveAttribute("data-tip", "Medium Gray · 2,000 droplets");
     expect(locked).not.toHaveClass("cursor-not-allowed");
     expect(locked.querySelector("svg.lucide-lock")).not.toBeNull();
     fireEvent.click(locked);
@@ -220,7 +240,7 @@ describe("custom colours (the owner's palette)", () => {
     expect(free[31]).toHaveAccessibleName("Mint");
     expect(free[32]).toHaveAccessibleName("Transparent (E)");
     expect(free[31]).toHaveStyle({ backgroundColor: "#AAFFCC" });
-    expect(free[31]).toHaveTextContent("Mint · 64");
+    expect(free[31]).toHaveAttribute("data-tip", "Mint · 64");
     fireEvent.click(free[31]);
     expect(usePaintQueue.getState()).toMatchObject({ selectedColor: 64, eraser: false });
     expect(onPicked).toHaveBeenCalledTimes(1);
@@ -236,7 +256,7 @@ describe("custom colours (the owner's palette)", () => {
     const paid = within(screen.getByRole("region", { name: "Premium colours" }));
     expect(paid.getAllByRole("button")).toHaveLength(33);
     const locked = paid.getByRole("button", { name: `Rose (locked, ${ROSE.price.toLocaleString()} droplets)` });
-    expect(locked).toHaveTextContent(`Rose · ${ROSE.price.toLocaleString()} droplets`);
+    expect(locked).toHaveAttribute("data-tip", `Rose · ${ROSE.price.toLocaleString()} droplets`);
     fireEvent.click(locked);
     expect(navigateMock).toHaveBeenCalledWith("/store?tab=colours&colour=64");
     expect(usePaintQueue.getState().selectedColor).toBe(7);

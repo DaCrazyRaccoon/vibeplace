@@ -289,16 +289,17 @@ describe("AllianceDialog as a leader", () => {
     await user.click(screen.getByRole("tab", { name: "Manage" }));
     expect(screen.getByRole("button", { name: "Change avatar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Change banner" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Move headquarters here · 5,000" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Make public · 10,000" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Move headquarters here, 5,000 droplets" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Make public, 10,000 droplets" })).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: /^Copy invite link: / })).toBeInTheDocument();
   });
 
-  it("keeps the tab list in view (sticky) and gives the phone dialog a fixed height", async () => {
+  it("keeps the tab list in view (sticky) and gives the dialog one height on every tab", async () => {
     openDialog();
     const list = await screen.findByRole("tablist");
     expect(list.parentElement).toHaveClass("sticky", "top-0");
-    expect(screen.getByRole("dialog").className).toContain("max-sm:has-[[data-alliance-mine]]:h-[86dvh]");
+    // One height on every tab, on a phone and on a desktop.
+    expect(screen.getByRole("dialog")).toHaveClass("has-[[data-alliance-mine]]:h-[86dvh]", "sm:has-[[data-alliance-mine]]:h-[min(86dvh,46rem)]");
     for (const tab of screen.getAllByRole("tab")) expect(tab).toHaveClass("max-sm:h-11");
     for (const period of screen.getAllByRole("radio")) expect(period).toHaveClass("max-sm:h-11");
   });
@@ -360,7 +361,7 @@ describe("AllianceDialog as a leader", () => {
     const user = userEvent.setup();
     openDialog();
     await user.click(await screen.findByRole("tab", { name: "Manage" }));
-    await user.click(await screen.findByRole("button", { name: "Move headquarters here · 5,000" }));
+    await user.click(await screen.findByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     const question = await screen.findByRole("alertdialog", { name: "Move headquarters?" });
     // Where it lands, what it costs and what the treasury holds.
     expect(question).toHaveTextContent("New place: 41.9000, 12.5000. The move costs 5,000 droplets. The treasury has 12,000.");
@@ -371,7 +372,7 @@ describe("AllianceDialog as a leader", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(apiMock.updateAllianceHeadquarters).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "Move headquarters here · 5,000" }));
+    await user.click(screen.getByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(apiMock.updateAllianceHeadquarters).toHaveBeenCalledWith(41.9, 12.5));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());

@@ -237,7 +237,7 @@ describe("AdminPalettePage: adding a colour", () => {
     ["a short hex value", { name: "Rose", hex: "#F07" }, "Colour (hex)", "Use a hex value like #1A2B3C."],
     ["an empty hex value", { name: "Rose", hex: "" }, "Colour (hex)", "Use a hex value like #1A2B3C."],
     ["a price of 0", { name: "Rose", hex: "#FF0077", price: "0" }, "Price (droplets)", "Use 1 to 1,000,000 droplets."],
-    ["a price that is not a number", { name: "Rose", hex: "#FF0077", price: "lots" }, "Price (droplets)", "Use 1 to 1,000,000 droplets."],
+    ["a price that is not a number (the letters are dropped)", { name: "Rose", hex: "#FF0077", price: "lots" }, "Price (droplets)", "Use 1 to 1,000,000 droplets."],
     ["an empty price", { name: "Rose", hex: "#FF0077", price: "" }, "Price (droplets)", "Use 1 to 1,000,000 droplets."],
     ["a price above 1,000,000", { name: "Rose", hex: "#FF0077", price: "1000001" }, "Price (droplets)", "Use 1 to 1,000,000 droplets."],
   ])("%s shows its error under the field and sends nothing", async (_what, draft, label, message) => {
@@ -262,8 +262,8 @@ describe("AdminPalettePage: adding a colour", () => {
     expect(mockApi.addPaletteColor).not.toHaveBeenCalled();
     expect(mockApi.getPalette).toHaveBeenCalledTimes(1);
     expect(field("Name")).toHaveValue(draft.name);
-    // Typing again clears the error.
-    type("Name", "Rose 2");
+    // Typing in the field again clears its error.
+    type(label, label === "Name" ? "Rose 2" : label === "Colour (hex)" ? "#112233" : "5");
     expect(screen.queryByRole("alert")).toBeNull();
     expect(field(label)).toHaveAttribute("aria-invalid", "false");
   });
@@ -441,7 +441,7 @@ describe("AdminPalettePage: editing a built-in colour", () => {
   it.each<[string, string, string, string]>([
     ["an empty name", "Name", "", "Use 1 to 32 characters."],
     ["a price of 0", "Price (droplets)", "0", "Use 1 to 1,000,000 droplets."],
-    ["a fractional price", "Price (droplets)", "1.5", "Use 1 to 1,000,000 droplets."],
+    ["an empty price", "Price (droplets)", "", "Use 1 to 1,000,000 droplets."],
   ])("%s shows its error under the field, sends nothing and keeps the dialog open", async (_what, label, value, message) => {
     await renderPage();
     const dialog = await openEdit("Medium Gray");
@@ -590,6 +590,36 @@ describe("AdminPalettePage: editing a custom colour", () => {
   });
 });
 
+describe("AdminPalettePage: all problems at once", () => {
+  it("shows every wrong field after one submit, puts the focus in the first, and clears each as it is fixed", async () => {
+    await renderPage();
+    fireEvent.click(premium());
+    type("Price (droplets)", "0");
+    submitAdd();
+    expect(screen.getAllByRole("alert").map((alert) => alert.id)).toEqual(["add-color-name-note", "add-color-hex-note", "add-color-price-note"]);
+    expect(field("Name")).toHaveFocus();
+    type("Name", "Rose");
+    expect(screen.getAllByRole("alert").map((alert) => alert.id)).toEqual(["add-color-hex-note", "add-color-price-note"]);
+    // A free colour has no price to be wrong.
+    fireEvent.click(premium());
+    expect(screen.getAllByRole("alert").map((alert) => alert.id)).toEqual(["add-color-hex-note"]);
+    expect(mockApi.addPaletteColor).not.toHaveBeenCalled();
+  });
+
+  it("the price field takes digits only", async () => {
+    await renderPage();
+    fireEvent.click(premium());
+    type("Price (droplets)", "2,5a0.9");
+    expect(field("Price (droplets)")).toHaveValue("2509");
+    expect(field("Price (droplets)")).toHaveAttribute("pattern", "[0-9]*");
+  });
+
+  it("a price of 1 reads '1 droplet'", async () => {
+    await renderPage([...builtInColors(), { ...ROSE, price: 1 }]);
+    expect(screen.getByText(/1 droplet$/)).toBeInTheDocument();
+  });
+});
+
 describe("checkColorDraft", () => {
   const draft = (overrides: Partial<ColorDraft> = {}): ColorDraft => ({
     name: "Mint",
@@ -679,9 +709,17 @@ describe("checkColorDraft", () => {
     if (!checked.ok) expect(checked.problem).toBe("admin.palette.badPrice");
   });
 
-  it("reports the name first, then the hex value, then the price", () => {
-    expect(checkColorDraft(draft({ name: "", hex: "x", paid: true, price: "0" }))).toEqual({ ok: false, field: "name", problem: "admin.palette.badName" });
-    expect(checkColorDraft(draft({ hex: "x", paid: true, price: "0" }))).toEqual({ ok: false, field: "hex", problem: "admin.palette.badHex" });
-    expect(checkColorDraft(draft({ paid: true, price: "0" }))).toEqual({ ok: false, field: "price", problem: "admin.palette.badPrice" });
+  it("reports every wrong field at once; the first is the name, then the hex value, then the price", () => {
+    expect(checkColorDraft(draft({ name: "", hex: "x", paid: true, price: "0" }))).toEqual({
+      ok: false,
+      field: "name",
+      problem: "admin.palette.badName",
+      problems: { name: "admin.palette.badName", hex: "admin.palette.badHex", price: "admin.palette.badPrice" },
+    });
+    expect(checkColorDraft(draft({ hex: "x", paid: true, price: "0" }))).toMatchObject({
+      field: "hex",
+      problems: { hex: "admin.palette.badHex", price: "admin.palette.badPrice" },
+    });
+    expect(checkColorDraft(draft({ paid: true, price: "0" }))).toMatchObject({ field: "price", problems: { price: "admin.palette.badPrice" } });
   });
 });

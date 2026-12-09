@@ -484,14 +484,14 @@ describe("AdminAlliancesPage alliance images", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Alliance not found"));
   });
 
-  it("offers no button for an image the server says is not set", async () => {
+  it("switches off the button of an image the server says is not set (it stays, so the other does not move)", async () => {
     mockApi.searchAdminAlliances.mockResolvedValue({ results: RESULTS });
     mockApi.getAdminAllianceFull.mockResolvedValue({ ...FULL, avatarHash: null, bannerHash: "bn1" });
     renderPage();
     search("fo");
     fireEvent.click(await screen.findByRole("button", { name: /Foo/ }));
     await screen.findByText("We paint");
-    expect(screen.queryByRole("button", { name: "Delete avatar" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Delete banner" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete avatar" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Delete banner" })).toBeEnabled();
   });
 });
