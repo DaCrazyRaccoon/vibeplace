@@ -978,6 +978,8 @@ export interface ActiveGameEvent {
   templateCode: string | null;
   rewardDroplets: number;
   lowerCooldown: boolean;
+  /** The recharge while lowerCooldown is on, in ms (2000 when the server names none). */
+  cooldownMs?: number;
   startsAt: string;
   endsAt: string;
   type?: GameEventType;
@@ -1056,6 +1058,8 @@ export interface CreateGameEventRequest {
   templateCode?: string;
   rewardDroplets: number;
   lowerCooldown: boolean;
+  /** Whole seconds from 1 to 30, in ms; left out means 2000. */
+  cooldownMs?: number;
   config?: GameEventConfig;
   /** Mosaic, tour, tile build: the id the template tiles were uploaded under. */
   uploadId?: string;
@@ -1069,6 +1073,7 @@ export interface EditGameEventRequest {
   endsAt?: string;
   rewardDroplets?: number;
   lowerCooldown?: boolean;
+  cooldownMs?: number;
   /** Classic and mosaic. Empty clears it. */
   templateCode?: string;
   /** Tour and tile build: the pool of every stop, in order. A completed stop keeps its pool. */

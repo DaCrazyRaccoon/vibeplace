@@ -49,7 +49,12 @@ describe("editing a running event", () => {
 		expect(notice.templateCode).toBe("ABC123XYZ0");
 		// Players see it at once.
 		const active = (await (await agent()).get("/event/active")).body.events.find((e: { id: number }) => e.id === id);
-		expect(active).toMatchObject({ title: "After", rewardDroplets: 250, lowerCooldown: true });
+		expect(active).toMatchObject({ title: "After", rewardDroplets: 250, lowerCooldown: true, cooldownMs: 2000 });
+		expect(notice.message).toContain("Pixel recharge is 2 seconds for everyone");
+		// The recharge of the boost can change while the event runs.
+		expect((await admin.post(`/admin/game-events/${id}/edit`).send({ cooldownMs: 12_000 })).body).toEqual({ success: true });
+		expect(await row(id)).toMatchObject({ lowerCooldown: true, cooldownMs: 12_000 });
+		expect((await prisma.systemNotification.findFirstOrThrow({ where: { eventId: id } })).message).toContain("Pixel recharge is 12 seconds for everyone");
 		const log = await prisma.moderationLog.findFirst({ where: { action: "event-edit", details: { contains: `"eventId":${id}` } } });
 		expect(log).not.toBeNull();
 		// An emptied description and code are cleared.
@@ -62,7 +67,7 @@ describe("editing a running event", () => {
 		const edit = (body: object, eventId = id) => admin.post(`/admin/game-events/${eventId}/edit`).send(body);
 		for (const body of [
 			{}, { title: "" }, { title: "x".repeat(121) }, { endsAt: new Date(Date.now() - HOUR).toISOString() }, { endsAt: "soon" },
-			{ rewardDroplets: -1 }, { rewardDroplets: 1.5 }, { rewardDroplets: "5" }, { lowerCooldown: "yes" }, { templateCode: "no!" },
+			{ rewardDroplets: -1 }, { rewardDroplets: 1.5 }, { rewardDroplets: "5" }, { lowerCooldown: "yes" }, { cooldownMs: 500 }, { cooldownMs: 2500 }, { cooldownMs: 31_000 }, { cooldownMs: "2000" }, { templateCode: "no!" },
 			{ stopRewards: [1] }, { prize: 5 }, { message: 5 }
 		]) expect((await edit(body)).status, JSON.stringify(body)).toBe(400);
 		expect((await edit({ title: "x" }, 999_999)).status).toBe(404);

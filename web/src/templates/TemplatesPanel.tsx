@@ -9,7 +9,7 @@
  * tick the ones to work on, sort them, pick one as the paint colour.
  */
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Eye, EyeOff, ImagePlus, Import, LayoutTemplate, Loader2, Lock, LockOpen, MapPin, Move, Share2, Pencil, Trash2, X } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, ImagePlus, Import, LayoutTemplate, Loader2, Lock, MapPin, Move, Share2, Pencil, Trash2, X } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -33,7 +33,7 @@ import { stepMissingPixel, templateGrid } from "./analysis";
 import { deviceOnlyReason, syncTemplates, useTemplates, type ColorSort, type ProgressSummary } from "./store";
 import { TemplateRestore } from "./TemplateRestore";
 
-/** A row action whose state is on (hidden, locked). */
+/** A row action whose state is on (hidden). */
 const ICON_BUTTON_ON = "bg-surface-raised text-text";
 
 const ICON_BUTTON =
@@ -256,8 +256,7 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
     if (isMobile) setPanelOpen(false);
   };
 
-  const unlockAndMove = () => {
-    if (template.locked) update(template.id, { locked: false });
+  const move = () => {
     startPlacing(template.id);
     goTo();
     setPanelOpen(false);
@@ -321,15 +320,6 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
           title={t(template.visible ? "tpl.hide" : "tpl.show")}
         >
           {template.visible ? <Eye className="size-4" aria-hidden /> : <EyeOff className="size-4" aria-hidden />}
-        </button>
-        <button
-          type="button"
-          className={cn(ICON_BUTTON, template.locked && ICON_BUTTON_ON)}
-          onClick={() => update(template.id, { locked: !template.locked })}
-          aria-label={t(template.locked ? "tpl.unlock.name" : "tpl.lock.name", { name: template.name })}
-          title={t(template.locked ? "tpl.unlock" : "tpl.lock")}
-        >
-          {template.locked ? <Lock className="size-4" aria-hidden /> : <LockOpen className="size-4" aria-hidden />}
         </button>
         <button type="button" className={ICON_BUTTON} onClick={() => setSharing(template.id)} aria-label={t("tpl.share.name", { name: template.name })} title={t("tpl.share")}>
           <Share2 className="size-4" aria-hidden />
@@ -396,9 +386,9 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
             />
             <span className="w-9 shrink-0 text-right tabular-nums text-text-muted">{Math.round(template.opacity * 100)}%</span>
           </label>
-          <Button variant="outline" size="sm" className="w-full max-sm:h-11" onClick={unlockAndMove}>
+          <Button variant="outline" size="sm" className="w-full max-sm:h-11" onClick={move}>
             <Move className="size-4" aria-hidden />
-            <span className="truncate">{t(template.locked ? "tpl.move.locked" : "tpl.move")}</span>
+            <span className="truncate">{t("tpl.move")}</span>
           </Button>
           {isStaff ? <TemplateRestore template={template} /> : null}
           <div>

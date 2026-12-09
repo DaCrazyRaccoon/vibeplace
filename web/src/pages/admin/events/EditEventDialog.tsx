@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { parseWholeNumber } from "@/lib/parse";
+import { eventCooldownMs, eventCooldownSeconds } from "@/lib/event-cooldown";
 import { getColor } from "@/game/palette";
 import { clashTeamColors, clashTeamLabel } from "@/game/clash";
 import { useT, type TranslationKey } from "@/i18n";
@@ -34,6 +35,8 @@ export interface EditDraft {
   endsAt: string;
   reward: string;
   lowerCooldown: boolean;
+  /** Seconds, as typed. */
+  cooldown: string;
   templateCode: string;
   /** Tour: one pool per stop. Tile build: one pool for every tile still to come. */
   stopRewards: string[];
@@ -57,6 +60,7 @@ export function draftOf(event: AdminGameEvent): EditDraft {
     endsAt: toLocalInput(event.endsAt),
     reward: String(event.rewardDroplets),
     lowerCooldown: event.lowerCooldown,
+    cooldown: String(eventCooldownSeconds(event)),
     templateCode: event.templateCode ?? "",
     stopRewards:
       type === "tilebuild"
@@ -91,6 +95,12 @@ export function buildEdit(
   if (reward === null) return { ok: false, problem: "admin.events.create.badReward" };
   if (reward !== event.rewardDroplets) request.rewardDroplets = reward;
   if (draft.lowerCooldown !== event.lowerCooldown) request.lowerCooldown = draft.lowerCooldown;
+  // The seconds only count, and are only checked, while the boost is on.
+  if (draft.lowerCooldown) {
+    const cooldownMs = eventCooldownMs(draft.cooldown);
+    if (cooldownMs === null) return { ok: false, problem: "admin.events.create.badCooldown" };
+    if (cooldownMs !== eventCooldownSeconds(event) * 1000) request.cooldownMs = cooldownMs;
+  }
   if ((type === "classic" || type === "mosaic") && draft.templateCode.trim() !== before.templateCode) {
     request.templateCode = draft.templateCode.trim();
   }
@@ -302,6 +312,7 @@ function EditForm({ event, onClose, onSaved }: { event: AdminGameEvent; onClose:
           {t("admin.events.field.lowerCooldown")}
         </Label>
       </div>
+      {draft.lowerCooldown ? number("edit-event-cooldown-seconds", t("admin.events.field.cooldownSeconds"), draft.cooldown, (cooldown) => set({ cooldown })) : null}
       <p className="text-xs text-text-muted">{t("admin.events.edit.hint")}</p>
       <DialogFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={onClose}>

@@ -377,23 +377,10 @@ describe("TemplatesPanel row actions", () => {
     expect(hideAgain).not.toHaveAttribute("aria-pressed");
   });
 
-  it("locks and unlocks the template", async () => {
-    const user = userEvent.setup();
-    await seedTemplates([makeTemplate()]);
+  it("has no lock button: a template moves only through 'Move or resize'", async () => {
+    await seedTemplates([makeTemplate({ locked: true })]);
     renderPanel();
-    const lock = inRow().getByRole("button", { name: "Lock Castle" });
-    expect(lock).toHaveAttribute("title", "Lock");
-    await user.click(lock);
-    expect(templateById("t1")!.locked).toBe(true);
-    const unlock = inRow().getByRole("button", { name: "Unlock Castle" });
-    expect(unlock).toHaveAttribute("title", "Unlock");
-    expect(unlock).toHaveClass("bg-surface-raised", "text-text");
-    expect(unlock).not.toHaveAttribute("aria-pressed");
-    await user.click(unlock);
-    expect(templateById("t1")!.locked).toBe(false);
-    const lockAgain = inRow().getByRole("button", { name: "Lock Castle" });
-    expect(lockAgain).not.toHaveClass("bg-surface-raised");
-    expect(lockAgain).not.toHaveAttribute("aria-pressed");
+    expect(inRow().queryByRole("button", { name: /lock/i })).toBeNull();
   });
 
   it("acts on its own row only", async () => {
@@ -401,9 +388,8 @@ describe("TemplatesPanel row actions", () => {
     await seedTemplates([makeTemplate(), makeTemplate({ id: "t2", name: "Dragon" })]);
     renderPanel();
     await user.click(inRow("Dragon").getByRole("button", { name: "Hide Dragon" }));
-    await user.click(inRow("Dragon").getByRole("button", { name: "Lock Dragon" }));
-    expect(templateById("t2")).toMatchObject({ visible: false, locked: true });
-    expect(templateById("t1")).toMatchObject({ visible: true, locked: false });
+    expect(templateById("t2")).toMatchObject({ visible: false });
+    expect(templateById("t1")).toMatchObject({ visible: true });
   });
 
   it("'Share' opens the share dialog for that template", async () => {
@@ -574,30 +560,14 @@ describe("TemplatesPanel row details", () => {
     expect(state().panelOpen).toBe(false);
   });
 
-  it("a locked template says 'Unlock and move': one press unlocks it and starts placing", async () => {
+  it("a template stored as locked moves like any other", async () => {
     const user = userEvent.setup();
     await seedTemplates([makeTemplate({ locked: true, gx: 500, gy: 600, w: 40, h: 20 })]);
     act(() => state().setExpanded("t1"));
     renderPanel();
-    const move = screen.getByRole("button", { name: "Unlock and move" });
-    expect(move).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "Move or resize" })).toBeNull();
-    await user.click(move);
-    expect(templateById("t1")!.locked).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Move or resize" }));
     expect(state().placing).toMatchObject({ id: "t1", gx: 500, gy: 600, w: 40, h: 20, isNew: false });
-    expect(mapContext.flyTo).toHaveBeenCalledWith(globalPixelToLngLat(520, 610), zoomToFit(40, 20));
     expect(state().panelOpen).toBe(false);
-  });
-
-  it("unlocking a template from its row turns the button back into 'Move or resize'", async () => {
-    const user = userEvent.setup();
-    await seedTemplates([makeTemplate({ locked: true })]);
-    act(() => state().setExpanded("t1"));
-    renderPanel();
-    await user.click(inRow().getByRole("button", { name: "Unlock Castle" }));
-    expect(screen.getByRole("button", { name: "Move or resize" })).toBeEnabled();
-    expect(screen.queryByRole("button", { name: "Unlock and move" })).toBeNull();
-    expect(state().placing).toBeNull();
   });
 });
 

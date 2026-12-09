@@ -41,8 +41,8 @@ import {
  * "Event ended" notification: participants a personalized one carrying
  * their pixels/percent/droplets, everyone else the generic broadcast
  * (which is hidden from participants — no duplicates). Events with
- * `lowerCooldown` drop EVERYONE's effective pixel recharge to 2s while
- * active.
+ * `lowerCooldown` drop EVERYONE's effective pixel recharge to the event's
+ * `cooldownMs` (2s unless the admin chose another) while active.
  *
  * Typed events (services/game-event-types.ts) add to this: the same sweep
  * moves them forward (advanceEvents: template progress, milestones, the
@@ -54,7 +54,15 @@ import {
 
 export type { EventTile } from "./game-event-types.js";
 
+/** The recharge of a lower-cooldown event that names none. */
 export const EVENT_LOW_COOLDOWN_MS = 2000;
+export const EVENT_COOLDOWN_MIN_MS = 1000;
+export const EVENT_COOLDOWN_MAX_MS = 30_000;
+
+/** An admin's event recharge: whole seconds from 1 to 30, in ms. */
+export function validEventCooldownMs(value: unknown): value is number {
+	return typeof value === "number" && Number.isInteger(value) && value % 1000 === 0 && value >= EVENT_COOLDOWN_MIN_MS && value <= EVENT_COOLDOWN_MAX_MS;
+}
 const MAX_EVENT_TILES = 100;
 
 export function validateEventTiles(raw: unknown): EventTile[] | null {
@@ -92,6 +100,8 @@ export interface SerializedEvent {
 	templateCode: string | null;
 	rewardDroplets: number;
 	lowerCooldown: boolean;
+	/** The recharge while lowerCooldown is on. */
+	cooldownMs: number;
 	startsAt: Date;
 	endsAt: Date;
 	endedAt: Date | null;
@@ -105,7 +115,7 @@ export interface SerializedEvent {
 export function serialize(row: {
 	id: number; title: string; message: string | null; tiles: string;
 	locationLat: number; locationLng: number; templateCode: string | null;
-	rewardDroplets: number; lowerCooldown: boolean; startsAt: Date;
+	rewardDroplets: number; lowerCooldown: boolean; cooldownMs?: number | null; startsAt: Date;
 	endsAt: Date; endedAt: Date | null; payouts: string | null; createdBy: number;
 	type?: string; config?: string | null; state?: string | null;
 }): SerializedEvent {
@@ -128,7 +138,7 @@ export function serialize(row: {
 			state = null;
 		}
 	}
-	return { ...row, tiles, payouts, type, config, state };
+	return { ...row, cooldownMs: row.cooldownMs ?? EVENT_LOW_COOLDOWN_MS, tiles, payouts, type, config, state };
 }
 
 /* ---------------- Active-event cache (cooldown + public route) -------- */
@@ -157,14 +167,14 @@ export async function getActiveEvents(prisma: PrismaClient): Promise<SerializedE
 }
 
 /**
- * Effective recharge cooldown: 2s for everyone while a lower-cooldown
- * event is running (never SLOWER than the player's own boost).
+ * Effective recharge cooldown: the fastest running lower-cooldown event's
+ * for everyone (never SLOWER than the player's own boost).
  */
 export async function effectiveCooldownMs(prisma: PrismaClient, userCooldownMs: number): Promise<number> {
 	try {
 		const active = await activeEventsCached(prisma);
-		if (active.some(event => event.lowerCooldown)) {
-			return Math.min(EVENT_LOW_COOLDOWN_MS, userCooldownMs);
+		for (const event of active) {
+			if (event.lowerCooldown) userCooldownMs = Math.min(event.cooldownMs, userCooldownMs);
 		}
 	} catch (error) {
 		console.error("[GameEvent] cooldown check failed:", error);
@@ -381,6 +391,7 @@ export interface EventEdit {
 	endsAt?: Date;
 	rewardDroplets?: number;
 	lowerCooldown?: boolean;
+	cooldownMs?: number;
 	templateCode?: string | null;
 	/** Tour, tile build: the droplet pool of every stop, in order. */
 	stopRewards?: number[];
@@ -405,6 +416,7 @@ export async function editRunningEvent(prisma: PrismaClient, eventId: number, ed
 		if (edit.endsAt !== undefined) data.endsAt = edit.endsAt;
 		if (edit.rewardDroplets !== undefined) data.rewardDroplets = edit.rewardDroplets;
 		if (edit.lowerCooldown !== undefined) data.lowerCooldown = edit.lowerCooldown;
+		if (edit.cooldownMs !== undefined) data.cooldownMs = edit.cooldownMs;
 		if (edit.templateCode !== undefined) {
 			if (event.type !== "classic" && event.type !== "mosaic") return { error: "This event type has no template share code" };
 			data.templateCode = edit.templateCode;

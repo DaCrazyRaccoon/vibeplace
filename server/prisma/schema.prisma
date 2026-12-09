@@ -310,6 +310,8 @@ model GameEvent {
   templateCode   String?
   rewardDroplets Int       @default(0)
   lowerCooldown  Boolean   @default(false)
+  /** The recharge while lowerCooldown is on, in ms; null means 2000. */
+  cooldownMs     Int?
   startsAt       DateTime  @default(now())
   endsAt         DateTime
   /** Set once the payout ran; JSON payout summary lives in `payouts`. */

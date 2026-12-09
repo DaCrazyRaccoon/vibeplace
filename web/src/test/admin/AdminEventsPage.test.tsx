@@ -674,6 +674,7 @@ describe("AdminEventsPage create", () => {
       templateCode: "ABC123XYZ0",
       rewardDroplets: 5000,
       lowerCooldown: true,
+      cooldownMs: 2000,
     });
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledWith("Event created. The outline is live on the map."),
@@ -712,6 +713,28 @@ describe("AdminEventsPage create", () => {
     expect(payload.message).toBeUndefined();
     expect(payload.templateCode).toBeUndefined();
     expect(payload.lowerCooldown).toBe(false);
+    expect(payload).not.toHaveProperty("cooldownMs");
+    expect(screen.queryByLabelText("Cooldown (1 to 30 seconds)")).toBeNull();
+  });
+
+  it("sends the chosen recharge with the boost, and refuses one outside 1 to 30 whole seconds", async () => {
+    mockApi.createGameEvent.mockReturnValue(pending());
+    await renderLoadedPage();
+    fireEvent.click(screen.getByTitle("[1021, 1022]"));
+    fillForm();
+    fireEvent.click(screen.getByRole("checkbox"));
+    const seconds = screen.getByLabelText("Cooldown (1 to 30 seconds)");
+    expect(seconds).toHaveValue("2");
+    for (const bad of ["0", "31", "2.5", "", "abc"]) {
+      fireEvent.change(seconds, { target: { value: bad } });
+      fireEvent.click(startButton());
+      expect(toast.error).toHaveBeenLastCalledWith("The cooldown must be 1 to 30 whole seconds.");
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    }
+    fireEvent.change(seconds, { target: { value: "10" } });
+    fireEvent.click(startButton());
+    await confirmCreate();
+    expect(mockApi.createGameEvent.mock.calls[0]![0]).toMatchObject({ lowerCooldown: true, cooldownMs: 10_000 });
   });
 
   it.each(["12.9", "12abc"])("T-7 (fixed in Batch 7): refuses the reward %j instead of truncating it", async (reward) => {

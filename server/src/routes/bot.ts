@@ -272,6 +272,7 @@ async function listEvents(req: Request, res: Response) {
 					type: event.type,
 					rewardDroplets: event.rewardDroplets,
 					lowerCooldown: event.lowerCooldown,
+					cooldownMs: event.cooldownMs,
 					startsAt: event.startsAt,
 					endsAt: event.endsAt,
 					endedAt: event.endedAt,

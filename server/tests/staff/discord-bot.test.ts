@@ -627,6 +627,7 @@ describe("Discord bot routes", () => {
 				type: "classic",
 				rewardDroplets: 1000,
 				lowerCooldown: false,
+				cooldownMs: 2000,
 				startsAt: running.startsAt.toISOString(),
 				endsAt: running.endsAt.toISOString(),
 				endedAt: null,

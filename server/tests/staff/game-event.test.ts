@@ -23,6 +23,7 @@ interface EventInput {
 	endedAt?: Date | null;
 	rewardDroplets?: number;
 	lowerCooldown?: boolean;
+	cooldownMs?: number | null;
 	message?: string | null;
 	templateCode?: string | null;
 	createdBy?: number;
@@ -40,6 +41,7 @@ async function createEvent(input: EventInput = {}) {
 			templateCode: input.templateCode ?? null,
 			rewardDroplets: input.rewardDroplets ?? 0,
 			lowerCooldown: input.lowerCooldown ?? false,
+			cooldownMs: input.cooldownMs ?? null,
 			startsAt: input.startsAt ?? new Date(Date.now() - HOUR),
 			endsAt: input.endsAt ?? new Date(Date.now() + HOUR),
 			endedAt: input.endedAt ?? null,
@@ -137,6 +139,18 @@ describe("game events", () => {
 			expect(EVENT_LOW_COOLDOWN_MS).toBe(2000);
 			expect(await effectiveCooldownMs(prisma, 30_000)).toBe(2000);
 			expect(await effectiveCooldownMs(prisma, 1000)).toBe(1000);
+		});
+
+		it("uses the event's own cooldown, the fastest of several, and ignores one whose switch is off", async () => {
+			await prisma.gameEvent.deleteMany();
+			await createEvent({ lowerCooldown: true, cooldownMs: 10_000 });
+			await createEvent({ lowerCooldown: false, cooldownMs: 1000 });
+			invalidateEventCache();
+			expect(await effectiveCooldownMs(prisma, 30_000)).toBe(10_000);
+			expect(await effectiveCooldownMs(prisma, 5000)).toBe(5000);
+			await createEvent({ lowerCooldown: true, cooldownMs: 4000 });
+			invalidateEventCache();
+			expect(await effectiveCooldownMs(prisma, 30_000)).toBe(4000);
 		});
 
 		it("falls back to the player's cooldown when the lookup fails", async () => {
@@ -360,8 +374,8 @@ describe("game events", () => {
 				expect(res.headers["cache-control"]).toBe("public, max-age=30");
 				expect(res.body.events).toHaveLength(1);
 				const [event] = res.body.events;
-				expect(Object.keys(event).sort()).toEqual(["endsAt", "id", "locationLat", "locationLng", "lowerCooldown", "message", "rewardDroplets", "startsAt", "templateCode", "tiles", "title", "type", "play", "activeTiles"].sort());
-				expect(event).toMatchObject({ title: "Public", message: "Hi", tiles: [{ x: 3, y: 4 }], templateCode: "ABCDEF", rewardDroplets: 5, lowerCooldown: true });
+				expect(Object.keys(event).sort()).toEqual(["cooldownMs", "endsAt", "id", "locationLat", "locationLng", "lowerCooldown", "message", "rewardDroplets", "startsAt", "templateCode", "tiles", "title", "type", "play", "activeTiles"].sort());
+				expect(event).toMatchObject({ title: "Public", message: "Hi", tiles: [{ x: 3, y: 4 }], templateCode: "ABCDEF", rewardDroplets: 5, lowerCooldown: true, cooldownMs: 2000 });
 			});
 
 			it("returns an empty list when nothing runs", async () => {
@@ -522,6 +536,27 @@ describe("game events", () => {
 				// The public list sees it immediately (cache invalidated).
 				const active = await (await agent()).get("/event/active");
 				expect(active.body.events.map((e: { id: number }) => e.id)).toContain(res.body.id);
+			});
+
+			it("stores a chosen cooldown, says it in the notice, and refuses one outside 1 to 30 whole seconds", async () => {
+				const res = await admin.post("/admin/game-events").send({ ...valid(), title: "Slow boost", lowerCooldown: true, cooldownMs: 5000 });
+				expect(res.status).toBe(200);
+				expect(await prisma.gameEvent.findUnique({ where: { id: res.body.id } })).toMatchObject({ lowerCooldown: true, cooldownMs: 5000 });
+				const broadcast = await prisma.systemNotification.findFirst({ where: { title: "Event started: Slow boost" }, orderBy: { id: "desc" } });
+				expect(broadcast!.message).toContain("**Boost** Pixel recharge is 5 seconds for everyone while the event runs.");
+				const active = (await (await agent()).get("/event/active")).body.events.find((e: { id: number }) => e.id === res.body.id);
+				expect(active).toMatchObject({ lowerCooldown: true, cooldownMs: 5000 });
+
+				const one = await admin.post("/admin/game-events").send({ ...valid(), title: "One second", lowerCooldown: true, cooldownMs: 1000 });
+				expect(one.status).toBe(200);
+				const single = await prisma.systemNotification.findFirst({ where: { title: "Event started: One second" }, orderBy: { id: "desc" } });
+				expect(single!.message).toContain("Pixel recharge is 1 second for everyone");
+
+				for (const cooldownMs of [0, 999, 1500, 31_000, -2000, "5000", true]) {
+					const bad = await admin.post("/admin/game-events").send({ ...valid(), lowerCooldown: true, cooldownMs });
+					expect(bad.status, JSON.stringify(cooldownMs)).toBe(400);
+					expect(bad.body.error).toBe("The event cooldown must be a whole number of seconds from 1 to 30");
+				}
 			});
 
 			it("stores a null message for blank input, no template code, and lowerCooldown false unless exactly true", async () => {

@@ -14,6 +14,7 @@ import {
 	checkTargetUpload,
 	editRunningEvent,
 	endEventWithoutRewards,
+	EVENT_LOW_COOLDOWN_MS,
 	EventEdit,
 	firstOpenStop,
 	getActiveEvents,
@@ -25,7 +26,8 @@ import {
 	serialize,
 	settleDueEvents,
 	targetsCenter,
-	validateEventTiles
+	validateEventTiles,
+	validEventCooldownMs
 } from "../services/game-event.js";
 import {
 	ClashConfig,
@@ -124,12 +126,15 @@ function startLines(type: EventType, config: EventConfig, reward: number): (stri
 /** Rolls back the creation of a tour or tile build with nothing left to paint. */
 const ALREADY_PAINTED = new Error("already painted");
 
+const COOLDOWN_RANGE = "The event cooldown must be a whole number of seconds from 1 to 30";
+
 /** The text of the "Event started" notice. */
-function startNotice(event: { message: string | null; type: EventType; config: EventConfig; state: EventState; rewardDroplets: number; lowerCooldown: boolean; endsAt: Date }): string {
+function startNotice(event: { message: string | null; type: EventType; config: EventConfig; state: EventState; rewardDroplets: number; lowerCooldown: boolean; cooldownMs: number; endsAt: Date }): string {
+	const seconds = event.cooldownMs / 1000;
 	return [
 		event.message,
 		...startLines(event.type, event.config, event.rewardDroplets),
-		event.lowerCooldown ? "**Boost** Pixel recharge is 2 seconds for everyone while the event runs." : null,
+		event.lowerCooldown ? `**Boost** Pixel recharge is ${seconds} ${seconds === 1 ? "second" : "seconds"} for everyone while the event runs.` : null,
 		`**Ends** ${event.endsAt.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`,
 		event.type === "tilebuild" ? openTileLine((event.state as StopsState).stop, (event.config as StopsConfig).stops.length) : null
 	].filter(Boolean)
@@ -154,6 +159,7 @@ export default function (app: App) {
 					type: event.type,
 					rewardDroplets: event.rewardDroplets,
 					lowerCooldown: event.lowerCooldown,
+					cooldownMs: event.cooldownMs,
 					startsAt: event.startsAt,
 					endsAt: event.endsAt,
 					// tiles, activeTiles, location, templateCode, play: what a player may see of the type.
@@ -307,7 +313,7 @@ export default function (app: App) {
 
 	app.post("/admin/game-events", authMiddleware, adminMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
-			const { title, message, tiles, endsAt, templateCode, rewardDroplets, lowerCooldown, uploadId } = req.body ?? {};
+			const { title, message, tiles, endsAt, templateCode, rewardDroplets, lowerCooldown, cooldownMs, uploadId } = req.body ?? {};
 			const type: unknown = req.body?.type ?? "classic";
 			const bad = (error: string) => res.status(400)
 				.json({ error, status: 400 });
@@ -373,6 +379,8 @@ export default function (app: App) {
 			}
 			const center = templateCenter ?? tilesCenter(validTiles);
 			const cooldown = lowerCooldown === true;
+			if (cooldownMs !== undefined && cooldownMs !== null && !validEventCooldownMs(cooldownMs)) return bad(COOLDOWN_RANGE);
+			const eventCooldownMs: number | null = cooldownMs ?? null;
 			const data = {
 				title: title.trim(),
 				message: typeof message === "string" && message.trim() !== ""
@@ -385,6 +393,7 @@ export default function (app: App) {
 				templateCode: templateCode ? String(templateCode) : null,
 				rewardDroplets: reward,
 				lowerCooldown: cooldown,
+				cooldownMs: eventCooldownMs,
 				endsAt: ends,
 				createdBy: req.user!.id,
 				type,
@@ -433,7 +442,7 @@ export default function (app: App) {
 				await notifications.createSystemNotification(
 					"event",
 					`Event started: ${event.title}`,
-					startNotice({ message: event.message, type, config, state: { stop: firstStop, correct: 0, total: 0, percent: 0 }, rewardDroplets: reward, lowerCooldown: cooldown, endsAt: ends }),
+					startNotice({ message: event.message, type, config, state: { stop: firstStop, correct: 0, total: 0, percent: 0 }, rewardDroplets: reward, lowerCooldown: cooldown, cooldownMs: eventCooldownMs ?? EVENT_LOW_COOLDOWN_MS, endsAt: ends }),
 					{
 						// A treasure hunt has no place to jump to.
 						...(type === "treasure" ? {} : { location: { lat: place.lat, lng: place.lng, zoom: 12 } }),
@@ -454,6 +463,7 @@ export default function (app: App) {
 					tiles: validTiles.length,
 					rewardDroplets: reward,
 					lowerCooldown: cooldown,
+					...(cooldown && eventCooldownMs !== null ? { cooldownMs: eventCooldownMs } : {}),
 					endsAt: ends.toISOString()
 				}
 			});
@@ -503,6 +513,10 @@ export default function (app: App) {
 			if (body["lowerCooldown"] !== undefined) {
 				if (typeof body["lowerCooldown"] !== "boolean") return bad("lowerCooldown must be true or false");
 				edit.lowerCooldown = body["lowerCooldown"];
+			}
+			if (body["cooldownMs"] !== undefined) {
+				if (!validEventCooldownMs(body["cooldownMs"])) return bad(COOLDOWN_RANGE);
+				edit.cooldownMs = body["cooldownMs"];
 			}
 			if (body["templateCode"] !== undefined) {
 				const code = body["templateCode"];

@@ -61,6 +61,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
 import { cn } from "@/lib/utils";
 import { parseWholeNumber } from "@/lib/parse";
+import { DEFAULT_EVENT_COOLDOWN_S, eventCooldownMs, eventCooldownSeconds } from "@/lib/event-cooldown";
 import { createTemplateShareCode, ShareServiceError } from "@/lib/template-share";
 import { useT } from "@/i18n";
 
@@ -320,6 +321,7 @@ export default function AdminEventsPage() {
   const [templateCode, setTemplateCode] = useState("");
   const [reward, setReward] = useState("");
   const [lowerCooldown, setLowerCooldown] = useState(false);
+  const [cooldown, setCooldown] = useState(String(DEFAULT_EVENT_COOLDOWN_S));
   const [selected, setSelected] = useState<Map<string, GameEventTile>>(new Map());
 
   /** True when the server makes template share codes itself: no check in the browser. */
@@ -360,6 +362,10 @@ export default function AdminEventsPage() {
 
   /** Validates the draft; a valid one opens the confirmation. */
   const create = () => {
+    if (lowerCooldown && eventCooldownMs(cooldown) === null) {
+      toast.error(t("admin.events.create.badCooldown"));
+      return;
+    }
     if (type !== "classic") {
       if (title.trim() === "" || !endsAt) {
         toast.error(t("admin.events.problem.basics"));
@@ -448,6 +454,7 @@ export default function AdminEventsPage() {
           endsAt: draft.endsAt,
           rewardDroplets: draft.rewardDroplets,
           lowerCooldown,
+          ...(lowerCooldown ? { cooldownMs: eventCooldownMs(cooldown) ?? DEFAULT_EVENT_COOLDOWN_S * 1000 } : {}),
           ...(uploadId ? { uploadId } : {}),
         }),
       )
@@ -461,6 +468,7 @@ export default function AdminEventsPage() {
         setTemplateCode("");
         setReward("");
         setLowerCooldown(false);
+        setCooldown(String(DEFAULT_EVENT_COOLDOWN_S));
         setSelected(new Map());
         setDrafts(emptyDrafts());
         load();
@@ -565,6 +573,18 @@ export default function AdminEventsPage() {
               {t("admin.events.field.lowerCooldown")}
             </Label>
           </div>
+          {lowerCooldown ? (
+            <div className="flex flex-col gap-1.5 sm:max-w-48">
+              <Label htmlFor="event-cooldown-seconds">{t("admin.events.field.cooldownSeconds")}</Label>
+              <Input
+                id="event-cooldown-seconds"
+                inputMode="numeric"
+                placeholder={String(DEFAULT_EVENT_COOLDOWN_S)}
+                value={cooldown}
+                onChange={(e) => setCooldown(e.target.value)}
+              />
+            </div>
+          ) : null}
 
           {type === "mosaic" ? <MosaicForm value={drafts.mosaic} onChange={(next) => setDraft("mosaic", next)} /> : null}
           {type === "tour" ? <TourForm value={drafts.tour} onChange={(next) => setDraft("tour", next)} /> : null}
@@ -648,7 +668,7 @@ export default function AdminEventsPage() {
                       {event.lowerCooldown ? (
                         <span className="flex items-center gap-1 text-warning">
                           <Timer className="size-3.5" aria-hidden />
-                          {t("admin.events.lowCooldown")}
+                          {t("admin.events.lowCooldown", { seconds: eventCooldownSeconds(event) })}
                         </span>
                       ) : null}
                       <span className="flex items-center gap-1">

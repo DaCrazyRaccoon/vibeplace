@@ -82,6 +82,11 @@ import {
   type MockEventTarget,
   type MockEventWorld,
 } from "./mock-events";
+
+/** Server routes/game-event.ts: the recharge of an event's boost. */
+const MOCK_COOLDOWN_RANGE = "The event cooldown must be a whole number of seconds from 1 to 30";
+const mockValidCooldown = (ms: unknown) => typeof ms === "number" && Number.isInteger(ms) && ms % 1000 === 0 && ms >= 1000 && ms <= 30_000;
+const mockCooldownText = (ms = 2000) => `${ms / 1000} ${ms === 1000 ? "second" : "seconds"}`;
 import { levelForPixels } from "@/game/levels";
 import { PAID_PALETTE_INDEX, PALETTE, TRANSPARENT_INDEX } from "@/game/palette";
 import { encodeFlagsBitmap } from "@/game/flags";
@@ -3946,6 +3951,7 @@ export function createMockClient(): OpenplaceApi {
           type: e.type ?? "classic",
           rewardDroplets: e.rewardDroplets,
           lowerCooldown: e.lowerCooldown,
+          cooldownMs: e.cooldownMs ?? 2000,
           startsAt: e.startsAt,
           endsAt: e.endsAt,
           ...mockPublicView(e),
@@ -4044,10 +4050,11 @@ export function createMockClient(): OpenplaceApi {
       await delay();
       const admin = requireAdmin();
       // Checks and texts of server routes/game-event.ts POST /admin/game-events.
-      const { title, message, endsAt, templateCode, rewardDroplets, lowerCooldown } = req;
+      const { title, message, endsAt, templateCode, rewardDroplets, lowerCooldown, cooldownMs } = req;
       const type = req.type ?? "classic";
       const bad = (text: string) => new ApiError(400, text, { error: text, status: 400 });
       if (!isGameEventType(type)) throw bad("Unknown event type");
+      if (cooldownMs !== undefined && !mockValidCooldown(cooldownMs)) throw bad(MOCK_COOLDOWN_RANGE);
       if (typeof title !== "string" || title.trim().length === 0 || title.length > 120) {
         throw new ApiError(400, "Title is required (max 120 characters)", {
           error: "Title is required (max 120 characters)",
@@ -4122,6 +4129,7 @@ export function createMockClient(): OpenplaceApi {
         templateCode: templateCode ? String(templateCode) : null,
         rewardDroplets: reward,
         lowerCooldown: lowerCooldown === true,
+        ...(cooldownMs !== undefined ? { cooldownMs } : {}),
         startsAt: now,
         endsAt: ends.toISOString(),
         endedAt: null,
@@ -4147,7 +4155,7 @@ export function createMockClient(): OpenplaceApi {
       const parts = [
         event.message,
         ...mockStartLines(type, config, reward),
-        event.lowerCooldown ? "**Boost** Pixel recharge is 2 seconds for everyone while the event runs." : null,
+        event.lowerCooldown ? `**Boost** Pixel recharge is ${mockCooldownText(event.cooldownMs)} for everyone while the event runs.` : null,
         `**Ends** ${ends.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`,
         type === "tilebuild" ? `**Open now** Tile 1 of ${(config as { stops: unknown[] }).stops.length}` : null,
       ].filter((part): part is string => !!part);
@@ -4204,6 +4212,10 @@ export function createMockClient(): OpenplaceApi {
       if (changes.endsAt !== undefined) event.endsAt = new Date(changes.endsAt).toISOString();
       if (changes.rewardDroplets !== undefined) event.rewardDroplets = changes.rewardDroplets;
       if (changes.lowerCooldown !== undefined) event.lowerCooldown = changes.lowerCooldown;
+      if (changes.cooldownMs !== undefined) {
+        if (!mockValidCooldown(changes.cooldownMs)) throw bad(MOCK_COOLDOWN_RANGE);
+        event.cooldownMs = changes.cooldownMs;
+      }
       if (changes.templateCode !== undefined) event.templateCode = changes.templateCode || null;
       if (changes.stopRewards && stops) for (const [index, stop] of stops.entries()) stop.reward = changes.stopRewards[index];
       if (type === "clash") {

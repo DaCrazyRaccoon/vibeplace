@@ -59,6 +59,22 @@ describe("buildEdit", () => {
       request: { templateCode: "ABC123XYZ0", lowerCooldown: true },
     });
   });
+  it("sends a changed recharge only while the boost is on, and checks it", () => {
+    const boosted = event({ lowerCooldown: true, cooldownMs: 5000 });
+    const draft = draftOf(boosted);
+    expect(draft.cooldown).toBe("5");
+    expect(draftOf(event()).cooldown).toBe("2");
+    expect(buildEdit(boosted, { ...draft, cooldown: "12" })).toEqual({ ok: true, request: { cooldownMs: 12_000 } });
+    expect(buildEdit(boosted, { ...draft, cooldown: "31" })).toEqual({ ok: false, problem: "admin.events.create.badCooldown" });
+    expect(buildEdit(boosted, { ...draft, cooldown: "1.5" })).toEqual({ ok: false, problem: "admin.events.create.badCooldown" });
+    // Turned off: whatever is typed is ignored.
+    expect(buildEdit(boosted, { ...draft, lowerCooldown: false, cooldown: "99" })).toEqual({ ok: true, request: { lowerCooldown: false } });
+    // Turned on with another value than the default.
+    expect(buildEdit(event(), { ...draftOf(event()), lowerCooldown: true, cooldown: "8" })).toEqual({
+      ok: true,
+      request: { lowerCooldown: true, cooldownMs: 8000 },
+    });
+  });
   it("refuses an empty title, a past end and a bad amount", () => {
     const draft = draftOf(event());
     expect(buildEdit(event(), { ...draft, title: " " })).toEqual({ ok: false, problem: "admin.events.edit.needTitle" });
