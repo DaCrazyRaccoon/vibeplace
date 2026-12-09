@@ -40,6 +40,7 @@ describe("routes/admin — users", () => {
 			expect((await (await agent()).get("/admin/users?id=1")).body).toEqual({ error: "Unauthorized", status: 401 });
 			expect((await player.get("/admin/users?id=1")).body).toEqual({ error: "Forbidden", status: 403 });
 			expect((await mod.get("/admin/users?id=1")).body).toEqual({ error: "Forbidden", status: 403 });
+			expect((await mod.get("/admin/users/same-ip?userId=1")).status).toBe(403);
 		});
 
 		it("re-reads the role from the database: a demoted admin and a deleted user row both get 403", async () => {
@@ -140,6 +141,41 @@ describe("routes/admin — users", () => {
 			const res = await admin.get(`/admin/users?id=${target.id}`);
 			expect(res.status).toBe(200);
 			expect(res.body.same_ip_accounts).toBe(1);
+		});
+
+		it("lists the accounts behind the same-IP count without their addresses", async () => {
+			const target = await createUser({ name: "au_list_target" });
+			await prisma.user.update({ where: { id: target.id }, data: { lastIP: "198.51.100.9", registrationIP: "198.51.100.10" } });
+			const latest = await createUser({ name: "au_list_latest" });
+			await prisma.user.update({ where: { id: latest.id }, data: { lastIP: "198.51.100.9", registrationIP: null, pixelsPainted: 50, nickname: "Latest" } });
+			const signup = await createUser({ name: "au_list_signup" });
+			await prisma.user.update({ where: { id: signup.id }, data: { lastIP: "192.0.2.1", registrationIP: "198.51.100.10", pixelsPainted: 900, banned: true, suspensionReason: "bot" } });
+			const both = await createUser({ name: "au_list_both" });
+			await prisma.user.update({ where: { id: both.id }, data: { lastIP: "198.51.100.10", registrationIP: "198.51.100.9", pixelsPainted: 50 } });
+			const stranger = await createUser({ name: "au_list_stranger" });
+			await prisma.user.update({ where: { id: stranger.id }, data: { lastIP: "192.0.2.77", registrationIP: "192.0.2.78" } });
+
+			const res = await admin.get(`/admin/users/same-ip?userId=${target.id}`);
+			expect(res.status).toBe(200);
+			expect(res.body.total).toBe(3);
+			expect(res.body.accounts.map((a: { id: number }) => a.id)).toEqual([signup.id, latest.id, both.id]);
+			expect(res.body.accounts[0]).toEqual({
+				id: signup.id, name: "au_list_signup", login_name: "au_list_signup", role: "user", banned: true, ban_reason: "bot",
+				timeout_until: expect.any(String), pixels_painted: 900, match: "registration"
+			});
+			expect(res.body.accounts[1]).toMatchObject({ name: "Latest", login_name: "au_list_latest", banned: false, ban_reason: null, match: "last" });
+			expect(res.body.accounts[2]).toMatchObject({ match: "both" });
+			expect(JSON.stringify(res.body)).not.toMatch(/198\.51\.100|192\.0\.2/);
+			const count = await admin.get(`/admin/users?id=${target.id}`);
+			expect(count.body.same_ip_accounts).toBe(res.body.total);
+		});
+
+		it("same-IP list: empty for an account without addresses, 400 and 404 for a bad or unknown id", async () => {
+			const user = await createUser({ name: "au_list_plain" });
+			await prisma.user.update({ where: { id: user.id }, data: { lastIP: null, registrationIP: null } });
+			expect((await admin.get(`/admin/users/same-ip?userId=${user.id}`)).body).toEqual({ total: 0, accounts: [] });
+			expect((await admin.get("/admin/users/same-ip?userId=abc")).status).toBe(400);
+			expect((await admin.get("/admin/users/same-ip?userId=99999999")).status).toBe(404);
 		});
 
 		it("omits the alliance name and counts zero same-IP accounts for an IP-less user", async () => {

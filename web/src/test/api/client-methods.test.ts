@@ -167,6 +167,7 @@ const rows: Row[] = [
   /* Admin */
   { name: "getAdminUser", call: (a) => a.getAdminUser(3), method: "GET", path: "/admin/users?id=3" },
   { name: "getAdminUserNotes", call: (a) => a.getAdminUserNotes(3), method: "GET", path: "/admin/users/notes?userId=3" },
+  { name: "getSameIpAccounts", call: (a) => a.getSameIpAccounts(3), method: "GET", path: "/admin/users/same-ip?userId=3" },
   { name: "addAdminUserNote", call: (a) => a.addAdminUserNote(3, "note"), method: "POST", path: "/admin/users/notes", body: { userId: 3, note: "note" } },
   { name: "getAdminUserTickets", call: (a) => a.getAdminUserTickets(3), method: "GET", path: "/admin/users/tickets?id=3" },
   { name: "getAdminUserPurchases", call: (a) => a.getAdminUserPurchases(3), method: "GET", path: "/admin/users/purchases?userId=3" },

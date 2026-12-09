@@ -35,6 +35,7 @@ import {
   type PurchaseRecord,
 } from "@/api/types";
 import { UserChip } from "@/components/staff/UserChip";
+import { SameIpAccountsDialog } from "@/components/staff/SameIpAccountsDialog";
 import { UserProfileModeration } from "@/components/staff/UserProfileModeration";
 import { mayActOn } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
@@ -85,6 +86,7 @@ export default function AdminUsersPage() {
   const [statsFailed, setStatsFailed] = useState(false);
   const [purchases, setPurchases] = useState<PurchaseRecord[] | null>(null);
   const [notesFailed, setNotesFailed] = useState(false);
+  const [sameIpOpen, setSameIpOpen] = useState(false);
   const [purchasesFailed, setPurchasesFailed] = useState(false);
   const [binFailed, setBinFailed] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
@@ -158,6 +160,7 @@ export default function AdminUsersPage() {
     headerRequest.cancel();
     setLoading(true);
     setNotFound(false);
+    setSameIpOpen(false);
     setUser(null);
     setNotes(null);
     setNotesFailed(false);
@@ -401,6 +404,18 @@ export default function AdminUsersPage() {
 
       {loading ? <LoadingState /> : null}
       {notFound ? <ErrorState title={t("admin.users.notFound")} /> : null}
+      {user && sameIpOpen ? (
+        <SameIpAccountsDialog
+          userId={user.id}
+          userName={user.name}
+          count={user.same_ip_accounts ?? 0}
+          onClose={() => setSameIpOpen(false)}
+          onOpenUser={(id) => {
+            setQuery(String(id));
+            load(id);
+          }}
+        />
+      ) : null}
 
       {user ? (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -436,7 +451,28 @@ export default function AdminUsersPage() {
                 <Fact label={t("admin.users.pixels")} value={(user.pixels_painted ?? 0).toLocaleString()} />
                 <Fact label={t("admin.users.reported")} value={user.reported_times ?? 0} />
                 <Fact label={t("admin.users.timeouts")} value={user.timeouts_count ?? 0} />
-                <Fact label={t("admin.users.sameIp")} value={user.same_ip_accounts ?? 0} />
+                <Fact
+                  label={t("admin.users.sameIp")}
+                  value={
+                    (user.same_ip_accounts ?? 0) > 0 ? (
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="tabular-nums">{user.same_ip_accounts.toLocaleString()}</span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 max-sm:h-11"
+                          aria-label={t("admin.users.sameIp.viewLabel", { count: user.same_ip_accounts.toLocaleString() })}
+                          onClick={() => setSameIpOpen(true)}
+                        >
+                          {t("admin.users.sameIp.view")}
+                        </Button>
+                      </span>
+                    ) : (
+                      0
+                    )
+                  }
+                />
                 <Fact label={t("admin.users.discord")} value={user.discord || "-"} />
                 <Fact label={t("admin.users.alliance")} value={user.alliance_name ?? (user.alliance_id ? `#${user.alliance_id}` : "-")} />
                 <Fact label={t("admin.users.phone")} value={user.phone_validated ? "✓" : "-"} />

@@ -1545,3 +1545,23 @@ export interface TemplateWriteRequest {
   disabled: number[];
   sortOrder?: number;
 }
+
+/** One account behind the same-IP count (GET /admin/users/same-ip). The address is never sent. */
+export interface SameIpAccount {
+  id: number;
+  name: string;
+  login_name: string;
+  role: UserRole;
+  banned: boolean;
+  ban_reason: BanReason | null;
+  timeout_until: string | null;
+  pixels_painted: number;
+  /** Which of that account's addresses matched: its latest, its sign-up one, or both. */
+  match: "last" | "registration" | "both";
+}
+
+export interface SameIpAccounts {
+  /** All matching accounts; `accounts` holds the first 100. */
+  total: number;
+  accounts: SameIpAccount[];
+}

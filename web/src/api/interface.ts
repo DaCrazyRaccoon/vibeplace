@@ -35,6 +35,7 @@ import type {
   AdminTicketsResponse,
   AdminUserDetail,
   AdminUserNote,
+  SameIpAccounts,
   AdminUserTicketStats,
   Alliance,
   AllianceBannedMember,
@@ -309,6 +310,8 @@ export interface OpenplaceApi {
   /* ---------------- Admin (role === "admin") ---------------- */
   getAdminUser(id: number): Promise<AdminUserDetail>;
   getAdminUserNotes(userId: number): Promise<{ notes: AdminUserNote[] }>;
+  /** Admin: the accounts that share an IP address with this one. */
+  getSameIpAccounts(userId: number): Promise<SameIpAccounts>;
   addAdminUserNote(userId: number, note: string): Promise<Record<string, never>>;
   getAdminUserTickets(id: number): Promise<AdminUserTicketStats>;
   getAdminUserPurchases(userId: number): Promise<{ purchases?: PurchaseRecord[] }>;

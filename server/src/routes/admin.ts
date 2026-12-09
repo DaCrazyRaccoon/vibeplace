@@ -29,6 +29,9 @@ const REPORT_REASONS = [
 	{ key: "griefing", label: "Griefing" }
 ];
 
+/** Rows of GET /admin/users/same-ip; the answer's total says when there are more. */
+const SAME_IP_LIST_MAX = 100;
+
 export const adminMiddleware = requireRole(isAdminRole);
 
 /**
@@ -204,6 +207,67 @@ export default function (app: App) {
 				});
 		} catch (error) {
 			console.error("Error fetching users:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
+
+	// The accounts behind the same-IP count of GET /admin/users?id=: either
+	// address of this account against either address of another one. Names
+	// and standing only; the addresses themselves are never sent.
+	app.get("/admin/users/same-ip", authMiddleware, adminMiddleware, async (req, res) => {
+		try {
+			const id = parsePositiveInt(req.query["userId"]);
+			if (id === null) {
+				return res.status(400)
+					.json({ error: "Bad Request", status: 400 });
+			}
+			const user = await prisma.user.findUnique({
+				where: { id },
+				select: { lastIP: true, registrationIP: true }
+			});
+			if (!user) {
+				return res.status(404)
+					.json({ error: "User not found", status: 404 });
+			}
+			const ips = [...new Set([user.lastIP, user.registrationIP].filter(Boolean) as string[])];
+			if (ips.length === 0) {
+				return res.status(200)
+					.json({ total: 0, accounts: [] });
+			}
+			const where = { id: { not: id }, OR: [{ lastIP: { in: ips } }, { registrationIP: { in: ips } }] };
+			const [total, rows] = await Promise.all([
+				prisma.user.count({ where }),
+				prisma.user.findMany({
+					where,
+					select: {
+						id: true, name: true, nickname: true, role: true, banned: true, suspensionReason: true,
+						timeoutUntil: true, pixelsPainted: true, lastIP: true, registrationIP: true
+					},
+					orderBy: [{ pixelsPainted: "desc" }, { id: "asc" }],
+					take: SAME_IP_LIST_MAX
+				})
+			]);
+			return res.status(200)
+				.json({
+					total,
+					accounts: rows.map(row => ({
+						id: row.id,
+						name: row.nickname || row.name,
+						login_name: row.name,
+						role: row.role,
+						banned: row.banned,
+						ban_reason: row.banned ? row.suspensionReason ?? null : null,
+						timeout_until: row.timeoutUntil,
+						pixels_painted: row.pixelsPainted,
+						// Which of the other account's addresses matched: its latest one, the one it signed up with, or both.
+						match: row.lastIP !== null && ips.includes(row.lastIP)
+							? (row.registrationIP !== null && ips.includes(row.registrationIP) ? "both" : "last")
+							: "registration"
+					}))
+				});
+		} catch (error) {
+			console.error("Error listing same-IP accounts:", error);
 			return res.status(500)
 				.json({ error: "Internal Server Error", status: 500 });
 		}

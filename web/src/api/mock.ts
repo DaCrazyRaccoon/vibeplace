@@ -3204,6 +3204,28 @@ export function createMockClient(): OpenplaceApi {
       return toAdminUserDetail(user);
     },
 
+    getSameIpAccounts: async (userId) => {
+      await delay();
+      requireAdmin();
+      const user = db.users.find((u) => u.id === userId);
+      if (!user) throw new ApiError(404, "User not found", { error: "User not found", status: 404 });
+      const others = mockSameIp(user);
+      return {
+        total: others.length,
+        accounts: others.slice(0, 100).map((other, index) => ({
+          id: other.id,
+          name: other.nickname || other.username,
+          login_name: other.username,
+          role: other.role,
+          banned: other.banned,
+          ban_reason: other.banned ? other.suspensionReason : null,
+          timeout_until: other.timeoutUntil,
+          pixels_painted: other.pixelsPainted,
+          match: index === 0 ? "both" : "last",
+        })),
+      };
+    },
+
     getAdminUserNotes: async (userId) => {
       await delay();
       requireAdmin();
@@ -5035,6 +5057,16 @@ function createTicketFromReport(
   return ticket;
 }
 
+/** Dev accounts the mock treats as sharing one address (it stores no addresses). */
+const MOCK_SAME_IP_GROUP = ["demo", "griefer", "timeout"];
+
+function mockSameIp(user: MockUser): MockUser[] {
+  if (!MOCK_SAME_IP_GROUP.includes(user.username)) return [];
+  return db.users
+    .filter((other) => other.id !== user.id && MOCK_SAME_IP_GROUP.includes(other.username))
+    .sort((a, b) => b.pixelsPainted - a.pixelsPainted || a.id - b.id);
+}
+
 function toAdminUserDetail(user: MockUser): AdminUserDetail {
   const alliance = user.allianceId != null ? db.alliances.find((a) => a.id === user.allianceId) : undefined;
   return {
@@ -5050,7 +5082,7 @@ function toAdminUserDetail(user: MockUser): AdminUserDetail {
     ban_reason: user.banned ? user.suspensionReason : null,
     reported_times: db.tickets.filter((t) => t.reportedUserId === user.id).length,
     timeouts_count: db.tickets.filter((t) => t.reportedUserId === user.id && t.resolution === "timeout").length,
-    same_ip_accounts: 0,
+    same_ip_accounts: mockSameIp(user).length,
     alliance_id: user.allianceId,
     alliance_name: alliance?.name,
     pixels_painted: user.pixelsPainted,

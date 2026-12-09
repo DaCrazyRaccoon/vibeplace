@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { api, ApiError } from "@/api";
-import type { AdminUserDetail, PixelDeletionBatch, PixelDeletionsResponse } from "@/api/types";
+import type { AdminUserDetail, PixelDeletionBatch, PixelDeletionsResponse, SameIpAccounts } from "@/api/types";
 import { trackPixelOpProgress, withPixelOpProgress } from "@/components/staff/pixel-op-progress";
 import { useAuthStore } from "@/stores/auth";
 import AdminUsersPage from "@/pages/admin/AdminUsersPage";
@@ -273,7 +273,7 @@ describe("AdminUsersPage detail card", () => {
     expect(factValue("Pixels painted")).toBe((56789).toLocaleString());
     expect(factValue("Times reported")).toBe("2");
     expect(factValue("Timeouts")).toBe("1");
-    expect(factValue("Same-IP accounts")).toBe("3");
+    expect(factValue("Same-IP accounts")).toBe("3View");
     expect(factValue("Discord")).toBe("alice#1");
     expect(factValue("Alliance")).toBe("Foo");
     expect(factValue("Phone verified")).toBe("✓");
@@ -1282,5 +1282,59 @@ describe("AdminUsersPage password reset", () => {
     await sendReset();
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("mailer down"));
     expect(screen.getByRole("alertdialog")).toHaveTextContent("Send Alice a password reset link?");
+  });
+});
+
+describe("AdminUsersPage same-IP accounts", () => {
+  const LIST: SameIpAccounts = {
+    total: 3,
+    accounts: [
+      { id: 77, name: "Twin", login_name: "twin_login", role: "user", banned: true, ban_reason: "bot", timeout_until: null, pixels_painted: 1200, match: "both" },
+      { id: 78, name: "roomie", login_name: "roomie", role: "user", banned: false, ban_reason: null, timeout_until: null, pixels_painted: 5, match: "registration" },
+    ],
+  };
+
+  it("shows no View button when the count is zero", async () => {
+    await openUser(makeAdminUser({ same_ip_accounts: 0 }));
+    expect(factValue("Same-IP accounts")).toBe("0");
+    expect(screen.queryByRole("button", { name: /same-IP accounts/ })).toBeNull();
+  });
+
+  it("lists the accounts with standing, matched address and pixels, and says when there are more", async () => {
+    await openUser(makeAdminUser({ same_ip_accounts: 3 }));
+    mockApi.getSameIpAccounts.mockResolvedValue(LIST);
+    fireEvent.click(screen.getByRole("button", { name: "View the 3 same-IP accounts" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(mockApi.getSameIpAccounts).toHaveBeenCalledWith(42);
+    const twin = await within(dialog).findByRole("button", { name: "Open Twin" });
+    expect(twin).toHaveTextContent("#77");
+    expect(twin).toHaveTextContent("twin_login · Latest and sign-up address · 1,200 px");
+    expect(twin).toHaveTextContent("Banned");
+    const roomie = within(dialog).getByRole("button", { name: "Open roomie" });
+    expect(roomie).toHaveTextContent("Sign-up address · 5 px");
+    expect(roomie).not.toHaveTextContent("roomie · Sign-up");
+    expect(within(dialog).getByText("First 2 of 3, most pixels first.")).toBeInTheDocument();
+  });
+
+  it("opens the chosen account and closes the list", async () => {
+    await openUser(makeAdminUser({ same_ip_accounts: 3 }));
+    mockApi.getSameIpAccounts.mockResolvedValue(LIST);
+    fireEvent.click(screen.getByRole("button", { name: "View the 3 same-IP accounts" }));
+    const twin = await screen.findByRole("button", { name: "Open Twin" });
+    primeUser(makeAdminUser({ id: 77, userId: 77, name: "Twin", same_ip_accounts: 3 }));
+    fireEvent.click(twin);
+    await waitFor(() => expect(mockApi.getAdminUser).toHaveBeenLastCalledWith(77));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await screen.findByText("#77")).toBeInTheDocument();
+  });
+
+  it("offers a retry when the list cannot be loaded", async () => {
+    await openUser(makeAdminUser({ same_ip_accounts: 1 }));
+    mockApi.getSameIpAccounts.mockRejectedValueOnce(new Error("down")).mockResolvedValue({ total: 0, accounts: [] });
+    fireEvent.click(screen.getByRole("button", { name: "View the 1 same-IP accounts" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(await within(dialog).findByText("The accounts could not be loaded.")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: /retry|try again/i }));
+    await waitFor(() => expect(mockApi.getSameIpAccounts).toHaveBeenCalledTimes(2));
   });
 });

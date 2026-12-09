@@ -137,6 +137,7 @@ the pixels that staff painted there (`keptStaffPixels` in the answer).
 | `POST /admin/users/send-password-reset` | admin | `{ userId }` | Issue a reset. Delivery: the verified email when SMTP works, else a Discord DM, else (development and tests only) an in-app notification; the answer's `delivery` is `email`, `discord`, `notification` or `manual`, and a `manual` answer carries the `url` for the admin to pass on. |
 | `POST /admin/notifications` | admin | `{ target, userId?, icon, title, message }` | `target` `user` (with `userId`) or `all` (a broadcast). `icon`: `info`, `warning`, `maintenance`, `moderation` or `gift`; `title` up to 120 and `message` up to 4000 characters. |
 | `POST /admin/alliances/rename` | admin | `{ allianceId, name }` | Rename an alliance (1–16 characters, word filter; `409` when the name is taken). |
+| `GET /admin/users/same-ip?userId=` | admin | - | The accounts behind `same_ip_accounts`: `{ total, accounts: [{ id, name, login_name, role, banned, ban_reason, timeout_until, pixels_painted, match }] }`, most pixels first, 100 at most; `match` is `last`, `registration` or `both`. The addresses are never sent. |
 | `POST /admin/alliances/ban-all` | admin | `{ allianceId, reason? }` | Ban every unbanned member with role `user` (reason default `griefing`; other roles count as `skipped`): `{ success, banned, skipped, failed }`; `failed` lists the members whose ban failed. |
 | `POST /admin/alliances/set-owner` | admin | `{ allianceId, userId }` | Hand the alliance to another member. |
 
