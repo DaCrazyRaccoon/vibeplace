@@ -36,6 +36,8 @@ import {
 } from "@/api/types";
 import { UserChip } from "@/components/staff/UserChip";
 import { SameIpAccountsDialog } from "@/components/staff/SameIpAccountsDialog";
+import { AccountRow } from "@/components/staff/AccountRow";
+import type { AdminUserSearchResult } from "@/api/types";
 import { UserProfileModeration } from "@/components/staff/UserProfileModeration";
 import { mayActOn } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
@@ -49,6 +51,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
 import { useT, type TranslationKey } from "@/i18n";
 import { writeClipboard } from "@/lib/clipboard";
 import { BAN_REASONS } from "@/lib/moderation";
+import { NAME_MAX_LENGTH, NAME_PATTERN } from "@/lib/names";
 import { parsePositiveId, parseWholeNumber } from "@/lib/parse";
 import { useLatestRequest } from "@/lib/use-latest-request";
 
@@ -65,7 +68,6 @@ function Fact({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 /** The sign-up rule for a login name (server services/user.ts usernameRegex). */
-const LOGIN_NAME_PATTERN = /^[\w-]{3,16}$/;
 
 /** Role names for the badge; an unknown stored role shows as it is. */
 const ROLE_LABELS: Partial<Record<string, TranslationKey>> = {
@@ -87,6 +89,12 @@ export default function AdminUsersPage() {
   const [purchases, setPurchases] = useState<PurchaseRecord[] | null>(null);
   const [notesFailed, setNotesFailed] = useState(false);
   const [sameIpOpen, setSameIpOpen] = useState(false);
+  const [found, setFound] = useState<
+    | { state: "loading" | "short" | "error" }
+    | { state: "done"; results: AdminUserSearchResult[] }
+    | null
+  >(null);
+  const nameSearch = useLatestRequest();
   const [purchasesFailed, setPurchasesFailed] = useState(false);
   const [binFailed, setBinFailed] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
@@ -160,6 +168,8 @@ export default function AdminUsersPage() {
     headerRequest.cancel();
     setLoading(true);
     setNotFound(false);
+    nameSearch.cancel();
+    setFound(null);
     setSameIpOpen(false);
     setUser(null);
     setNotes(null);
@@ -200,11 +210,28 @@ export default function AdminUsersPage() {
     if (id !== null) {
       load(id);
     } else {
-      // A bad id clears the previous user instead of leaving it next to the error (audit F5-15).
+      // Text that is not an ID searches names; the previous user is cleared (audit F5-15).
       lookup.cancel();
       shownUserRef.current = null;
       setUser(null);
-      setNotFound(true);
+      setNotFound(false);
+      const text = query.trim();
+      // "0" or "-5" is a bad ID, not a name.
+      if (/^[+-]?\d+$/.test(text)) {
+        setFound(null);
+        setNotFound(true);
+        return;
+      }
+      if (text.length < 2) {
+        setFound({ state: "short" });
+        return;
+      }
+      setFound({ state: "loading" });
+      nameSearch.run(
+        api.searchAdminUsers(text),
+        ({ results }) => setFound({ state: "done", results }),
+        () => setFound({ state: "error" }),
+      );
     }
   };
 
@@ -269,8 +296,9 @@ export default function AdminUsersPage() {
     });
   };
 
+  const nameDraftInvalid = nameDraft.trim().length > 0 && !NAME_PATTERN.test(nameDraft.trim());
   const applyName = () => {
-    if (!userId || nameDraft.trim().length < 3) return;
+    if (!userId || !NAME_PATTERN.test(nameDraft.trim())) return;
     run(api.setAdminUserName(userId, nameDraft.trim()), ({ name }) => {
       toast.success(t("admin.users.setName.success", { name }));
       setNameDraft("");
@@ -279,7 +307,7 @@ export default function AdminUsersPage() {
   };
 
   const applyLoginName = () => {
-    if (!userId || !LOGIN_NAME_PATTERN.test(loginDraft.trim())) return;
+    if (!userId || !NAME_PATTERN.test(loginDraft.trim())) return;
     run(api.setAdminUserLoginName(userId, loginDraft.trim()), ({ loginName }) => {
       toast.success(t("admin.users.setLoginName.success", { name: loginName }));
       setLoginDraft("");
@@ -383,13 +411,18 @@ export default function AdminUsersPage() {
         <CardContent className="pt-6">
           <form onSubmit={onSearch} className="flex flex-wrap items-end gap-3">
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor="user-id">{t("common.userId")}</Label>
+              <Label htmlFor="user-id">{t("admin.users.searchLabel")}</Label>
               <Input
                 id="user-id"
-                inputMode="numeric"
+                maxLength={32}
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="w-40"
+                className="w-56 max-w-full"
                 required
               />
             </div>
@@ -404,6 +437,33 @@ export default function AdminUsersPage() {
 
       {loading ? <LoadingState /> : null}
       {notFound ? <ErrorState title={t("admin.users.notFound")} /> : null}
+      {found?.state === "loading" ? <LoadingState /> : null}
+      {found?.state === "short" ? <EmptyState title={t("admin.users.search.tooShort")} /> : null}
+      {found?.state === "error" ? <ErrorState title={t("admin.users.search.error")} /> : null}
+      {found?.state === "done" && found.results.length === 0 ? <EmptyState title={t("admin.users.search.none")} /> : null}
+      {found?.state === "done" && found.results.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{t("admin.users.search.results")}</CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <ul className="grid grid-cols-1 gap-2 lg:grid-cols-2">
+              {found.results.map((account) => (
+                <li key={account.id}>
+                  <AccountRow
+                    account={account}
+                    onOpen={(id) => {
+                      setQuery(String(id));
+                      load(id);
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
+            {found.results.length >= 20 ? <p className="text-xs text-text-muted">{t("admin.users.search.capped")}</p> : null}
+          </CardContent>
+        </Card>
+      ) : null}
       {user && sameIpOpen ? (
         <SameIpAccountsDialog
           userId={user.id}
@@ -554,20 +614,28 @@ export default function AdminUsersPage() {
                     <Input
                       id="user-name"
                       className="w-44"
-                      maxLength={32}
+                      maxLength={NAME_MAX_LENGTH}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       placeholder={user.name}
                       value={nameDraft}
                       onChange={(e) => setNameDraft(e.target.value)}
                       disabled={busy}
+                      aria-invalid={nameDraftInvalid}
+                      aria-describedby="user-name-hint"
                     />
                     <Button
                       variant="outline"
-                      disabled={busy || nameDraft.trim().length < 3}
+                      disabled={busy || !NAME_PATTERN.test(nameDraft.trim())}
                       onClick={applyName}
                     >
                       {t("admin.users.setName.apply")}
                     </Button>
                   </div>
+                  <p id="user-name-hint" className={`text-xs ${nameDraftInvalid ? "text-danger" : "text-text-muted"}`}>
+                    {t("account.username.rules")}
+                  </p>
                 </div>
                 {/* The name the player signs in with (sign-up rules, unique). */}
                 <div className="flex w-full flex-col gap-1.5 sm:w-auto">
@@ -576,7 +644,7 @@ export default function AdminUsersPage() {
                     <Input
                       id="user-login-name"
                       className="min-w-0 flex-1 sm:w-44 sm:flex-none"
-                      maxLength={16}
+                      maxLength={NAME_MAX_LENGTH}
                       placeholder={user.login_name ?? ""}
                       value={loginDraft}
                       onChange={(e) => setLoginDraft(e.target.value)}
@@ -584,7 +652,7 @@ export default function AdminUsersPage() {
                     />
                     <Button
                       variant="outline"
-                      disabled={busy || !LOGIN_NAME_PATTERN.test(loginDraft.trim())}
+                      disabled={busy || !NAME_PATTERN.test(loginDraft.trim())}
                       onClick={() => setLoginConfirm(true)}
                       className="shrink-0"
                     >

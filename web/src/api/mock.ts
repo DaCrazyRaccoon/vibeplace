@@ -112,6 +112,7 @@ import {
 } from "./mock-alliance";
 import { COUNTRIES } from "@/game/countries";
 import { cleanName } from "@/templates/model";
+import { NAME_PATTERN } from "@/lib/names";
 
 type MockGameEvent = MockEventRecord;
 
@@ -1332,6 +1333,7 @@ function isAdminRole(role: string): boolean {
 }
 
 /** Server utils/roles.ts OWNER_PROTECTED. */
+const DISPLAY_NAME_RULE = "The display name must be 3 to 16 letters, digits, _ or -";
 const OWNER_PROTECTED = "The owner cannot be changed by other staff";
 
 /** The owner rule of the admin routes: 403 unless the actor may act on the target. */
@@ -1781,7 +1783,7 @@ export function createMockClient(): OpenplaceApi {
       if (!isValidEmail(address)) {
         throw new ApiError(400, "A valid email address is required", { error: "A valid email address is required" });
       }
-      if (!/^[\w-]{3,16}$/i.test(username)) {
+      if (!NAME_PATTERN.test(username)) {
         throw new ApiError(400, "Username must be between 3 and 16 characters and cannot contain special characters.", {
           error: "Username must be between 3 and 16 characters and cannot contain special characters.",
         });
@@ -1934,25 +1936,20 @@ export function createMockClient(): OpenplaceApi {
       await delay();
       const user = currentUser();
       if (req.name !== undefined) {
-        // Server validators/user.ts + services/user.ts updateUser: stored as
-        // typed (trimmed), never HTML-escaped; clients escape on render.
+        // Server services/user.ts updateUser: trimmed; only a changed name is
+        // checked, so a name stored before the rule can be sent back as it is.
         const name = req.name.trim();
-        if (!name) throw new ApiError(400, "The nickname cannot be empty", { error: "The nickname cannot be empty", status: 400 });
-        if (/<|>|javascript:|on\w+\s*=/i.test(name)) {
-          throw new ApiError(400, "The nickname contains invalid characters (HTML/script tags not allowed)", {
-            error: "The nickname contains invalid characters (HTML/script tags not allowed)",
-            status: 400,
-          });
+        if (name !== displayName(user)) {
+          // Banned accounts keep their name.
+          if (user.banned) {
+            throw new ApiError(403, "Suspended accounts cannot change their name", {
+              error: "Suspended accounts cannot change their name",
+              status: 403,
+            });
+          }
+          if (!NAME_PATTERN.test(name)) throw new ApiError(400, DISPLAY_NAME_RULE, { error: DISPLAY_NAME_RULE, status: 400 });
+          user.nickname = name;
         }
-        if (name.length > 16) throw new ApiError(400, "The nickname has more than 16 characters", { error: "The nickname has more than 16 characters", status: 400 });
-        // Banned accounts keep their name; sending the same name back is no change.
-        if (user.banned && name !== displayName(user)) {
-          throw new ApiError(403, "Suspended accounts cannot change their name", {
-            error: "Suspended accounts cannot change their name",
-            status: 403,
-          });
-        }
-        user.nickname = name;
       }
       if (req.showLastPixel !== undefined) user.showLastPixel = req.showLastPixel;
       if (req.discord !== undefined) {
@@ -2041,7 +2038,7 @@ export function createMockClient(): OpenplaceApi {
       if (!password) throw fail(400, "Your current password is required");
       if (password === "wrong") throw fail(403, "Your current password is not correct");
       if (!user.emailVerified && !user.discordUserId) throw fail(403, "Verify your email or link Discord first");
-      if (!/^[\w-]{3,16}$/.test(username)) throw fail(400, "Username must be between 3 and 16 characters and cannot contain special characters.");
+      if (!NAME_PATTERN.test(username)) throw fail(400, "Username must be between 3 and 16 characters and cannot contain special characters.");
       if (username === user.username) throw fail(400, "That is already your username");
       const last = user.usernameChangedAt ? Date.parse(user.usernameChangedAt) : 0;
       const next = last + 30 * 24 * 60 * 60 * 1000;
@@ -3204,6 +3201,33 @@ export function createMockClient(): OpenplaceApi {
       return toAdminUserDetail(user);
     },
 
+    searchAdminUsers: async (q) => {
+      await delay();
+      requireAdmin();
+      const text = q.trim().toLowerCase();
+      if (text.length < 2 || text.length > 32) {
+        throw new ApiError(400, "Search with 2 to 32 characters", { error: "Search with 2 to 32 characters", status: 400 });
+      }
+      const names = (u: MockUser) => [u.username.toLowerCase(), (u.nickname ?? "").toLowerCase()];
+      const rank = (u: MockUser) =>
+        names(u).includes(text) ? 0 : names(u).some((n) => n.startsWith(text)) ? 1 : names(u).some((n) => n.includes(text)) ? 2 : 3;
+      return {
+        results: db.users
+          .filter((u) => rank(u) < 3)
+          .sort((a, b) => rank(a) - rank(b) || b.pixelsPainted - a.pixelsPainted || a.id - b.id)
+          .slice(0, 20)
+          .map((u) => ({
+            id: u.id,
+            name: u.nickname || u.username,
+            login_name: u.username,
+            role: u.role,
+            banned: u.banned,
+            timeout_until: u.timeoutUntil,
+            pixels_painted: u.pixelsPainted,
+          })),
+      };
+    },
+
     getSameIpAccounts: async (userId) => {
       await delay();
       requireAdmin();
@@ -3320,8 +3344,7 @@ export function createMockClient(): OpenplaceApi {
       await delay();
       const admin = requireAdmin();
       const trimmed = name.trim();
-      if (trimmed.length < 3 || trimmed.length > 32)
-        throw new ApiError(400, "Name must be 3-32 characters", { error: "Name must be 3-32 characters", status: 400 });
+      if (!NAME_PATTERN.test(trimmed)) throw new ApiError(400, DISPLAY_NAME_RULE, { error: DISPLAY_NAME_RULE, status: 400 });
       const user = db.users.find((u) => u.id === userId);
       if (!user) throw new ApiError(404, "User not found", { error: "User not found", status: 404 });
       refuseOwnerTarget(admin, user);
@@ -3338,7 +3361,7 @@ export function createMockClient(): OpenplaceApi {
       const fail = (status: number, error: string): never => {
         throw new ApiError(status, error, { error, status });
       };
-      if (typeof name !== "string" || !/^[\w-]{3,16}$/.test(name))
+      if (typeof name !== "string" || !NAME_PATTERN.test(name))
         fail(400, "Username must be between 3 and 16 characters and cannot contain special characters.");
       const user = db.users.find((u) => u.id === userId);
       if (!user) return fail(404, "User not found");

@@ -4,14 +4,13 @@ import { listModLogs, logModAction } from "../services/moderation-log.js";
 import { NotificationService } from "../services/notification.js";
 import { authMiddleware, requireRole } from "../middleware/auth.js";
 import { parsePositiveInt } from "../validators/common.js";
-import { validateUpdateUser } from "../validators/user.js";
 import { AllianceService } from "../services/alliance.js";
 import { adminRemoveAllianceImage, allianceAdditionsSummary } from "../services/alliance-additions.js";
 import { AuthenticatedRequest, BanReason, UserRole } from "../types/index.js";
 import { Prisma, Ticket } from "@prisma/client";
 import fs from "fs/promises";
 import bcrypt from "bcryptjs";
-import { UserService } from "../services/user.js";
+import { OFFENSIVE_USERNAME, UserService } from "../services/user.js";
 import * as security from "../services/account-security.js";
 import { setCanonicalEmail } from "../services/antibot.js";
 import { normalizeRecoveryCode } from "../utils/recovery-code.js";
@@ -31,6 +30,10 @@ const REPORT_REASONS = [
 
 /** Rows of GET /admin/users/same-ip; the answer's total says when there are more. */
 const SAME_IP_LIST_MAX = 100;
+/** GET /admin/users/search: length of the text and rows in the answer. */
+const USER_SEARCH_MIN = 2;
+const USER_SEARCH_MAX = 32;
+const USER_SEARCH_RESULTS = 20;
 
 export const adminMiddleware = requireRole(isAdminRole);
 
@@ -207,6 +210,58 @@ export default function (app: App) {
 				});
 		} catch (error) {
 			console.error("Error fetching users:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
+
+	// Find players by login name or display name. The exact login name comes
+	// first, then names that start with the text, then names that contain it;
+	// within a group, most pixels first.
+	app.get("/admin/users/search", authMiddleware, adminMiddleware, async (req, res) => {
+		try {
+			const raw = req.query["q"];
+			const query = typeof raw === "string" ? raw.trim() : "";
+			if (query.length < USER_SEARCH_MIN || query.length > USER_SEARCH_MAX) {
+				return res.status(400)
+					.json({ error: `Search with ${USER_SEARCH_MIN} to ${USER_SEARCH_MAX} characters`, status: 400 });
+			}
+			// LIKE wildcards in the text are plain characters.
+			const like = query.replaceAll(/[%\\_]/g, String.raw`\$&`);
+			const select = {
+				id: true, name: true, nickname: true, role: true, banned: true, timeoutUntil: true, pixelsPainted: true
+			} as const;
+			const orderBy = [{ pixelsPainted: "desc" as const }, { id: "asc" as const }];
+			const [exact, prefix, contains] = await Promise.all([
+				prisma.user.findMany({ where: { OR: [{ name: query }, { nickname: query }] }, select, orderBy, take: USER_SEARCH_RESULTS }),
+				prisma.user.findMany({
+					where: { OR: [{ name: { startsWith: like } }, { nickname: { startsWith: like } }] },
+					select, orderBy, take: USER_SEARCH_RESULTS
+				}),
+				prisma.user.findMany({
+					where: { OR: [{ name: { contains: like } }, { nickname: { contains: like } }] },
+					select, orderBy, take: USER_SEARCH_RESULTS
+				})
+			]);
+			const seen = new Set<number>();
+			const results = [];
+			for (const row of [...exact, ...prefix, ...contains]) {
+				if (seen.has(row.id) || results.length >= USER_SEARCH_RESULTS) continue;
+				seen.add(row.id);
+				results.push({
+					id: row.id,
+					name: row.nickname || row.name,
+					login_name: row.name,
+					role: row.role,
+					banned: row.banned,
+					timeout_until: row.timeoutUntil,
+					pixels_painted: row.pixelsPainted
+				});
+			}
+			return res.status(200)
+				.json({ results });
+		} catch (error) {
+			console.error("Error searching users:", error);
 			return res.status(500)
 				.json({ error: "Internal Server Error", status: 500 });
 		}
@@ -549,9 +604,8 @@ export default function (app: App) {
 
 	/**
 	 * Set a user's display name to a chosen value (reset-name's big sibling).
-	 * The name follows the player nickname rule (audit B-27): 1-16
-	 * characters, no angle brackets or script text; staff also get the word
-	 * filter.
+	 * The name follows the player display name rule (audit B-27): the
+	 * username pattern and the username word filter. Not unique.
 	 */
 	app.post("/admin/users/set-name", authMiddleware, adminMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
@@ -565,15 +619,11 @@ export default function (app: App) {
 				return res.status(400)
 					.json({ error: "Invalid nickname format", status: 400 });
 			}
-			const invalid = validateUpdateUser({ nickname: name });
+			const trimmed = name.trim();
+			const invalid = UserService.displayNameError(trimmed);
 			if (invalid) {
 				return res.status(400)
 					.json({ error: invalid, status: 400 });
-			}
-			const trimmed = name.trim();
-			if (!UserService.isAcceptableUsername(trimmed)) {
-				return res.status(400)
-					.json({ error: "That name contains blocked words", status: 400 });
 			}
 			const user = await prisma.user.findUnique({
 				where: { id: userId },
@@ -622,7 +672,7 @@ export default function (app: App) {
 			}
 			if (!UserService.isAcceptableUsername(name)) {
 				return res.status(400)
-					.json({ error: "Username contains offensive words", status: 400 });
+					.json({ error: OFFENSIVE_USERNAME, status: 400 });
 			}
 			const user = await prisma.user.findUnique({
 				where: { id: userId },

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { DISPLAY_NAME_RULE, OFFENSIVE_USERNAME, usernameRegex, UserService } from "../../src/services/user.js";
 import { validateUpdateUser } from "../../src/validators/user.js";
 
 /**
  * validators/user.ts — the pure checks POST /me/update runs before
  * UserService.updateUser. The route maps the request's `name` onto the
  * `nickname` field (the validator's route-less `name` branch was removed in Batch 7).
+ * The display name rule itself is UserService.displayNameError.
  */
-
-const INVALID_NICK = "The nickname contains invalid characters (HTML/script tags not allowed)";
 
 describe("validateUpdateUser — types", () => {
 	it("returns null for an empty input and when every field is undefined", () => {
@@ -28,25 +28,39 @@ describe("validateUpdateUser — types", () => {
 });
 
 describe("validateUpdateUser — nickname (what POST /me/update sends)", () => {
-	it("empty or whitespace-only nicknames are 'The nickname cannot be empty'", () => {
-		expect(validateUpdateUser({ nickname: "" })).toBe("The nickname cannot be empty");
-		expect(validateUpdateUser({ nickname: "   " })).toBe("The nickname cannot be empty");
-	});
-
-	it("checks forbidden characters BEFORE the length, measures the TRIMMED value, and allows exactly 16", () => {
-		expect(validateUpdateUser({ nickname: `<${"a".repeat(40)}` })).toBe(INVALID_NICK);
-		expect(validateUpdateUser({ nickname: "a".repeat(17) })).toBe("The nickname has more than 16 characters");
-		expect(validateUpdateUser({ nickname: "a".repeat(16) })).toBeNull();
-		expect(validateUpdateUser({ nickname: `  ${"a".repeat(16)}  ` })).toBeNull();
-	});
-
-	it("blocks <, >, 'javascript:' and on…= handlers, case-insensitively; the bare word script passes (Batch 3, B2-19)", () => {
-		for (const nickname of ["<b>", "a>b", "javascript:1", "JavaScript:x", "onload=1", "Jonas=1", "on_x=1", "ONCLICK = x"]) {
-			expect(validateUpdateUser({ nickname })).toBe(INVALID_NICK);
-		}
-		for (const nickname of ["Tom & Jerry", "Bob's \"quote\"", "Neo", "a=b", "on", "on=", "on x =1", "scrip t", "Descripta", "SCRIPT"]) {
+	it("leaves the display name rule to the service, which knows the stored name", () => {
+		for (const nickname of ["", "   ", "Tom & Jerry", "<b>", "a".repeat(17)]) {
 			expect(validateUpdateUser({ nickname })).toBeNull();
 		}
+	});
+});
+
+describe("UserService.displayNameError — the username rules for display names", () => {
+	const RULE = "The display name must be 3 to 16 letters, digits, _ or -";
+
+	it("exports the texts and one shared pattern", () => {
+		expect(DISPLAY_NAME_RULE).toBe(RULE);
+		expect(OFFENSIVE_USERNAME).toBe("Username contains offensive words");
+		expect(usernameRegex.source).toBe("^[\\w-]{3,16}$");
+	});
+
+	it("accepts letters, digits, _ and -, 3 to 16 characters", () => {
+		for (const name of ["Neo", "abc", "a".repeat(16), "Cool_Name-42", "___", "---", "ABCdef123"]) {
+			expect(UserService.displayNameError(name), name).toBeNull();
+			expect(UserService.isValidUsername(name), name).toBe(true);
+		}
+	});
+
+	it("refuses spaces, emoji, accents, dots, other symbols, 2 and 17 characters, and the empty name", () => {
+		for (const name of ["Tom Jerry", " Neo", "Neo ", "Neo\u{1F600}", "\u{1F600}\u{1F600}\u{1F600}", "Zoé", "José123", "a.b.c", "Tom&Jerry", "<b>x</b>", "a=b", "name!", "ab", "a".repeat(17), "", "Анна"]) {
+			expect(UserService.displayNameError(name), name).toBe(RULE);
+		}
+	});
+
+	it("refuses offensive words with the username answer, after the pattern", () => {
+		expect(UserService.displayNameError("fuckface")).toBe("The display name contains offensive words");
+		expect(UserService.displayNameError("shit_head")).toBe("The display name contains offensive words");
+		expect(UserService.displayNameError("fuck this")).toBe(RULE);
 	});
 });
 

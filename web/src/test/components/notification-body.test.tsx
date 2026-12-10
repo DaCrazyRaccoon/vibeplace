@@ -83,4 +83,11 @@ describe("NotificationBody", () => {
     expect(container.querySelector("img, a, script")).toBeNull();
     expect(container).toHaveTextContent("Hi link");
   });
+  it("writes an old end time inside a sentence in the reader's time zone", async () => {
+    const { localTimes } = await import("@/lib/notice-time");
+    const expected = new Date(Date.UTC(2026, 11, 19, 17, 0)).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }).replace(/\s/g, " ");
+    expect(localTimes("Recharge is boosted! Ends 12/19/2026, 5:00:00 PM. Good luck")).toBe(`Recharge is boosted! Ends ${expected}. Good luck`);
+    expect(localTimes("Ends: Dec 19, 2026, 5:00 PM")).toBe(`Ends: ${expected}`);
+    expect(localTimes("It ends 12/19/2026 maybe")).toBe("It ends 12/19/2026 maybe");
+  });
 });

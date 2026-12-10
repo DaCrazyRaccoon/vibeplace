@@ -112,11 +112,26 @@ describe("UserService lookups and session helpers", () => {
 		await expect(service.deleteAccount(99_999_999)).rejects.toThrow("User not found");
 	});
 
-	it("updateUser: the 16-character rule applies to the trimmed nickname; a linked Discord handle throws a plain Error", async () => {
+	it("updateUser: the display name rule applies to the trimmed, changed nickname as a ValidationError; a linked Discord handle throws a plain Error", async () => {
 		const user = await createUser();
+		const RULE = "The display name must be 3 to 16 letters, digits, _ or -";
 		expect(await service.updateUser(user.id, { nickname: `   ${"a".repeat(16)}` })).toEqual({ success: true });
-		await expect(service.updateUser(user.id, { nickname: "b".repeat(17) })).rejects.toThrow("The nickname has more than 16 characters");
-		await expect(service.updateUser(user.id, { nickname: "   " })).rejects.toThrow("The nickname cannot be empty");
+		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBe("a".repeat(16));
+		for (const nickname of ["b".repeat(17), "   ", "", "ab", "two words", "dot.name"]) {
+			await expect(service.updateUser(user.id, { nickname }), nickname).rejects.toThrow(RULE);
+			await expect(service.updateUser(user.id, { nickname }), nickname).rejects.toBeInstanceOf(ValidationError);
+		}
+		await expect(service.updateUser(user.id, { nickname: "fuckface" })).rejects.toThrow("The display name contains offensive words");
+		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBe("a".repeat(16));
+		// A name stored before the rule passes while it is unchanged, alone or with another setting.
+		await prisma.user.update({ where: { id: user.id }, data: { nickname: "Old Näme \u{1F600}" } });
+		expect(await service.updateUser(user.id, { nickname: "Old Näme \u{1F600}", showLastPixel: false })).toEqual({ success: true });
+		expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ nickname: "Old Näme \u{1F600}", showLastPixel: false });
+		await expect(service.updateUser(user.id, { nickname: "Old Näme" })).rejects.toThrow(RULE);
+		// No nickname yet: the login name sent back is no change and nothing is stored.
+		await prisma.user.update({ where: { id: user.id }, data: { nickname: null } });
+		expect(await service.updateUser(user.id, { nickname: user.name })).toEqual({ success: true });
+		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBeNull();
 		await prisma.user.update({ where: { id: user.id }, data: { discord: "linked", discordUserId: uniqueDiscordId() } });
 		await expect(service.updateUser(user.id, { discord: "other" })).rejects.toThrow("Can’t change Discord username while account is linked.");
 		await expect(service.updateUser(user.id, { discord: "other" })).rejects.not.toBeInstanceOf(ValidationError);

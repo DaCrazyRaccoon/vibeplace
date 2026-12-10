@@ -70,6 +70,7 @@ describe("sign-in and suspensions (routes/auth.ts, routes/pixel.ts, services/use
     await signIn("griefer");
     expect((await api.getMyAppeals()).map((a) => a.status)).toEqual(["pending"]);
     await expectError(api.updateMe({ name: "New Name" }), 403, "Suspended accounts cannot change their name");
+    await expect(api.updateMe({ name: "Suspended Griefer", showLastPixel: true })).resolves.toEqual({ success: true });
     await expect(api.updateMe({ showLastPixel: false })).resolves.toEqual({ success: true });
     await expectError(api.changeProfilePicture(null), 403, "Suspended accounts cannot change their picture");
     await expectError(api.reportUser(report(8)), 403, "Banned accounts cannot report players");
@@ -311,16 +312,28 @@ describe("notifications (routes/admin.ts; sticky events removed, audit R-71)", (
 });
 
 describe("profile, signup and email (routes/me.ts, routes/auth.ts)", () => {
-  it("stores a nickname as typed", async () => {
+  it("a display name follows the username rule; a stored older name stays until it changes", async () => {
+    const RULE = "The display name must be 3 to 16 letters, digits, _ or -";
     await signIn("demo");
-    await api.updateMe({ name: "Tom & Jerry" });
-    expect((await api.getMe()).name).toBe("Tom & Jerry");
-    await expect(api.updateMe({ name: "Descripta" })).resolves.toEqual({ success: true });
-    await expectError(
-      api.updateMe({ name: "<b>x</b>" }),
-      400,
-      "The nickname contains invalid characters (HTML/script tags not allowed)",
-    );
+    // The seeded "Demo Painter" is older than the rule: unchanged, it passes with another setting.
+    await expect(api.updateMe({ name: "Demo Painter", showLastPixel: false })).resolves.toEqual({ success: true });
+    expect((await api.getMe()).name).toBe("Demo Painter");
+    for (const name of ["Tom & Jerry", "Demo Paint", "Zo\u00E9", "a.b.c", "ab", "a".repeat(17), "", "<b>x</b>", "smile\u{1F600}"]) {
+      await expectError(api.updateMe({ name }), 400, RULE);
+    }
+    expect((await api.getMe()).name).toBe("Demo Painter");
+    await expect(api.updateMe({ name: "  Descripta_1-2 " })).resolves.toEqual({ success: true });
+    expect((await api.getMe()).name).toBe("Descripta_1-2");
+    await expectError(api.updateMe({ name: "Demo Painter" }), 400, RULE);
+  });
+
+  it("the admin display name change follows the same rule and names stay shareable", async () => {
+    const RULE = "The display name must be 3 to 16 letters, digits, _ or -";
+    await signIn("admin");
+    for (const name of ["Art Fan 2", "ab", "a".repeat(17), "n\u00E4me"]) {
+      await expectError(api.setAdminUserName(7, name), 400, RULE);
+    }
+    await expect(api.setAdminUserName(7, " Newbie ")).resolves.toEqual({ success: true, name: "Newbie" });
   });
 
   it("refuses an email another account holds, at signup and on link", async () => {

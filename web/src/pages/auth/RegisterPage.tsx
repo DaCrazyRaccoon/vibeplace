@@ -20,8 +20,8 @@ import { ErrorState } from "@/components/ui/state";
 import { useT } from "@/i18n";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { useTurnstileSiteKey } from "@/hooks/use-turnstile-site-key";
+import { NAME_PATTERN } from "@/lib/names";
 
-const USERNAME_RE = /^[\w-]{3,16}$/;
 
 export default function RegisterPage() {
   const t = useT();
@@ -42,7 +42,7 @@ export default function RegisterPage() {
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!USERNAME_RE.test(username)) {
+    if (!NAME_PATTERN.test(username)) {
       setError(t("auth.register.invalidUsername"));
       return;
     }

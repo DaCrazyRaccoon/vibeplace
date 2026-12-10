@@ -20,9 +20,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useT } from "@/i18n";
+import { NAME_MAX_LENGTH, NAME_PATTERN } from "@/lib/names";
 
-const NAME_MAX = 16;
-const USERNAME_RE = /^[\w-]{3,16}$/;
 const USERNAME_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
 const PASSWORD_MIN = 8;
 
@@ -111,8 +110,12 @@ export function AccountSettings({ user }: { user: MeProfile }) {
   };
 
   const nameTrimmed = nameDraft.trim();
+  // A name from before the rule stays until the player types a new one.
+  const nameChanged = nameTrimmed !== user.name;
+  const nameInvalid = nameChanged && !NAME_PATTERN.test(nameTrimmed);
   const saveName = (event: FormEvent) => {
     event.preventDefault();
+    if (!nameChanged || nameInvalid) return;
     setBusy(true);
     api
       .updateMe({ name: nameTrimmed })
@@ -128,7 +131,7 @@ export function AccountSettings({ user }: { user: MeProfile }) {
   // Read once: the 30 days do not run out while the page is open.
   const [now] = useState(() => Date.now());
   const usernameWaits = nextUsernameChange > now;
-  const usernameValid = USERNAME_RE.test(username) && username !== user.username;
+  const usernameValid = NAME_PATTERN.test(username) && username !== user.username;
   const saveUsername = (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
@@ -208,18 +211,22 @@ export function AccountSettings({ user }: { user: MeProfile }) {
               <Input
                 id="account-name"
                 required
-                maxLength={NAME_MAX}
+                maxLength={NAME_MAX_LENGTH}
                 autoComplete="nickname"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 disabled={user.banned}
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
+                aria-invalid={nameInvalid}
                 aria-describedby="account-name-hint"
               />
             </div>
-            <Button type="submit" disabled={busy || user.banned || nameTrimmed.length === 0 || nameTrimmed === user.name}>
+            <Button type="submit" disabled={busy || user.banned || !nameChanged || nameInvalid}>
               {t("common.save")}
             </Button>
-            <p id="account-name-hint" className="basis-full text-xs text-text-muted">
+            <p id="account-name-hint" className={`basis-full text-xs ${nameInvalid ? "text-danger" : "text-text-muted"}`}>
               {t(user.banned ? "account.name.suspended" : "account.name.hint")}
             </p>
           </form>
@@ -281,7 +288,7 @@ export function AccountSettings({ user }: { user: MeProfile }) {
               <Input
                 id="account-username"
                 required
-                maxLength={16}
+                maxLength={NAME_MAX_LENGTH}
                 autoComplete="username"
                 autoCapitalize="none"
                 autoCorrect="off"

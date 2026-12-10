@@ -418,6 +418,7 @@ export function createRealClient(): OpenplaceApi {
     /* Admin */
     getAdminUser: (id) => get(withQuery("/admin/users", { id })),
     getAdminUserNotes: (userId) => get(withQuery("/admin/users/notes", { userId })),
+    searchAdminUsers: (q) => get(withQuery("/admin/users/search", { q })),
     getSameIpAccounts: (userId) => get(withQuery("/admin/users/same-ip", { userId })),
     addAdminUserNote: (userId, note) => post("/admin/users/notes", { userId, note }),
     getAdminUserTickets: (id) => get(withQuery("/admin/users/tickets", { id })),

@@ -13,12 +13,18 @@ function local(date: Date): string {
   return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }).replace(/\s/g, " ");
 }
 
-/** Every UTC timestamp in the text, written in the player's time zone. */
+/** The same written date after the word "Ends" inside a sentence: "Ends 12/19/2026, 5:00:00 PM." */
+const WRITTEN_INLINE =
+  /(\bEnds:?\s)((?:[A-Z][a-z]{2} \d{1,2}, \d{4},|\d{1,2}\/\d{1,2}\/\d{4},)\s\d{1,2}:\d{2}(?::\d{2})?\s?[AP]M)/g;
+
+/** Every UTC time in the text, written in the player's time zone. */
 export function localTimes(text: string): string {
-  return text.replace(ISO, (stamp) => {
-    const date = new Date(stamp);
-    return Number.isNaN(date.getTime()) ? stamp : local(date);
-  });
+  return text
+    .replace(ISO, (stamp) => {
+      const date = new Date(stamp);
+      return Number.isNaN(date.getTime()) ? stamp : local(date);
+    })
+    .replace(WRITTEN_INLINE, (_all, lead: string, written: string) => lead + localEndTime(written));
 }
 
 /** The value of an "Ends" line, whichever way the server wrote it. */

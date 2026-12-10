@@ -160,14 +160,19 @@ function PixelInfoBody() {
         <ErrorState description={t("pixel.error")} onRetry={load} retryLabel={t("common.retry")} />
       ) : info && region ? (
         <>
-          {/* Region / country */}
-          <div className="flex items-center gap-2 text-sm">
+          {/* Region / country: opens the leaderboard of that region */}
+          <button
+            type="button"
+            onClick={() => useMapUi.getState().openRegionLeaderboard({ id: region.id, name: region.name, flagId: region.flagId })}
+            title={t("lb.region.open", { name: region.name })}
+            className="relative -mx-1 flex min-w-0 max-w-full touch-manipulation select-none items-center gap-2 self-start rounded-md px-1 text-left text-sm outline-none after:absolute after:-inset-x-2 after:-inset-y-2.5 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
             <Flag id={region.flagId} />
-            <span className="font-medium">
+            <span className="min-w-0 break-words font-medium underline decoration-text-muted decoration-dotted underline-offset-4">
               {region.name}
               {country ? ` · ${country.name}` : ""}
             </span>
-          </div>
+          </button>
 
           <Separator />
 

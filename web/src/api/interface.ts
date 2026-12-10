@@ -35,6 +35,7 @@ import type {
   AdminTicketsResponse,
   AdminUserDetail,
   AdminUserNote,
+  AdminUserSearchResult,
   SameIpAccounts,
   AdminUserTicketStats,
   Alliance,
@@ -310,6 +311,8 @@ export interface OpenplaceApi {
   /* ---------------- Admin (role === "admin") ---------------- */
   getAdminUser(id: number): Promise<AdminUserDetail>;
   getAdminUserNotes(userId: number): Promise<{ notes: AdminUserNote[] }>;
+  /** Admin: players whose login name or display name matches (2 to 32 characters, 20 at most). */
+  searchAdminUsers(q: string): Promise<{ results: AdminUserSearchResult[] }>;
   /** Admin: the accounts that share an IP address with this one. */
   getSameIpAccounts(userId: number): Promise<SameIpAccounts>;
   addAdminUserNote(userId: number, note: string): Promise<Record<string, never>>;

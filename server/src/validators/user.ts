@@ -3,14 +3,11 @@ export interface UpdateUserValidationInput {
 	discord?: string;
 }
 
-function hasValidCharacters(str: string): boolean {
-	// Angle brackets, javascript: URLs and inline handlers. The bare word
-	// "script" is allowed again (audit B2-19: it rejected "Descripta").
-	const blockedPattern = /<|>|javascript:|on\w+\s*=/i;
-	return !blockedPattern.test(str);
-}
-
-
+/**
+ * The type and Discord checks of POST /me/update. The display name rule
+ * (UserService.displayNameError) is checked in UserService.updateUser,
+ * because it applies only to a name that differs from the stored one.
+ */
 export function validateUpdateUser(input: UpdateUserValidationInput): string | null {
 	const { nickname, discord } = input;
 
@@ -20,19 +17,6 @@ export function validateUpdateUser(input: UpdateUserValidationInput): string | n
 
 	if (discord !== undefined && typeof discord !== "string") {
 		return "Invalid discord format";
-	}
-
-	if (nickname !== undefined) {
-		const trimmedNickname = nickname.trim();
-		if (trimmedNickname.length === 0) {
-			return "The nickname cannot be empty";
-		}
-		if (!hasValidCharacters(trimmedNickname)) {
-			return "The nickname contains invalid characters (HTML/script tags not allowed)";
-		}
-		if (trimmedNickname.length > 16) {
-			return "The nickname has more than 16 characters";
-		}
 	}
 
 	if (discord) {

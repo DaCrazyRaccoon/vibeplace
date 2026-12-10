@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { agent } from "../helpers/app.js";
 import { createUser, ensureRegion, ensureSystemUsers, prisma, resetDb } from "../helpers/db.js";
-import { EMPTY_TILE_PNG, getOverviewTile, markOverviewDirty, MAX_OVERVIEW_LEVEL, OVERVIEW_TTL_MS, validateOverviewCoords } from "../../src/services/overview.js";
+import { EMPTY_TILE_PNG, getOverviewTile, markOverviewDirty, MAX_OVERVIEW_LEVEL, OVERVIEW_TTL_MS, OVERVIEW_WAIT_MS, overviewWait, validateOverviewCoords } from "../../src/services/overview.js";
 import { PixelService } from "../../src/services/pixel.js";
 import { COLOR_PALETTE } from "../../src/utils/colors.js";
 import { alphaAt, decodePng, ensureTileRow, isFullyTransparent, paletteRgba, rgbaAt, TILE_SIZE } from "./helpers.js";
@@ -173,8 +173,8 @@ describe("services/overview", () => {
 		});
 
 		it("serves the cached tile while nothing marked it dirty, even after a direct row insert", async () => {
-			// The age limit is a one-hour safety net since Phase 3 (audit P-1); it was 60 s.
-			expect(OVERVIEW_TTL_MS).toBe(3_600_000);
+			// The age limit is a one-day safety net; it was 60 s, then one hour.
+			expect(OVERVIEW_TTL_MS).toBe(86_400_000);
 			const first = await (await agent()).get("/files/s0/overview/1/512/512.png");
 			await prisma.pixel.create({ data: { season: 0, tileX: 1024, tileY: 1024, x: 10, y: 10, colorId: 3, paintedBy: painterId } });
 			const second = await (await agent()).get("/files/s0/overview/1/512/512.png");
@@ -382,6 +382,41 @@ describe("services/overview", () => {
 			// The 256-colour PNG encoder may move a colour a little once a tile holds more than 256.
 			expect(worstPure).toBeLessThanOrEqual(PURE_SLACK);
 			expect(worstMixed).toBeLessThanOrEqual(MIXED_SLACK);
+		});
+
+		it("answers the previous image when the new render is slow, and the new one on the next request", async () => {
+			const first = await getOverviewTile(prisma, 1, L1.x, L1.y);
+			await markOverviewDirty(prisma, 0, L1.x * 2, L1.y * 2);
+			const findMany = prisma.tile.findMany.bind(prisma.tile);
+			let release!: () => void;
+			const gate = new Promise<void>(resolve => { release = resolve; });
+			const spy = vi.spyOn(prisma.tile, "findMany").mockImplementation((async (args: never) => {
+				await gate;
+				return findMany(args);
+			}) as never);
+			try {
+				const quick = await getOverviewTile(prisma, 1, L1.x, L1.y, 0, 20);
+				expect(quick.stale).toBe(true);
+				expect(Buffer.compare(quick.buffer, first.buffer)).toBe(0);
+				expect(quick.updatedAt.getTime()).toBe(first.updatedAt.getTime());
+				overviewWait.ms = 20;
+				const res = await (await agent()).get(`/files/s0/overview/1/${L1.x}/${L1.y}.png`);
+				expect(res.headers["cache-control"]).toBe("public, max-age=5");
+				expect(Buffer.compare(res.body as Buffer, first.buffer)).toBe(0);
+				// A request that has to wait (a snapshot, a parent tile) shares the running render.
+				const waiting = getOverviewTile(prisma, 1, L1.x, L1.y, 0, Number.POSITIVE_INFINITY);
+				release();
+				expect((await waiting).stale).toBeUndefined();
+				expect(spy).toHaveBeenCalledTimes(1);
+			} finally {
+				overviewWait.ms = OVERVIEW_WAIT_MS;
+				release();
+				spy.mockRestore();
+			}
+			const row = await prisma.overviewTile.findUniqueOrThrow({ where });
+			expect(row.renderedVersion).toBe(row.version);
+			const after = await (await agent()).get(`/files/s0/overview/1/${L1.x}/${L1.y}.png`);
+			expect(after.headers["cache-control"]).toBe("public, max-age=60");
 		});
 
 		it("serves a cached tile that is minutes old while its version is unchanged (freshness by version, audit P-1)", async () => {

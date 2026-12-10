@@ -6,7 +6,7 @@ import { envNumber } from "../config/env.js";
 import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
 import jwt from "jsonwebtoken";
-import { COOLDOWN_MS, UserService } from "../services/user.js";
+import { COOLDOWN_MS, OFFENSIVE_USERNAME, UserService } from "../services/user.js";
 import { AuthenticatedRequest, UserRole } from "../types/index.js";
 import { AuthService, AuthToken } from "../services/auth.js";
 import { rateLimiter, rateLimitKey } from "../services/rate-limiter.js";
@@ -60,7 +60,6 @@ const LOGIN_FAILURE_SCOPE = "login-account";
 
 const TOO_MANY_ATTEMPTS = "Too many attempts. Please try again later.";
 const INVALID_CREDENTIALS = "Invalid username or password";
-const OFFENSIVE_USERNAME = "Username contains offensive words";
 
 const userService = new UserService(prisma);
 const authService = new AuthService(prisma);

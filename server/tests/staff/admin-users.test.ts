@@ -143,6 +143,38 @@ describe("routes/admin — users", () => {
 			expect(res.body.same_ip_accounts).toBe(1);
 		});
 
+		it("search: finds players by login name or display name, exact first, then prefix, then contains", async () => {
+			const exact = await createUser({ name: "zeb" });
+			const prefix = await createUser({ name: "zebra_one" });
+			await prisma.user.update({ where: { id: prefix.id }, data: { pixelsPainted: 10 } });
+			const prefixBig = await createUser({ name: "zebulon" });
+			await prisma.user.update({ where: { id: prefixBig.id }, data: { pixelsPainted: 500, banned: true, suspensionReason: "bot" } });
+			const nick = await createUser({ name: "au_srch_nick" });
+			await prisma.user.update({ where: { id: nick.id }, data: { nickname: "The Zebra", pixelsPainted: 9000 } });
+			await createUser({ name: "au_srch_other" });
+
+			const res = await admin.get("/admin/users/search?q=zeb");
+			expect(res.status).toBe(200);
+			expect(res.body.results.map((r: { id: number }) => r.id)).toEqual([exact.id, prefixBig.id, prefix.id, nick.id]);
+			expect(res.body.results[1]).toEqual({
+				id: prefixBig.id, name: "zebulon", login_name: "zebulon", role: "user", banned: true,
+				timeout_until: expect.any(String), pixels_painted: 500
+			});
+			expect(res.body.results[3]).toMatchObject({ name: "The Zebra", login_name: "au_srch_nick" });
+			expect(Object.keys(res.body.results[0]).sort()).toEqual(["banned", "id", "login_name", "name", "pixels_painted", "role", "timeout_until"]);
+		});
+
+		it("search: a percent or underscore is plain text, 20 rows at most, 400 for too short or too long, staff below admin refused", async () => {
+			for (let i = 0; i < 22; i++) await createUser({ name: `au_many_${i}` });
+			expect((await admin.get("/admin/users/search?q=au_many")).body.results).toHaveLength(20);
+			expect((await admin.get("/admin/users/search?q=" + encodeURIComponent("%%"))).body.results).toEqual([]);
+			expect((await admin.get("/admin/users/search?q=" + encodeURIComponent("au many"))).body.results).toEqual([]);
+			expect((await admin.get("/admin/users/search?q=a")).status).toBe(400);
+			expect((await admin.get("/admin/users/search?q=" + "a".repeat(33))).status).toBe(400);
+			expect((await admin.get("/admin/users/search")).status).toBe(400);
+			expect((await mod.get("/admin/users/search?q=zeb")).status).toBe(403);
+		});
+
 		it("lists the accounts behind the same-IP count without their addresses", async () => {
 			const target = await createUser({ name: "au_list_target" });
 			await prisma.user.update({ where: { id: target.id }, data: { lastIP: "198.51.100.9", registrationIP: "198.51.100.10" } });
@@ -350,40 +382,56 @@ describe("routes/admin — users", () => {
 			}
 		});
 
-		it("applies the player nickname rule: 1-16 characters after trimming, no HTML (Batch 4, B-27)", async () => {
+		it("applies the display name rule: 3 to 16 letters, digits, _ or - after trimming", async () => {
+			const RULE = "The display name must be 3 to 16 letters, digits, _ or -";
 			const cases: [unknown, string][] = [
 				[5, "Invalid nickname format"],
-				["   ", "The nickname cannot be empty"],
-				["x".repeat(17), "The nickname has more than 16 characters"],
-				["<b>bold</b>", "The nickname contains invalid characters (HTML/script tags not allowed)"],
-				["javascript:go", "The nickname contains invalid characters (HTML/script tags not allowed)"]
+				["   ", RULE],
+				["ab", RULE],
+				["x".repeat(17), RULE],
+				["Nice Name", RULE],
+				["Zoé", RULE],
+				["dot.name", RULE],
+				["smile\u{1F600}", RULE],
+				["<b>bold</b>", RULE],
+				["javascript:go", RULE]
 			];
 			for (const [name, error] of cases) {
 				expect((await admin.post("/admin/users/set-name").send({ userId: 1, name })).body, String(name)).toEqual({ error, status: 400 });
 			}
-			// Two characters and exactly 16 are valid player nicknames.
+			// Three characters and exactly 16 are valid; two players may share a name.
 			const user = await createUser({ name: "au_short" });
-			expect((await admin.post("/admin/users/set-name").send({ userId: String(user.id), name: "ab" })).body).toEqual({ success: true, name: "ab" });
+			const twin = await createUser({ name: "au_twin" });
+			expect((await admin.post("/admin/users/set-name").send({ userId: String(user.id), name: "a_b" })).body).toEqual({ success: true, name: "a_b" });
 			expect((await admin.post("/admin/users/set-name").send({ userId: user.id, name: "y".repeat(16) })).status).toBe(200);
+			expect((await admin.post("/admin/users/set-name").send({ userId: twin.id, name: "y".repeat(16) })).body).toEqual({ success: true, name: "y".repeat(16) });
 		});
 
-		it("rejects blocked words", async () => {
-			expect((await admin.post("/admin/users/set-name").send({ userId: 1, name: "fuck this" })).body).toEqual({ error: "That name contains blocked words", status: 400 });
+		it("rejects blocked words with the username answer", async () => {
+			expect((await admin.post("/admin/users/set-name").send({ userId: 1, name: "fuckface" })).body).toEqual({ error: "The display name contains offensive words", status: 400 });
+		});
+
+		it("replaces a name stored before the rule, and refuses to set one that breaks it", async () => {
+			const user = await createUser({ name: "au_legacy" });
+			await prisma.user.update({ where: { id: user.id }, data: { nickname: "Old Name!" } });
+			expect((await admin.post("/admin/users/set-name").send({ userId: user.id, name: "Old Name!" })).status).toBe(400);
+			expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBe("Old Name!");
+			expect((await admin.post("/admin/users/set-name").send({ userId: user.id, name: "New_Name" })).body).toEqual({ success: true, name: "New_Name" });
 		});
 
 		it("answers 404 for unknown users", async () => {
-			expect((await admin.post("/admin/users/set-name").send({ userId: 999_999, name: "Nice Name" })).body).toEqual({ error: "User not found", status: 404 });
+			expect((await admin.post("/admin/users/set-name").send({ userId: 999_999, name: "Nice_Name" })).body).toEqual({ error: "User not found", status: 404 });
 		});
 
 		it("sets the trimmed nickname and logs the previous display name", async () => {
 			const user = await createUser({ name: "au_named" });
-			const res = await admin.post("/admin/users/set-name").send({ userId: user.id, name: "  Fresh Name  " });
-			expect(res.body).toEqual({ success: true, name: "Fresh Name" });
+			const res = await admin.post("/admin/users/set-name").send({ userId: user.id, name: "  Fresh_Name  " });
+			expect(res.body).toEqual({ success: true, name: "Fresh_Name" });
 			const row = await prisma.user.findUnique({ where: { id: user.id } });
-			expect(row!.nickname).toBe("Fresh Name");
+			expect(row!.nickname).toBe("Fresh_Name");
 			expect(row!.name).toBe("au_named");
 			const log = await waitForLog("name-set", { targetUserId: user.id });
-			expect(JSON.parse(log.details)).toEqual({ from: "au_named", to: "Fresh Name" });
+			expect(JSON.parse(log.details)).toEqual({ from: "au_named", to: "Fresh_Name" });
 		});
 	});
 

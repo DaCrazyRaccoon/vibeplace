@@ -124,7 +124,7 @@ function renderPage() {
 }
 
 function search(value: string) {
-  fireEvent.change(screen.getByLabelText("User ID"), { target: { value } });
+  fireEvent.change(screen.getByLabelText("User ID or name"), { target: { value } });
   fireEvent.click(screen.getByRole("button", { name: "Look up" }));
 }
 
@@ -149,10 +149,12 @@ beforeEach(() => {
 });
 
 describe("AdminUsersPage lookup", () => {
-  it("rejects a non-numeric id without calling the api", () => {
+  it("text that is not an id searches names and never asks for a user", async () => {
+    mockApi.searchAdminUsers.mockResolvedValue({ results: [] });
     renderPage();
-    search("abc");
-    expect(screen.getByRole("alert")).toHaveTextContent("No user with that ID.");
+    search("12abc");
+    expect(await screen.findByText("No player with that name.")).toBeInTheDocument();
+    expect(mockApi.searchAdminUsers).toHaveBeenCalledWith("12abc");
     expect(mockApi.getAdminUser).not.toHaveBeenCalled();
   });
 
@@ -161,7 +163,9 @@ describe("AdminUsersPage lookup", () => {
     search("0");
     expect(screen.getByRole("alert")).toHaveTextContent("No user with that ID.");
     search("-5");
+    expect(screen.getByRole("alert")).toHaveTextContent("No user with that ID.");
     expect(mockApi.getAdminUser).not.toHaveBeenCalled();
+    expect(mockApi.searchAdminUsers).not.toHaveBeenCalled();
   });
 
   it("loads the detail first and only then fans out to notes, tickets, purchases and the bin", async () => {
@@ -201,9 +205,10 @@ describe("AdminUsersPage lookup", () => {
 
   it("clears the previously loaded user on a non-numeric search (Batch 4, F5-15)", async () => {
     await openUser();
+    mockApi.searchAdminUsers.mockResolvedValue({ results: [] });
     search("abc");
-    expect(screen.getByRole("alert")).toHaveTextContent("No user with that ID.");
     expect(screen.queryByText("Alice")).toBeNull();
+    expect(await screen.findByText("No player with that name.")).toBeInTheDocument();
   });
 
 
@@ -216,7 +221,7 @@ describe("AdminUsersPage lookup", () => {
     mockApi.getAdminUserPurchases.mockResolvedValue({ purchases: [] });
     mockApi.getPixelDeletions.mockResolvedValue({ batches: [], appealDays: 90 });
     renderPage();
-    const input = screen.getByLabelText("User ID");
+    const input = screen.getByLabelText("User ID or name");
     const form = input.closest("form")!;
     search("1");
     fireEvent.change(input, { target: { value: "2" } });
@@ -869,15 +874,24 @@ describe("AdminUsersPage suspensions", () => {
 });
 
 describe("AdminUsersPage name, email and recovery code", () => {
-  it("keeps Set name disabled under three characters and sends the trimmed name", async () => {
+  it("keeps Set name disabled until the name follows the username rule and sends the trimmed name", async () => {
     await openUser();
     mockApi.setAdminUserName.mockResolvedValue({ success: true, name: "Bob" });
     const input = screen.getByLabelText("Change display name");
     const button = screen.getByRole("button", { name: "Set name" });
     expect(input).toHaveAttribute("placeholder", "Alice");
+    expect(input).toHaveAttribute("maxLength", "16");
+    expect(input).toHaveAttribute("autocapitalize", "none");
+    expect(input).toHaveAttribute("autocorrect", "off");
+    expect(input).toHaveAttribute("spellcheck", "false");
+    expect(input).toHaveAccessibleDescription("3 to 16 letters, digits, _ or -.");
+    expect(input).toHaveAttribute("aria-invalid", "false");
     expect(button).toBeDisabled();
-    fireEvent.change(input, { target: { value: "ab" } });
-    expect(button).toBeDisabled();
+    for (const bad of ["ab", "Bob Ross", "Zo\u00E9", "b.o.b", "bob\u{1F600}"]) {
+      fireEvent.change(input, { target: { value: bad } });
+      expect(button, bad).toBeDisabled();
+      expect(input, bad).toHaveAttribute("aria-invalid", "true");
+    }
     fireEvent.change(input, { target: { value: "  Bob  " } });
     expect(button).toBeEnabled();
     fireEvent.click(button);
@@ -1336,5 +1350,53 @@ describe("AdminUsersPage same-IP accounts", () => {
     expect(await within(dialog).findByText("The accounts could not be loaded.")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: /retry|try again/i }));
     await waitFor(() => expect(mockApi.getSameIpAccounts).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("AdminUsersPage name search", () => {
+  const hit = (id: number, name: string, login_name = name) => ({
+    id, name, login_name, role: "user" as const, banned: false, timeout_until: null, pixels_painted: id * 10,
+  });
+
+  it("searches usernames and display names for text that is not an ID and lists the players", async () => {
+    mockApi.searchAdminUsers.mockResolvedValue({ results: [hit(7, "The Zebra", "zeb"), hit(8, "zebulon")] });
+    renderPage();
+    search("  zeb ");
+    expect(await screen.findByText("Players found")).toBeInTheDocument();
+    expect(mockApi.searchAdminUsers).toHaveBeenCalledWith("zeb");
+    expect(mockApi.getAdminUser).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Open The Zebra" })).toHaveTextContent("zeb · 70 px");
+    expect(screen.getByRole("button", { name: "Open zebulon" })).toHaveTextContent("#8");
+  });
+
+  it("opens a found player and removes the list", async () => {
+    mockApi.searchAdminUsers.mockResolvedValue({ results: [hit(42, "alice")] });
+    renderPage();
+    search("ali");
+    const row = await screen.findByRole("button", { name: "Open alice" });
+    primeUser(makeAdminUser());
+    fireEvent.click(row);
+    await waitFor(() => expect(mockApi.getAdminUser).toHaveBeenCalledWith(42));
+    await waitFor(() => expect(screen.queryByText("Players found")).toBeNull());
+    expect(screen.getByLabelText("User ID or name")).toHaveValue("42");
+  });
+
+  it("says so when nobody matches, when the text is one character, and when the search fails", async () => {
+    mockApi.searchAdminUsers.mockResolvedValueOnce({ results: [] }).mockRejectedValueOnce(new Error("down"));
+    renderPage();
+    search("nobody");
+    expect(await screen.findByText("No player with that name.")).toBeInTheDocument();
+    search("x");
+    expect(await screen.findByText("Type at least 2 characters.")).toBeInTheDocument();
+    expect(mockApi.searchAdminUsers).toHaveBeenCalledTimes(1);
+    search("broken");
+    expect(await screen.findByText("The search failed.")).toBeInTheDocument();
+  });
+
+  it("tells the admin when the list is cut at 20", async () => {
+    mockApi.searchAdminUsers.mockResolvedValue({ results: Array.from({ length: 20 }, (_, i) => hit(i + 1, `player${i}`)) });
+    renderPage();
+    search("player");
+    expect(await screen.findByText("First 20 shown. Type more to narrow it down.")).toBeInTheDocument();
   });
 });

@@ -9,7 +9,7 @@ import type { SameIpAccounts } from "@/api/types";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/state";
-import { AccountStandingBadge } from "@/components/ui/status-badge";
+import { AccountRow } from "./AccountRow";
 import { useT } from "@/i18n";
 
 export function SameIpAccountsDialog({
@@ -67,29 +67,7 @@ export function SameIpAccountsDialog({
             <ul className="flex max-h-[60dvh] flex-col gap-2 overflow-y-auto overscroll-contain">
               {result.accounts.map((account) => (
                 <li key={account.id}>
-                  <button
-                    type="button"
-                    aria-label={t("admin.users.sameIp.open", { name: account.name })}
-                    onClick={() => onOpenUser(account.id)}
-                    className="flex min-h-[3.75rem] w-full touch-manipulation select-none items-center gap-3 rounded-lg border border-border p-2.5 text-left transition-colors duration-150 hover:bg-table-row-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:bg-table-row-hover"
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block break-words text-sm font-medium">
-                        {account.name} <span className="font-normal text-text-muted">#{account.id}</span>
-                      </span>
-                      <span className="block break-words text-xs text-text-muted">
-                        {account.login_name !== account.name ? `${account.login_name} · ` : ""}
-                        {t(`admin.users.sameIp.match.${account.match}`)}
-                        {" · "}
-                        <span className="tabular-nums">
-                          {t("admin.users.sameIp.pixels", { count: account.pixels_painted.toLocaleString() })}
-                        </span>
-                      </span>
-                    </span>
-                    <span className="shrink-0">
-                      <AccountStandingBadge banned={account.banned} timeoutUntil={account.timeout_until} />
-                    </span>
-                  </button>
+                  <AccountRow account={account} detail={t(`admin.users.sameIp.match.${account.match}`)} onOpen={onOpenUser} />
                 </li>
               ))}
             </ul>

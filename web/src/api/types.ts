@@ -1565,3 +1565,14 @@ export interface SameIpAccounts {
   total: number;
   accounts: SameIpAccount[];
 }
+
+/** One player found by GET /admin/users/search. */
+export interface AdminUserSearchResult {
+  id: number;
+  name: string;
+  login_name: string;
+  role: UserRole;
+  banned: boolean;
+  timeout_until: string | null;
+  pixels_painted: number;
+}

@@ -424,7 +424,7 @@ async function runSnapshot(prisma: PrismaClient, options: SnapshotOptions): Prom
 async function currentOverviewTile(prisma: PrismaClient, level: number, x: number, y: number): Promise<Buffer> {
 	const row = await prisma.overviewTile.findUnique({ where: { season_level_x_y: { season: 0, level, x, y } } });
 	if (row?.imageData && row.renderedVersion >= row.version) return Buffer.from(row.imageData);
-	return (await getOverviewTile(prisma, level, x, y)).buffer;
+	return (await getOverviewTile(prisma, level, x, y, 0, Number.POSITIVE_INFINITY)).buffer;
 }
 
 /** Manifests after the last complete one, the newest snapshot included. */

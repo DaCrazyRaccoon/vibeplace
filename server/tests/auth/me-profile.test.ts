@@ -220,7 +220,7 @@ describe("GET /me", () => {
 });
 
 describe("POST /me/update", () => {
-	const INVALID_CHARS = "The nickname contains invalid characters (HTML/script tags not allowed)";
+	const RULE = "The display name must be 3 to 16 letters, digits, _ or -";
 
 	it("401 without a session", async () => {
 		expect((await (await agent()).post("/me/update")
@@ -242,49 +242,82 @@ describe("POST /me/update", () => {
 		}
 	});
 
-	it("400 when the nickname is empty or whitespace", async () => {
+	it("400 when the display name is empty or whitespace", async () => {
 		const { agent: a } = await loggedIn();
 		for (const name of ["", "   "]) {
 			const res = await a.post("/me/update")
 				.send({ name });
 			expect(res.status).toBe(400);
-			expect(res.body).toEqual({ error: "The nickname cannot be empty", status: 400 });
+			expect(res.body).toEqual({ error: RULE, status: 400 });
 		}
 	});
 
-	it("400 when the trimmed nickname exceeds 16 characters", async () => {
-		const { agent: a } = await loggedIn();
-		const res = await a.post("/me/update")
-			.send({ name: "a".repeat(17) });
-		expect(res.status).toBe(400);
-		expect(res.body).toEqual({ error: "The nickname has more than 16 characters", status: 400 });
+	it("the display name follows the username rule: 3 to 16 letters, digits, _ or -", async () => {
+		const { user, agent: a } = await loggedIn();
+		for (const name of ["abc", "a".repeat(16), "Cool_Name-42", "MyScript", "Descripta"]) {
+			expect((await a.post("/me/update").send({ name })).status, name).toBe(200);
+			expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBe(name);
+		}
+		const refused = ["Tom Jerry", "Neo\u{1F600}", "Zoé", "a.b.c", "ab", "a".repeat(17), "Tom & Jerry", "<b>x</b>", "a>b", "javascript:x", "Jonas=1", `Bob's "quote"`];
+		for (const name of refused) {
+			const res = await a.post("/me/update")
+				.send({ name });
+			expect(res.status, name).toBe(400);
+			expect(res.body, name).toEqual({ error: RULE, status: 400 });
+		}
+		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBe("Descripta");
 	});
 
-	it("one length rule for the nickname: leading whitespace is trimmed and the 16-character value is stored (Batch 9)", async () => {
+	it("400 with the username answer for an offensive display name", async () => {
+		const { user, agent: a } = await loggedIn();
+		const res = await a.post("/me/update")
+			.send({ name: "fuckface" });
+		expect(res.status).toBe(400);
+		expect(res.body).toEqual({ error: "The display name contains offensive words", status: 400 });
+		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBeNull();
+	});
+
+	it("display names are not unique: two players may share one", async () => {
+		const first = await loggedIn();
+		const second = await loggedIn();
+		expect((await first.agent.post("/me/update").send({ name: "Twin_Name" })).status).toBe(200);
+		expect((await second.agent.post("/me/update").send({ name: "Twin_Name" })).status).toBe(200);
+		expect(await prisma.user.count({ where: { nickname: "Twin_Name" } })).toBe(2);
+	});
+
+	it("a name stored before the rule is kept: unchanged it passes with other settings, changed it must follow the rule", async () => {
+		const { user, agent: a } = await loggedIn();
+		await prisma.user.update({ where: { id: user.id }, data: { nickname: "Tom & Jérry \u{1F600}" } });
+		const same = await a.post("/me/update")
+			.send({ name: "Tom & Jérry \u{1F600}", showLastPixel: false, discord: "tom.j" });
+		expect(same.status).toBe(200);
+		expect(same.body).toEqual({ success: true });
+		expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ nickname: "Tom & Jérry \u{1F600}", showLastPixel: false, discord: "tom.j" });
+		expect((await a.get("/me")).body.name).toBe("Tom & Jérry \u{1F600}");
+
+		const changed = await a.post("/me/update")
+			.send({ name: "Tom & Jerry", showLastPixel: true });
+		expect(changed.status).toBe(400);
+		expect(changed.body).toEqual({ error: RULE, status: 400 });
+		expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ nickname: "Tom & Jérry \u{1F600}", showLastPixel: false });
+
+		expect((await a.post("/me/update").send({ name: "Tom_Jerry" })).status).toBe(200);
+		// Once replaced, the old name cannot come back.
+		expect((await a.post("/me/update").send({ name: "Tom & Jérry \u{1F600}" })).status).toBe(400);
+		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBe("Tom_Jerry");
+	});
+
+	it("leading and trailing whitespace is trimmed before the rule and the 16-character value is stored (Batch 9)", async () => {
 		const { user, agent: a } = await loggedIn();
 		const res = await a.post("/me/update")
 			.send({ name: `   ${"a".repeat(16)}` });
 		expect(res.status).toBe(200);
 		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBe("a".repeat(16));
 
-		// 17 characters after trimming is still refused, now as a 400.
 		const tooLong = await a.post("/me/update")
 			.send({ name: `  ${"b".repeat(17)}  ` });
 		expect(tooLong.status).toBe(400);
-		expect(tooLong.body).toEqual({ error: "The nickname has more than 16 characters", status: 400 });
-	});
-
-	it("400 for angle brackets, javascript: and on…= handlers; plain words such as Descripta pass (Batch 3, B2-19)", async () => {
-		const { agent: a } = await loggedIn();
-		for (const name of ["<b>x</b>", "a>b", "javascript:x", "Jonas=1"]) {
-			const res = await a.post("/me/update")
-				.send({ name });
-			expect(res.status).toBe(400);
-			expect(res.body).toEqual({ error: INVALID_CHARS, status: 400 });
-		}
-		for (const name of ["MyScript", "Descripta"]) {
-			expect((await a.post("/me/update").send({ name })).status).toBe(200);
-		}
+		expect(tooLong.body).toEqual({ error: RULE, status: 400 });
 	});
 
 	it("success: trims and stores the nickname, /me shows it", async () => {
@@ -304,6 +337,8 @@ describe("POST /me/update", () => {
 			.send({ name: "After" });
 		expect(res.status).toBe(403);
 		expect(res.body).toEqual({ error: "Suspended accounts cannot change their name", status: 403 });
+		// The suspension answer comes before the display name rule.
+		expect((await a.post("/me/update").send({ name: "not valid!" })).body).toEqual({ error: "Suspended accounts cannot change their name", status: 403 });
 		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBe("Before");
 
 		const same = await a.post("/me/update")
@@ -327,29 +362,6 @@ describe("POST /me/update", () => {
 		expect(res.status).toBe(200);
 		expect(res.body).toEqual({ success: true });
 		expect(await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ nickname: "Trio", showLastPixel: false, discord: "trio.user" });
-	});
-
-	it("stores the nickname as typed, so the 16-character cap applies to what the player typed (Batch 6, BUG-34k)", async () => {
-		const { user, agent: a } = await loggedIn();
-		expect((await a.post("/me/update")
-			.send({ name: "Tom & Jerry" })).status).toBe(200);
-		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBe("Tom & Jerry");
-		expect((await a.get("/me")).body.name).toBe("Tom & Jerry");
-
-		expect((await a.post("/me/update")
-			.send({ name: "A&B&C&D&E&F&G&H" })).status).toBe(200); // 15 chars
-		const stored = (await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname!;
-		expect(stored).toBe("A&B&C&D&E&F&G&H");
-		expect(stored.length).toBe(15);
-
-		expect((await a.post("/me/update")
-			.send({ name: `Bob's "quote"` })).status).toBe(200);
-		expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).nickname).toBe(`Bob's "quote"`);
-
-		// Angle brackets are still refused by the validator (the only HTML risk).
-		const tags = await a.post("/me/update")
-			.send({ name: "<b>x</b>" });
-		expect(tags.status).toBe(400);
 	});
 
 	it("showLastPixel false is persisted; an empty body is a no-op success", async () => {
@@ -452,8 +464,7 @@ describe("DELETE /me", () => {
 
 	it("the confirm text is exactly the nickname the player typed (Batch 6, BUG-34k)", async () => {
 		const { user, agent: a } = await loggedIn();
-		expect((await a.post("/me/update")
-			.send({ name: "Tom & Jerry" })).status).toBe(200);
+		await prisma.user.update({ where: { id: user.id }, data: { nickname: "Tom & Jerry" } });
 		const escaped = await a.delete("/me")
 			.send({ confirmText: "Tom &amp; Jerry", password: user.password });
 		expect(escaped.status).toBe(400);

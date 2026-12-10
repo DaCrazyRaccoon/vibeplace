@@ -23,8 +23,9 @@ import { EMPTY_TILE_PNG_BYTES } from "./empty-tile-png.js";
  * `renderedVersion`, the version the stored image came from. A tile is
  * served from the cache while the two are equal (audit P-1: every writer of
  * a native tile image marks the pyramid, services/pixel.ts). The image age
- * limit OVERVIEW_TTL_MS is only a safety net for tiles changed outside the
- * app; concurrent requests for one stale tile share a single render.
+ * limit OVERVIEW_TTL_MS (one day) is only a safety net for tiles changed
+ * outside the app; concurrent requests for one stale tile share a single
+ * render, and a slow render answers the previous image meanwhile.
  */
 
 export const MAX_OVERVIEW_LEVEL = 7;
@@ -33,7 +34,11 @@ export const MAX_OVERVIEW_LEVEL = 7;
  * then one request a minute re-rendered the whole populated subtree of a
  * zoomed-out tile, although the versions said nothing had changed.
  */
-export const OVERVIEW_TTL_MS = envNumber("OVERVIEW_TTL_MS", 3_600_000, 1);
+export const OVERVIEW_TTL_MS = envNumber("OVERVIEW_TTL_MS", 86_400_000, 1);
+/** How long a request waits for a new image before it gets the previous one. */
+export const OVERVIEW_WAIT_MS = envNumber("OVERVIEW_WAIT_MS", 300, 1);
+/** The wait of a request that names none; an object so a test can shorten it. */
+export const overviewWait = { ms: OVERVIEW_WAIT_MS };
 
 /**
  * Encoder options of every stored tile PNG, native and overview (audit S-3).
@@ -87,31 +92,35 @@ export async function markOverviewDirty(prisma: PrismaClient, season: number, ti
 	`;
 }
 
-interface OverviewResult { buffer: Buffer; updatedAt: Date }
+interface OverviewResult {
+	buffer: Buffer;
+	updatedAt: Date;
+	/** True when this is the previous image and a new one is being rendered. */
+	stale?: boolean;
+}
 
 const inFlight = new Map<string, Promise<OverviewResult>>();
 
+/**
+ * One overview tile. A tile whose stored image is out of date is rendered
+ * again; when that takes longer than `waitMs` the previous image is answered
+ * (`stale: true`) and the render finishes in the background, so a zoomed-out
+ * view never waits for a whole subtree (a level-7 tile took up to two
+ * minutes). The map asks again every 15 s and then gets the new image. A tile
+ * without a stored image, and `waitMs = Infinity`, always wait.
+ */
 export async function getOverviewTile(
 	prisma: PrismaClient,
 	level: number,
 	x: number,
 	y: number,
-	season = 0
+	season = 0,
+	waitMs: number = overviewWait.ms
 ): Promise<OverviewResult> {
-	const key = `${season}/${level}/${x}/${y}`;
-	const pending = inFlight.get(key);
-	if (pending) return pending;
-	const task = renderIfStale(prisma, level, x, y, season)
-		.finally(() => inFlight.delete(key));
-	inFlight.set(key, task);
-	return task;
-}
-
-async function renderIfStale(prisma: PrismaClient, level: number, x: number, y: number, season: number): Promise<OverviewResult> {
 	const where = { season_level_x_y: { season, level, x, y } };
 	// Read first (audit P-42): the row is inserted only when it is missing.
 	// The row exists BEFORE its version is read, so a paint that lands while
-	// this render runs bumps a row and the next request re-renders.
+	// a render runs bumps a row and the next request re-renders.
 	let row = await prisma.overviewTile.findUnique({ where });
 	if (!row) {
 		// No row is stored for an empty area: anonymous requests for unseen
@@ -126,19 +135,42 @@ async function renderIfStale(prisma: PrismaClient, level: number, x: number, y: 
 		`;
 		row = await prisma.overviewTile.findUniqueOrThrow({ where });
 	}
-	const fresh = row.imageData
-		&& row.renderedVersion >= row.version
-		&& Date.now() - row.updatedAt.getTime() < OVERVIEW_TTL_MS;
-	if (fresh) {
-		return { buffer: Buffer.from(row.imageData!), updatedAt: row.updatedAt };
+	const stored = row.imageData ? { buffer: Buffer.from(row.imageData), updatedAt: row.updatedAt } : null;
+	if (stored && row.renderedVersion >= row.version && Date.now() - row.updatedAt.getTime() < OVERVIEW_TTL_MS) {
+		return stored;
 	}
 
-	const buffer = await renderOverviewTile(prisma, level, x, y, season);
-	const updated = await prisma.overviewTile.update({
-		where,
-		data: { imageData: new Uint8Array(buffer), renderedVersion: row.version }
+	const key = `${season}/${level}/${x}/${y}`;
+	let render = inFlight.get(key);
+	if (!render) {
+		const version = row.version;
+		render = (async () => {
+			const buffer = await renderOverviewTile(prisma, level, x, y, season);
+			const updated = await prisma.overviewTile.update({
+				where,
+				data: { imageData: new Uint8Array(buffer), renderedVersion: version }
+			});
+			return { buffer, updatedAt: updated.updatedAt };
+		})()
+			.finally(() => inFlight.delete(key));
+		inFlight.set(key, render);
+	}
+	if (!stored || waitMs === Number.POSITIVE_INFINITY) return render;
+
+	let timer: NodeJS.Timeout | undefined;
+	const late = new Promise<null>(resolve => {
+		timer = setTimeout(() => resolve(null), waitMs);
 	});
-	return { buffer, updatedAt: updated.updatedAt };
+	// The render goes on after a stale answer: its failure has no request left.
+	render.catch((error: unknown) => console.error(`[Overview] render of ${key} failed:`, error));
+	try {
+		const result = await Promise.race([render, late]);
+		return result ?? { ...stored, stale: true };
+	} catch {
+		return { ...stored, stale: true };
+	} finally {
+		clearTimeout(timer);
+	}
 }
 
 interface RawImage {
@@ -275,7 +307,7 @@ async function renderOverviewTile(
 				const cx = 2 * x + dx;
 				const cy = 2 * y + dy;
 				if (cx >= childCount || cy >= childCount) continue;
-				const child = await getOverviewTile(prisma, level - 1, cx, cy, season);
+				const child = await getOverviewTile(prisma, level - 1, cx, cy, season, Number.POSITIVE_INFINITY);
 				const raw = await decodeTile(child.buffer);
 				if (raw && downsampleInto(out, raw, dx, dy)) painted = true;
 			}

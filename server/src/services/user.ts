@@ -95,7 +95,15 @@ export const MAX_PICTURE_URL_LENGTH = 100_000;
  */
 export const MAX_PICTURE_FILE_BYTES = Math.floor((MAX_PICTURE_URL_LENGTH - "data:image/jpeg;base64,".length) / 4) * 3;
 
-const usernameRegex = /^[\w-]{3,16}$/i;
+/**
+ * The one name pattern: login names and display names are 3 to 16 letters,
+ * digits, _ or - (owner decision: display names follow the username rules).
+ */
+export const usernameRegex = /^[\w-]{3,16}$/i;
+
+export const DISPLAY_NAME_RULE = "The display name must be 3 to 16 letters, digits, _ or -";
+export const OFFENSIVE_USERNAME = "Username contains offensive words";
+export const OFFENSIVE_DISPLAY_NAME = "The display name contains offensive words";
 
 const usernameMatcher = new RegExpMatcher({
 	...englishDataset.build(),
@@ -115,6 +123,22 @@ export class UserService {
 
 	static isAcceptableUsername(username: string): boolean {
 		return !usernameMatcher.hasMatch(username);
+	}
+
+	/**
+	 * Why a NEW display name is refused, or null: the username pattern and
+	 * the username word filter. Not unique: players may share a display
+	 * name. Stored names from before this rule stay; callers check only a
+	 * name that changes.
+	 */
+	static displayNameError(name: string): string | null {
+		if (!usernameRegex.test(name)) {
+			return DISPLAY_NAME_RULE;
+		}
+		if (!UserService.isAcceptableUsername(name)) {
+			return OFFENSIVE_DISPLAY_NAME;
+		}
+		return null;
 	}
 
 	async getUserProfile(userId: number) {
@@ -252,13 +276,6 @@ export class UserService {
 	async updateUser(userId: number, input: UpdateUserInput) {
 		const { nickname, showLastPixel, discord } = input;
 
-		// One rule for the nickname length: the trimmed text, exactly what the
-		// validator checks and what is stored. The raw check answered 500 for a
-		// value the validator had accepted (audit, unlisted).
-		if (nickname && nickname.trim().length > 16) {
-			throw new Error("The nickname has more than 16 characters");
-		}
-
 		const updateData: {
 			nickname?: string;
 			showLastPixel?: boolean;
@@ -266,25 +283,25 @@ export class UserService {
 		} = {};
 
 		if (nickname !== undefined) {
-			// Stored as typed (audit BUG-34k/B2-A-9): the validator rejects
-			// angle brackets and script-like text, and clients escape on
-			// render. HTML-escaping on write showed "Tom & Jerry" as
-			// "Tom &amp; Jerry" and let the stored form exceed the 16-character
-			// cap. scripts/unescape-nicknames.ts repairs stored nicknames.
+			// Stored as typed, trimmed. Sending the unchanged name back (a full
+			// settings form) is no change: a name stored before the display
+			// name rule stays valid until the player picks a new one.
 			const trimmed = nickname.trim();
-			if (trimmed.length === 0) {
-				throw new Error("The nickname cannot be empty");
-			}
-			// Banned accounts keep their name (audit X-18, owner decision Q7).
-			// Sending the unchanged name back (a full settings form) is no change.
 			const current = await this.prisma.user.findUnique({
 				where: { id: userId },
 				select: { banned: true, nickname: true, name: true }
 			});
-			if (current?.banned && trimmed !== (current.nickname || current.name)) {
-				throw new SuspendedProfileChangeError("name");
+			if (trimmed !== (current?.nickname || current?.name)) {
+				// Banned accounts keep their name (audit X-18, owner decision Q7).
+				if (current?.banned) {
+					throw new SuspendedProfileChangeError("name");
+				}
+				const refused = UserService.displayNameError(trimmed);
+				if (refused) {
+					throw new ValidationError(refused);
+				}
+				updateData.nickname = trimmed;
 			}
-			updateData.nickname = trimmed;
 		}
 		if (showLastPixel !== undefined) {
 			updateData.showLastPixel = showLastPixel;

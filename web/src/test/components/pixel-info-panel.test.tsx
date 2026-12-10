@@ -180,6 +180,16 @@ describe("PixelInfoPanel region and painter", () => {
     expect(screen.getAllByRole("img", { name: "Belgium" })[0]).toHaveAttribute("src", "/flags/BE.svg");
   });
 
+  it("opens the leaderboard of the region when the region is pressed", async () => {
+    const info = makePixelInfo();
+    apiMock.getPixelInfo.mockResolvedValue(info);
+    openPanel();
+    render(<PixelInfoPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: /Brussels · Belgium/ }));
+    expect(useMapUi.getState().leaderboardOpen).toBe(true);
+    expect(useMapUi.getState().leaderboardRegion).toEqual({ id: info.region.id, name: "Brussels", flagId: info.region.flagId });
+  });
+
   it("omits the country when it is unknown", async () => {
     apiMock.getPixelInfo.mockResolvedValue(makePixelInfo({ region: makeRegion({ countryId: 999, flagId: 999 }) }));
     openPanel();

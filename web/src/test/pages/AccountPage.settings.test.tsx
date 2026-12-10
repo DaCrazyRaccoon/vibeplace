@@ -46,12 +46,52 @@ describe("AccountPage: name and sign-in", () => {
     await open();
     const save = screen.getByRole("button", { name: t("common.save") });
     expect(save).toBeDisabled();
-    type(t("account.name.label"), "  Trash Panda ");
+    type(t("account.name.label"), "  Trash_Panda ");
     mockApi.updateMe.mockResolvedValue({ success: true });
     fireEvent.click(save);
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("account.name.saved")));
-    expect(mockApi.updateMe).toHaveBeenCalledWith({ name: "Trash Panda" });
-    expect(useAuthStore.getState().user?.name).toBe("Trash Panda");
+    expect(mockApi.updateMe).toHaveBeenCalledWith({ name: "Trash_Panda" });
+    expect(useAuthStore.getState().user?.name).toBe("Trash_Panda");
+  });
+
+  it("the display name follows the username rule: the hint turns into the error and Save stays off", async () => {
+    await open({ name: "Raccoon" });
+    const input = screen.getByLabelText(t("account.name.label"));
+    const save = screen.getByRole("button", { name: t("common.save") });
+    const hint = screen.getByText(t("account.name.hint"));
+    expect(input).toHaveAttribute("maxLength", "16");
+    expect(input).toHaveAttribute("autocapitalize", "none");
+    expect(input).toHaveAttribute("autocorrect", "off");
+    expect(input).toHaveAttribute("spellcheck", "false");
+    expect(input).toHaveAccessibleDescription(t("account.name.hint"));
+    expect(hint).toHaveClass("text-text-muted");
+    for (const bad of ["Trash Panda", "Zo\u00E9", "a.b.c", "panda\u{1F43C}", "ab", "", "<b>x</b>"]) {
+      type(t("account.name.label"), bad);
+      expect(save, bad).toBeDisabled();
+      expect(input, bad).toHaveAttribute("aria-invalid", "true");
+      expect(hint, bad).toHaveClass("text-danger");
+    }
+    fireEvent.submit(input.closest("form")!);
+    expect(mockApi.updateMe).not.toHaveBeenCalled();
+    for (const good of ["abc", "Trash_Panda-42", "a".repeat(16)]) {
+      type(t("account.name.label"), good);
+      expect(save, good).toBeEnabled();
+      expect(input, good).toHaveAttribute("aria-invalid", "false");
+      expect(hint, good).toHaveClass("text-text-muted");
+    }
+  });
+
+  it("a name from before the rule shows without an error until it is edited", async () => {
+    await open({ name: "Trash Panda" });
+    const input = screen.getByLabelText(t("account.name.label"));
+    expect(input).toHaveValue("Trash Panda");
+    expect(input).toHaveAttribute("aria-invalid", "false");
+    expect(screen.getByText(t("account.name.hint"))).toHaveClass("text-text-muted");
+    type(t("account.name.label"), "Trash Pand");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("button", { name: t("common.save") })).toBeDisabled();
+    type(t("account.name.label"), "Trash Panda");
+    expect(input).toHaveAttribute("aria-invalid", "false");
   });
 
   it("an unverified account cannot open the username or password change, and is told why", async () => {

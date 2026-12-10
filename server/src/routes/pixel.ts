@@ -181,7 +181,8 @@ export default function (app: App) {
 	 * Zoomed-out pixel pyramid: overview level 1..7 tiles (2^level native
 	 * tiles per edge, painted-pixel-preserving downsample). The server keeps
 	 * a rendered tile until a native tile below changes (version check;
-	 * OVERVIEW_TTL_MS, 1 hour by default, is only a safety net). Browsers
+	 * OVERVIEW_TTL_MS, 1 day by default, is only a safety net); a render
+	 * slower than OVERVIEW_WAIT_MS answers the previous image. Browsers
 	 * and proxies may keep it 60 s (Cache-Control) and revalidate with the
 	 * ETag (304).
 	 */
@@ -195,13 +196,14 @@ export default function (app: App) {
 				return res.status(HTTP_STATUS.BAD_REQUEST)
 					.json(createErrorResponse("Bad Request", HTTP_STATUS.BAD_REQUEST));
 			}
-			const { buffer, updatedAt } = await getOverviewTile(prisma, level, tileX, tileY);
+			const { buffer, updatedAt, stale } = await getOverviewTile(prisma, level, tileX, tileY);
 			// The row's updatedAt changes with every render and only then, so it
 			// validates the image (audit P-42: the route sent Last-Modified but
 			// never answered 304).
 			res.setHeader("ETag", tileEtag(updatedAt));
 			res.setHeader("Last-Modified", updatedAt.toUTCString());
-			res.setHeader("Cache-Control", "public, max-age=60");
+			// The previous image of a tile that is being rendered is kept briefly only.
+			res.setHeader("Cache-Control", stale ? "public, max-age=5" : "public, max-age=60");
 			if (notModified(req.get("if-none-match") as string | undefined, req.get("if-modified-since") as string | undefined, updatedAt)) {
 				return res.status(304)
 					.send("");
