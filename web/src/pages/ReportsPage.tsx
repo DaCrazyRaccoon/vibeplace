@@ -20,7 +20,7 @@ import { useLatestRequest } from "@/lib/use-latest-request";
 const STATUS_KIND: Record<MyReportStatus, StatusKind> = { review: "pending", action: "success", none: "neutral" };
 
 function reasonLabel(reason: string): string {
-  return BAN_REASON_MESSAGES[reason as BanReason] ?? reason;
+  return BAN_REASON_MESSAGES[reason as BanReason] ?? BAN_REASON_MESSAGES.other;
 }
 
 function localTime(iso: string): string {

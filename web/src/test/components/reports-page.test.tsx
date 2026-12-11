@@ -55,8 +55,9 @@ describe("ReportsPage", () => {
     expect(screen.getByText("No action")).toBeInTheDocument();
     expect(apiMock.getMyReports).toHaveBeenCalledWith(1);
     expect(screen.getByRole("link", { name: "Bot Farm 1" })).toHaveAttribute("href", "/u/8");
-    // An unknown reason is shown as sent.
-    expect(screen.getByText("made-up")).toBeInTheDocument();
+    // An unknown reason reads "Other", never the raw code.
+    expect(screen.getByText("Other")).toBeInTheDocument();
+    expect(screen.queryByText("made-up")).toBeNull();
     const times = document.querySelectorAll("time");
     expect(times).toHaveLength(3);
     expect(times[0]).toHaveAttribute("datetime", "2026-09-01T10:00:00.000Z");

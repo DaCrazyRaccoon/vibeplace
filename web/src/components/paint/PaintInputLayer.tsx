@@ -171,6 +171,24 @@ function hintShapeMax(area: boolean) {
 }
 
 /**
+ * The size of the shape a drag from `start` to `cursor` draws, after the
+ * limits, and its moving corner (x not wrapped, so it stays on the world
+ * copy of the drag). For the readout by the cursor.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- exported for unit tests
+export function shapeExtent(start: Point, cursor: Point, square: boolean, filled: boolean) {
+  let dx = cursor.gx - start.gx;
+  if (Math.abs(dx) > WORLD_PIXELS / 2) dx = dx > 0 ? dx - WORLD_PIXELS : dx + WORLD_PIXELS;
+  const box = constrainShape(dx, cursor.gy - start.gy, {
+    square,
+    maxSide: SHAPE_MAX_SIDE,
+    ...(filled ? { maxArea: SHAPE_FILL_MAX_PIXELS } : {}),
+  });
+  const gy = clampGlobalY(start.gy + box.dy);
+  return { w: Math.abs(box.dx) + 1, h: Math.abs(gy - start.gy) + 1, gx: start.gx + box.dx, gy };
+}
+
+/**
  * The pixels of a shape dragged from `start` to `cursor`: `square` (SHIFT)
  * makes a square or circle, the size limits apply, X takes the short way
  * round the world and wraps, and the shape stops at the top and bottom edge.
@@ -312,6 +330,13 @@ export function PaintInputLayer() {
       });
       if (rejected > 0) hintCapReached();
       linePreview = points;
+      if (lineKind !== "line") {
+        const next = shapeExtent(lineStart, cursor, snap45, queue.shapeFilled);
+        const shown = queue.shapeSize;
+        if (!shown || shown.w !== next.w || shown.h !== next.h || shown.gx !== next.gx || shown.gy !== next.gy) {
+          queue.setShapeSize(next);
+        }
+      }
     };
 
     const startLine = (anchor: Point, kind: "line" | ShapeKind) => {

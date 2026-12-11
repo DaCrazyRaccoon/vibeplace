@@ -12,7 +12,7 @@
  * paint gating, and the pixel-inspection wiring (clicks in inspect mode).
  */
 import { NATIVE_ZOOM } from "@/game/coords";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import {
@@ -40,10 +40,12 @@ import { useAuthStore } from "@/stores/auth";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useToastClearance } from "@/hooks/use-toast-clearance";
 import { BrandMark } from "@/components/Layout";
 import { PaintControls } from "@/components/paint/PaintControls";
 import { PaintInputLayer } from "@/components/paint/PaintInputLayer";
 import { BrushOutline } from "@/components/paint/BrushOutline";
+import { ShapeSizeReadout } from "@/components/paint/ShapeSizeReadout";
 import { ColorPickerLayer } from "@/components/paint/ColorPickerLayer";
 import { MapModeToggle } from "@/map/MapModeToggle";
 import { MapStylePicker } from "@/map/MapStylePicker";
@@ -216,6 +218,9 @@ export default function MapChrome() {
 
   useEscapePrecedence();
   const isMobile = useIsMobile();
+  /* Desktop toasts rise above the paint buttons when those reach the middle. */
+  const paintCluster = useRef<HTMLDivElement>(null);
+  useToastClearance(paintCluster, !isMobile);
   const { mode } = useMap();
   const overlayToggleOn = useMapUi((s) => s.regionLines || s.pixelsDimmed);
   const heatmapOn = useHeatmap((s) => s.on);
@@ -277,6 +282,7 @@ export default function MapChrome() {
       <EventOutlineLayer />
       <PaintInputLayer />
       <BrushOutline />
+      <ShapeSizeReadout />
       <ColorPickerLayer />
       <PixelSelectionLayer
         enabled={!paintMode && !measureActive && !colorPickerActive}
@@ -337,7 +343,7 @@ export default function MapChrome() {
           }}
         >
           {/* Paint cluster */}
-          <div className="mb-8 min-w-0 sm:mb-6" onClickCapture={guardSuspended}>
+          <div ref={paintCluster} className="mb-8 min-w-0 sm:mb-6" onClickCapture={guardSuspended}>
             <PaintControls />
           </div>
           {/* Nav cluster — anchored to the corner (the built-in zoom/compass

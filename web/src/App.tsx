@@ -10,6 +10,7 @@ import { Navigate, Route, Routes } from "react-router";
 import Layout from "@/components/Layout";
 import { Toaster } from "@/components/ui/sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { TOAST_CLEAR_VAR } from "@/hooks/use-toast-clearance";
 import { RequireAuth, RequireRole } from "@/components/guards";
 import { PaletteSync } from "@/game/PaletteSync";
 import { LoadingState } from "@/components/ui/state";
@@ -317,7 +318,8 @@ export default function App() {
       // On a phone the bottom holds the paint buttons: toasts show under the top bar instead.
       position={isMobile ? "top-center" : "bottom-center"}
       // Sonner calls 600 px and less "mobile"; the app's phone layout goes up to 767 px.
-      offset={isMobile ? { top: "calc(env(safe-area-inset-top, 0px) + 4rem)" } : undefined}
+      // On desktop they rise above the paint buttons when those reach the middle (see useToastClearance).
+      offset={isMobile ? { top: "calc(env(safe-area-inset-top, 0px) + 4rem)" } : { bottom: `calc(var(${TOAST_CLEAR_VAR}, 0px) + 24px)` }}
       mobileOffset={{ top: "calc(env(safe-area-inset-top, 0px) + 4rem)" }}
       style={
         {

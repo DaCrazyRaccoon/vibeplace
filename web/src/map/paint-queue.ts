@@ -405,6 +405,8 @@ interface PaintQueueState {
    *  (worker-round-tripped) outline layer until release so it can't trail
    *  behind the moving line. */
   lineDragging: boolean;
+  /** The shape being dragged: its size in pixels and its moving corner (unwrapped x). Null between drags. */
+  shapeSize: { w: number; h: number; gx: number; gy: number } | null;
   committing: boolean;
   /** The queue before each undoable step, oldest first (see the module comment). */
   undoStack: QueueSlice[];
@@ -417,6 +419,7 @@ interface PaintQueueState {
   setShapeTool: (kind: ShapeKind | null) => void;
   setShapeFilled: (filled: boolean) => void;
   setLineDragging: (on: boolean) => void;
+  setShapeSize: (size: { w: number; h: number; gx: number; gy: number } | null) => void;
   /** Dedupes by coordinate (last write wins). */
   enqueue: (pixel: QueuedPixelInput) => EnqueueResult;
   /**
@@ -482,6 +485,7 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
   shapeTool: null,
   shapeFilled: readStoredShapeFilled(),
   lineDragging: false,
+  shapeSize: null,
   committing: false,
   undoStack: [],
   strokeBase: null,
@@ -511,7 +515,8 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
     set({ shapeFilled: filled });
   },
 
-  setLineDragging: (on) => set({ lineDragging: on }),
+  setLineDragging: (on) => set(on ? { lineDragging: true } : { lineDragging: false, shapeSize: null }),
+  setShapeSize: (size) => set({ shapeSize: size }),
 
   toggleEraser: () =>
     set((state) =>
