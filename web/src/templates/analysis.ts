@@ -105,7 +105,9 @@ export function measureTemplate(id: string): Promise<void> {
     if (!now || now.gx !== t.gx || now.gy !== t.gy || now.w !== t.w || now.h !== t.h || now.image !== t.image || now.disabled.join(",") !== t.disabled.join(",")) return;
     const { correctMask, ...summary } = computeProgress(target, canvas);
     runtime(id).measured = { gx: t.gx, gy: t.gy, w: t.w, h: t.h, disabledKey: t.disabled.join(","), correctMask };
-    useTemplates.getState().setProgress(id, { ...summary, at: Date.now() });
+    // The colours left out are counted too: the list shows them in their place.
+    const everyColor = target === grid.indices ? undefined : computeProgress(grid.indices, canvas).colors;
+    useTemplates.getState().setProgress(id, { ...summary, ...(everyColor ? { everyColor } : {}), at: Date.now() });
   });
   chain = job.catch(() => {});
   return job;

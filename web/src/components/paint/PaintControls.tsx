@@ -9,14 +9,14 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { Check, Droplets, Eraser, Eye, Lock, PaintBucket, Paintbrush, Palette, Slash, Undo2, WandSparkles, X, Zap } from "lucide-react";
+import { Check, Droplets, Eraser, Eye, Lock, PaintBucket, Paintbrush, Palette, Undo2, WandSparkles, X, Zap } from "lucide-react";
 import { toast } from "sonner";
-import { toggleBrushTool, toggleBucketTool, toggleEraserTool, toggleLineTool, usePaintQueue } from "@/map";
+import { toggleBrushTool, toggleBucketTool, toggleEraserTool, usePaintQueue } from "@/map";
 import { ApiError, BAN_REASON_MESSAGES, type PaintSuspension } from "@/api";
 import { useAuthStore } from "@/stores/auth";
 import { getColor } from "@/game/palette";
 import { levelProgress } from "@/game/levels";
-import { BUCKET_TOOL_LEVEL, LINE_TOOL_LEVEL } from "@/game/tool-unlocks";
+import { BUCKET_TOOL_LEVEL } from "@/game/tool-unlocks";
 import { NATIVE_ZOOM } from "@/game/coords";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { Button } from "@/components/ui/button";
@@ -186,10 +186,8 @@ export function PaintControls() {
   const brushActive = paintMode && !eraser && !lineTool && !bucketTool && !shapeTool;
   const bucketActive = paintMode && bucketTool;
   const eraserActive = paintMode && eraser;
-  const lineActive = paintMode && lineTool;
-  // Line tool unlocks at DISPLAYED level 100 (pixels-derived, like the ring).
+  // Tools unlock at DISPLAYED levels (pixels-derived, like the ring).
   const level = levelProgress(user.pixelsPainted).currentLevel;
-  const lineUnlocked = level >= LINE_TOOL_LEVEL;
   // Paint bucket unlocks at displayed level 500.
   const bucketUnlocked = level >= BUCKET_TOOL_LEVEL;
   // Gate on charge COST, not count — the owned-flag bonus makes pixels 0.9.
@@ -213,7 +211,7 @@ export function PaintControls() {
       title={t("paint.palette.key")}
       className={cn(
         "flex h-10 shrink-0 items-center rounded-lg border border-border bg-surface-raised text-sm transition-colors hover:bg-surface-sunken",
-        // A phone has seven tools on one line beside the map buttons: a tighter swatch button.
+        // A phone has its tools on one line beside the map buttons: a tighter swatch button.
         isMobile ? "gap-1 px-1.5" : "gap-2 px-2.5",
       )}
     >
@@ -435,41 +433,8 @@ export function PaintControls() {
 
         {isMobile ? null : <BrushSizePicker pixelsPainted={user.pixelsPainted} />}
 
-        {/* Line tool — level-100 unlock; below that it sits dimmed+locked. */}
-        <Button
-          variant={lineActive ? "default" : "outline"}
-          size="icon"
-          data-hotkey="line"
-          className={cn("relative", !lineUnlocked && "opacity-50")}
-          onClick={() => {
-            if (!lineUnlocked) {
-              toast.info(t("paint.line.locked"));
-              return;
-            }
-            toggleLineTool();
-          }}
-          aria-pressed={lineActive}
-          aria-disabled={!lineUnlocked}
-          aria-label={lineUnlocked ? t("paint.line") : t("paint.line.locked")}
-          title={
-            !lineUnlocked
-              ? t("paint.line.locked")
-              : lineActive
-                ? t("paint.line.on")
-                : t("paint.line")
-          }
-        >
-          <Slash className="size-4" aria-hidden />
-          {!lineUnlocked ? (
-            <Lock
-              className="absolute -bottom-0.5 -right-0.5 size-3 rounded-full bg-surface-raised p-px text-text-muted"
-              aria-hidden
-            />
-          ) : null}
-        </Button>
-
-        {/* Rectangle and ellipse: the line tool's unlock; one button on a phone. */}
-        <ShapeTools level={level} compact={isMobile} />
+        {/* Line, rectangle, ellipse and "filled": one button that opens them. */}
+        <ShapeTools level={level} />
 
         {/* Paint bucket: holding the press fills the connected area of one colour; level-500 unlock. */}
         <Button

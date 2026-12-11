@@ -212,6 +212,18 @@ describe("TicketBrowserPage", () => {
   });
 
   describe("rows", () => {
+    it("shows the message of a chat report instead of its raw notes and map link", async () => {
+      const chat = { messageId: 41, allianceId: 4, allianceName: "Night Owls", body: "rude words", notes: "" };
+      mockApi.browseTickets.mockResolvedValue(page([ticket({ notes: "Alliance chat #41 in alliance #4", chat })]));
+      renderAt(<TicketBrowserPage />, PATH);
+      const quote = await screen.findByTestId("chat-report");
+      expect(quote).toHaveTextContent("rude words");
+      expect(quote).not.toHaveTextContent("Reporter's note");
+      expect(screen.queryByText("Alliance chat #41 in alliance #4")).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: t("moderation.ticket.viewOnMap") })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: t("moderation.resolve.ignore") })).toBeEnabled();
+    });
+
     it("renders an open ticket with reason, people, map link, notes and inline resolve buttons", async () => {
       mockApi.browseTickets.mockResolvedValue(page([ticket()]));
       renderAt(<TicketBrowserPage />, PATH);

@@ -6,27 +6,21 @@
  * pool split proportionally between contributors at the end, and an
  * optional global 2s recharge while it runs. Ended events list who painted
  * what and who received which share (the moderation log carries the same
- * breakdown). Events are their own thing — they never appear in the
+ * breakdown). The polls sit above the events log, a box that scrolls by
+ * itself with one search field (events/EventsLog.tsx). Events are their own thing — they never appear in the
  * notification composer; participants only get the gift notification when
  * the payout runs. Creating an event broadcasts a notification to every
  * player, so it waits for a confirmation (audit B-46).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
 import { toast } from "sonner";
 import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Clock3,
   Crosshair,
-  Droplets,
-  MapPin,
   PartyPopper,
-  Timer,
-  Pencil,
-  Trash2,
   TriangleAlert,
   Zap,
 } from "lucide-react";
@@ -34,7 +28,6 @@ import { api, ApiError, API_MODE } from "@/api";
 import type { AdminGameEvent, GameEventTile, GameEventType } from "@/api/types";
 import {
   ClashForm,
-  EVENT_TYPE_ICONS,
   EventTypePicker,
   MosaicForm,
   TileBuildForm,
@@ -51,6 +44,7 @@ import {
 import { TileBackdrop } from "./events/TilePreview";
 import { EditEventDialog } from "./events/EditEventDialog";
 import { PollsSection } from "./events/PollsSection";
+import { EventsLog } from "./events/EventsLog";
 import { TILE_COUNT, lngLatToTilePixel } from "@/game/coords";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -58,12 +52,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
-import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
 import { cn } from "@/lib/utils";
 import { parseWholeNumber } from "@/lib/parse";
-import { DEFAULT_EVENT_COOLDOWN_S, eventCooldownMs, eventCooldownSeconds } from "@/lib/event-cooldown";
+import { DEFAULT_EVENT_COOLDOWN_S, eventCooldownMs } from "@/lib/event-cooldown";
 import { createTemplateShareCode, ShareServiceError } from "@/lib/template-share";
 import { useT } from "@/i18n";
 
@@ -84,8 +76,6 @@ class ShareFailed extends Error {
 const GRID_COLS = 7;
 const GRID_ROWS = 5;
 const MAX_TILES = 100;
-/** GET /admin/game-events answers at most this many events (backend `take: 50`). */
-const EVENT_LIST_CAP = 50;
 
 /** Overview pyramid level used for the tile previews: 2^3 native tiles per edge. */
 
@@ -286,11 +276,6 @@ function TilePicker({
 /* Page                                                               */
 /* ------------------------------------------------------------------ */
 
-function eventStatus(event: AdminGameEvent): "active" | "scheduled" | "ended" {
-  if (event.endedAt) return "ended";
-  return new Date(event.endsAt) > new Date() ? "active" : "scheduled";
-}
-
 export default function AdminEventsPage() {
   const t = useT();
   const [events, setEvents] = useState<AdminGameEvent[] | null>(null);
@@ -487,6 +472,11 @@ export default function AdminEventsPage() {
       .finally(() => setBusy(false));
   };
 
+  const askEnd = useCallback((event: AdminGameEvent) => {
+    setEndNoRewards(false);
+    setEndTarget(event);
+  }, []);
+
   const endNow = () => {
     if (!endTarget) return;
     setBusy(true);
@@ -643,149 +633,18 @@ export default function AdminEventsPage() {
         </CardContent>
       </Card>
 
-      {/* List */}
-      {failed ? (
-        <ErrorState onRetry={load} />
-      ) : events === null ? (
-        <LoadingState />
-      ) : events.length === 0 ? (
-        <EmptyState title={t("admin.events.empty")} />
-      ) : (
-        <div className="flex flex-col gap-3">
-          {/* The server sends at most 50 events (audit B-67). */}
-          {events.length >= EVENT_LIST_CAP ? (
-            <p className="text-xs text-text-muted">{t("common.showingNewest", { count: events.length })}</p>
-          ) : null}
-          {events.map((event) => {
-            const status = eventStatus(event);
-            const eventType = event.type ?? "classic";
-            const TypeIcon = EVENT_TYPE_ICONS[eventType];
-            return (
-              <Card key={event.id}>
-                <CardContent className="flex flex-col gap-2.5 pt-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <StatusBadge kind={status === "active" ? "success" : status === "ended" ? "info" : "warning"}>
-                      {t(`admin.events.status.${status}`)}
-                    </StatusBadge>
-                    <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{event.title}</span>
-                    <span className="text-xs text-text-muted">#{event.id}</span>
-                    {eventType !== "classic" ? (
-                      <span className="flex items-center gap-1 text-xs text-text-muted">
-                        <TypeIcon className="size-3.5" aria-hidden />
-                        {t(`event.type.${eventType}`)}
-                      </span>
-                    ) : null}
-                    <span className="ml-auto flex flex-wrap items-center gap-3 text-xs text-text-muted">
-                      {(eventType === "classic" || event.rewardDroplets > 0) && !event.payouts?.noRewards ? (
-                        <span className="flex items-center gap-1">
-                          <Droplets className="size-3.5" aria-hidden />
-                          {event.rewardDroplets.toLocaleString()}
-                        </span>
-                      ) : null}
-                      {event.lowerCooldown ? (
-                        <span className="flex items-center gap-1 text-warning">
-                          <Timer className="size-3.5" aria-hidden />
-                          {t("admin.events.lowCooldown", { seconds: eventCooldownSeconds(event) })}
-                        </span>
-                      ) : null}
-                      <span className="flex items-center gap-1">
-                        <Clock3 className="size-3.5" aria-hidden />
-                        {new Date(event.endsAt).toLocaleString()}
-                      </span>
-                      {eventType !== "treasure" ? (
-                        <a
-                          className="flex items-center gap-1 text-primary underline-offset-2 hover:underline"
-                          href={`/?lat=${event.locationLat}&lng=${event.locationLng}&zoom=12`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <MapPin className="size-3.5" aria-hidden />
-                          {t("common.openLocation")}
-                        </a>
-                      ) : null}
-                    </span>
-                  </div>
-                  <p className="text-xs text-text-muted">
-                    {eventType === "treasure"
-                      ? t("admin.events.spots", { count: (event.config as { spots?: unknown[] } | null)?.spots?.length ?? 0 })
-                      : t("admin.events.tiles", { count: event.tiles.length })}
-                    {event.templateCode ? ` · ${t("admin.events.template", { code: event.templateCode })}` : ""}
-                  </p>
-                  {event.message ? <p className="text-sm text-text-muted">{event.message}</p> : null}
-
-                  {event.payouts ? (
-                    <div className={cn("text-xs", !event.payouts.noRewards && "rounded-lg border border-border px-3 py-2")}>
-                      <p className={event.payouts.noRewards ? "text-text-muted" : "mb-1 font-semibold"}>
-                        {event.payouts.noRewards
-                          ? t("admin.events.payouts.noRewards")
-                          : t("admin.events.payouts.title", {
-                              pixels: event.payouts.totalPixels.toLocaleString(),
-                              count: event.payouts.participants.length,
-                            })}
-                      </p>
-                      {event.payouts.participants.length === 0 ? (
-                        event.payouts.noRewards ? null : (
-                          <p className="text-text-muted">{t("admin.events.payouts.none")}</p>
-                        )
-                      ) : (
-                        <ul className="flex flex-col gap-0.5">
-                          {event.payouts.participants.map((p) => {
-                            const total = event.payouts?.totalPixels ?? 0;
-                            const percent =
-                              p.percent ?? (total > 0 ? Math.round((p.pixels / total) * 1000) / 10 : 0);
-                            return (
-                              <li key={p.userId} className="flex justify-between gap-3 tabular-nums">
-                                <span>
-                                  {p.name} <span className="text-text-muted">#{p.userId}</span>
-                                </span>
-                                <span className="text-text-muted">
-                                  {t("admin.events.payouts.row", {
-                                    pixels: p.pixels.toLocaleString(),
-                                    percent,
-                                    droplets: p.droplets.toLocaleString(),
-                                  })}
-                                </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                    </div>
-                  ) : status !== "ended" ? (
-                    <div className="flex flex-wrap gap-2">
-                      <Button variant="outline" size="sm" className="max-sm:h-11" disabled={busy} onClick={() => setEditTarget(event)}>
-                        <Pencil className="mr-1.5 size-4" aria-hidden />
-                        {t("admin.events.edit")}
-                      </Button>
-                      <Button variant="destructive" size="sm" className="max-sm:h-11" disabled={busy} onClick={() => {
-                          setEndNoRewards(false);
-                          setEndTarget(event);
-                        }}
-                      >
-                        <Trash2 className="mr-1.5 size-4" aria-hidden />
-                        {t("admin.events.endNow")}
-                      </Button>
-                    </div>
-                  ) : null}
-                  {status === "ended" ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button asChild variant="outline" size="sm" className="max-sm:h-11">
-                        <Link to={`/events/${event.id}`}>{t("admin.events.page")}</Link>
-                      </Button>
-                      <Button variant="destructive" size="sm" className="max-sm:h-11" disabled={busy} onClick={() => setDeleteTarget(event)}>
-                        <Trash2 className="mr-1.5 size-4" aria-hidden />
-                        {t("common.delete")}
-                      </Button>
-                    </div>
-                  ) : null}
-                </CardContent>
-              </Card>
-            );
-          })}
-        </div>
-      )}
-
+      {/* Polls come first: the log under them can be long. */}
       <PollsSection />
+
+      <EventsLog
+        events={events}
+        failed={failed}
+        onRetry={load}
+        busy={busy}
+        onEdit={setEditTarget}
+        onEnd={askEnd}
+        onDelete={setDeleteTarget}
+      />
 
       <ConfirmDialog
         open={deleteTarget !== null}

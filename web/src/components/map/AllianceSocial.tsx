@@ -13,6 +13,8 @@ import {
   ArrowUpCircle,
   Coins,
   DoorOpen,
+  EllipsisVertical,
+  Flag as FlagIcon,
   Image as ImageIcon,
   ImageOff,
   Send,
@@ -41,6 +43,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CopyValue } from "@/components/ui/copy-value";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/state";
@@ -52,6 +55,7 @@ import { formatDateTime, formatRelativeTime } from "@/lib/format-time";
 import { onLive } from "@/lib/live";
 import { useLatestRequest } from "@/lib/use-latest-request";
 import { cn } from "@/lib/utils";
+import { useMapUi } from "./map-ui-store";
 
 const ROW = "flex items-center gap-2.5 rounded-lg border border-border bg-surface-sunken px-3 py-2";
 const SECTION_HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
@@ -197,6 +201,24 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
   /** What the next render does to the scroll position. */
   const scrollPlan = useRef<{ kind: "bottom" } | { kind: "keep"; height: number } | null>({ kind: "bottom" });
   const removed = useRef(new Set<number>());
+  // Reported here a moment ago: the next page of the server may still be on its way without it.
+  const [reportedHere, setReportedHere] = useState<ReadonlySet<number>>(() => new Set());
+  const setChatReportTarget = useMapUi((s) => s.setChatReportTarget);
+
+  const askDelete = (message: AllianceChatMessage) => {
+    setDeleting(message);
+    setDeleteOpen(true);
+  };
+  /** Opens the report dialog of the map (ReportDialog) for a message of someone else. */
+  const report = (message: AllianceChatMessage) =>
+    setChatReportTarget({
+      messageId: message.id,
+      authorName: message.name,
+      body: message.body,
+      onReported: () => {
+        setReportedHere((current) => new Set(current).add(message.id));
+      },
+    });
 
   const refresh = useCallback(() => {
     api
@@ -356,6 +378,7 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
               {messages.map((message) => {
                 const mine = message.userId === myId;
                 const when = new Date(message.createdAt);
+                const reported = message.reported || reportedHere.has(message.id);
                 return (
                   <li key={message.id} data-mine={mine ? "true" : undefined} className={cn("flex items-end gap-1", mine && "flex-row-reverse")}>
                     <div
@@ -369,25 +392,55 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
                         <time dateTime={message.createdAt} title={formatDateTime(when)} className="shrink-0 tabular-nums">
                           {formatRelativeTime(when)}
                         </time>
+                        {reported ? (
+                          <span data-testid="chat-reported" className="inline-flex shrink-0 items-center gap-1" title={t("alliance.chat.reported.label", { name: message.name })}>
+                            <FlagIcon className="size-3" aria-hidden />
+                            {t("alliance.chat.reported")}
+                          </span>
+                        ) : null}
                       </p>
                       <p dir="auto" className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
                         {message.body}
                       </p>
                     </div>
-                    {mine || canModerate ? (
+                    {mine ? (
                       <button
                         type="button"
-                        onClick={() => {
-                          setDeleting(message);
-                          setDeleteOpen(true);
-                        }}
-                        aria-label={t("alliance.chat.delete.label", { name: mine ? t("alliance.chat.you") : message.name })}
+                        onClick={() => askDelete(message)}
+                        aria-label={t("alliance.chat.delete.label", { name: t("alliance.chat.you") })}
                         title={t("common.delete")}
                         className={ICON_BUTTON}
                       >
                         <Trash2 className="size-4" aria-hidden />
                       </button>
-                    ) : null}
+                    ) : canModerate ? (
+                      // A leader has two actions on a message of someone else: one button opens both.
+                      <DropdownMenu>
+                        <DropdownMenuTrigger aria-label={t("alliance.chat.actions", { name: message.name })} className={ICON_BUTTON}>
+                          <EllipsisVertical className="size-4" aria-hidden />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start">
+                          <DropdownMenuItem className="max-sm:min-h-11" disabled={reported} onSelect={() => report(message)}>
+                            <FlagIcon aria-hidden />
+                            {t(reported ? "alliance.chat.reported" : "pixel.report")}
+                          </DropdownMenuItem>
+                          <DropdownMenuItem className="max-sm:min-h-11" variant="destructive" onSelect={() => askDelete(message)}>
+                            <Trash2 aria-hidden />
+                            {t("common.delete")}
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : reported ? null : (
+                      <button
+                        type="button"
+                        onClick={() => report(message)}
+                        aria-label={t("alliance.chat.report.label", { name: message.name })}
+                        title={t("pixel.report")}
+                        className={ICON_BUTTON}
+                      >
+                        <FlagIcon className="size-4" aria-hidden />
+                      </button>
+                    )}
                   </li>
                 );
               })}

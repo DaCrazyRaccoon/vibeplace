@@ -81,6 +81,39 @@ describe("mock: alliance chat", () => {
     expect((await failure(api.deleteAllianceChatMessage(demos.id))).status).toBe(404);
   });
 
+  it("reports a message of someone else once: a ticket about its author that keeps the text", async () => {
+    await signIn("demo");
+    const page = await api.getAllianceChat();
+    const own = (await api.postAllianceChat("mine")).message;
+    const theirs = page.messages.find((m) => m.userId !== own.userId)!;
+    expect((await failure(api.reportAllianceChatMessage(own.id, { reason: "other" }))).message).toBe("You cannot report your own message");
+    expect((await failure(api.reportAllianceChatMessage(999_999, { reason: "other" }))).status).toBe(404);
+    expect((await failure(api.reportAllianceChatMessage(theirs.id, { reason: "ip-list" }))).status).toBe(400);
+    expect((await failure(api.reportAllianceChatMessage(theirs.id, { reason: "other", notes: "n".repeat(501) }))).status).toBe(400);
+    expect(await api.reportAllianceChatMessage(theirs.id, { reason: "hate-speech", notes: "  not\n okay " })).toEqual({ success: true });
+    // Marked for the reporter, refused a second time.
+    expect((await api.getAllianceChat()).messages.find((m) => m.id === theirs.id)?.reported).toBe(true);
+    expect((await failure(api.reportAllianceChatMessage(theirs.id, { reason: "other" }))).message).toBe("You already reported this message");
+    // Another message of the same player: the limit of one open report per player.
+    const second = page.messages.find((m) => m.userId === theirs.userId && m.id !== theirs.id);
+    if (second) expect((await failure(api.reportAllianceChatMessage(second.id, { reason: "other" }))).message).toBe("You already have an open report about this player");
+    // Listed under my reports.
+    const mine = await api.getMyReports();
+    expect(mine.reports[0]).toMatchObject({ reportedUserId: theirs.userId, reason: "hate-speech", status: "review" });
+
+    // The author does not see it, and deletes the message; staff still read it in the report.
+    await signIn("admin");
+    expect((await api.getAllianceChat()).messages.find((m) => m.id === theirs.id)?.reported).toBeUndefined();
+    await api.deleteAllianceChatMessage(theirs.id);
+    const queue = await api.getModeratorTickets();
+    const report = queue.tickets.flatMap((ticket) => ticket.reports).find((entry) => entry.chat);
+    expect(report?.chat).toEqual({ messageId: theirs.id, allianceId: 1, allianceName: expect.any(String), body: theirs.body, notes: "not okay" });
+    const browse = await api.browseTickets();
+    expect(browse.tickets.find((ticket) => ticket.chat)?.chat?.messageId).toBe(theirs.id);
+    // A pixel report never reads as one, whatever its notes say.
+    expect(queue.tickets.flatMap((ticket) => ticket.reports).filter((entry) => entry.chat)).toHaveLength(1);
+  });
+
   it("refuses empty and too long text, and pages 50 at a time", async () => {
     await signIn("demo");
     expect((await failure(api.postAllianceChat("   "))).status).toBe(400);

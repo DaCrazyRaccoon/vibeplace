@@ -108,7 +108,7 @@ describe("AdminEventsPage list", () => {
       makeEvent({ id: 3, title: "Done", endsAt: "2026-09-03T00:00:00.000Z", endedAt: "2026-09-03T00:00:01.000Z" }),
     ]);
     await screen.findByText("Future");
-    const cardOf = (title: string) => screen.getByText(title).closest("[data-slot=card]") as HTMLElement;
+    const cardOf = (title: string) => screen.getByText(title).closest("[data-slot=event-row]") as HTMLElement;
     expect(within(cardOf("Future")).getByText("Active")).toBeInTheDocument();
     expect(within(cardOf("Overdue")).getByText("Settling…")).toBeInTheDocument();
     expect(within(cardOf("Done")).getByText("Ended")).toBeInTheDocument();
@@ -807,5 +807,134 @@ describe("AdminEventsPage create", () => {
     expect(screen.getByRole("button", { name: "Clear selection", hidden: true })).toBeDisabled();
     pending.resolve({ success: true, id: 1 });
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
+  });
+});
+
+describe("AdminEventsPage events log", () => {
+  const rows = () => Array.from(document.querySelectorAll<HTMLElement>("[data-slot=event-row]"));
+  const visibleTitles = () =>
+    rows()
+      .filter((row) => !row.hidden)
+      .map((row) => row.querySelector("span.min-w-0")?.textContent);
+  const search = (text: string) =>
+    act(async () => {
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search events" }), { target: { value: text } });
+    });
+  const LOG = [
+    makeEvent({ id: 12, title: "Été à Montréal", message: "Paint the big lake", endsAt: "2026-09-10T00:00:00.000Z" }),
+    makeEvent({
+      id: 123,
+      title: "Harbour clash",
+      type: "clash",
+      endsAt: "2026-09-03T00:00:00.000Z",
+      endedAt: "2026-09-03T00:00:01.000Z",
+      templateCode: "ABC123XYZ0",
+      config: { teams: [{ colorId: 1, name: "Red Foxes" }, { colorId: 2, name: "Blue Jays" }], prize: 1, participation: 1, minPixels: 1 },
+      payouts: { totalPixels: 10, participants: [{ userId: 77, name: "Zoé", pixels: 10, droplets: 5 }] },
+    }),
+    makeEvent({ id: 5, title: "Overdue", endsAt: "2026-09-03T00:00:00.000Z" }),
+  ];
+
+  it("puts the polls above the events log", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    const polls = screen.getByText("Template polls");
+    const log = screen.getByText("Events log");
+    expect(polls.compareDocumentPosition(log) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps the rows in a box that scrolls by itself", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    const box = screen.getByRole("region", { name: "Events log" });
+    expect(box.className).toContain("overflow-y-auto");
+    expect(box.className).toContain("overscroll-contain");
+    expect(box.className).toMatch(/max-h-\[min\(60dvh/);
+    expect(within(box).getAllByRole("listitem").filter((li) => li.dataset.slot === "event-row")).toHaveLength(3);
+    // The search field is outside the box, so it stays in view.
+    expect(box.contains(screen.getByRole("searchbox"))).toBe(false);
+    expect(screen.getByRole("status")).toHaveTextContent("3 of 3");
+  });
+
+  it("has no search field while there is nothing to search", async () => {
+    await renderLoadedPage();
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
+
+  it("finds by title without minding case or accents", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    await search("ETE montreal");
+    expect(visibleTitles()).toEqual(["Été à Montréal"]);
+    expect(screen.getByRole("status")).toHaveTextContent("1 of 3");
+  });
+
+  it("finds by id: #12 is that event alone, 12 is found anywhere", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    await search("#12");
+    expect(visibleTitles()).toEqual(["Été à Montréal"]);
+    await search("12");
+    expect(visibleTitles()).toEqual(["Été à Montréal", "Harbour clash"]);
+  });
+
+  it.each([
+    ["description", "big lake", ["Été à Montréal"]],
+    ["type", "colour clash", ["Harbour clash"]],
+    ["status", "settling", ["Overdue"]],
+    ["status", "ended", ["Harbour clash"]],
+    ["team name", "red foxes", ["Harbour clash"]],
+    ["player name", "zoe", ["Harbour clash"]],
+    ["player id", "#77", ["Harbour clash"]],
+    ["template code", "abc123", ["Harbour clash"]],
+    ["the date as shown", new Date("2026-09-10T00:00:00.000Z").toLocaleString(), ["Été à Montréal"]],
+  ])("finds by %s", async (_what, text, expected) => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    await search(text);
+    expect(visibleTitles()).toEqual(expected);
+  });
+
+  it("needs every word to match", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    await search("harbour ended");
+    expect(visibleTitles()).toEqual(["Harbour clash"]);
+    await search("harbour active");
+    expect(visibleTitles()).toEqual([]);
+    expect(screen.getByText("No event matches.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("0 of 3");
+  });
+
+  it("clears the search with the button or Escape", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+    await search("overdue");
+    expect(visibleTitles()).toEqual(["Overdue"]);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    });
+    expect(screen.getByRole("searchbox")).toHaveValue("");
+    expect(screen.getByRole("searchbox")).toHaveFocus();
+    expect(visibleTitles()).toHaveLength(3);
+    await search("overdue");
+    await act(async () => {
+      fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+    });
+    expect(visibleTitles()).toHaveLength(3);
+  });
+
+  it("says that search covers only the 1,000 events the server lists", async () => {
+    renderPage(Array.from({ length: 1000 }, (_, i) => makeEvent({ id: i + 1, title: `Event ${i + 1}` })));
+    await screen.findByText("Event 1");
+    expect(screen.getByText("The server lists its newest 1,000 events. Search covers these only.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(/1,?000 of 1,?000/);
+  });
+
+  it("does not say so for a shorter list", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    expect(screen.queryByText(/Search covers these only/)).toBeNull();
   });
 });

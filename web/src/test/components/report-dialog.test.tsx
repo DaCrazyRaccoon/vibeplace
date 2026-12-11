@@ -297,3 +297,74 @@ describe("ReportDialog submit", () => {
     expect(submitButton()).toBeDisabled();
   });
 });
+
+describe("ReportDialog for an alliance chat message", () => {
+  const onReported = vi.fn();
+  const openChatReport = () =>
+    useMapUi.setState({ chatReportTarget: { messageId: 41, authorName: "Other", body: "rude words", onReported } });
+
+  beforeEach(() => onReported.mockReset());
+
+  it("shows the message, asks for a reason only, and has no image field", async () => {
+    openChatReport();
+    render(<ReportDialog />);
+    const dialog = screen.getByRole("dialog", { name: "Report message" });
+    expect(dialog).toHaveTextContent("Message from Other");
+    expect(dialog).toHaveTextContent("rude words");
+    expect(screen.queryByLabelText("Evidence image (optional)")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "Notes (optional)" })).toHaveAttribute("maxlength", "500");
+    expect(submitButton()).toBeDisabled();
+    await chooseReason(userEvent.setup(), "Hate speech");
+    expect(submitButton()).toBeEnabled();
+  });
+
+  it("sends the reason and the trimmed notes, marks the message and closes", async () => {
+    apiMock.reportAllianceChatMessage.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+    openChatReport();
+    render(<ReportDialog />);
+    await chooseReason(user, "Hate speech");
+    fireEvent.change(screen.getByRole("textbox", { name: "Notes (optional)" }), { target: { value: "  again  " } });
+    await user.click(submitButton());
+    await waitFor(() => expect(apiMock.reportAllianceChatMessage).toHaveBeenCalledWith(41, { reason: "hate-speech", notes: "again" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(onReported).toHaveBeenCalledTimes(1);
+    expect(toastMock.success).toHaveBeenCalledWith("Report submitted. Follow it under My reports.");
+    expect(apiMock.reportUser).not.toHaveBeenCalled();
+    expect(snapshot.captureAreaSnapshot).not.toHaveBeenCalled();
+    expect(useMapUi.getState().chatReportTarget).toBeNull();
+  });
+
+  it("without notes sends the reason alone", async () => {
+    apiMock.reportAllianceChatMessage.mockResolvedValue({ success: true });
+    const user = userEvent.setup();
+    openChatReport();
+    render(<ReportDialog />);
+    await chooseReason(user);
+    await user.click(submitButton());
+    await waitFor(() => expect(apiMock.reportAllianceChatMessage).toHaveBeenCalledWith(41, { reason: "griefing" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("a message reported before is marked and the dialog closes; other refusals say why and stay", async () => {
+    const { ApiError } = await import("@/api");
+    const user = userEvent.setup();
+    openChatReport();
+    render(<ReportDialog />);
+    await chooseReason(user);
+    apiMock.reportAllianceChatMessage.mockRejectedValueOnce(new ApiError(409, "You already have an open report about this player", {}));
+    await user.click(submitButton());
+    expect(await screen.findByRole("alert")).toHaveTextContent("You already have an open report about this player.");
+    apiMock.reportAllianceChatMessage.mockRejectedValueOnce(new ApiError(429, "Too many reports. Please try again later.", {}));
+    await user.click(submitButton());
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Too many reports. Try again later."));
+    apiMock.reportAllianceChatMessage.mockRejectedValueOnce(new ApiError(404, "Not Found", {}));
+    await user.click(submitButton());
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("This message was deleted."));
+    expect(onReported).not.toHaveBeenCalled();
+    apiMock.reportAllianceChatMessage.mockRejectedValueOnce(new ApiError(409, "You already reported this message", {}));
+    await user.click(submitButton());
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(onReported).toHaveBeenCalledTimes(1);
+  });
+});

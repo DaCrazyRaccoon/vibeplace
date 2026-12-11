@@ -1,10 +1,10 @@
 /**
- * Alliance dialog for players: my alliance with its stats, member ranking,
- * goals, treasury (AlliancePerks.tsx) and shared template
- * (AllianceTemplate.tsx), create one, join with an
- * invite, leave. A leader also gets the description, the member list (make
- * leader, remove), the list of removed players (allow back) and a Manage tab:
- * avatar and banner, headquarters, invite link.
+ * Alliance dialog for players: my alliance in four sections (Overview, Chat,
+ * Members, Manage; see SECTIONS), create one, join with an invite, leave.
+ * Goals and treasury are in AlliancePerks.tsx, the shared template in
+ * AllianceTemplate.tsx. A leader also edits the description, and gets the
+ * roster (make leader, remove, join requests, removed players) and the
+ * settings: avatar and banner, headquarters, invite link.
  * Group A (AllianceSocial.tsx): chat, activity feed, contribution table,
  * level, join requests, invite limits and the link to the public page.
  *
@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { MapPin, Pencil, UsersRound } from "lucide-react";
+import { ChevronDown, MapPin, Pencil, UsersRound } from "lucide-react";
 import {
   AllianceAvatar,
   AllianceBanner,
@@ -61,7 +61,8 @@ import { cn } from "@/lib/utils";
 import { useT, type TranslationKey } from "@/i18n";
 import { PlayerBadges } from "@/components/PlayerBadges";
 import { parseInvite, unescapeDescription } from "@/game/alliance";
-import { useMapUi } from "./map-ui-store";
+import { useMapUi, type AllianceSection } from "./map-ui-store";
+import { markChatSeen, setChatLatest, useChatUnreadOf } from "./alliance-chat-unread";
 import { AllianceTemplateSection } from "./AllianceTemplate";
 import {
   AllianceActivity,
@@ -200,33 +201,6 @@ function NoAlliance({ onJoined }: { onJoined: () => void }) {
 /* ------------------------------------------------------------------ */
 /* Ranking (every member)                                              */
 /* ------------------------------------------------------------------ */
-
-/** The ranking tab: the pixel ranking by period, or what each member gave. */
-function RankingTab({ myId, onFly }: { myId: number; onFly: (lat: number, lng: number) => void }) {
-  const t = useT();
-  const [view, setView] = useState<"pixels" | "contrib">("pixels");
-  return (
-    <div className="space-y-3">
-      <ToggleGroup
-        type="single"
-        value={view}
-        onValueChange={(value) => value && setView(value as "pixels" | "contrib")}
-        aria-label={t("alliance.ranking.view")}
-        variant="outline"
-        size="sm"
-        className="grid w-full grid-cols-2"
-      >
-        <ToggleGroupItem value="pixels" className="text-xs max-sm:h-11 sm:text-sm">
-          {t("alliance.ranking.view.pixels")}
-        </ToggleGroupItem>
-        <ToggleGroupItem value="contrib" className="text-xs max-sm:h-11 sm:text-sm">
-          {t("alliance.ranking.view.contrib")}
-        </ToggleGroupItem>
-      </ToggleGroup>
-      {view === "pixels" ? <Ranking onFly={onFly} /> : <AllianceContributionTable myId={myId} />}
-    </div>
-  );
-}
 
 function Ranking({ onFly }: { onFly: (lat: number, lng: number) => void }) {
   const t = useT();
@@ -509,32 +483,23 @@ function Removed() {
 /* My alliance                                                         */
 /* ------------------------------------------------------------------ */
 
-const MEMBER_TABS = ["ranking", "chat", "goals", "treasury", "template", "activity"] as const;
-const LEADER_TABS = [...MEMBER_TABS, "members", "requests", "removed", "manage"] as const;
+/**
+ * Four sections, the same for everyone. What used to be ten tabs sits one
+ * level down: Members holds the ranking, the contributions, the activity and
+ * (leaders) the roster with join requests and removed players; the last
+ * section holds the treasury, the template and (leaders) the settings.
+ */
+const SECTIONS: readonly AllianceSection[] = ["overview", "chat", "members", "manage"];
 
-/** The newest chat message this browser showed, by alliance. */
-const chatSeenKey = (allianceId: number) => `alliance-chat-seen:${allianceId}`;
-function readChatSeen(allianceId: number): number {
-  try {
-    return Number(window.localStorage.getItem(chatSeenKey(allianceId))) || 0;
-  } catch {
-    return 0;
-  }
-}
-const TAB_KEYS: Record<(typeof LEADER_TABS)[number], TranslationKey> = {
-  ranking: "alliance.tab.ranking",
-  goals: "alliance.tab.goals",
-  treasury: "alliance.tab.treasury",
-  template: "alliance.tab.template",
-  chat: "alliance.tab.chat",
-  activity: "alliance.tab.activity",
-  requests: "alliance.tab.requests",
-  members: "alliance.members",
-  removed: "alliance.tab.removed",
-  manage: "alliance.tab.manage",
-};
+type MembersView = "ranking" | "contrib" | "activity" | "roster";
+type ManageView = "treasury" | "template" | "settings";
 
 const SECTION_HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
+const COUNT_BADGE =
+  "flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground";
+
+/** On a phone a count or the unread dot sits in the tab's corner: beside the label it cut "Overview" short. */
+const TAB_MARK = "max-sm:absolute max-sm:right-0.5 max-sm:top-0.5";
 
 const STATS = "grid shrink-0 grid-cols-3 gap-2";
 const STAT = "flex min-w-0 flex-col justify-between rounded-lg border border-border bg-surface-sunken px-3 py-2 max-sm:px-2";
@@ -580,15 +545,63 @@ function MyAllianceSkeleton() {
         <Skeleton className="size-12 shrink-0 rounded-lg" />
         <Skeleton className="h-7 w-40" />
       </div>
+      {/* The four sections: one row at every width. The margin is the padding under the stuck tab list. */}
+      <Skeleton className="mb-1 h-[2.375rem] w-full shrink-0 rounded-lg max-sm:h-[3.125rem]" />
       <div className={STATS}>
         {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-[3.875rem] rounded-lg" />
+          <Skeleton key={i} className="h-[3.625rem] rounded-lg" />
         ))}
       </div>
       <Skeleton className="h-5 w-3/4 shrink-0" />
-      <Skeleton className="h-[2.375rem] w-full shrink-0 rounded-lg max-sm:h-[3.125rem]" />
+      <Skeleton className="h-28 w-full shrink-0 rounded-lg" />
       <RowSkeleton />
     </div>
+  );
+}
+
+/**
+ * The second level of a section: one row of choices (two rows of two on a
+ * phone when there are four). Apart, not joined like the period and sort
+ * toggles under it, so the two levels do not read as one control.
+ */
+function SubNav<T extends string>({
+  label,
+  value,
+  onChange,
+  items,
+}: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  items: ReadonlyArray<{ value: T; label: string; count?: number; countLabel?: string; testId?: string }>;
+}) {
+  return (
+    <ToggleGroup
+      type="single"
+      value={value}
+      onValueChange={(next) => next && onChange(next as T)}
+      aria-label={label}
+      variant="outline"
+      size="sm"
+      spacing={1.5}
+      className={cn("grid w-full", items.length === 4 ? "grid-cols-4 max-sm:grid-cols-2" : items.length === 3 ? "grid-cols-3" : "grid-cols-2")}
+    >
+      {items.map((item) => (
+        <ToggleGroupItem
+          key={item.value}
+          value={item.value}
+          aria-label={item.count ? item.countLabel : undefined}
+          className="gap-1.5 px-1 text-xs data-[state=on]:border-primary/50 data-[state=on]:bg-primary/10 data-[state=on]:text-text max-sm:h-11 sm:text-sm"
+        >
+          <span className="min-w-0 truncate">{item.label}</span>
+          {item.count ? (
+            <span aria-hidden data-testid={item.testId} className={COUNT_BADGE}>
+              {item.count.toLocaleString()}
+            </span>
+          ) : null}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
   );
 }
 
@@ -639,6 +652,123 @@ function DescriptionEditor({
   );
 }
 
+/** The description with "More" for a long one and, for a leader, the pencil that edits it. */
+function Description({ alliance, leader, reload }: { alliance: Alliance; leader: boolean; reload: () => void }) {
+  const t = useT();
+  const [editing, setEditing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const descriptionRef = useRef<HTMLParagraphElement>(null);
+  const description = unescapeDescription(alliance.description);
+
+  // "More" shows only when the four-line clamp really cuts the text (measured:
+  // a character count is wrong for short lines and for narrow phones).
+  useLayoutEffect(() => {
+    const el = descriptionRef.current;
+    if (!el || expanded) return;
+    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [description, expanded, editing]);
+
+  if (editing) {
+    return (
+      <DescriptionEditor
+        value={description}
+        onCancel={() => setEditing(false)}
+        onSaved={() => {
+          setEditing(false);
+          reload();
+        }}
+      />
+    );
+  }
+  if (!description && !leader) return null;
+  return (
+    <div className="flex items-start gap-2">
+      <div className="min-w-0 flex-1">
+        <p ref={descriptionRef} dir="auto" className={cn("whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", !expanded && "line-clamp-4")}>
+          {description || <span className="text-text-muted">{t("alliance.description.none")}</span>}
+        </p>
+        {overflows || expanded ? (
+          <button
+            type="button"
+            onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+            className="text-left text-sm font-medium text-primary max-sm:min-w-11 sm:mt-1 touch-manipulation select-none active:underline [@media(hover:hover)_and_(pointer:fine)]:hover:underline max-sm:min-h-11"
+          >
+            {t(expanded ? "alliance.description.less" : "alliance.description.more")}
+          </button>
+        ) : null}
+      </div>
+      {leader ? (
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          aria-label={t("alliance.description.edit")}
+          title={t("alliance.description.edit")}
+          className="flex size-8 shrink-0 max-sm:size-11 items-center justify-center rounded-md text-text-muted active:bg-surface-sunken active:text-text [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-sunken [@media(hover:hover)_and_(pointer:fine)]:hover:text-text touch-manipulation select-none transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97]"
+        >
+          <Pencil className="size-4" aria-hidden />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Leaders: who is in, who asks to come in, who was removed. The removed
+ * players wait folded: the list is rarely needed and is read when opened.
+ */
+function Roster({ myId, openRequests, onChanged }: { myId: number; openRequests: number; onChanged: () => void }) {
+  const t = useT();
+  const [removedOpen, setRemovedOpen] = useState(false);
+  return (
+    <div className="space-y-4">
+      <section className="space-y-1.5" aria-label={t("alliance.roster.requests")}>
+        <h3 className={cn(SECTION_HEADING, "flex items-center gap-1.5")}>
+          {t("alliance.roster.requests")}
+          {openRequests > 0 ? (
+            <span aria-hidden className={COUNT_BADGE}>
+              {openRequests.toLocaleString()}
+            </span>
+          ) : null}
+        </h3>
+        <AllianceRequests onChanged={onChanged} />
+      </section>
+      <section className="space-y-1.5" aria-label={t("alliance.members")}>
+        <h3 className={SECTION_HEADING}>{t("alliance.members")}</h3>
+        <Members myId={myId} onChanged={onChanged} />
+      </section>
+      <section className="space-y-1.5" aria-label={t("alliance.roster.removed")}>
+        <h3>
+          <button
+            type="button"
+            onClick={() => setRemovedOpen(!removedOpen)}
+            aria-expanded={removedOpen}
+            aria-controls="alliance-removed"
+            className={cn(
+              SECTION_HEADING,
+              "flex w-full items-center justify-between gap-2 rounded-md py-1 text-left outline-none touch-manipulation select-none focus-visible:ring-[3px] focus-visible:ring-ring/50 active:text-text max-sm:min-h-11 [@media(hover:hover)_and_(pointer:fine)]:hover:text-text",
+            )}
+          >
+            {t("alliance.roster.removed")}
+            <ChevronDown className={cn("size-4 transition-transform duration-150 ease-out motion-reduce:transition-none", removedOpen && "rotate-180")} aria-hidden />
+          </button>
+        </h3>
+        {removedOpen ? (
+          <div id="alliance-removed">
+            <Removed />
+          </div>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
 function MyAlliance({
   alliance,
   myId,
@@ -655,33 +785,19 @@ function MyAlliance({
   const t = useT();
   const { flyTo } = useMap();
   const leader = alliance.role === "admin";
-  const [editing, setEditing] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [overflows, setOverflows] = useState(false);
-  const descriptionRef = useRef<HTMLParagraphElement>(null);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const description = unescapeDescription(alliance.description);
   const goals = useAllianceGoals();
   const toClaim = claimableCount(goals.progress);
-  const [tab, setTab] = useState<string>("ranking");
+  // The section is in the map's store: the alliance button of the map opens the dialog on the chat.
+  const tab = useMapUi((s) => s.allianceSection) ?? "overview";
+  const [membersView, setMembersView] = useState<MembersView>("ranking");
+  const [manageView, setManageView] = useState<ManageView>("treasury");
   // Chat: a dot on the tab while a message newer than the last one shown here waits.
-  const [chatSeen, setChatSeen] = useState(() => readChatSeen(alliance.id));
-  const markChatSeen = useCallback(
-    (latestId: number) => {
-      setChatSeen((current) => {
-        if (latestId <= current) return current;
-        try {
-          window.localStorage.setItem(chatSeenKey(alliance.id), String(latestId));
-        } catch {
-          // Private mode: the dot comes back after a reload.
-        }
-        return latestId;
-      });
-    },
-    [alliance.id],
-  );
-  const chatUnread = tab !== "chat" && (alliance.chatLatestId ?? 0) > chatSeen;
+  const latestId = alliance.chatLatestId ?? 0;
+  useEffect(() => setChatLatest(alliance.id, latestId), [alliance.id, latestId]);
+  const onChatSeen = useCallback((id: number) => markChatSeen(alliance.id, id), [alliance.id]);
+  const chatUnread = useChatUnreadOf(alliance.id) && tab !== "chat";
   const openRequests = leader ? (alliance.requests ?? 0) : 0;
   // A message while another tab is open: the alliance view has the newest id.
   useEffect(() => {
@@ -691,22 +807,20 @@ function MyAlliance({
   const scroller = useRef<HTMLDivElement>(null);
   const tabsBlock = useRef<HTMLDivElement>(null);
 
-  // With the tab list stuck to the top, a new tab starts at its first line:
-  // the scroll position of the tab before it means nothing here.
-  const changeTab = (next: string) => {
-    setTab(next);
+  // With the tab list stuck to the top, a new view starts at its first line:
+  // the scroll position of the view before it means nothing here.
+  const toTabTop = useCallback((always = false) => {
     const area = scroller.current;
     const block = tabsBlock.current;
-    // The chat goes to the top too: its message box sits under the list and must be in view.
-    if (area && block && (next === "chat" || area.scrollTop > block.offsetTop)) area.scrollTop = block.offsetTop;
-  };
-
-  // A tab that swaps what it shows (the template for the list to choose from) starts at its first line too.
-  const toTabTop = useCallback(() => {
-    const area = scroller.current;
-    const block = tabsBlock.current;
-    if (area && block && area.scrollTop > block.offsetTop) area.scrollTop = block.offsetTop;
+    if (area && block && (always || area.scrollTop > block.offsetTop)) area.scrollTop = block.offsetTop;
   }, []);
+  const changeTab = (next: string) => {
+    useMapUi.setState({ allianceSection: next as AllianceSection });
+    // The chat goes to the top too: its message box sits under the list and must be in view.
+    toTabTop(next === "chat");
+  };
+  // A tab that swaps what it shows (the template for the list to choose from) starts at its first line too.
+  const viewChanged = useCallback(() => toTabTop(), [toTabTop]);
 
   const fly = (lat: number, lng: number) => {
     flyTo({ lng, lat }, 12);
@@ -732,18 +846,22 @@ function MyAlliance({
       .finally(() => setBusy(false));
   };
 
-  // "More" shows only when the four-line clamp really cuts the text (measured:
-  // a character count is wrong for short lines and for narrow phones).
-  useLayoutEffect(() => {
-    const el = descriptionRef.current;
-    if (!el || expanded) return;
-    const measure = () => setOverflows(el.scrollHeight > el.clientHeight + 1);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [description, expanded, editing]);
+  const sectionLabel: Record<AllianceSection, string> = {
+    overview: t("alliance.tab.overview"),
+    chat: t("alliance.tab.chat"),
+    members: t("alliance.members"),
+    // A member has nothing to manage there: the treasury, the template and the way out.
+    manage: t(leader ? "alliance.tab.manage" : "alliance.tab.more"),
+  };
+  const sectionCount: Record<AllianceSection, number> = { overview: toClaim, chat: 0, members: openRequests, manage: 0 };
+  const sectionAria = (section: AllianceSection): string | undefined => {
+    if (section === "overview" && toClaim > 0) return t("alliance.goals.tab.ready", { label: sectionLabel.overview, count: toClaim.toLocaleString() });
+    if (section === "chat" && chatUnread) return t("alliance.tab.unread", { label: sectionLabel.chat });
+    if (section === "members" && openRequests > 0) return t("alliance.tab.count", { label: sectionLabel.members, count: openRequests.toLocaleString() });
+    return undefined;
+  };
+
+  const requestsLabel = t("alliance.tab.count", { label: t("alliance.members.roster"), count: openRequests.toLocaleString() });
 
   return (
     // relative: the screen-reader-only texts inside (position: absolute) stay in
@@ -769,57 +887,6 @@ function MyAlliance({
           <Badge variant="secondary">{t(leader ? "alliance.role.leader" : "alliance.role.member")}</Badge>
         </div>
       </div>
-      <dl className={STATS}>
-        <AllianceStat label={t("alliance.treasury")} value={alliance.treasury} />
-        <AllianceStat label={t("alliance.members")} value={alliance.members} />
-        <AllianceStat label={t("alliance.pixels")} value={alliance.pixelsPainted} />
-      </dl>
-
-      {editing ? (
-        <DescriptionEditor
-          value={description}
-          onCancel={() => setEditing(false)}
-          onSaved={() => {
-            setEditing(false);
-            reload();
-          }}
-        />
-      ) : description || leader ? (
-        <div className="flex items-start gap-2">
-          <div className="min-w-0 flex-1">
-            <p
-              ref={descriptionRef}
-              dir="auto"
-              className={cn("whitespace-pre-wrap text-sm [overflow-wrap:anywhere]", !expanded && "line-clamp-4")}
-            >
-              {description || <span className="text-text-muted">{t("alliance.description.none")}</span>}
-            </p>
-            {overflows || expanded ? (
-              <button
-                type="button"
-                onClick={() => setExpanded(!expanded)}
-                aria-expanded={expanded}
-                className="text-left text-sm font-medium text-primary max-sm:min-w-11 sm:mt-1 touch-manipulation select-none active:underline [@media(hover:hover)_and_(pointer:fine)]:hover:underline max-sm:min-h-11"
-              >
-                {t(expanded ? "alliance.description.less" : "alliance.description.more")}
-              </button>
-            ) : null}
-          </div>
-          {leader ? (
-            <button
-              type="button"
-              onClick={() => setEditing(true)}
-              aria-label={t("alliance.description.edit")}
-              title={t("alliance.description.edit")}
-              className="flex size-8 shrink-0 max-sm:size-11 items-center justify-center rounded-md text-text-muted active:bg-surface-sunken active:text-text [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-sunken [@media(hover:hover)_and_(pointer:fine)]:hover:text-text touch-manipulation select-none transition-[transform,background-color,color] duration-150 ease-out active:scale-[0.97]"
-            >
-              <Pencil className="size-4" aria-hidden />
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
-      <AllianceHeadquarters alliance={alliance} onFly={fly} />
 
       {/* At least as tall as the scroll area: with the tab list stuck to the
           top, a shorter tab cannot pull the scroll position back up. */}
@@ -827,78 +894,83 @@ function MyAlliance({
         <Tabs value={tab} onValueChange={changeTab} className="flex-1 gap-3">
           {/* Stays in view while the tab scrolls. The solid strip hides the rows passing under it. */}
           <div className="sticky top-0 z-10 -mx-1 bg-background px-1 pb-1">
-            {/* Six tabs for a member, ten for a leader: rows of three or five, so no label is cut on a phone. */}
-            <TabsList className={cn("grid h-auto w-full", leader ? "grid-cols-5 max-sm:grid-cols-4 max-[359px]:grid-cols-3" : "grid-cols-3")}>
-              {(leader ? LEADER_TABS : MEMBER_TABS).map((tab) => (
-                <TabsTrigger
-                  key={tab}
-                  value={tab}
-                  className="h-8 px-1 max-sm:h-11 max-sm:text-xs"
-                  aria-label={
-                    tab === "goals" && toClaim > 0
-                      ? t("alliance.goals.tab.ready", { label: t(TAB_KEYS[tab]), count: toClaim.toLocaleString() })
-                      : tab === "chat" && chatUnread
-                        ? t("alliance.tab.unread", { label: t(TAB_KEYS[tab]) })
-                        : tab === "requests" && openRequests > 0
-                          ? t("alliance.tab.count", { label: t(TAB_KEYS[tab]), count: openRequests.toLocaleString() })
-                          : undefined
-                  }
-                >
-                  {t(TAB_KEYS[tab])}
-                  {tab === "goals" && toClaim > 0 ? (
-                    <span
-                      aria-hidden
-                      data-testid="goals-to-claim"
-                      className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground"
-                    >
-                      {toClaim.toLocaleString()}
+            <TabsList className="grid h-auto w-full grid-cols-4">
+              {SECTIONS.map((section) => (
+                <TabsTrigger key={section} value={section} className="relative h-8 min-w-0 gap-1 px-1 max-sm:h-11 max-sm:text-xs max-[359px]:px-0 max-[359px]:text-[11px]" aria-label={sectionAria(section)}>
+                  <span className="min-w-0 truncate">{sectionLabel[section]}</span>
+                  {sectionCount[section] > 0 ? (
+                    <span aria-hidden data-testid={section === "overview" ? "goals-to-claim" : "requests-open"} className={cn(COUNT_BADGE, TAB_MARK)}>
+                      {sectionCount[section].toLocaleString()}
                     </span>
                   ) : null}
-                  {tab === "chat" && chatUnread ? <span aria-hidden data-testid="chat-unread" className="size-2 shrink-0 rounded-full bg-primary" /> : null}
-                  {tab === "requests" && openRequests > 0 ? (
-                    <span
-                      aria-hidden
-                      data-testid="requests-open"
-                      className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground"
-                    >
-                      {openRequests.toLocaleString()}
-                    </span>
-                  ) : null}
+                  {section === "chat" && chatUnread ? <span aria-hidden data-testid="chat-unread" className={cn("size-2 shrink-0 rounded-full bg-primary", TAB_MARK)} /> : null}
                 </TabsTrigger>
               ))}
             </TabsList>
           </div>
-          <TabsContent value="ranking" className="mt-0">
-            <RankingTab myId={myId} onFly={fly} />
-          </TabsContent>
-          <TabsContent value="chat" className="mt-0 data-[state=active]:flex data-[state=active]:flex-col">
-            <AllianceChat myId={myId} onSeen={markChatSeen} />
-          </TabsContent>
-          <TabsContent value="activity" className="mt-0">
-            <AllianceActivity />
-          </TabsContent>
-          <TabsContent value="goals" className="mt-0 space-y-3">
+
+          <TabsContent value="overview" className="mt-0 space-y-3">
+            <dl className={STATS}>
+              <AllianceStat label={t("alliance.treasury")} value={alliance.treasury} />
+              <AllianceStat label={t("alliance.members")} value={alliance.members} />
+              <AllianceStat label={t("alliance.pixels")} value={alliance.pixelsPainted} />
+            </dl>
+            <Description alliance={alliance} leader={leader} reload={reload} />
+            <AllianceHeadquarters alliance={alliance} onFly={fly} />
             <AllianceLevelCard alliance={alliance} />
             <AllianceGoalsTab goals={goals} onChanged={paid} />
           </TabsContent>
-          <TabsContent value="treasury" className="mt-0">
-            <AllianceTreasuryTab alliance={alliance} onChanged={paid} />
+
+          <TabsContent value="chat" className="mt-0 data-[state=active]:flex data-[state=active]:flex-col">
+            <AllianceChat myId={myId} onSeen={onChatSeen} />
           </TabsContent>
-          <TabsContent value="template" className="mt-0">
-            <AllianceTemplateSection summary={alliance.template} leader={leader} myId={myId} close={close} onChanged={reload} onViewChanged={toTabTop} />
+
+          <TabsContent value="members" className="mt-0 space-y-3">
+            <SubNav<MembersView>
+              label={t("alliance.ranking.view")}
+              value={leader || membersView !== "roster" ? membersView : "ranking"}
+              onChange={(next) => {
+                setMembersView(next);
+                viewChanged();
+              }}
+              items={[
+                { value: "ranking", label: t("alliance.tab.ranking") },
+                { value: "contrib", label: t("alliance.ranking.view.contrib") },
+                { value: "activity", label: t("alliance.tab.activity") },
+                ...(leader
+                  ? [{ value: "roster" as const, label: t("alliance.members.roster"), count: openRequests, countLabel: requestsLabel, testId: "roster-requests-open" }]
+                  : []),
+              ]}
+            />
+            {membersView === "contrib" ? (
+              <AllianceContributionTable myId={myId} />
+            ) : membersView === "activity" ? (
+              <AllianceActivity />
+            ) : membersView === "roster" && leader ? (
+              <Roster myId={myId} openRequests={openRequests} onChanged={reload} />
+            ) : (
+              <Ranking onFly={fly} />
+            )}
           </TabsContent>
-          {leader ? (
-            <>
-              <TabsContent value="members" className="mt-0">
-                <Members myId={myId} onChanged={reload} />
-              </TabsContent>
-              <TabsContent value="requests" className="mt-0">
-                <AllianceRequests onChanged={reload} />
-              </TabsContent>
-              <TabsContent value="removed" className="mt-0">
-                <Removed />
-              </TabsContent>
-              <TabsContent value="manage" className="mt-0 space-y-4">
+
+          <TabsContent value="manage" className="mt-0 data-[state=active]:flex data-[state=active]:flex-col data-[state=active]:gap-3">
+            <SubNav<ManageView>
+              label={t("alliance.manage.view")}
+              value={leader || manageView !== "settings" ? manageView : "treasury"}
+              onChange={(next) => {
+                setManageView(next);
+                viewChanged();
+              }}
+              items={[
+                { value: "treasury", label: t("alliance.tab.treasury") },
+                { value: "template", label: t("alliance.tab.template") },
+                ...(leader ? [{ value: "settings" as const, label: t("alliance.manage.settings") }] : []),
+              ]}
+            />
+            {manageView === "template" ? (
+              <AllianceTemplateSection summary={alliance.template} leader={leader} myId={myId} close={close} onChanged={reload} onViewChanged={viewChanged} />
+            ) : manageView === "settings" && leader ? (
+              <div className="space-y-4">
                 <section className="space-y-1.5" aria-label={t("alliance.manage.images")}>
                   <h3 className={SECTION_HEADING}>{t("alliance.manage.images")}</h3>
                   <AllianceImageControls alliance={alliance} onChanged={paid} />
@@ -909,16 +981,27 @@ function MyAlliance({
                 </section>
                 <AllianceInviteControls />
                 <AlliancePageLink allianceId={alliance.id} />
-              </TabsContent>
-            </>
-          ) : null}
+              </div>
+            ) : (
+              <>
+                {/* The balance, next to where it is given to and spent from (the Overview has it too). */}
+                <p className={cn(ROW, "justify-between text-sm")}>
+                  <span className="text-text-muted">{t("alliance.treasury")}</span>
+                  <span className="font-semibold tabular-nums" data-testid="treasury-balance">
+                    {alliance.treasury.toLocaleString()}
+                  </span>
+                </p>
+                <AllianceTreasuryTab alliance={alliance} onChanged={paid} />
+              </>
+            )}
+            {/* The way out is here only, under whatever this section shows. */}
+            <div className="mt-auto flex justify-end border-t border-border pt-3">
+              <Button variant="outline" size="sm" className="text-danger max-sm:h-11" onClick={() => setLeaveOpen(true)}>
+                {t("alliance.leave")}
+              </Button>
+            </div>
+          </TabsContent>
         </Tabs>
-
-        <div className="flex justify-end border-t border-border pt-3">
-          <Button variant="outline" size="sm" className="text-danger max-sm:h-11" onClick={() => setLeaveOpen(true)}>
-            {t("alliance.leave")}
-          </Button>
-        </div>
       </div>
       <ConfirmDialog
         open={leaveOpen}

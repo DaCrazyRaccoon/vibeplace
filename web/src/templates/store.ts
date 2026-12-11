@@ -34,6 +34,8 @@ export interface ProgressSummary {
   missing: number;
   wrong: number;
   colors: ColorProgress[];
+  /** The same for every colour of the image, the left-out ones included (absent: nothing is left out). */
+  everyColor?: ColorProgress[];
   /** When it was measured, ms. */
   at: number;
 }

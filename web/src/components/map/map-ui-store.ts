@@ -37,6 +37,18 @@ export interface ReportTarget {
   painterName?: string;
 }
 
+/** The top-level sections of the alliance dialog. */
+export type AllianceSection = "overview" | "chat" | "members" | "manage";
+
+/** A chat message of another alliance member to report (ReportDialog). */
+export interface ChatReportTarget {
+  messageId: number;
+  authorName: string;
+  body: string;
+  /** The report was filed, now or before. */
+  onReported: () => void;
+}
+
 interface MapUiState {
   /** Paint mode: click/drag queues pixels. Off: click inspects pixels. */
   paintMode: boolean;
@@ -52,11 +64,14 @@ interface MapUiState {
   /** Set while the leaderboard shows one region's players and alliances. */
   leaderboardRegion: LeaderboardRegion | null;
   allianceOpen: boolean;
+  /** The section the alliance dialog shows next; null: where it is, or its first one. */
+  allianceSection: AllianceSection | null;
   aboutOpen: boolean;
   measureActive: boolean;
   measureA: MeasurePoint | null;
   measureB: MeasurePoint | null;
   reportTarget: ReportTarget | null;
+  chatReportTarget: ChatReportTarget | null;
   /**
    * Region under the map centre (kept fresh by RegionReadout). The paint
    * queue uses its flagId for the 10% owned-flag charge discount.
@@ -92,7 +107,8 @@ interface MapUiState {
   setLeaderboardOpen: (open: boolean) => void;
   setLeaderboardRegion: (region: LeaderboardRegion | null) => void;
   openRegionLeaderboard: (region: LeaderboardRegion) => void;
-  setAllianceOpen: (open: boolean) => void;
+  /** Opens or closes the alliance dialog; `section` opens it there. */
+  setAllianceOpen: (open: boolean, section?: AllianceSection) => void;
   setAboutOpen: (open: boolean) => void;
   /** Toggle measure mode; entering clears any previous corners. */
   setMeasureActive: (active: boolean) => void;
@@ -100,6 +116,7 @@ interface MapUiState {
   placeMeasureCorner: (point: MeasurePoint) => void;
   clearMeasure: () => void;
   setReportTarget: (target: ReportTarget | null) => void;
+  setChatReportTarget: (target: ChatReportTarget | null) => void;
   setCenterRegion: (region: RegionInfo | null) => void;
   setSuspendedPrompt: (open: boolean) => void;
 }
@@ -115,11 +132,13 @@ export const useMapUi = create<MapUiState>((set) => ({
   leaderboardOpen: false,
   leaderboardRegion: null,
   allianceOpen: false,
+  allianceSection: null,
   aboutOpen: false,
   measureActive: false,
   measureA: null,
   measureB: null,
   reportTarget: null,
+  chatReportTarget: null,
   centerRegion: null,
   regionLines: false,
   regionLinesBusy: false,
@@ -150,7 +169,7 @@ export const useMapUi = create<MapUiState>((set) => ({
   setLeaderboardOpen: (open) => set(open ? { leaderboardOpen: true, leaderboardRegion: null } : { leaderboardOpen: false }),
   setLeaderboardRegion: (region) => set({ leaderboardRegion: region }),
   openRegionLeaderboard: (region) => set({ leaderboardOpen: true, leaderboardRegion: region }),
-  setAllianceOpen: (open) => set({ allianceOpen: open }),
+  setAllianceOpen: (open, section) => set({ allianceOpen: open, allianceSection: open ? (section ?? null) : null }),
   setAboutOpen: (open) => set({ aboutOpen: open }),
   setMeasureActive: (active) =>
     set(
@@ -166,6 +185,7 @@ export const useMapUi = create<MapUiState>((set) => ({
     ),
   clearMeasure: () => set({ measureA: null, measureB: null }),
   setReportTarget: (target) => set({ reportTarget: target }),
+  setChatReportTarget: (target) => set({ chatReportTarget: target }),
   setCenterRegion: (region) => set({ centerRegion: region }),
   setSuspendedPrompt: (open) => set({ suspendedPrompt: open }),
 }));

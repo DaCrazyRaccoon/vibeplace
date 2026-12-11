@@ -68,10 +68,36 @@ function useColorTotals(template: Template): Int32Array | null {
 }
 
 /**
+ * A template's progress as last measured. Ticking a colour measures the
+ * template again: until that is done the row keeps what it showed, and the
+ * colours keep their counts (a colour's count does not depend on which other
+ * colours are ticked), so nothing in the list moves. A template that moved
+ * or changed its image starts again from nothing.
+ */
+function useSteadyProgress(template: Template, progress: ProgressSummary | undefined) {
+  const key = `${template.id}|${template.gx},${template.gy}|${template.w}x${template.h}|${template.image.length}`;
+  const [seen, setSeen] = useState<{ key: string; from: ProgressSummary | undefined; last: ProgressSummary | undefined; left: ReadonlyMap<number, number> }>({
+    key: "",
+    from: undefined,
+    last: undefined,
+    left: new Map(),
+  });
+  if (seen.key === key && seen.from === progress) return seen;
+  const same = seen.key === key;
+  const left = new Map(same ? seen.left : []);
+  for (const color of progress?.everyColor ?? progress?.colors ?? []) left.set(color.index, color.total - color.correct);
+  const next = { key, from: progress, last: progress ?? (same ? seen.last : undefined), left };
+  setSeen(next);
+  return next;
+}
+
+/**
  * The template's colours: tick the ones to work on (the rest leave the
  * overlay and the count), sort them, and pick one as the paint colour.
+ * `leftOf` has the pixels left per colour as last measured, the colours
+ * left out included: a tick changes neither the order nor which rows show.
  */
-function ColorList({ template, progress }: { template: Template; progress: ProgressSummary | undefined }) {
+function ColorList({ template, progress, leftOf }: { template: Template; progress: ProgressSummary | undefined; leftOf: ReadonlyMap<number, number> }) {
   const t = useT();
   const selectedColor = usePaintQueue((s) => s.selectedColor);
   const setSelectedColor = usePaintQueue((s) => s.setSelectedColor);
@@ -88,12 +114,11 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
   if (!totals) return <p className="min-h-9 text-xs text-text-muted max-sm:min-h-11">{t("tpl.colors.measuring")}</p>;
 
   const off = new Set(template.disabled);
-  const leftOf = new Map(progress?.colors.map((c) => [c.index, c.total - c.correct]));
   const rows: { index: number; total: number; left: number | null }[] = [];
   for (let index = 0; index < totals.length; index++) {
-    if (totals[index]! > 0) rows.push({ index, total: totals[index]!, left: off.has(index) ? null : (leftOf.get(index) ?? null) });
+    if (totals[index]! > 0) rows.push({ index, total: totals[index]!, left: leftOf.get(index) ?? null });
   }
-  // A colour that is left out, or not counted yet, sorts by its size.
+  // A colour that is not counted yet sorts by its size.
   const left = (row: (typeof rows)[number]) => row.left ?? row.total;
   rows.sort((a, b) => {
     switch (sort) {
@@ -132,11 +157,15 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
     if (isMobile) setPanelOpen(false);
   };
 
-  // A finished colour leaves the list; one that is left out or not counted yet stays.
+  // A finished colour leaves the list, ticked or not; one that is not counted yet stays.
   const shown = hideDone ? rows.filter((row) => row.left !== 0) : rows;
 
   const setOff = (index: number, isOff: boolean) =>
     update(template.id, { disabled: isOff ? [...template.disabled, index] : template.disabled.filter((entry) => entry !== index) });
+
+  // The count column is as wide as its widest text, so the buttons before it line up and stay put.
+  const digits = rows.reduce((most, row) => Math.max(most, row.total.toLocaleString().length), t("tpl.color.off").length);
+  const countWidth = `${digits * 2 + 3}ch`;
 
   const SMALL_BUTTON =
     "h-9 shrink-0 rounded-md border border-border bg-surface-raised px-2.5 text-xs font-medium outline-none transition-[border-color,transform] duration-150 ease-out hover:border-primary/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 max-sm:h-11";
@@ -174,10 +203,13 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
         {shown.map((row) => {
           const color = PALETTE[row.index]!;
           const stepLimit = missingStepLimit(row.total);
-          const canGo = row.left != null && row.left > 0 && row.left <= stepLimit;
+          const isOff = off.has(row.index);
+          // Only a current measurement knows where the missing pixels are.
+          const counted = !isOff && progress != null && row.left != null;
+          const canGo = counted && row.left! > 0 && row.left! <= stepLimit;
           const goTitle =
-            row.left == null
-              ? off.has(row.index)
+            !counted || row.left == null
+              ? isOff
                 ? t("tpl.color.use", { name: color.name })
                 : t("tpl.color.goTo.wait")
               : row.left === 0
@@ -185,7 +217,6 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
                 : row.left > stepLimit
                   ? t("tpl.color.goTo.many", { count: stepLimit.toLocaleString() })
                   : t("tpl.color.goTo", { name: color.name });
-          const isOff = off.has(row.index);
           const locked = !isColorUnlocked(row.index, bitmap);
           const selected = selectedColor === row.index;
           return (
@@ -224,8 +255,8 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
               >
                 <MapPin className="size-4" aria-hidden />
               </button>
-              <span className={cn("shrink-0 text-xs tabular-nums", isOff && "opacity-50")}>
-                {row.left == null ? (isOff ? t("tpl.color.off") : "-") : row.left.toLocaleString()}
+              <span className={cn("shrink-0 whitespace-nowrap text-right text-xs tabular-nums", isOff && "opacity-50")} style={{ minWidth: countWidth }}>
+                {isOff ? t("tpl.color.off") : row.left == null ? "-" : row.left.toLocaleString()}
                 <span className="text-text-muted"> / {row.total.toLocaleString()}</span>
               </span>
             </li>
@@ -241,6 +272,7 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
   const isMobile = useIsMobile();
   const { flyTo } = useMap();
   const progress = useTemplates((s) => s.progress[template.id]);
+  const steady = useSteadyProgress(template, progress);
   const expanded = useTemplates((s) => s.expandedId === template.id);
   const setExpanded = useTemplates((s) => s.setExpanded);
   const update = useTemplates((s) => s.update);
@@ -253,8 +285,8 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
   // dimmed here, but not shared, edited, renamed, moved or deleted.
   const own = !isAllianceTemplate(template);
 
-  const percent = progress ? progressPercent(progress) : null;
-  const left = progress ? progress.total - progress.correct : null;
+  const percent = steady.last ? progressPercent(steady.last) : null;
+  const left = steady.last ? steady.last.total - steady.last.correct : null;
   const reason = deviceOnlyReason(template);
   const detailsId = `template-details-${template.id}`;
 
@@ -408,7 +440,7 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
           {isStaff ? <TemplateRestore template={template} /> : null}
           <div>
             <p className="mb-1.5 text-xs font-medium text-text-muted">{t("tpl.colors")}</p>
-            <ColorList template={template} progress={progress} />
+            <ColorList template={template} progress={progress} leftOf={steady.left} />
           </div>
         </div>
       ) : null}

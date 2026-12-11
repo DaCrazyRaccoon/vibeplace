@@ -11,18 +11,19 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
 
-/** A faint 5×5 grid in a 16 px box with one solid square in its centre: the size×size block. */
+/**
+ * A 5×5 grid of dots in a 16 px box; the size×size dots in its centre are solid.
+ * Always separate dots, never one block: a solid square is the rectangle tool's icon.
+ */
 function BrushGlyph({ size }: { size: BrushSize }) {
   const reach = (size - 1) / 2;
   const cells = [];
   for (let y = 0; y < 5; y++) {
     for (let x = 0; x < 5; x++) {
-      if (Math.abs(x - 2) <= reach && Math.abs(y - 2) <= reach) continue;
-      cells.push(<rect key={`${x}-${y}`} x={1 + x * 3} y={1 + y * 3} width={2} height={2} opacity={0.35} />);
+      const inBrush = Math.abs(x - 2) <= reach && Math.abs(y - 2) <= reach;
+      cells.push(<rect key={`${x}-${y}`} x={1 + x * 3} y={1 + y * 3} width={2} height={2} opacity={inBrush ? 1 : 0.35} />);
     }
   }
-  const from = 1 + (2 - reach) * 3;
-  cells.push(<rect key="block" x={from} y={from} width={size * 3 - 1} height={size * 3 - 1} />);
   return (
     <svg viewBox="0 0 16 16" className="size-4 fill-current" aria-hidden>
       {cells}

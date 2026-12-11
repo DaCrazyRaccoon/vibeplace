@@ -9,6 +9,7 @@ import { MemoryRouter } from "react-router";
 import { AllianceDialog } from "@/components/map/AllianceDialog";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { ApiError, type Alliance, type AllianceProgress, type AllianceTreasury } from "@/api";
+import { goTo } from "./helpers/alliance";
 import { apiMock, resetApiMock } from "./helpers/api-mock";
 import { installPointerPolyfills } from "./helpers/dom";
 import { makeUser } from "./helpers/fixtures";
@@ -81,10 +82,12 @@ function openDialog() {
   );
 }
 
-async function openTab(user: ReturnType<typeof userEvent.setup>, name: string) {
+/** Opens the dialog where the treasury is (Manage or More) or where the goals are (the Overview, open at the start). */
+async function openTab(user: ReturnType<typeof userEvent.setup>, name: "Treasury" | "Goals") {
   openDialog();
-  // The Goals tab adds how many rewards wait ("Goals, 2 to claim").
-  await user.click(await screen.findByRole("tab", { name: new RegExp(`^${name}`) }));
+  if (name === "Treasury") await goTo(user, "treasury");
+  // The Overview tab adds how many rewards wait ("Overview, 2 to claim").
+  else await screen.findByRole("tab", { name: /^Overview/ });
 }
 
 let refresh: ReturnType<typeof signIn>;
@@ -138,7 +141,7 @@ describe("alliance header", () => {
     readImage.fn.mockResolvedValue(IMAGE);
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     await user.click(await screen.findByRole("button", { name: "Change avatar" }));
     const dialog = await screen.findByRole("dialog", { name: "Change avatar" });
     expect(within(dialog).getByText("Cost").nextElementSibling).toHaveTextContent("5,000 droplets");
@@ -166,7 +169,7 @@ describe("alliance header", () => {
     apiMock.getMyAlliance.mockResolvedValue({ ...LEADER, treasury: 9999 });
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     await user.click(await screen.findByRole("button", { name: "Change banner" }));
     const dialog = await screen.findByRole("dialog", { name: "Change banner" });
     // The missing amount, once.
@@ -181,7 +184,7 @@ describe("alliance header", () => {
     readImage.fn.mockRejectedValueOnce(new AllianceImageReadError("size"));
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     await user.click(await screen.findByRole("button", { name: "Change avatar" }));
     const dialog = await screen.findByRole("dialog", { name: "Change avatar" });
     const input = within(dialog).getByTestId("alliance-image-file");
@@ -201,7 +204,7 @@ describe("alliance header", () => {
     apiMock.removeAllianceImage.mockResolvedValue({ success: true });
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     await user.click(await screen.findByRole("button", { name: "Change banner" }));
     await user.click(within(await screen.findByRole("dialog", { name: "Change banner" })).getByRole("button", { name: "Remove banner" }));
     const question = await screen.findByRole("alertdialog", { name: "Remove the banner?" });
@@ -291,7 +294,7 @@ describe("alliance treasury tab", () => {
     expect(refresh).toHaveBeenCalled();
     // The new balance arrives with the alliance and the list is read again.
     await waitFor(() => expect(apiMock.getAllianceTreasury).toHaveBeenCalledTimes(2));
-    expect(screen.getByText("Treasury", { selector: "dt" }).nextElementSibling).toHaveTextContent("12,900");
+    expect(screen.getByTestId("treasury-balance")).toHaveTextContent("12,900");
     expect(screen.getByLabelText("Give droplets")).toHaveValue("");
   });
 
@@ -416,7 +419,7 @@ describe("alliance headquarters", () => {
     useMapUi.setState({ centerRegion: { id: 1, cityId: 1, name: "Rome", number: 1, countryId: 0, flagId: 0 } });
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     await user.click(await screen.findByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent("New place: 41.9000, 12.5000, Rome.");
   });
@@ -426,7 +429,7 @@ describe("alliance headquarters", () => {
     apiMock.updateAllianceHeadquarters.mockResolvedValue({ success: true, treasury: 7000 });
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     await user.click(await screen.findByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     const question = await screen.findByRole("alertdialog", { name: "Move headquarters?" });
     expect(question).toHaveTextContent("New place: 41.9000, 12.5000. The move costs 5,000 droplets. The treasury has 12,000.");
@@ -441,7 +444,7 @@ describe("alliance headquarters", () => {
     apiMock.getMyAlliance.mockResolvedValue({ ...LEADER, treasury: 1200 });
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     await user.click(await screen.findByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     expect(toastMock.error).toHaveBeenLastCalledWith("A move costs 5,000 droplets. The treasury has 1,200.");
     await user.click(screen.getByRole("button", { name: "Make public, 10,000 droplets" }));
@@ -456,7 +459,7 @@ describe("alliance headquarters", () => {
     apiMock.updateAllianceHeadquarters.mockRejectedValue(new ApiError(403, "The treasury needs 5000 droplets to move the headquarters", {}));
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     await user.click(await screen.findByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("The treasury needs 5000 droplets to move the headquarters"));
@@ -467,7 +470,7 @@ describe("alliance headquarters", () => {
     apiMock.showAllianceHeadquarters.mockResolvedValue({ success: true, treasury: 2000 });
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     const button = await screen.findByRole("button", { name: "Make public, 10,000 droplets" });
     await user.click(button);
     const question = await screen.findByRole("alertdialog", { name: "Make the headquarters public?" });
@@ -486,7 +489,7 @@ describe("alliance headquarters", () => {
     apiMock.getMyAlliance.mockResolvedValue({ ...LEADER, hq: null });
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     expect(await screen.findByRole("button", { name: "Set headquarters here" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Make public/ })).toBeNull();
     expect(screen.queryByText(/1 droplet per/)).toBeNull();

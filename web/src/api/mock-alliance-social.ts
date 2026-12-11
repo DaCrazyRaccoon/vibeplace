@@ -5,10 +5,12 @@
  * map. mock.ts owns the world and calls `createAllianceSocialMock` for the
  * API methods and the small helpers below from its own alliance methods.
  */
-import { ApiError } from "./types";
+import { ApiError, BAN_REASON_MESSAGES } from "./types";
 import type {
   AllianceActivityEntry,
   AllianceChatMessage,
+  BanReason,
+  ChatReportContext,
   AllianceContribution,
   AllianceInviteInfo,
   AllianceInviteLimits,
@@ -92,7 +94,45 @@ export interface SocialContext {
   uuid: () => string;
   /** The template of an alliance as the mock world reads it (seeded on first read). */
   templateOf: (alliance: SocialAlliance) => SocialAlliance["template"];
+  /** Files a player report (the limits of a player report apply) about a chat message. */
+  fileChatReport: (report: { reportedUserId: number; reason: BanReason; notes: string; latitude: number; longitude: number }) => void;
+  /** The notes of the chat reports the player filed. */
+  chatReportNotesOf: (userId: number) => string[];
 }
+
+/** Server services/alliance-social.ts chatReportNotes: the message of a chat report, in the notes of its ticket. */
+export function chatReportNotes(context: ChatReportContext): string {
+  const lines = [
+    `Alliance chat #${context.messageId} in alliance #${context.allianceId} "${context.allianceName.replace(/[\r\n]+/g, " ")}"`,
+    `Message: ${JSON.stringify(context.body)}`,
+  ];
+  if (context.notes !== "") lines.push(`Notes: ${context.notes}`);
+  return lines.join("\n");
+}
+
+/** Server chatReportContext: the chat message a ticket without an image is about, or null. */
+export function chatReportContext(notes: string): ChatReportContext | null {
+  const [head = "", message = "", ...rest] = notes.split("\n");
+  const match = /^Alliance chat #(\d+) in alliance #(\d+) "(.*)"$/u.exec(head);
+  if (!match || !message.startsWith("Message: ")) return null;
+  let body: unknown;
+  try {
+    body = JSON.parse(message.slice("Message: ".length));
+  } catch {
+    return null;
+  }
+  if (typeof body !== "string") return null;
+  const own = rest.join("\n");
+  return {
+    messageId: Number(match[1]),
+    allianceId: Number(match[2]),
+    allianceName: match[3] ?? "",
+    body,
+    notes: own.startsWith("Notes: ") ? own.slice("Notes: ".length) : "",
+  };
+}
+
+const CHAT_REPORT_NOTES_MAX = 500;
 
 function fail(status: number, error: string): never {
   throw new ApiError(status, error, { error, status });
@@ -311,6 +351,7 @@ type SocialMethods = Pick<
   | "getAllianceChat"
   | "postAllianceChat"
   | "deleteAllianceChatMessage"
+  | "reportAllianceChatMessage"
   | "getAllianceActivity"
   | "getAllianceContributions"
   | "getAllianceInvite"
@@ -343,9 +384,18 @@ export function createAllianceSocialMock(ctx: SocialContext): SocialMethods {
   };
   const ok: SuccessResponse = { success: true };
   const userById = (db: SocialDb, id: number) => db.users.find((u) => u.id === id);
-  const messageView = (db: SocialDb, row: AllianceSocialState["messages"][number]): AllianceChatMessage => {
+  const reportedIds = (userId: number) => new Set(ctx.chatReportNotesOf(userId).map((notes) => chatReportContext(notes)?.messageId));
+  const messageView = (db: SocialDb, row: AllianceSocialState["messages"][number], reported?: Set<number | undefined>): AllianceChatMessage => {
     const author = userById(db, row.userId);
-    return { id: row.id, userId: row.userId, name: nameOf(author), ...(author?.picture ? { picture: author.picture } : {}), body: row.body, createdAt: row.createdAt };
+    return {
+      id: row.id,
+      userId: row.userId,
+      name: nameOf(author),
+      ...(author?.picture ? { picture: author.picture } : {}),
+      body: row.body,
+      createdAt: row.createdAt,
+      ...(reported?.has(row.id) ? { reported: true } : {}),
+    };
   };
   const inviteView = (code: string, invite: SocialInvite): AllianceInviteInfo => ({ code, ...invite });
   const limitsOf = (limits: AllianceInviteLimits | undefined) => {
@@ -360,8 +410,9 @@ export function createAllianceSocialMock(ctx: SocialContext): SocialMethods {
       await ctx.delay();
       const { user, alliance, db, state } = member();
       const rows = state.messages.filter((row) => row.allianceId === alliance.id && (before == null || row.id < before));
+      const reported = reportedIds(user.id);
       return {
-        messages: rows.slice(-CHAT_PAGE).map((row) => messageView(db, row)),
+        messages: rows.slice(-CHAT_PAGE).map((row) => messageView(db, row, reported)),
         hasMore: rows.length > CHAT_PAGE,
         canModerate: user.allianceRole === "admin",
       };
@@ -392,6 +443,30 @@ export function createAllianceSocialMock(ctx: SocialContext): SocialMethods {
       if (user.allianceRole !== "admin" && row.userId !== user.id) fail(403, "Forbidden");
       state.messages = state.messages.filter((entry) => entry !== row);
       ctx.save();
+      return ok;
+    },
+
+    reportAllianceChatMessage: async (id, report) => {
+      await ctx.delay();
+      const { user, alliance, state } = member();
+      const suspended = user.banned || (!!user.timeoutUntil && Date.parse(user.timeoutUntil) > Date.now());
+      if (suspended) fail(403, "Suspended accounts cannot report messages");
+      const reason = report?.reason ?? "inappropriate-content";
+      if (reason === "ip-list" || !(reason in BAN_REASON_MESSAGES)) fail(400, "Invalid reason");
+      if (report?.notes !== undefined && typeof report.notes !== "string") fail(400, "Invalid notes");
+      const notes = (report?.notes ?? "").replace(/\s+/g, " ").trim();
+      if ([...notes].length > CHAT_REPORT_NOTES_MAX) fail(400, `Notes must be at most ${CHAT_REPORT_NOTES_MAX} characters`);
+      const row = state.messages.find((entry) => entry.id === id && entry.allianceId === alliance.id);
+      if (!row) fail(404, "Not Found");
+      if (row.userId === user.id) fail(400, "You cannot report your own message");
+      if (reportedIds(user.id).has(id)) fail(409, "You already reported this message");
+      ctx.fileChatReport({
+        reportedUserId: row.userId,
+        reason,
+        latitude: alliance.hqLatitude ?? 0,
+        longitude: alliance.hqLongitude ?? 0,
+        notes: chatReportNotes({ messageId: id, allianceId: alliance.id, allianceName: alliance.name, body: row.body, notes }),
+      });
       return ok;
     },
 

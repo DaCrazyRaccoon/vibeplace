@@ -6,6 +6,7 @@
  * their pixels are in the recycle bin, the time left in the appeal window,
  * and a restore action. Open tickets resolve inline (ignore/timeout/ban).
  */
+import { ChatReportQuote } from "@/components/ChatReportQuote";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArchiveRestore, ArrowLeft, Clock3, Eraser, MapPin, Ticket as TicketIcon } from "lucide-react";
@@ -252,16 +253,21 @@ export default function TicketBrowserPage() {
                       {t("tickets.resolvedBy", { name: ticket.moderator.name })}
                     </span>
                   ) : null}
-                  <Link
-                    to={`/?lat=${ticket.latitude}&lng=${ticket.longitude}&zoom=${ticket.zoom || 14}`}
-                    className="inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
-                  >
-                    <MapPin className="size-3.5" aria-hidden />
-                    {t("moderation.ticket.viewOnMap")}
-                  </Link>
+                  {/* A chat report has no place on the map. */}
+                  {ticket.chat ? null : (
+                    <Link
+                      to={`/?lat=${ticket.latitude}&lng=${ticket.longitude}&zoom=${ticket.zoom || 14}`}
+                      className="inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
+                    >
+                      <MapPin className="size-3.5" aria-hidden />
+                      {t("moderation.ticket.viewOnMap")}
+                    </Link>
+                  )}
                 </div>
 
-                {ticket.notes ? (
+                {ticket.chat ? (
+                  <ChatReportQuote chat={ticket.chat} />
+                ) : ticket.notes ? (
                   <p className="whitespace-pre-wrap rounded-lg bg-surface-sunken/60 px-3 py-2 text-sm [overflow-wrap:anywhere]">
                     {ticket.notes}
                   </p>

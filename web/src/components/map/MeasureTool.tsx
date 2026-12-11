@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as maplibregl from "maplibre-gl";
-import { LayoutTemplate, Loader2, Trash2, X } from "lucide-react";
+import { Download, LayoutTemplate, Loader2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, SEASON, type AreaPainter } from "@/api";
 import { useMap } from "@/map";
@@ -27,7 +27,7 @@ import { AreaRollback } from "./AreaRollback";
 import { ShowcaseFromArea } from "./ShowcaseFromArea";
 import { useT } from "@/i18n";
 import { useMapUi } from "./map-ui-store";
-import { AreaTemplateError, areaFitsTemplate, makeAreaTemplate } from "@/templates/area-template";
+import { AreaTemplateError, areaFitsTemplate, downloadAreaPng, makeAreaTemplate } from "@/templates/area-template";
 import { TEMPLATE_LIMITS } from "@/templates/model";
 import { useTemplates } from "@/templates/store";
 
@@ -117,6 +117,8 @@ export function MeasureTool() {
   const [busy, setBusy] = useState(false);
   /** "Make template" is reading the canvas. */
   const [making, setMaking] = useState(false);
+  /** "Download PNG" is reading the canvas. */
+  const [saving, setSaving] = useState(false);
   const isStaff = !!user && roleSatisfies(user.role, "moderator");
   const isAdmin = !!user && roleSatisfies(user.role, "admin");
   /** Staff: painters inside the rectangle + which of them to delete. The
@@ -256,6 +258,22 @@ export function MeasureTool() {
       .finally(() => setMaking(false));
   };
 
+  /** The rectangle as a PNG file: one image pixel per canvas pixel, unpainted pixels transparent. */
+  const downloadPng = () => {
+    if (!cornerA || !cornerB) return;
+    const rect = measureRect(cornerA, cornerB);
+    const tooLarge = () => toast.error(t("measure.download.tooLarge", { max: TEMPLATE_LIMITS.maxSide.toLocaleString() }));
+    if (!areaFitsTemplate(rect)) return tooLarge();
+    setSaving(true);
+    downloadAreaPng(rect)
+      .then((name) => toast.success(t("measure.download.done", { name })))
+      .catch((error: unknown) => {
+        if (error instanceof AreaTemplateError && error.reason === "tooLarge") tooLarge();
+        else toast.error(t(error instanceof AreaTemplateError ? "measure.template.empty" : "measure.template.error"));
+      })
+      .finally(() => setSaving(false));
+  };
+
   const allSelected = painters !== null && selected.size === painters.length;
   /** Live pixels the current selection would delete. */
   const selectedCount = painters?.reduce((sum, p) => sum + (selected.has(p.userId) ? p.count : 0), 0) ?? 0;
@@ -336,6 +354,19 @@ export function MeasureTool() {
                 {/* No Esc key on a touch screen. */}
                 <span className="[@media(pointer:coarse)]:hidden">{t("measure.clear.key")}</span>
               </span>
+            </Button>
+            {/* Second in the row: on a phone it shares the first line, so the panel has no line more. */}
+            <Button
+              variant="outline"
+              size="icon-sm"
+              className="max-sm:size-11"
+              disabled={saving}
+              aria-busy={saving}
+              onClick={downloadPng}
+              aria-label={t("measure.download")}
+              title={t("measure.download")}
+            >
+              {saving ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Download className="size-4" aria-hidden />}
             </Button>
             <Button variant="outline" size="sm" className="max-sm:h-11" disabled={making} onClick={makeTemplate}>
               {making ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <LayoutTemplate className="size-4" aria-hidden />}

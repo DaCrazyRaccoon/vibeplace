@@ -245,6 +245,8 @@ export interface OpenplaceApi {
   postAllianceChat(body: string): Promise<{ message: import("./types").AllianceChatMessage }>;
   /** The author or a leader. */
   deleteAllianceChatMessage(id: number): Promise<SuccessResponse>;
+  /** Reports a chat message of another member to the moderators: once per message. */
+  reportAllianceChatMessage(id: number, report: { reason: import("./types").BanReason; notes?: string }): Promise<SuccessResponse>;
   getAllianceActivity(before?: number): Promise<import("./types").AllianceActivityPage>;
   getAllianceContributions(sort: import("./types").AllianceContributionSort): Promise<import("./types").AllianceContributions>;
   /** Leader: the invite link with its limits and uses. */

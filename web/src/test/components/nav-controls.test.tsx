@@ -13,6 +13,7 @@ import { resetStores, signIn } from "./helpers/stores";
 import { makeUser } from "./helpers/fixtures";
 import { api } from "@/api";
 import { useAuthStore } from "@/stores/auth";
+import { markChatSeen, resetChatUnread } from "@/components/map/alliance-chat-unread";
 
 vi.mock("@/map", async () => (await import("./helpers/map-mock")).mapModule());
 vi.mock("sonner", async () => (await import("./helpers/ui-mocks")).sonnerModule());
@@ -257,5 +258,64 @@ describe("NavControls launchers", () => {
     renderNav();
     openMore();
     expect(labels().slice(0, 2)).toEqual(["Choose buttons", "More"]);
+  });
+});
+
+describe("NavControls alliance chat", () => {
+  const ALLIANCE_ID = 4;
+  const member = () => signIn(makeUser({ id: 2, allianceId: ALLIANCE_ID, railButtons: ["alliance"] }));
+  const serverSays = (chatLatestId: number) =>
+    vi.spyOn(api, "getMyAlliance").mockResolvedValue({ id: ALLIANCE_ID, chatLatestId } as Awaited<ReturnType<typeof api.getMyAlliance>>);
+
+  beforeEach(() => resetChatUnread());
+  afterEach(() => vi.restoreAllMocks());
+
+  it("shows a dot for unread messages and opens the dialog on the chat", async () => {
+    serverSays(7);
+    member();
+    renderNav();
+    const button = await screen.findByRole("button", { name: "Alliance, new messages" });
+    expect(within(button).getByTestId("rail-chat-unread")).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(useMapUi.getState()).toMatchObject({ allianceOpen: true, allianceSection: "chat" });
+  });
+
+  it("has no dot once the newest message was shown, and opens on the first section", async () => {
+    window.localStorage.setItem(`alliance-chat-seen:${ALLIANCE_ID}`, "7");
+    const read = serverSays(7);
+    member();
+    renderNav();
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await act(async () => {});
+    const button = screen.getByRole("button", { name: "Alliance" });
+    expect(screen.queryByTestId("rail-chat-unread")).toBeNull();
+    fireEvent.click(button);
+    expect(useMapUi.getState()).toMatchObject({ allianceOpen: true, allianceSection: null });
+  });
+
+  it("the dot goes out when the chat shows the message", async () => {
+    serverSays(7);
+    member();
+    renderNav();
+    await screen.findByRole("button", { name: "Alliance, new messages" });
+    act(() => markChatSeen(ALLIANCE_ID, 7));
+    expect(screen.getByRole("button", { name: "Alliance" })).toBeInTheDocument();
+  });
+
+  it("More carries the dot while it hides the alliance button", async () => {
+    serverSays(7);
+    signIn(makeUser({ id: 2, allianceId: ALLIANCE_ID, railButtons: ["templates"] }));
+    renderNav();
+    const more = await screen.findByRole("button", { name: "More, new alliance messages" });
+    fireEvent.click(more);
+    expect(screen.getByRole("button", { name: "More" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Alliance, new messages" })).toBeInTheDocument();
+  });
+
+  it("asks nothing for a player in no alliance", () => {
+    const read = serverSays(7);
+    signIn(makeUser({ id: 2, allianceId: null }));
+    renderNav();
+    expect(read).not.toHaveBeenCalled();
   });
 });

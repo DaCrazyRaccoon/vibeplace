@@ -52,6 +52,7 @@ import {
   type PurchaseRecord,
   type RegionInfo,
   type ReportUserRequest,
+  type ChatReportContext,
   type TicketReport,
   type TicketResolution,
   type TicketUserSummary,
@@ -112,7 +113,7 @@ import {
   type PerksAlliance,
   type PerksUser,
 } from "./mock-alliance";
-import { allianceSocialExtras, createAllianceSocialMock, socialDissolved, socialJoined, socialLog, consumeMockInvite, type AllianceSocialState } from "./mock-alliance-social";
+import { allianceSocialExtras, chatReportContext, createAllianceSocialMock, socialDissolved, socialJoined, socialLog, consumeMockInvite, type AllianceSocialState } from "./mock-alliance-social";
 import { DATASET_KEY, MOCK_DATASET, MOCK_DATASETS, type MockDataset } from "./mock-dataset";
 import { applyGalleryDataset, createGalleryMock, favoriteFolderFields } from "./mock-gallery";
 import { createEventsExtraMock, stressGameEvents, type EventsExtraWorld, type MockEventsExtraState } from "./mock-events-extra";
@@ -524,6 +525,8 @@ interface MockTicket {
   reason: BanReason;
   notes: string;
   image: string;
+  /** The report of an alliance chat message (the server tells by the missing image; the mock keeps no image at all). */
+  chatReport?: boolean;
   resolution: TicketResolution | null;
   assignedReason: string | null;
   resolvedById: number | null;
@@ -1755,6 +1758,7 @@ function moderatorTicketRows(tickets: MockTicket[]): ModeratorTicket[] {
       zoom: t.zoom,
       reason: t.reason,
       notes: t.notes,
+      ...chatField(t),
       imageUrl: t.image,
       createdAt: t.createdAt,
       userId: t.reportedUserId,
@@ -2610,7 +2614,20 @@ export function createMockClient(): OpenplaceApi {
     },
 
     // Alliance social (group A): chat, activity, requests, invite limits, public page.
-    ...createAllianceSocialMock({ db: () => db, currentUser, delay, save: saveDB, uuid, templateOf: (alliance) => allianceTemplateOf(alliance as MockAlliance) }),
+    ...createAllianceSocialMock({
+      db: () => db,
+      currentUser,
+      delay,
+      save: saveDB,
+      uuid,
+      templateOf: (alliance) => allianceTemplateOf(alliance as MockAlliance),
+      fileChatReport: (report) => {
+        // The server files it without an image; the mock's check wants one.
+        createTicketFromReport({ ...report, zoom: 11, image: new Blob(["chat"]) }, null, { playerLimits: true }).chatReport = true;
+        saveDB();
+      },
+      chatReportNotesOf: (userId) => db.tickets.filter((ticket) => ticket.chatReport && ticket.reporterId === userId).map((ticket) => ticket.notes),
+    }),
 
     getAllianceHqs: async () => {
       await delay();
@@ -4239,6 +4256,7 @@ export function createMockClient(): OpenplaceApi {
             id: tk.id,
             reason: tk.reason,
             notes: tk.notes,
+            ...chatField(tk),
             severe: tk.severe,
             resolution: tk.resolution,
             createdAt: tk.createdAt,
@@ -5143,6 +5161,12 @@ function tilesCenter(tiles: Array<{ x: number; y: number }>): { lat: number; lng
 /** The server renders notification text as Markdown with raw HTML off. */
 function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
+}
+
+/** `{ chat }` for the report of an alliance chat message, as the server's staff lists send it. */
+function chatField(ticket: MockTicket): { chat?: ChatReportContext } {
+  const chat = ticket.chatReport ? chatReportContext(ticket.notes) : null;
+  return chat ? { chat } : {};
 }
 
 function createTicketFromReport(

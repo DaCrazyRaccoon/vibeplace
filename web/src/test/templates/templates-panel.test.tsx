@@ -716,6 +716,100 @@ describe("TemplatesPanel colours", () => {
     expect(all).toBeDisabled();
   });
 
+  /** Where every row and its controls are: the order, and what is in each row. */
+  const layout = (list: HTMLElement) =>
+    within(list)
+      .getAllByRole("listitem")
+      .map((item) => [within(item).getByRole("button", { name: /^Paint with/ }).textContent, within(item).getAllByRole("button").length, within(item).getAllByRole("checkbox").length]);
+
+  it("All, None and a tick keep every colour in its place, while the template is measured again and after", async () => {
+    const user = userEvent.setup();
+    const list = await openColors();
+    const before = layout(list);
+    expect(names(list)).toEqual(["Blue", "Red", "Black", "Medium Gray", "White"]);
+    const steps: [string, number[]][] = [
+      ["None", [1, 5, 7, 19, 32]],
+      ["All", []],
+      ["Include Blue", [19]],
+    ];
+    for (const [control, disabled] of steps) {
+      await user.click(screen.getByRole(control.startsWith("Include") ? "checkbox" : "button", { name: control }));
+      // The tick dropped the measurement: the list is as it was.
+      expect(state().progress.t1).toBeUndefined();
+      expect(layout(list)).toEqual(before);
+      // The new one counts the colours left out too; Black has 30 left, the same as its size.
+      const counted = colors.filter((c) => !disabled.includes(c.index));
+      act(() => state().setProgress("t1", makeProgress({ total: 1, correct: 0, colors: counted, everyColor: image })));
+      expect(layout(list)).toEqual(before);
+    }
+    const blue = within(list).getAllByRole("listitem")[0]!;
+    expect(blue).toHaveTextContent(`off / ${(2000).toLocaleString()}`);
+    expect(within(blue).getByRole("checkbox")).not.toBeChecked();
+  });
+
+  it("a colour left out since before the page opened takes the place its count gives it", async () => {
+    templateGrid.mockResolvedValue(gridOf(image));
+    await seedTemplates([makeTemplate({ disabled: [1, 19] })]);
+    act(() => {
+      state().setProgress("t1", makeProgress({ colors: colors.filter((c) => c.index !== 19), everyColor: image }));
+      state().setExpanded("t1");
+    });
+    renderPanel();
+    const list = await screen.findByRole("list", { name: "Colours" });
+    expect(names(list)).toEqual(["Blue", "Red", "Black", "Medium Gray", "White"]);
+    await userEvent.setup().click(screen.getByRole("button", { name: "All" }));
+    expect(names(list)).toEqual(["Blue", "Red", "Black", "Medium Gray", "White"]);
+  });
+
+  it("with finished colours hidden, None and All bring no row back and take none away", async () => {
+    const user = userEvent.setup();
+    const list = await openColors();
+    act(() => state().setSettings({ hideDone: true }));
+    const before = names(list);
+    expect(before).toEqual(["Blue", "Red", "Black", "Medium Gray"]);
+    await user.click(screen.getByRole("button", { name: "None" }));
+    expect(names(list)).toEqual(before);
+    act(() => state().setProgress("t1", makeProgress({ total: 0, correct: 0, colors: [], everyColor: image })));
+    expect(names(list)).toEqual(before);
+    await user.click(screen.getByRole("button", { name: "All" }));
+    expect(names(list)).toEqual(before);
+  });
+
+  it("the count column has one width for every row, whatever it says", async () => {
+    const user = userEvent.setup();
+    const list = await openColors();
+    const widths = () => within(list).getAllByRole("listitem").map((item) => (item.lastElementChild as HTMLElement).style.minWidth);
+    const before = widths();
+    // Room for the largest count twice and the " / " between them.
+    expect(new Set(before)).toEqual(new Set([`${(2000).toLocaleString().length * 2 + 3}ch`]));
+    await user.click(screen.getByRole("button", { name: "None" }));
+    expect(widths()).toEqual(before);
+  });
+
+  it("the jump to a missing pixel waits for the new measurement, in its place", async () => {
+    const user = userEvent.setup();
+    const list = await openColors();
+    await user.click(screen.getByRole("checkbox", { name: "Include Blue" }));
+    const red = within(list).getAllByRole("listitem")[1]!;
+    expect(red).toHaveTextContent("60 / 100");
+    expect(within(red).getByRole("button", { name: "Counting pixels…" })).toBeDisabled();
+    act(() => state().setProgress("t1", makeProgress({ colors: colors.filter((c) => c.index !== 19), everyColor: image })));
+    expect(within(red).getByRole("button", { name: "Go to the next missing Red pixel (Shift: previous)" })).toBeEnabled();
+  });
+
+  it("the row keeps its percent and pixels left while a tick is measured, and drops them when the template moves", async () => {
+    const user = userEvent.setup();
+    await openColors();
+    expect(summary()).toHaveTextContent("27%");
+    await user.click(screen.getByRole("checkbox", { name: "Include Red" }));
+    expect(state().progress.t1).toBeUndefined();
+    expect(summary()).toHaveTextContent("27%");
+    expect(summary()).toHaveTextContent(`${(1570).toLocaleString()} left`);
+    act(() => state().update("t1", { gx: 5 }));
+    expect(summary()).not.toHaveTextContent("27%");
+    expect(screen.getByRole("list", { name: "Colours" })).not.toHaveTextContent("60 / 100");
+  });
+
   it("a colour selects that paint colour and shows it as pressed", async () => {
     const user = userEvent.setup();
     signIn(makeUser());

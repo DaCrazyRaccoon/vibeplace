@@ -361,84 +361,112 @@ describe("tool switches", () => {
   });
 });
 
-function Toolbar({ level, compact = false }: { level: number; compact?: boolean }) {
+function Toolbar({ level }: { level: number }) {
   const ref = useRef<HTMLDivElement>(null);
   useToolHotkeys(ref);
   return (
     <div ref={ref}>
-      <ShapeTools level={level} compact={compact} />
+      <ShapeTools level={level} />
     </div>
   );
 }
 
-describe("ShapeTools buttons", () => {
-  it("locked below the level: dimmed, aria-disabled, a toast on click, nothing switches", () => {
+describe("ShapeTools button", () => {
+  it("locked below the level: dimmed, aria-disabled, a toast on click, opens nothing", () => {
     render(<Toolbar level={SHAPE_TOOL_LEVEL - 1} />);
-    const buttons = screen.getAllByRole("button", { name: "Shapes unlock at level 100" });
-    expect(buttons).toHaveLength(3);
-    for (const button of buttons) {
-      expect(button).toHaveAttribute("aria-disabled", "true");
-      expect(button).toHaveClass("opacity-50");
-      fireEvent.click(button);
-    }
+    const trigger = screen.getByRole("button", { name: "Shapes unlock at level 100" });
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(trigger).toHaveAttribute("aria-disabled", "true");
+    expect(trigger).toHaveClass("opacity-50");
+    fireEvent.click(trigger);
+    expect(toastMock.info).toHaveBeenCalledWith("Shapes unlock at level 100", { id: "shape-locked" });
+    expect(screen.queryByRole("button", { name: "Circle" })).toBeNull();
+    expect(useMapUi.getState().paintMode).toBe(false);
+  });
+
+  it("locked: the keys say the level and switch nothing", () => {
+    render(<Toolbar level={SHAPE_TOOL_LEVEL - 1} />);
+    for (const key of ["r", "o", "f"]) fireEvent.keyDown(window, { key });
     expect(toastMock.info).toHaveBeenCalledTimes(3);
     expect(toastMock.info).toHaveBeenCalledWith("Shapes unlock at level 100", { id: "shape-locked" });
-    expect(usePaintQueue.getState()).toMatchObject({ shapeTool: null, shapeFilled: false });
+    fireEvent.keyDown(window, { key: "l" });
+    expect(toastMock.info).toHaveBeenLastCalledWith("Line tool unlocks at level 100");
+    expect(usePaintQueue.getState()).toMatchObject({ lineTool: false, shapeTool: null, shapeFilled: false });
     expect(useMapUi.getState().paintMode).toBe(false);
   });
 
-  it("unlocked: rectangle and circle toggle their tool; the filled button toggles the choice", () => {
+  it("one button opens line, rectangle, circle and the filled switch; a pick closes the panel and shows on the button", () => {
     render(<Toolbar level={SHAPE_TOOL_LEVEL} />);
-    const rect = screen.getByRole("button", { name: "Rectangle (R)" });
-    const circle = screen.getByRole("button", { name: "Circle (O)" });
-    const filled = screen.getByRole("button", { name: "Filled shapes (F)" });
-    expect(rect).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(rect);
-    expect(usePaintQueue.getState().shapeTool).toBe("rect");
-    expect(useMapUi.getState().paintMode).toBe(true);
-    expect(rect).toHaveAttribute("aria-pressed", "true");
-    expect(rect).toHaveAttribute("title", "Rectangle on");
-    fireEvent.click(circle);
-    expect(usePaintQueue.getState().shapeTool).toBe("ellipse");
-    expect(rect).toHaveAttribute("aria-pressed", "false");
-    expect(circle).toHaveAttribute("title", "Circle on");
+    const trigger = screen.getByRole("button", { name: "Shapes" });
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(trigger).toHaveAttribute("aria-pressed", "false");
+    expect(trigger).toHaveAttribute("title", "Shapes");
+    fireEvent.click(trigger);
+    expect(screen.getByRole("button", { name: "Line" })).toHaveAttribute("title", "Line tool (L)");
+    expect(screen.getByRole("button", { name: "Rectangle" })).toHaveAttribute("title", "Rectangle (R)");
+    const filled = screen.getByRole("switch", { name: "Filled" });
+    expect(filled).toHaveAttribute("aria-checked", "false");
     fireEvent.click(filled);
     expect(usePaintQueue.getState().shapeFilled).toBe(true);
-    expect(filled).toHaveAttribute("aria-pressed", "true");
-    expect(filled).toHaveAttribute("title", "Filled shapes on");
-    fireEvent.click(circle);
-    expect(useMapUi.getState().paintMode).toBe(false);
-  });
-
-  it("hotkeys R, O and F press the buttons", () => {
-    render(<Toolbar level={SHAPE_TOOL_LEVEL} />);
-    fireEvent.keyDown(window, { key: "r" });
-    expect(usePaintQueue.getState().shapeTool).toBe("rect");
-    fireEvent.keyDown(window, { key: "o" });
-    expect(usePaintQueue.getState().shapeTool).toBe("ellipse");
-    fireEvent.keyDown(window, { key: "F" });
-    expect(usePaintQueue.getState().shapeFilled).toBe(true);
-  });
-
-  it("a phone has one button that opens the three choices", () => {
-    render(<Toolbar level={SHAPE_TOOL_LEVEL} compact />);
-    const trigger = screen.getByRole("button", { name: "Shapes" });
-    expect(trigger).toHaveAttribute("aria-pressed", "false");
-    fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole("button", { name: "Filled" }));
-    expect(usePaintQueue.getState().shapeFilled).toBe(true);
+    expect(filled).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("button", { name: "Circle" }));
     expect(usePaintQueue.getState().shapeTool).toBe("ellipse");
     expect(useMapUi.getState().paintMode).toBe(true);
     expect(screen.queryByRole("button", { name: "Circle" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Shapes" })).toHaveAttribute("aria-pressed", "true");
+    expect(trigger).toHaveAttribute("aria-pressed", "true");
+    expect(trigger).toHaveAttribute("title", "Circle on");
   });
 
-  it("a phone's button is locked below the level and opens nothing", () => {
-    render(<Toolbar level={1} compact />);
-    const trigger = screen.getByRole("button", { name: "Shapes unlock at level 100" });
+  it("the button shows the icon of the tool that is on", () => {
+    render(<Toolbar level={SHAPE_TOOL_LEVEL} />);
+    const trigger = screen.getByRole("button", { name: "Shapes" });
+    const icon = () => trigger.querySelector("svg")!.getAttribute("class")!;
+    expect(icon()).toContain("lucide-shapes");
+    act(() => toggleLineTool());
+    expect(icon()).toContain("lucide-slash");
+    act(() => toggleShapeTool("rect"));
+    expect(icon()).toContain("lucide-square");
+    expect(trigger.querySelector("svg")).toHaveAttribute("fill", "none");
+    act(() => usePaintQueue.getState().setShapeFilled(true));
+    expect(trigger.querySelector("svg")).toHaveAttribute("fill", "currentColor");
+    act(() => toggleShapeTool("ellipse"));
+    expect(icon()).toContain("lucide-circle");
+    act(() => toggleBucketTool());
+    expect(icon()).toContain("lucide-shapes");
+    expect(trigger).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("picking the tool that is on turns it off; picking another switches", () => {
+    render(<Toolbar level={SHAPE_TOOL_LEVEL} />);
+    const trigger = screen.getByRole("button", { name: "Shapes" });
+    const choose = (name: string) => {
+      fireEvent.click(trigger);
+      fireEvent.click(screen.getByRole("button", { name }));
+    };
+    choose("Line");
+    expect(usePaintQueue.getState()).toMatchObject({ lineTool: true, shapeTool: null });
+    choose("Rectangle");
+    expect(usePaintQueue.getState()).toMatchObject({ lineTool: false, shapeTool: "rect" });
     fireEvent.click(trigger);
-    expect(toastMock.info).toHaveBeenCalledWith("Shapes unlock at level 100", { id: "shape-locked" });
-    expect(screen.queryByRole("button", { name: "Circle" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Rectangle" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Line" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(screen.getByRole("button", { name: "Rectangle" }));
+    expect(usePaintQueue.getState().shapeTool).toBe(null);
+    expect(useMapUi.getState().paintMode).toBe(false);
+    expect(trigger).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("hotkeys L, R, O and F work with the panel closed", () => {
+    render(<Toolbar level={SHAPE_TOOL_LEVEL} />);
+    fireEvent.keyDown(window, { key: "l" });
+    expect(usePaintQueue.getState().lineTool).toBe(true);
+    fireEvent.keyDown(window, { key: "r" });
+    expect(usePaintQueue.getState()).toMatchObject({ lineTool: false, shapeTool: "rect" });
+    fireEvent.keyDown(window, { key: "o" });
+    expect(usePaintQueue.getState().shapeTool).toBe("ellipse");
+    fireEvent.keyDown(window, { key: "F" });
+    expect(usePaintQueue.getState().shapeFilled).toBe(true);
+    fireEvent.keyDown(window, { key: "o" });
+    expect(useMapUi.getState().paintMode).toBe(false);
   });
 });

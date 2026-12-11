@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { AllianceDialog } from "@/components/map/AllianceDialog";
 import { parseInvite, unescapeDescription } from "@/game/alliance";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { ApiError, type Alliance } from "@/api";
+import { goTo } from "./helpers/alliance";
 import { apiMock, resetApiMock } from "./helpers/api-mock";
 import { installPointerPolyfills } from "./helpers/dom";
 import { makeUser } from "./helpers/fixtures";
@@ -62,6 +63,8 @@ beforeEach(() => {
     { userId: 3, name: "Other", equippedFlag: 0, pixelsPainted: 100 },
   ]);
   apiMock.getAllianceProgress.mockResolvedValue({ achievements: [], missions: [] });
+  // The last section opens on the treasury.
+  apiMock.getAllianceTreasury.mockResolvedValue({ treasury: 0, entries: [] });
 });
 
 describe("helpers", () => {
@@ -170,38 +173,58 @@ describe("AllianceDialog as a member", () => {
   });
 
   it("shows the alliance, its stats and the ranking, without leader tools", async () => {
+    const user = userEvent.setup();
     openDialog();
     expect(await screen.findByRole("heading", { name: "Night Owls" })).toBeInTheDocument();
     expect(screen.getByText("Member")).toBeInTheDocument();
+    // Four sections for everyone; a member's last one is More, not Manage.
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Overview", "Chat", "Members", "More"]);
+    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Owls & friends")).toBeInTheDocument();
     expect(screen.getByText("3")).toBeInTheDocument();
     expect(screen.getByText((12345).toLocaleString())).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit description" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Leave alliance" })).toBeNull();
+
+    await goTo(user, "ranking");
+    // Ranking, contributions and activity; the roster is for leaders.
+    expect(screen.getAllByRole("radio").slice(0, 3).map((item) => item.textContent)).toEqual(["Ranking", "Contributions", "Activity"]);
+    expect(screen.queryByRole("radio", { name: /^Roster/ })).toBeNull();
     const rows = within(await screen.findByRole("list")).getAllByRole("listitem");
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent("Me");
     expect(rows[0]).toHaveTextContent("900 px");
     expect(apiMock.getAllianceLeaderboard).toHaveBeenCalledWith("all-time");
-    // Ranking and the alliance template; the leader lists are not offered.
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Ranking", "Chat", "Goals", "Treasury", "Template", "Activity"]);
-    expect(screen.queryByRole("button", { name: "Edit description" })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "More" }));
+    // The treasury and the template; no settings.
+    expect(screen.getAllByRole("radio").map((item) => item.textContent)).toEqual(["Treasury", "Template"]);
+    expect(screen.getByTestId("treasury-balance")).toHaveTextContent((12000).toLocaleString());
     expect(screen.queryByRole("button", { name: /headquarters here/ })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Manage" })).toBeNull();
     expect(apiMock.getAllianceInvite).not.toHaveBeenCalled();
     expect(apiMock.getAllianceMembers).not.toHaveBeenCalled();
   });
 
-  it("has no management control at all: the only buttons are fly, ranking and leave", async () => {
+  it("has no management control at all: the only buttons are fly, headquarters and leave", async () => {
+    apiMock.getAllianceTreasury.mockResolvedValue({ treasury: 12000, entries: [] });
+    const user = userEvent.setup();
     openDialog();
     await screen.findByRole("heading", { name: "Night Owls" });
-    await screen.findByRole("list");
     const dialog = screen.getByRole("dialog");
-    const names = within(dialog)
-      .getAllByRole("button")
-      .map((button) => button.getAttribute("aria-label") ?? button.textContent);
-    expect(names.sort()).toEqual(["Close", "Fly to Me", "Go to headquarters", "Leave alliance"].sort());
-    // The list switch (pixels or contributions) and the ranking periods are the only other controls.
-    expect(within(dialog).getAllByRole("radio")).toHaveLength(6);
+    const buttons = () =>
+      within(dialog)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label") ?? button.textContent)
+        .sort();
+    expect(buttons()).toEqual(["Close", "Go to headquarters"]);
+    await goTo(user, "ranking");
+    await screen.findByRole("list");
+    expect(buttons()).toEqual(["Close", "Fly to Me"]);
+    // The three views and the ranking periods are the only other controls.
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(7);
     expect(within(dialog).queryByRole("textbox")).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "More" }));
+    expect(buttons()).toEqual(expect.arrayContaining(["Close", "Leave alliance"]));
     expect(within(dialog).queryByText("Invite link")).toBeNull();
     for (const call of [
       apiMock.getAllianceInvite,
@@ -217,6 +240,7 @@ describe("AllianceDialog as a member", () => {
   it("changes the ranking period", async () => {
     const user = userEvent.setup();
     openDialog();
+    await goTo(user, "ranking");
     await user.click(await screen.findByRole("radio", { name: "Today" }));
     await waitFor(() => expect(apiMock.getAllianceLeaderboard).toHaveBeenCalledWith("today"));
   });
@@ -233,6 +257,7 @@ describe("AllianceDialog as a member", () => {
     apiMock.leaveAlliance.mockResolvedValue({ success: true });
     const user = userEvent.setup();
     openDialog();
+    await goTo(user, "treasury");
     await user.click(await screen.findByRole("button", { name: "Leave alliance" }));
     const confirm = await screen.findByRole("alertdialog");
     expect(confirm).toHaveTextContent("Leave Night Owls?");
@@ -249,6 +274,7 @@ describe("AllianceDialog as a member", () => {
     apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, members: 1 });
     const user = userEvent.setup();
     openDialog();
+    await goTo(user, "treasury");
     await user.click(await screen.findByRole("button", { name: "Leave alliance" }));
     expect(await screen.findByRole("alertdialog")).toHaveTextContent(
       "You are the last member. The alliance is deleted when you leave.",
@@ -268,15 +294,15 @@ describe("AllianceDialog as a leader", () => {
       hasNext: false,
     });
     apiMock.getAllianceBannedMembers.mockResolvedValue({ data: [{ id: 8, name: "Griefer", picture: null }], hasNext: false });
+    apiMock.getAllianceJoinRequests.mockResolvedValue({ requests: [], acceptRequests: true });
   });
 
-  it("keeps the header light: the management controls are in the Manage tab", async () => {
+  it("keeps the overview light: the management controls are in Manage, under Settings", async () => {
     const user = userEvent.setup();
     openDialog();
     await screen.findByRole("heading", { name: "Night Owls" });
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Ranking", "Chat", "Goals", "Treasury", "Template", "Activity", "Members", "Requests", "Removed", "Manage",
-    ]);
+    // The same four sections a member has: what only a leader does is one level down.
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Overview", "Chat", "Members", "Manage"]);
     // Every member's part stays under the description.
     expect(screen.getByRole("button", { name: "Go to headquarters" })).toBeInTheDocument();
     expect(screen.getByText("You earn 1 droplet per 20 pixels painted within 500 pixels of the headquarters.")).toBeInTheDocument();
@@ -287,6 +313,8 @@ describe("AllianceDialog as a leader", () => {
     expect(apiMock.getAllianceInvite).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("tab", { name: "Manage" }));
+    expect(screen.getAllByRole("radio").map((item) => item.textContent)).toEqual(["Treasury", "Template", "Settings"]);
+    await user.click(screen.getByRole("radio", { name: "Settings" }));
     expect(screen.getByRole("button", { name: "Change avatar" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Change banner" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Move headquarters here, 5,000 droplets" })).toBeInTheDocument();
@@ -300,11 +328,45 @@ describe("AllianceDialog as a leader", () => {
     expect(list.parentElement).toHaveClass("sticky", "top-0");
     // One height on every tab, on a phone and on a desktop.
     expect(screen.getByRole("dialog")).toHaveClass("has-[[data-alliance-mine]]:h-[86dvh]", "sm:has-[[data-alliance-mine]]:h-[min(86dvh,46rem)]");
+    // One row of four at every width.
+    expect(list).toHaveClass("grid-cols-4");
     for (const tab of screen.getAllByRole("tab")) expect(tab).toHaveClass("max-sm:h-11");
-    for (const period of screen.getAllByRole("radio")) expect(period).toHaveClass("max-sm:h-11");
+    await goTo(userEvent.setup(), "ranking");
+    for (const choice of screen.getAllByRole("radio")) expect(choice).toHaveClass("max-sm:h-11");
   });
 
-  it("shows on the Goals tab how many rewards wait", async () => {
+  it("opens on the section the map asks for, and remembers the one chosen while it is open", async () => {
+    apiMock.getAllianceChat.mockResolvedValue({ messages: [], hasMore: false, canModerate: true });
+    useMapUi.getState().setAllianceOpen(true, "chat");
+    render(
+      <MemoryRouter>
+        <AllianceDialog />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole("tab", { name: "Chat" })).toHaveAttribute("aria-selected", "true");
+    await userEvent.setup().click(screen.getByRole("tab", { name: "Members" }));
+    expect(useMapUi.getState().allianceSection).toBe("members");
+    // Closed and opened again without a section: the first one.
+    act(() => useMapUi.getState().setAllianceOpen(false));
+    act(() => useMapUi.getState().setAllianceOpen(true));
+    expect(await screen.findByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("puts join requests, members and removed players in the roster, removed players folded", async () => {
+    const user = userEvent.setup();
+    openDialog();
+    await goTo(user, "roster");
+    expect(await screen.findByRole("region", { name: "Join requests" })).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Members" })).getByRole("list")).toBeInTheDocument();
+    const fold = screen.getByRole("button", { name: "Removed players" });
+    expect(fold).toHaveAttribute("aria-expanded", "false");
+    expect(apiMock.getAllianceBannedMembers).not.toHaveBeenCalled();
+    await user.click(fold);
+    expect(fold).toHaveAttribute("aria-expanded", "true");
+    expect(await screen.findByRole("button", { name: "Allow Griefer back" })).toBeInTheDocument();
+  });
+
+  it("shows on the Overview tab how many rewards wait", async () => {
     apiMock.getAllianceProgress.mockResolvedValue({
       achievements: [
         { key: "a", kind: "members", goal: 10, progress: 10, reward: 100, done: true, claimed: false },
@@ -313,14 +375,14 @@ describe("AllianceDialog as a leader", () => {
       missions: [],
     });
     openDialog();
-    const tab = await screen.findByRole("tab", { name: "Goals, 1 to claim" });
+    const tab = await screen.findByRole("tab", { name: "Overview, 1 to claim" });
     expect(within(tab).getByTestId("goals-to-claim")).toHaveTextContent("1");
   });
 
   it("shows the invite link as a value that copies itself", async () => {
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     const link = await screen.findByRole("button", { name: /^Copy invite link: / });
     expect(link).toHaveTextContent(`${window.location.origin}/join?invite=inv-1`);
   });
@@ -347,7 +409,7 @@ describe("AllianceDialog as a leader", () => {
     resetMapContext(map);
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     await user.click(await screen.findByRole("button", { name: "Set headquarters here" }));
     await waitFor(() => expect(apiMock.updateAllianceHeadquarters).toHaveBeenCalledWith(41.9, 12.5));
     expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -360,7 +422,7 @@ describe("AllianceDialog as a leader", () => {
     resetMapContext(map);
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Manage" }));
+    await goTo(user, "settings");
     await user.click(await screen.findByRole("button", { name: "Move headquarters here, 5,000 droplets" }));
     const question = await screen.findByRole("alertdialog", { name: "Move headquarters?" });
     // Where it lands, what it costs and what the treasury holds.
@@ -382,7 +444,7 @@ describe("AllianceDialog as a leader", () => {
     apiMock.giveAllianceAdmin.mockResolvedValue({});
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Members" }));
+    await goTo(user, "roster");
     expect(await screen.findByRole("button", { name: "Make Other a leader" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove Me" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Make Other a leader" }));
@@ -397,7 +459,7 @@ describe("AllianceDialog as a leader", () => {
     apiMock.banAllianceMember.mockResolvedValue({ success: true });
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Members" }));
+    await goTo(user, "roster");
     await user.click(await screen.findByRole("button", { name: "Remove Other" }));
     const confirm = await screen.findByRole("alertdialog");
     expect(confirm).toHaveTextContent("They cannot join again until a leader allows them back.");
@@ -411,7 +473,8 @@ describe("AllianceDialog as a leader", () => {
     apiMock.unbanAllianceMember.mockResolvedValue({ success: true });
     const user = userEvent.setup();
     openDialog();
-    await user.click(await screen.findByRole("tab", { name: "Removed" }));
+    await goTo(user, "roster");
+    await user.click(await screen.findByRole("button", { name: "Removed players" }));
     await user.click(await screen.findByRole("button", { name: "Allow Griefer back" }));
     await waitFor(() => expect(apiMock.unbanAllianceMember).toHaveBeenCalledWith(8));
     await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Griefer can join again."));

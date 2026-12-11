@@ -134,6 +134,7 @@ const rows: Row[] = [
   { name: "getAllianceChat before a message", call: (a) => a.getAllianceChat(40), method: "GET", path: "/alliance/chat?before=40" },
   { name: "postAllianceChat", call: (a) => a.postAllianceChat("hi"), method: "POST", path: "/alliance/chat", body: { body: "hi" } },
   { name: "deleteAllianceChatMessage", call: (a) => a.deleteAllianceChatMessage(7), method: "DELETE", path: "/alliance/chat/7" },
+  { name: "reportAllianceChatMessage", call: (a) => a.reportAllianceChatMessage(7, { reason: "hate-speech", notes: "rude" }), method: "POST", path: "/alliance/chat/7/report", body: { reason: "hate-speech", notes: "rude" } },
   { name: "getAllianceActivity", call: (a) => a.getAllianceActivity(), method: "GET", path: "/alliance/activity" },
   { name: "getAllianceActivity before an entry", call: (a) => a.getAllianceActivity(9), method: "GET", path: "/alliance/activity?before=9" },
   { name: "getAllianceContributions", call: (a) => a.getAllianceContributions("donated"), method: "GET", path: "/alliance/contributions?sort=donated" },

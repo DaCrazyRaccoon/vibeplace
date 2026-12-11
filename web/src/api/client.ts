@@ -362,6 +362,7 @@ export function createRealClient(): OpenplaceApi {
     getAllianceChat: (before) => get(before == null ? "/alliance/chat" : `/alliance/chat?before=${before}`),
     postAllianceChat: (body) => post("/alliance/chat", { body }),
     deleteAllianceChatMessage: (id) => del(`/alliance/chat/${id}`),
+    reportAllianceChatMessage: (id, report) => post(`/alliance/chat/${id}/report`, report),
     getAllianceActivity: (before) => get(before == null ? "/alliance/activity" : `/alliance/activity?before=${before}`),
     getAllianceContributions: (sort) => get(`/alliance/contributions?sort=${sort}`),
     getAllianceInvite: () => get("/alliance/invite"),

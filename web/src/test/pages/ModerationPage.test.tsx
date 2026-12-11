@@ -233,6 +233,21 @@ describe("ModerationPage", () => {
       );
     });
 
+    it("shows the message of a chat report with its alliance and the reporter's note, and no map link", async () => {
+      const chat = { messageId: 41, allianceId: 4, allianceName: "Night Owls", body: "rude words", notes: "again" };
+      mockApi.getModeratorTickets.mockResolvedValue(
+        ticketsPage([ticket({ reports: [report({ notes: "Alliance chat #41 in alliance #4", imageUrl: "", chat })] })]),
+      );
+      renderAt(<ModerationPage />, "/moderation");
+      const quote = await screen.findByTestId("chat-report");
+      expect(quote).toHaveTextContent("rude words");
+      expect(quote).toHaveTextContent("Reporter's note: again");
+      expect(within(quote).getByRole("link", { name: "Message #41 in Night Owls (alliance #4)" })).toHaveAttribute("href", "/alliance/4");
+      // The raw notes are what the quote was read from: not shown twice.
+      expect(screen.queryByText("Alliance chat #41 in alliance #4")).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: t("moderation.ticket.viewOnMap") })).not.toBeInTheDocument();
+    });
+
     it("hides notes and evidence when empty and shows the raw reason when unmapped", async () => {
       mockApi.getModeratorTickets.mockResolvedValue(
         ticketsPage([

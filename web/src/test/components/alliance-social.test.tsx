@@ -28,6 +28,8 @@ import { makeUser } from "./helpers/fixtures";
 import { resetMapContext } from "./helpers/map-mock";
 import { resetStores, signIn } from "./helpers/stores";
 import { emitLive, resetLiveMock, toastMock } from "./helpers/ui-mocks";
+import { goTo } from "./helpers/alliance";
+import { resetChatUnread } from "@/components/map/alliance-chat-unread";
 
 vi.mock("@/api", async () => (await import("./helpers/api-mock")).apiModule());
 vi.mock("@/map", async () => (await import("./helpers/map-mock")).mapModule());
@@ -76,6 +78,7 @@ beforeEach(() => {
   resetApiMock();
   resetMapContext();
   resetLiveMock();
+  resetChatUnread();
   toastMock.success.mockClear();
   toastMock.error.mockClear();
   signIn(makeUser({ id: 2, allianceId: 4 }));
@@ -95,9 +98,11 @@ describe("alliance chat", () => {
     expect(rows[1]).toHaveTextContent("You");
     // Shown as typed, never as markup.
     expect(rows[1]).toHaveTextContent("hi <b>");
-    // A member deletes only their own message.
-    expect(within(rows[0]!).queryByRole("button")).toBeNull();
-    expect(within(rows[1]!).getByRole("button", { name: "Delete message from You" })).toBeInTheDocument();
+    // A member deletes only their own message, and reports only one of someone else.
+    expect(within(rows[0]!).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Report message from Other"]);
+    expect(within(rows[1]!).getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Delete message from You"]);
+    // 44 px on a phone, and not on hover only.
+    expect(within(rows[0]!).getByRole("button")).toHaveClass("max-sm:size-11");
     await waitFor(() => expect(onSeen).toHaveBeenCalledWith(7));
   });
 
@@ -138,13 +143,42 @@ describe("alliance chat", () => {
     apiMock.deleteAllianceChatMessage.mockResolvedValue({ success: true });
     const user = userEvent.setup();
     inRouter(<AllianceChat myId={2} onSeen={() => {}} />);
-    await user.click(await screen.findByRole("button", { name: "Delete message from Other" }));
+    // Two actions on a message of someone else: one button opens both.
+    await user.click(await screen.findByRole("button", { name: "Actions for message from Other" }));
+    expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Report", "Delete"]);
+    await user.click(screen.getByRole("menuitem", { name: "Delete" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Delete this message?");
     expect(apiMock.deleteAllianceChatMessage).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(apiMock.deleteAllianceChatMessage).toHaveBeenCalledWith(5));
     await waitFor(() => expect(within(screen.getByRole("log")).queryByText("spam")).toBeNull());
+  });
+
+  it("opens the report dialog with the message, and marks the message once it is reported", async () => {
+    apiMock.getAllianceChat.mockResolvedValue({ messages: [message(5, 3, "rude words"), message(6, 3, "fine")], hasMore: false, canModerate: false });
+    const user = userEvent.setup();
+    inRouter(<AllianceChat myId={2} onSeen={() => {}} />);
+    await user.click((await screen.findAllByRole("button", { name: "Report message from Other" }))[0]!);
+    const target = useMapUi.getState().chatReportTarget;
+    expect(target).toMatchObject({ messageId: 5, authorName: "Other", body: "rude words" });
+    act(() => target!.onReported());
+    const rows = within(screen.getByRole("log")).getAllByRole("listitem");
+    // Said in the message, and no second report offered.
+    expect(within(rows[0]!).getByTestId("chat-reported")).toHaveTextContent("Reported");
+    expect(within(rows[0]!).queryByRole("button")).toBeNull();
+    expect(within(rows[1]!).getByRole("button", { name: "Report message from Other" })).toBeInTheDocument();
+  });
+
+  it("shows a message the server says I reported as reported; a leader's menu has no second report", async () => {
+    apiMock.getAllianceChat.mockResolvedValue({ messages: [{ ...message(5, 3, "rude words"), reported: true }], hasMore: false, canModerate: true });
+    const user = userEvent.setup();
+    inRouter(<AllianceChat myId={2} onSeen={() => {}} />);
+    expect(await screen.findByTestId("chat-reported")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Actions for message from Other" }));
+    expect(screen.getByRole("menuitem", { name: "Reported" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "Delete" })).not.toHaveAttribute("aria-disabled");
+    await user.keyboard("{Escape}");
   });
 
   it("loads earlier messages on demand and new ones on the live signal", async () => {
@@ -220,7 +254,7 @@ describe("alliance dialog tabs of group A", () => {
     expect(within(tab).getByTestId("chat-unread")).toBeInTheDocument();
     await user.click(tab);
     await screen.findByText("hello");
-    await user.click(screen.getByRole("tab", { name: "Ranking" }));
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
     expect(screen.getByRole("tab", { name: "Chat" })).toBeInTheDocument();
     expect(screen.queryByTestId("chat-unread")).toBeNull();
 
@@ -233,25 +267,45 @@ describe("alliance dialog tabs of group A", () => {
   it("shows the level in the header and links the name to the public page", async () => {
     apiMock.getMyAlliance.mockResolvedValue(ALLIANCE);
     open();
-    expect(await screen.findByRole("link", { name: "Night Owls" })).toHaveAttribute("href", "/alliance/4");
-    expect(screen.getByText("Level 2")).toBeInTheDocument();
+    const name = await screen.findByRole("link", { name: "Night Owls" });
+    expect(name).toHaveAttribute("href", "/alliance/4");
+    // Beside the name, above the sections.
+    expect(within(name.closest("div")!).getByText("Level 2")).toBeInTheDocument();
   });
 
-  it("counts the open join requests on the leader's Requests tab", async () => {
+  it("counts the open join requests on the leader's Members tab and on the roster inside it", async () => {
     apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, role: "admin", requests: 2 });
-    open();
-    const tab = await screen.findByRole("tab", { name: "Requests, 2 open" });
-    expect(within(tab).getByTestId("requests-open")).toHaveTextContent("2");
-  });
-
-  it("switches the ranking tab to the contribution table", async () => {
-    apiMock.getMyAlliance.mockResolvedValue(ALLIANCE);
-    apiMock.getAllianceContributions.mockResolvedValue({ sort: "week", members: [] });
     const user = userEvent.setup();
     open();
-    await user.click(await screen.findByRole("radio", { name: "Contributions" }));
+    const tab = await screen.findByRole("tab", { name: "Members, 2 open" });
+    expect(within(tab).getByTestId("requests-open")).toHaveTextContent("2");
+    await user.click(tab);
+    const roster = await screen.findByRole("radio", { name: "Roster, 2 open" });
+    expect(within(roster).getByTestId("roster-requests-open")).toHaveTextContent("2");
+  });
+
+  it("a member sees no count: the requests are the leaders' to answer", async () => {
+    apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, requests: 2 });
+    open();
+    expect(await screen.findByRole("tab", { name: "Members" })).toBeInTheDocument();
+    expect(screen.queryByTestId("requests-open")).toBeNull();
+  });
+
+  it("has the contribution table and the activity feed in Members, beside the ranking", async () => {
+    apiMock.getMyAlliance.mockResolvedValue(ALLIANCE);
+    apiMock.getAllianceContributions.mockResolvedValue({ sort: "week", members: [] });
+    apiMock.getAllianceActivity.mockResolvedValue({ entries: [], hasMore: false });
+    const user = userEvent.setup();
+    open();
+    await goTo(user, "contributions");
     await waitFor(() => expect(apiMock.getAllianceContributions).toHaveBeenCalledWith("week"));
     expect(await screen.findByText("No members")).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "Activity" }));
+    expect(await screen.findByText("Nothing happened yet")).toBeInTheDocument();
+    // The view is kept while another section is open.
+    await user.click(screen.getByRole("tab", { name: "Overview" }));
+    await user.click(screen.getByRole("tab", { name: "Members" }));
+    expect(screen.getByRole("radio", { name: "Activity" })).toHaveAttribute("aria-checked", "true");
   });
 });
 

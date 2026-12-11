@@ -211,6 +211,23 @@ describe("measureTemplate", () => {
     expect(useTemplates.getState().progress.a).toMatchObject({ total: 1, correct: 1, missing: 0 });
   });
 
+  it("counts the left-out colours beside the progress, so the list can keep them in place", async () => {
+    const t = template("a", 3, 1, [RED, BLACK, BLACK], { disabled: [BLACK] });
+    show(t);
+    readCanvasRegion.mockResolvedValue(canvas(RED, BLACK, null));
+    await measureTemplate("a");
+    const progress = useTemplates.getState().progress.a!;
+    expect(progress).toMatchObject({ total: 1, correct: 1, colors: [{ index: RED, total: 1, correct: 1 }] });
+    expect(progress.everyColor).toEqual([
+      { index: BLACK, total: 2, correct: 1 },
+      { index: RED, total: 1, correct: 1 },
+    ]);
+    // With nothing left out the progress already has every colour.
+    show({ ...t, disabled: [] });
+    await measureTemplate("a");
+    expect(useTemplates.getState().progress.a).not.toHaveProperty("everyColor");
+  });
+
   it("a measurement stops counting once the template moves or its colours change", async () => {
     const t = template("a", 1, 1, [RED]);
     show(t);

@@ -401,9 +401,7 @@ interface PaintQueueState {
   shapeTool: ShapeKind | null;
   /** Shapes are filled instead of outlined (one choice for both shapes). */
   shapeFilled: boolean;
-  /** True while a line or shape drag is in flight — the preview renderer skips the
-   *  (worker-round-tripped) outline layer until release so it can't trail
-   *  behind the moving line. */
+  /** True while a line or shape drag is in flight (the size readout shows then). */
   lineDragging: boolean;
   /** The shape being dragged: its size in pixels and its moving corner (unwrapped x). Null between drags. */
   shapeSize: { w: number; h: number; gx: number; gy: number } | null;

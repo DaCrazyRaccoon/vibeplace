@@ -7,6 +7,7 @@
  * POST /moderator/assign-new-tickets, POST /moderator/set-ticket-status
  * {ticketId, status: ignore|timeout|ban, assignedReason? (ban only)}.
  */
+import { ChatReportQuote } from "@/components/ChatReportQuote";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Bot, Clock3, Eraser, Inbox, MapPin, Scale, ShieldAlert, Trash2, UserRoundSearch } from "lucide-react";
@@ -343,18 +344,25 @@ export default function ModerationPage() {
                       <StatusBadge kind="warning">
                         {BAN_REASON_MESSAGES[report.reason] ?? report.reason}
                       </StatusBadge>
-                      <Link
-                        to={`/?lat=${report.reportedLatitude}&lng=${report.reportedLongitude}&zoom=${report.zoom || 14}`}
-                        className="inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
-                      >
-                        <MapPin className="size-3.5" aria-hidden />
-                        {t("moderation.ticket.viewOnMap")}
-                      </Link>
+                      {/* A chat report has no place on the map. */}
+                      {report.chat ? null : (
+                        <Link
+                          to={`/?lat=${report.reportedLatitude}&lng=${report.reportedLongitude}&zoom=${report.zoom || 14}`}
+                          className="inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
+                        >
+                          <MapPin className="size-3.5" aria-hidden />
+                          {t("moderation.ticket.viewOnMap")}
+                        </Link>
+                      )}
                       <span className="ml-auto text-xs text-text-muted">
                         {new Date(report.createdAt).toLocaleString()}
                       </span>
                     </div>
-                    {report.notes ? <p className="mt-2 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{report.notes}</p> : null}
+                    {report.chat ? (
+                      <ChatReportQuote chat={report.chat} className="mt-2 bg-background" />
+                    ) : report.notes ? (
+                      <p className="mt-2 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{report.notes}</p>
+                    ) : null}
                     {report.imageUrl ? (
                       <img
                         src={report.imageUrl}

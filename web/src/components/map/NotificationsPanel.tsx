@@ -3,7 +3,7 @@
  * metadata and relative time. Server messages are HTML — rendered as plain
  * text (tag-stripped) so unsanitised markup never reaches the DOM.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -11,6 +11,7 @@ import {
   CheckCheck,
   Gift,
   Info,
+  ListFilter,
   Loader2,
   MapPin,
   PartyPopper,
@@ -29,6 +30,18 @@ import { onLive } from "@/lib/live";
 import { Button } from "@/components/ui/button";
 import { CopyValue } from "@/components/ui/copy-value";
 import { NotificationLinks } from "@/components/social/NotificationLinks";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Switch } from "@/components/ui/switch";
+import {
+  CATEGORY_LABEL,
+  LOCKED_CATEGORIES,
+  NOTIFICATION_CATEGORIES,
+  useHiddenCategories,
+  useNotificationFilter,
+  visibleNotifications,
+  type HiddenCategories,
+} from "@/lib/notification-categories";
+import { useAuthStore } from "@/stores/auth";
 import {
   Sheet,
   SheetContent,
@@ -169,8 +182,81 @@ function RelativeTime({ iso, className }: { iso: string; className?: string }) {
   );
 }
 
+/** The header's filter button: one switch per category of notification. */
+function CategoryFilter({ userId, hidden }: { userId: number; hidden: HiddenCategories }) {
+  const t = useT();
+  const setCategory = useNotificationFilter((s) => s.setCategory);
+  const count = hidden.length;
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={
+            count === 0
+              ? t("notif.filter")
+              : count === 1
+                ? t("notif.filter.active.one")
+                : t("notif.filter.active", { count })
+          }
+          title={t("notif.filter")}
+          className={cn(
+            // 28 px to look at, 44 px to press.
+            "relative mr-10 flex size-7 shrink-0 touch-manipulation items-center justify-center rounded-md outline-none transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-surface-sunken focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-surface-sunken",
+            count > 0 ? "text-primary" : "text-text-muted",
+          )}
+        >
+          <ListFilter className="size-4" aria-hidden />
+          {count > 0 ? (
+            <span
+              aria-hidden
+              className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground"
+            >
+              {count}
+            </span>
+          ) : null}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        collisionPadding={12}
+        className="w-64 max-w-[calc(100vw-1.5rem)] p-2"
+      >
+        <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-text-muted">
+          {t("notif.filter.title")}
+        </p>
+        <ul>
+          {NOTIFICATION_CATEGORIES.map((category) => {
+            const locked = LOCKED_CATEGORIES.has(category);
+            const id = `notif-filter-${category}`;
+            return (
+              <li key={category} className="flex min-h-11 items-center gap-3 rounded-md px-2">
+                <label htmlFor={id} className="flex min-w-0 flex-1 cursor-pointer flex-col self-stretch justify-center text-sm">
+                  {t(CATEGORY_LABEL[category])}
+                  {locked ? (
+                    <span className="text-xs text-text-muted">{t("notif.filter.locked")}</span>
+                  ) : null}
+                </label>
+                <Switch
+                  id={id}
+                  checked={locked || !hidden.includes(category)}
+                  disabled={locked}
+                  onCheckedChange={(shown) => setCategory(userId, category, shown)}
+                />
+              </li>
+            );
+          })}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export function NotificationsPanel() {
   const t = useT();
+  const userId = useAuthStore((s) => s.user?.id);
+  const hidden = useHiddenCategories(userId);
+  const showAll = useNotificationFilter((s) => s.showAll);
   // Stable: a camera move (URL write) does not re-render the panel (audit P-30).
   const [navigate, navigateBridge] = useStableNavigate();
   const isMobile = useIsMobile();
@@ -260,17 +346,27 @@ export function NotificationsPanel() {
     useTemplates.getState().openImport(code);
   };
 
+  // What the filter leaves: the list, the unread count and "mark all" use it.
+  const shown = useMemo(
+    () => (items ? visibleNotifications(items, hidden) : null),
+    [items, hidden],
+  );
+
   const markAll = () => {
     setBusy(true);
-    setItems((list) => list?.map((n) => ({ ...n, read: true })) ?? null);
-    api
-      .markAllNotificationsRead()
+    // With a filter on, hidden notifications stay unread.
+    const ids = hidden.length > 0 ? (shown ?? []).filter((n) => !n.read).map((n) => n.id) : null;
+    setItems(
+      (list) =>
+        list?.map((n) => (ids && !ids.includes(n.id) ? n : { ...n, read: true })) ?? null,
+    );
+    (ids ? api.markNotificationsRead(ids) : api.markAllNotificationsRead())
       .then(() => toast.success(t("notif.markedAll")))
       .catch(() => load())
       .finally(() => setBusy(false));
   };
 
-  const unreadCount = items?.filter((n) => !n.read).length ?? 0;
+  const unreadCount = shown?.filter((n) => !n.read).length ?? 0;
 
   return (
     <Sheet
@@ -285,8 +381,8 @@ export function NotificationsPanel() {
         side={isMobile ? "bottom" : "right"}
         className="flex w-full flex-col sm:max-w-md"
       >
-        <SheetHeader>
-          <SheetTitle className="flex items-center gap-2">
+        <SheetHeader className="flex-row items-center gap-2">
+          <SheetTitle className="flex min-w-0 flex-1 items-center gap-2">
             {selected ? (
               <button
                 type="button"
@@ -305,9 +401,10 @@ export function NotificationsPanel() {
           <SheetDescription className="sr-only">
             {t("notif.title")}
           </SheetDescription>
+          {!selected && userId ? <CategoryFilter userId={userId} hidden={hidden} /> : null}
         </SheetHeader>
 
-        {!selected && items && items.length > 0 && unreadCount > 0 ? (
+        {!selected && unreadCount > 0 ? (
           <div className="flex justify-end px-4 pb-1">
             <Button
               variant="outline"
@@ -414,10 +511,25 @@ export function NotificationsPanel() {
               title={t("notif.empty")}
               description={t("notif.empty.body")}
             />
+          ) : !shown || shown.length === 0 ? (
+            <EmptyState
+              icon={<ListFilter className="size-6" aria-hidden />}
+              title={t("notif.filter.empty")}
+              action={
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="max-sm:h-11"
+                  onClick={() => userId && showAll(userId)}
+                >
+                  {t("notif.filter.showAll")}
+                </Button>
+              }
+            />
           ) : (
             /* ---------------- List view ---------------- */
             <ul className="space-y-1.5 py-2" aria-label={t("notif.title")}>
-              {items.map((item) => (
+              {shown.map((item) => (
                 <li key={item.id} className="relative">
                   <button
                     type="button"

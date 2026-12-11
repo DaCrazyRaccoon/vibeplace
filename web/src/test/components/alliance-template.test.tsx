@@ -10,6 +10,7 @@ import { ALLIANCE_TEMPLATE_ID } from "@/templates/alliance-sync";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { type Alliance, type AllianceTemplateView } from "@/api";
 import { resetTemplatesForTests, setTemplatesUser, useTemplates } from "@/templates/store";
+import { goTo } from "./helpers/alliance";
 import { apiMock, resetApiMock } from "./helpers/api-mock";
 import { installPointerPolyfills } from "./helpers/dom";
 import { makeUser } from "./helpers/fixtures";
@@ -78,7 +79,7 @@ function openDialog() {
 /** Opens the dialog and its Template tab. */
 async function openTemplateTab(user: ReturnType<typeof userEvent.setup>) {
   openDialog();
-  await user.click(await screen.findByRole("tab", { name: "Template" }));
+  await goTo(user, "template");
 }
 
 /** An account template of the signed-in player (id 2) in the templates list. */
@@ -112,6 +113,8 @@ beforeEach(() => {
   apiMock.getAllianceLeaderboard.mockResolvedValue([]);
   apiMock.getAllianceInvite.mockResolvedValue({ code: "inv-1", createdAt: "2026-01-01T00:00:00.000Z", expiresAt: null, maxUses: null, uses: 0 });
   apiMock.getAllianceProgress.mockResolvedValue({ achievements: [], missions: [] });
+  // The last section opens on the treasury.
+  apiMock.getAllianceTreasury.mockResolvedValue({ treasury: 0, entries: [] });
   apiMock.getAllianceTemplateImage.mockResolvedValue(IMAGE);
 });
 

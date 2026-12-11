@@ -485,6 +485,18 @@ export interface AllianceChatMessage {
   /** Plain text as typed. */
   body: string;
   createdAt: string;
+  /** I reported this message. */
+  reported?: boolean;
+}
+
+/** The alliance chat message a report is about (staff views). The text is the copy kept with the report. */
+export interface ChatReportContext {
+  messageId: number;
+  allianceId: number;
+  allianceName: string;
+  body: string;
+  /** What the reporter added, "" without a note. */
+  notes: string;
 }
 
 /** GET /alliance/chat: 50 messages, oldest first. */
@@ -853,6 +865,8 @@ export interface TicketReport {
   zoom: number;
   reason: BanReason;
   notes: string;
+  /** Only on the report of an alliance chat message. */
+  chat?: ChatReportContext;
   /** data URL; "" when none */
   imageUrl: string;
   createdAt: string;
@@ -1554,6 +1568,8 @@ export interface BrowseTicket {
   id: string;
   reason: BanReason | string;
   notes: string;
+  /** Only on the report of an alliance chat message. */
+  chat?: ChatReportContext;
   severe: boolean;
   resolution: "ignore" | "timeout" | "ban" | null;
   createdAt: string;

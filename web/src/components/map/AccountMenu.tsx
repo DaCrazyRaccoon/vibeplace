@@ -12,6 +12,7 @@ import { roleSatisfies } from "@/lib/roles";
 import { SocialDialogs, SocialMenuItems } from "@/components/social/SocialMenuItems";
 import { levelProgress } from "@/game/levels";
 import { onLive } from "@/lib/live";
+import { useHiddenCategories, visibleUnreadCount } from "@/lib/notification-categories";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -66,6 +67,7 @@ export function AccountMenu() {
   // Keyed on the id, not the profile object (audit P17/F3-1): every paint
   // commit and /me poll produces a new object and used to re-fetch the count.
   const userId = user?.id;
+  const hiddenCategories = useHiddenCategories(userId);
 
   // Unread badge: live push (SSE), plus a sparse poll as fallback and a
   // refresh when the panel closes.
@@ -73,9 +75,15 @@ export function AccountMenu() {
     if (!userId) return; // stale count is never rendered while signed out
     let alive = true;
     const fetchCount = () => {
-      api
-        .getNotificationCount()
-        .then(({ count }) => alive && setUnread(count))
+      // With a category filter on, the notifications it hides do not count.
+      const filtered = hiddenCategories.length > 0;
+      Promise.all([
+        api.getNotificationCount(),
+        filtered ? api.getNotificationPage() : null,
+      ])
+        .then(([{ count }, page]) => {
+          if (alive) setUnread(page ? visibleUnreadCount(count, page.notifications, hiddenCategories) : count);
+        })
         .catch(() => {});
     };
     fetchCount();
@@ -94,7 +102,7 @@ export function AccountMenu() {
       document.removeEventListener("visibilitychange", onVisibilityChange);
       offLive();
     };
-  }, [userId, notificationsOpen]);
+  }, [userId, notificationsOpen, hiddenCategories]);
 
   if (!user) return null;
 

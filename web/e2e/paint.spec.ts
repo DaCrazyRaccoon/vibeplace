@@ -156,9 +156,10 @@ test.describe("paint one pixel (player1, near Paris)", () => {
 
   test("the line tool is locked below level 100 for staff-less players", async ({ page }) => {
     const unlocked = Math.floor((me.pixelsPainted / 30) ** 0.65 + 1) >= 100;
-    const line = page.getByRole("button", { name: unlocked ? "Line tool" : "The line tool unlocks at level 100 — keep painting!" });
-    await expect(line).toBeVisible();
-    await expect(line).toHaveAttribute("aria-disabled", String(!unlocked));
+    // Line, rectangle and circle sit behind the one Shapes button.
+    const shapes = page.getByRole("button", { name: unlocked ? "Shapes" : "Shapes unlock at level 100", exact: true });
+    await expect(shapes).toBeVisible();
+    await expect(shapes).toHaveAttribute("aria-disabled", String(!unlocked));
   });
 });
 

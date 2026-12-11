@@ -321,28 +321,48 @@ describe("tool buttons", () => {
     expect(eraser).toHaveAttribute("title", "Eraser on");
   });
 
-  it("line tool is locked below level 100: dimmed, aria-disabled, toast on click", () => {
+  it("line and shapes are locked below level 100: the one button is dimmed and says so; L says the line level", () => {
     signIn({ pixelsPainted: 0 });
     renderControls();
-    const line = screen.getByRole("button", { name: "Line tool unlocks at level 100" });
-    expect(line).toHaveAttribute("aria-disabled", "true");
-    expect(line).toHaveClass("opacity-50");
-    fireEvent.click(line);
+    const shapes = screen.getByRole("button", { name: "Shapes unlock at level 100" });
+    expect(shapes).toHaveAttribute("aria-disabled", "true");
+    expect(shapes).toHaveClass("opacity-50");
+    fireEvent.click(shapes);
+    expect(toastMock.info).toHaveBeenCalledWith("Shapes unlock at level 100", { id: "shape-locked" });
+    expect(screen.queryByRole("button", { name: "Line" })).toBeNull();
+    fireEvent.keyDown(window, { key: "l" });
     expect(toastMock.info).toHaveBeenCalledWith("Line tool unlocks at level 100");
     expect(usePaintQueue.getState().lineTool).toBe(false);
     expect(useMapUi.getState().paintMode).toBe(false);
   });
 
-  it("line tool unlocks at level 100 (pixels-derived) and toggles the line mode", () => {
+  it("line tool unlocks at level 100 (pixels-derived): picked from the Shapes button, which then shows it on", () => {
     signIn({ pixelsPainted: 1_000_000 });
     renderControls();
-    const line = screen.getByRole("button", { name: "Line tool (L)" });
-    expect(line).toHaveAttribute("aria-disabled", "false");
-    fireEvent.click(line);
+    const shapes = screen.getByRole("button", { name: "Shapes" });
+    expect(shapes).toHaveAttribute("aria-disabled", "false");
+    expect(shapes).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(shapes);
+    fireEvent.click(screen.getByRole("button", { name: "Line" }));
     expect(usePaintQueue.getState().lineTool).toBe(true);
     expect(useMapUi.getState().paintMode).toBe(true);
-    expect(line).toHaveAttribute("aria-pressed", "true");
-    expect(line).toHaveAttribute("title", "Line tool on");
+    expect(shapes).toHaveAttribute("aria-pressed", "true");
+    expect(shapes).toHaveAttribute("title", "Line tool on");
+    fireEvent.keyDown(window, { key: "l" });
+    expect(usePaintQueue.getState().lineTool).toBe(false);
+    expect(shapes).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("one Shapes button on desktop and on a phone, no separate line, rectangle or circle button", () => {
+    signIn({ pixelsPainted: 1_000_000 });
+    const { unmount } = renderControls();
+    const names = () => within(screen.getByRole("group", { name: "Paint controls" })).getAllByRole("button").map((b) => b.getAttribute("aria-label"));
+    expect(names().filter((name) => name === "Shapes")).toHaveLength(1);
+    expect(names().some((name) => /Line|Rectangle|Circle|Filled/.test(name ?? ""))).toBe(false);
+    unmount();
+    isMobile.mockReturnValue(true);
+    renderControls();
+    expect(names().filter((name) => name === "Shapes")).toHaveLength(1);
   });
 
   it("paint bucket is locked below level 500: dimmed, aria-disabled, toast on click", () => {
@@ -465,7 +485,8 @@ describe("tool buttons", () => {
   it("the brush size button stays usable while the line tool is on", () => {
     signIn({ pixelsPainted: 200_000 });
     renderControls();
-    fireEvent.click(screen.getByRole("button", { name: "Line tool (L)" }));
+    fireEvent.keyDown(window, { key: "l" });
+    expect(usePaintQueue.getState().lineTool).toBe(true);
     const button = screen.getByRole("button", { name: /^Brush size/ });
     expect(button).not.toHaveAttribute("aria-disabled");
   });
