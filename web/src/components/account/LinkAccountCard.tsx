@@ -7,13 +7,13 @@
  * Server contract: GET /me (linked, linkMethods, linkForm, paintRequiresLink),
  * GET and POST /me/link-form.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { useLocation } from "react-router";
 import { toast } from "sonner";
 import { CheckCircle2, Circle, Link2 } from "lucide-react";
 import { api, ApiError } from "@/api";
 import type { MeProfile } from "@/api/types";
-import type { LinkFormView } from "@/api/types-link";
+import type { LinkFormStatus, LinkFormView } from "@/api/types-link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -31,6 +31,81 @@ const FORM_STATE: Record<"pending" | "approved" | "declined", { kind: StatusKind
   approved: { kind: "success", key: "linking.state.approved" },
   declined: { kind: "danger", key: "linking.state.declined" },
 };
+
+/**
+ * What the part under the list looked like on the last visit: how many
+ * questions, and how tall it was in this status at this window width. The
+ * placeholder takes that shape, so the cards below do not move.
+ */
+const SHAPE_KEY = "openplace:link-form:shape";
+interface DetailShape {
+  questions: number;
+  status?: LinkFormStatus;
+  width?: number;
+  height?: number;
+}
+function rememberedShape(): DetailShape {
+  try {
+    const shape = JSON.parse(window.localStorage.getItem(SHAPE_KEY) ?? "null") as Partial<DetailShape> | null;
+    const questions = Number(shape?.questions);
+    return { ...shape, questions: Number.isInteger(questions) && questions >= 1 && questions <= 5 ? questions : 1 };
+  } catch {
+    return { questions: 1 };
+  }
+}
+function rememberShape(shape: DetailShape): void {
+  try {
+    window.localStorage.setItem(SHAPE_KEY, JSON.stringify(shape));
+  } catch {
+    /* storage blocked */
+  }
+}
+
+/**
+ * Stands in for the part under the list while the form loads, shaped like
+ * what the profile's status says will come, so the card keeps its height.
+ */
+function DetailSkeleton({ status }: { status: LinkFormStatus }) {
+  const [shape] = useState(rememberedShape);
+  const rows = Array.from({ length: shape.questions }, (_, i) => i);
+  const height =
+    shape.status === status && shape.width === window.innerWidth && typeof shape.height === "number" ? shape.height : undefined;
+  return (
+    <div className="flex flex-col gap-3 overflow-hidden border-t border-border pt-4" style={{ height }} aria-hidden>
+      {status === "approved" ? (
+        <Skeleton className="h-5 w-48 max-w-full" />
+      ) : status === "pending" ? (
+        <>
+          <Skeleton className="h-5 w-full" />
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-5 w-28" />
+            {rows.map((i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </div>
+        </>
+      ) : status === "declined" ? (
+        <div className="flex flex-col gap-1">
+          <Skeleton className="h-5 w-full" />
+          <Skeleton className="h-5 w-2/3" />
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          <Skeleton className="h-10 w-full sm:h-5" />
+          {rows.map((i) => (
+            <div key={i} className="flex flex-col gap-1.5">
+              <Skeleton className="h-[19px] w-2/3" />
+              <Skeleton className="h-[90px] w-full md:h-[78px]" />
+              <Skeleton className="h-4 w-12 self-end" />
+            </div>
+          ))}
+          <Skeleton className="h-9 w-16 max-sm:h-11" />
+        </div>
+      )}
+    </div>
+  );
+}
 
 function MethodRow({ label, done, children }: { label: string; done: boolean; children?: React.ReactNode }) {
   const t = useT();
@@ -77,6 +152,18 @@ export function LinkAccountCard({ user }: { user: MeProfile }) {
   useEffect(() => {
     load();
   }, [load, formStatus]);
+
+  // Remembers the shape of the loaded part for the placeholder of the next visit.
+  const detail = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!view || !detail.current) return;
+    rememberShape({
+      questions: view.questions.length || rememberedShape().questions,
+      status: view.status,
+      width: window.innerWidth,
+      height: detail.current.offsetHeight,
+    });
+  }, [view]);
 
   // /account#link opens on this card.
   useEffect(() => {
@@ -151,20 +238,16 @@ export function LinkAccountCard({ user }: { user: MeProfile }) {
         {!formEnabled ? null : failed && view === null ? (
           <ErrorState description={t("linking.loadFailed")} onRetry={load} />
         ) : view === null ? (
-          // Sized like one question with its button, so the card does not jump.
-          <div className="flex flex-col gap-2" aria-hidden>
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-24 w-full" />
-            <Skeleton className="h-9 w-24 max-sm:h-11" />
-          </div>
+          // A linked account without a request gets nothing here: no placeholder either.
+          user.linked && formStatus === "none" ? null : <DetailSkeleton status={formStatus} />
         ) : !hasDetail ? null : (
-          <div className="flex flex-col gap-3 border-t border-border pt-4">
+          <div ref={detail} className="flex flex-col gap-3 border-t border-border pt-4">
             {view.status === "approved" ? <p className="text-sm">{t("linking.approved.body")}</p> : null}
             {view.status === "pending" ? <p className="text-sm">{t("linking.pending.body")}</p> : null}
             {view.status === "declined" && request ? (
               <div className="flex flex-col gap-1 text-sm">
                 {request.staffNote ? (
-                  <p className="[overflow-wrap:anywhere]">{t("linking.declined.note", { note: request.staffNote })}</p>
+                  <p dir="auto" className="[overflow-wrap:anywhere]">{t("linking.declined.note", { note: request.staffNote })}</p>
                 ) : null}
                 {retryAt ? (
                   <p className="text-text-muted">{t("linking.declined.retry", { date: formatDateTime(retryAt) })}</p>
@@ -179,8 +262,8 @@ export function LinkAccountCard({ user }: { user: MeProfile }) {
                 <dl className="flex flex-col gap-2 text-sm">
                   {request.answers.map((row, i) => (
                     <div key={i} className="min-w-0">
-                      <dt className="text-text-muted [overflow-wrap:anywhere]">{row.question}</dt>
-                      <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.answer}</dd>
+                      <dt dir="auto" className="text-text-muted [overflow-wrap:anywhere]">{row.question}</dt>
+                      <dd dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.answer}</dd>
                     </div>
                   ))}
                 </dl>
@@ -194,13 +277,14 @@ export function LinkAccountCard({ user }: { user: MeProfile }) {
                   const value = answers[i] ?? "";
                   return (
                     <div key={i} className="flex flex-col gap-1.5">
-                      <Label htmlFor={`link-answer-${i}`} className="[overflow-wrap:anywhere]">
+                      <Label htmlFor={`link-answer-${i}`} dir="auto" className="block leading-snug [overflow-wrap:anywhere]">
                         {question}
                       </Label>
                       <Textarea
                         id={`link-answer-${i}`}
                         required
                         rows={3}
+                        dir="auto"
                         maxLength={max}
                         value={value}
                         disabled={busy}

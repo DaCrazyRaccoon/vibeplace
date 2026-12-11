@@ -10,6 +10,7 @@
  */
 import { ApiError } from "./types";
 import type { OpenplaceApi } from "./interface";
+import { MOCK_DATASET } from "./mock-dataset";
 import {
   LINK_REQUIRED_CODE,
   type AdminLinkRequest,
@@ -26,6 +27,27 @@ export const MOCK_MAX_ANSWER = 500;
 export const MOCK_MAX_STAFF_NOTE = 200;
 export const MOCK_LINK_PAGE = 20;
 const LINK_REQUIRED_MESSAGE = "Link your account to paint on this server.";
+
+/** Server limits (services/link.ts): 5 questions of 120 characters. */
+const MAX_QUESTIONS = 5;
+const MAX_QUESTION = 120;
+/** The server cuts a question at its limit, mid-word if it has to. */
+const cutQuestion = (text: string) => text.slice(0, MAX_QUESTION).trim();
+
+/** Stress data (?data=worst): five questions, each at the limit. */
+const WORST_QUESTIONS = [
+  "Who are you, how did you find this server, and which community, school, club, stream or friend sent you here? Tell us in full.",
+  "Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichenherstellerverbandsvorsitzendenstellvertreterwahlordnungsparagraph?",
+  "Kto Cię zaprosił na serwer i czy znasz zasady dotyczące malowania flag, logotypów oraz współpracy z innymi sojuszami na mapie?",
+  "من دعاك إلى هذا الخادم وهل قرأت قواعد الرسم على الخريطة والتعاون مع التحالفات الأخرى قبل أن ترسل هذا الطلب إلى فريق الإدارة اليوم؟ شكرا",
+  "Have you read https://example.com/rules/painting/alliances-and-templates?lang=en&section=linked-accounts-only and do you agree?",
+]
+  .map(cutQuestion)
+  .slice(0, MAX_QUESTIONS);
+
+/** The questions of this page load's dataset. Tests and the demo get MOCK_LINK_QUESTIONS. */
+const QUESTIONS: string[] =
+  MOCK_DATASET === "worst" ? WORST_QUESTIONS : MOCK_DATASET === "one" ? ["Who are you?"] : MOCK_LINK_QUESTIONS;
 
 export interface MockLinkSettings {
   /** LINK_FORM_ENABLED */
@@ -88,6 +110,8 @@ export interface MockLinkState {
   /** Accounts with a form link (the server's UserLink rows). */
   linked: number[];
   nextId: number;
+  /** The stress dataset this state was seeded for (absent in the demo). */
+  dataset?: string;
 }
 
 /** The fields of a mock account this file reads. */
@@ -125,7 +149,7 @@ function fail(status: number, message: string, extra: Record<string, unknown> = 
 /** The state of a fresh world. `demo` seeds one request of each kind. */
 export function seedLinkState(demo: boolean, now = Date.now()): MockLinkState {
   const state: MockLinkState = { requests: [], linked: [], nextId: 1 };
-  if (!demo) return state;
+  if (!demo) return MOCK_DATASET === "demo" ? state : seedStressState(state, now);
   const at = (daysAgo: number) => new Date(now - daysAgo * DAY_MS).toISOString();
   const answers = (first: string, second: string): LinkAnswer[] => [
     { question: MOCK_LINK_QUESTIONS[0], answer: first },
@@ -167,6 +191,101 @@ export function seedLinkState(demo: boolean, now = Date.now()): MockLinkState {
   return state;
 }
 
+const LONG_ANSWER =
+  "Nazywam się Aleksandra Wiśniewska-Kowalczyk i od trzech lat prowadzę szkolne koło pikseli w Szczebrzeszynie. Serwer znalazłam przez forum naszej szkoły, a zaprosił mnie kolega z sojuszu. Chcemy razem namalować herb miasta, logo szkoły i flagę klasy, zawsze zgodnie z zasadami. ";
+const LONG_LINK =
+  "https://example.com/invite/szkolne-kolo-pikseli/2026/aleksandra.wisniewska-kowalczyk?ref=forum&campaign=herb-miasta-i-logo-szkoly&token=9f8e7d6c5b4a4c3d8e2f1a0b9c8d7e6f9f8e7d6c5b4a4c3d8e2f1a0b9c8d7e6f";
+const UNBROKEN = "Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichenherstellerverband";
+
+/** The worlds of ?data=worst|empty|one|huge. Every value is at a server limit or a realistic extreme. */
+function seedStressState(state: MockLinkState, now: number): MockLinkState {
+  state.dataset = MOCK_DATASET;
+  const at = (daysAgo: number) => new Date(now - daysAgo * DAY_MS).toISOString();
+  const full = (text: string) => text.repeat(Math.ceil(MOCK_MAX_ANSWER / text.length)).slice(0, MOCK_MAX_ANSWER).trim();
+  const add = (userId: number, answers: LinkAnswer[], daysAgo: number, decided?: { approve: boolean; note?: string; by?: number; daysAgo: number }) => {
+    state.requests.push({
+      id: state.nextId++,
+      userId,
+      answers,
+      status: decided ? (decided.approve ? "approved" : "declined") : "pending",
+      staffNote: decided?.note ?? null,
+      decidedBy: decided ? (decided.by ?? 1) : null,
+      createdAt: at(daysAgo),
+      decidedAt: decided ? at(decided.daysAgo) : null,
+    });
+    if (decided?.approve && !state.linked.includes(userId)) state.linked.push(userId);
+  };
+  const ask = (...answers: string[]): LinkAnswer[] => answers.map((answer, i) => ({ question: QUESTIONS[i % QUESTIONS.length]!, answer }));
+
+  if (MOCK_DATASET === "one") {
+    // One request, one question, a two-letter answer.
+    add(4, ask("Jo"), 0);
+    return state;
+  }
+
+  if (MOCK_DATASET === "huge") {
+    // 45 approved, 45 declined, 300 waiting: 15 pages of pending, 20 of all.
+    const sets = [
+      () => ask("I am a friend of the owner.", "Pixel Pro"),
+      () => ask(full(LONG_ANSWER), "Nobody"),
+      () => ask("hi", LONG_LINK),
+      () => ask("Line one\nLine two\n\nLine four", UNBROKEN),
+    ];
+    for (let i = 0; i < 45; i++) add(311 + i, sets[i % sets.length]!(), 60 - i, { approve: true, daysAgo: 59 - i });
+    for (let i = 0; i < 45; i++) {
+      add(356 + i, sets[i % sets.length]!(), 40 - (i % 30), { approve: false, note: i % 3 ? "Tell us who invited you." : undefined, daysAgo: 39 - (i % 30) });
+    }
+    for (let i = 0; i < 300; i++) add(11 + i, sets[i % sets.length]!(), 30 - i / 10);
+    return state;
+  }
+
+  if (MOCK_DATASET !== "worst") return state; // "empty": no request at all
+
+  const note = (text: string) => text.repeat(Math.ceil(MOCK_MAX_STAFF_NOTE / text.length)).slice(0, MOCK_MAX_STAFF_NOTE).trim();
+  // Decided: a link that stands, a decline with a note at its limit (the player may
+  // ask again), and a fresh decline by a staff account that is gone.
+  add(6, ask("Pixel Pro from the art club.", "The owner.", "Tak.", "نعم", "Yes"), 9, { approve: true, daysAgo: 8 });
+  add(
+    10,
+    ask("hi", "nobody", "-", "-", "no"),
+    3,
+    { approve: false, note: note("Podaj proszę, kto Cię zaprosił, i przeczytaj zasady: https://example.com/rules/painting/alliances-and-templates?lang=pl. "), daysAgo: 2 },
+  );
+  add(8, ask("?", "?", "?", "?", "?"), 0.2, { approve: false, note: note(UNBROKEN), by: 2_147_483_000, daysAgo: 0.1 });
+  // Waiting: every answer at 500 characters (prose, one URL, one unbroken word, line breaks, RTL).
+  add(
+    4,
+    ask(
+      full(LONG_ANSWER),
+      full(LONG_LINK),
+      full(UNBROKEN),
+      full("Tak.\nNie.\n\nMoże.\n"),
+      full("نعم قرأت القواعد وأوافق عليها وسأرسم مع تحالفي فقط. "),
+    ),
+    0.3,
+  );
+  add(2, ask("J", "J", "J", "J", "J"), 0.25);
+  add(5, ask("أنا محمد عبد الرحمن الفلاني من نادي الرسم.", "صديقي", "نعم", "نعم", "نعم"), 0.2);
+  add(7, ask("👩‍👩‍👧‍👦🏳️‍🌈 Zoë 🦊🦊🦊", "🦊", "<b>bold</b> &amp; **stars**", "<script>alert(1)</script>", "  spaced   out  "), 0.15);
+  add(2_147_483_647, ask("My account is gone.", "-", "-", "-", "-"), 0.12);
+  // Linked by an older request, and asking again.
+  add(6, ask(LONG_LINK, "The owner.", "Tak.", "نعم", "Yes"), 0.1);
+  add(3, ask("Mod Raven.", "Staff", "Tak", "نعم", "Yes"), 0.08);
+  add(9, ask("O'Neil", "Seán O'Brien-Ó Súilleabháin", "Tak", "نعم", "Yes"), 0.05);
+  add(12, ask("Ólafur Darri Ólafsson", "dana", "Tak", "نعم", "Yes"), 0.02);
+  add(13, ask("dana", "Ólafur", "tak", "نعم", "yes"), 0);
+  return state;
+}
+
+/** A stored stress world from before this file had stress data gets it now. */
+function stateOf(world: LinkWorld): MockLinkState {
+  const state = world.state();
+  if (MOCK_DATASET !== "demo" && state.dataset !== MOCK_DATASET) {
+    Object.assign(state, seedStressState({ requests: [], linked: [], nextId: 1 }, Date.now()));
+  }
+  return state;
+}
+
 const nameOf = (user: LinkUser) => user.nickname || user.username;
 const suspended = (user: LinkUser) => user.banned || (user.timeoutUntil != null && Date.parse(user.timeoutUntil) > Date.now());
 const isStaff = (role: string) => role === "moderator" || role === "admin" || role === "owner";
@@ -175,12 +294,12 @@ function methodsOf(world: LinkWorld, user: LinkUser): LinkMethods {
   return {
     email: Boolean(user.email) && user.emailVerified === true,
     discord: user.discordUserId != null,
-    form: world.state().linked.includes(user.id),
+    form: stateOf(world).linked.includes(user.id),
   };
 }
 
 function latestOf(world: LinkWorld, userId: number): MockLinkRequest | undefined {
-  return world.state().requests.filter((row) => row.userId === userId).sort((a, b) => b.id - a.id)[0];
+  return stateOf(world).requests.filter((row) => row.userId === userId).sort((a, b) => b.id - a.id)[0];
 }
 
 function statusOf(latest: MockLinkRequest | undefined, formLinked: boolean): LinkFormStatus {
@@ -215,7 +334,7 @@ export function mockLinkRequiredError(world: LinkWorld, user: LinkUser): ApiErro
 
 /** True for an account with a form link (the admin user card). */
 export function mockFormLinked(world: LinkWorld, userId: number): boolean {
-  return world.state().linked.includes(userId);
+  return stateOf(world).linked.includes(userId);
 }
 
 function view(world: LinkWorld, user: LinkUser): LinkFormView {
@@ -225,7 +344,7 @@ function view(world: LinkWorld, user: LinkUser): LinkFormView {
   const shown = latest && latest.status === status ? latest : null;
   return {
     enabled: settings.formEnabled,
-    questions: settings.formEnabled ? [...MOCK_LINK_QUESTIONS] : [],
+    questions: settings.formEnabled ? [...QUESTIONS] : [],
     maxAnswerLength: MOCK_MAX_ANSWER,
     linked: methods.email || methods.discord || methods.form,
     linkMethods: methods,
@@ -252,8 +371,8 @@ const CONTROL = /[\x00-\x1F\x7F-\x9F]/;
 const CONTROL_BUT_NEWLINE = /[\x00-\x09\x0B-\x1F\x7F-\x9F]/;
 
 function cleanAnswers(raw: unknown): LinkAnswer[] {
-  if (!Array.isArray(raw) || raw.length !== MOCK_LINK_QUESTIONS.length) fail(400, "Answer every question");
-  return MOCK_LINK_QUESTIONS.map((question, index) => {
+  if (!Array.isArray(raw) || raw.length !== QUESTIONS.length) fail(400, "Answer every question");
+  return QUESTIONS.map((question, index) => {
     const value: unknown = (raw as unknown[])[index];
     if (typeof value !== "string") fail(400, "Answer every question");
     const answer = (value as string).replaceAll("\r\n", "\n").trim();
@@ -287,7 +406,7 @@ type LinkApi = Pick<
 
 export function createLinkFormMock(world: LinkWorld): LinkApi {
   const byId = (id: number) => world.users().find((u) => u.id === id);
-  const pendingCount = () => world.state().requests.filter((row) => row.status === "pending").length;
+  const pendingCount = () => stateOf(world).requests.filter((row) => row.status === "pending").length;
 
   const adminRow = (row: MockLinkRequest): AdminLinkRequest => {
     const user = byId(row.userId);
@@ -300,7 +419,7 @@ export function createLinkFormMock(world: LinkWorld): LinkApi {
       accountCreatedAt: user?.createdAt ?? null,
       pixelsPainted: user?.pixelsPainted ?? 0,
       banned: user?.banned ?? false,
-      formLinked: world.state().linked.includes(row.userId),
+      formLinked: stateOf(world).linked.includes(row.userId),
       answers: row.answers.map((answer) => ({ ...answer })),
       status: row.status,
       staffNote: row.staffNote,
@@ -314,7 +433,7 @@ export function createLinkFormMock(world: LinkWorld): LinkApi {
   const decide = (id: number, approve: boolean, note: string | null) => {
     const admin = world.admin();
     if (!Number.isInteger(id) || id <= 0) fail(400, "Bad request id");
-    const row = world.state().requests.find((r) => r.id === id);
+    const row = stateOf(world).requests.find((r) => r.id === id);
     if (!row) fail(404, "Request not found");
     if (row.status !== "pending") fail(409, "This request was decided already");
     row.status = approve ? "approved" : "declined";
@@ -322,7 +441,7 @@ export function createLinkFormMock(world: LinkWorld): LinkApi {
     row.decidedBy = admin.id;
     row.decidedAt = new Date().toISOString();
     if (approve) {
-      if (!world.state().linked.includes(row.userId)) world.state().linked.push(row.userId);
+      if (!stateOf(world).linked.includes(row.userId)) stateOf(world).linked.push(row.userId);
       world.notify(row.userId, "Your account is linked", "Staff approved your link request.");
     } else {
       world.notify(
@@ -354,7 +473,7 @@ export function createLinkFormMock(world: LinkWorld): LinkApi {
       if (latest?.status === "pending") fail(409, "Your request is waiting for review");
       const retryAt = retryAtOf(latest);
       if (retryAt) fail(409, "Your last request was declined. You can send a new one later.", { retryAt });
-      const state = world.state();
+      const state = stateOf(world);
       state.requests.push({
         id: state.nextId++,
         userId: user.id,
@@ -409,7 +528,7 @@ export function createLinkFormMock(world: LinkWorld): LinkApi {
       const admin = world.admin();
       void admin;
       if (!Number.isInteger(userId) || userId <= 0) fail(400, "Bad user id");
-      const state = world.state();
+      const state = stateOf(world);
       if (!state.linked.includes(userId)) fail(404, "This account has no form link");
       state.linked = state.linked.filter((id) => id !== userId);
       world.notify(userId, "Your account link was removed", "Staff removed the link of your account.");

@@ -34,14 +34,24 @@ const TONES = [
   "from-rose-700 to-purple-700",
 ] as const;
 
+/** Every slide and the loading box: as tall as the summary, the tallest slide, so Previous and Next stay put. */
+const SLIDE_HEIGHT = "min-h-[max(60dvh,31rem)] sm:min-h-[32rem]";
+
+/** A long value gets smaller letters: a number is never cut in two, a long place name stays a few lines. */
+function valueSize(value: string): string {
+  if (value.length <= 10) return "text-5xl sm:text-7xl";
+  if (value.length <= 13) return "text-[min(2.25rem,9vw)] sm:text-6xl";
+  return "text-[min(1.875rem,8vw)] sm:text-4xl";
+}
+
 function Slide({ tone, children, label }: { tone: number; children: ReactNode; label: string }) {
   return (
     <section
       aria-roledescription="slide"
       aria-label={label}
       className={cn(
-        // As tall as the summary, the tallest slide: Previous and Next stay put.
-        "flex min-h-[60dvh] flex-col items-center justify-center gap-4 rounded-2xl bg-gradient-to-br p-6 text-center text-white sm:min-h-[32rem] sm:p-10",
+        "flex flex-col items-center justify-center gap-4 rounded-2xl bg-gradient-to-br p-6 text-center text-white sm:p-10",
+        SLIDE_HEIGHT,
         TONES[tone % TONES.length],
       )}
     >
@@ -122,7 +132,7 @@ function Wrapped() {
       {failed ? (
         <ErrorState description={t("wrapped.error")} onRetry={retry} />
       ) : data === null ? (
-        <Skeleton className="min-h-[60dvh] w-full rounded-2xl sm:min-h-[32rem]" aria-label={t("wrapped.loading")} role="status" />
+        <Skeleton className={cn("w-full rounded-2xl", SLIDE_HEIGHT)} aria-label={t("wrapped.loading")} role="status" />
       ) : data.pixels === 0 ? (
         <EmptyState icon={<Sparkles />} title={t("wrapped.empty.title", { year: data.year })} description={t("wrapped.empty.body")} />
       ) : (
@@ -145,18 +155,23 @@ function Wrapped() {
             </Slide>
           ) : card ? (
             <Slide tone={index} label={t("wrapped.position", { index: index + 1, total })}>
-              <p className="max-w-full break-words text-5xl font-bold tabular-nums sm:text-7xl">{card.value}</p>
+              <p className={cn("max-w-full break-words font-bold tabular-nums", valueSize(card.value))}>{card.value}</p>
               <p className="max-w-full break-words text-xl">{card.caption}</p>
             </Slide>
           ) : (
             <Slide tone={index} label={t("wrapped.position", { index: total, total })}>
               <h2 className="text-2xl font-bold">{t("wrapped.summary.title", { year: data.year })}</h2>
-              <p className="max-w-full break-words text-lg">{data.name}</p>
+              <p className="max-w-full truncate text-lg" title={data.name}>
+                <bdi>{data.name}</bdi>
+              </p>
               <dl className="grid w-full max-w-sm grid-cols-1 gap-1.5 text-left">
                 {wrappedSummary(data, t).lines.map((line) => (
                   <div key={line.label} className="flex items-baseline justify-between gap-3 rounded-md bg-white/15 px-3 py-1.5">
-                    <dt className="min-w-0 break-words text-sm">{line.label}</dt>
-                    <dd className="min-w-0 break-words text-right font-semibold tabular-nums">{line.value}</dd>
+                    {/* One line each, like the saved picture: the label keeps its width, a long place name is cut (its slide shows it whole). */}
+                    <dt className="shrink-0 text-sm">{line.label}</dt>
+                    <dd className="min-w-0 truncate text-right font-semibold tabular-nums" title={line.value}>
+                      {line.value}
+                    </dd>
                   </div>
                 ))}
               </dl>

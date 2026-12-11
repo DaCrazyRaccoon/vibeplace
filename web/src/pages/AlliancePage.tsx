@@ -9,6 +9,7 @@ import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 import { MapPin, Shield } from "lucide-react";
 import { api, ApiError, type MyAllianceJoinRequests, type PublicAlliance } from "@/api";
+import { AllianceStat } from "@/components/map/AllianceDialog";
 import { AllianceAvatar, AllianceBanner } from "@/components/map/AlliancePerks";
 import { AllianceLevelBadge, PlayerLink } from "@/components/map/AllianceSocial";
 import { StatusScreen } from "@/components/StatusScreen";
@@ -23,10 +24,12 @@ import { useT, type TranslationKey } from "@/i18n";
 import { formatRelativeTime } from "@/lib/format-time";
 import { mapPath } from "@/lib/social-links";
 import { useLatestRequest } from "@/lib/use-latest-request";
+import { cn } from "@/lib/utils";
 import { useAuthReady, useAuthStore } from "@/stores/auth";
 
-const STAT = "flex min-w-0 flex-col justify-between rounded-lg border border-border bg-surface-sunken px-3 py-2 max-sm:px-2";
 const HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
+/** Every state of the join part is one row of this height: nothing under it moves when the answer comes. */
+const JOIN_ROW = "flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2";
 
 function PageSkeleton() {
   const t = useT();
@@ -46,6 +49,8 @@ function PageSkeleton() {
       </div>
       <Skeleton className="h-10 w-full" />
       <Skeleton className="h-11 w-40" />
+      <Skeleton className="h-9 w-56 max-w-full max-sm:h-11" />
+      <Skeleton className="h-4 w-28" />
       <div className="space-y-1">
         {Array.from({ length: 5 }, (_, i) => (
           <Skeleton key={i} className="h-11 w-full" />
@@ -88,13 +93,15 @@ function JoinBox({ alliance }: { alliance: PublicAlliance }) {
   if (!ready) return <Skeleton className="h-11 w-40" />;
   if (!user) {
     return (
-      <Button asChild className="self-start max-sm:h-11">
-        <Link to={`/login?r=${encodeURIComponent(alliancePagePath(alliance.id))}`}>{t("alliance.page.signIn")}</Link>
-      </Button>
+      <div className={JOIN_ROW}>
+        <Button asChild className="max-sm:h-11">
+          <Link to={`/login?r=${encodeURIComponent(alliancePagePath(alliance.id))}`}>{t("alliance.page.signIn")}</Link>
+        </Button>
+      </div>
     );
   }
-  if (user.allianceId === alliance.id) return <p className="text-sm text-text-muted">{t("alliance.page.request.member")}</p>;
-  if (user.allianceId != null) return <p className="text-sm text-text-muted">{t("alliance.page.request.other")}</p>;
+  if (user.allianceId === alliance.id) return <p className={cn(JOIN_ROW, "text-sm text-text-muted")}>{t("alliance.page.request.member")}</p>;
+  if (user.allianceId != null) return <p className={cn(JOIN_ROW, "text-sm text-text-muted")}>{t("alliance.page.request.other")}</p>;
   if (mine == null) return <Skeleton className="h-11 w-40" />;
 
   const pending = mine.requests.find((request) => request.allianceId === alliance.id);
@@ -128,7 +135,7 @@ function JoinBox({ alliance }: { alliance: PublicAlliance }) {
 
   if (pending) {
     return (
-      <div className="flex flex-wrap items-center gap-3">
+      <div className={JOIN_ROW}>
         <p className="text-sm text-text-muted">{t("alliance.page.request.pending", { when: formatRelativeTime(new Date(pending.createdAt)) })}</p>
         <Button variant="outline" size="sm" className="max-sm:h-11" onClick={withdraw} disabled={busy}>
           {t("alliance.page.request.withdraw")}
@@ -136,12 +143,14 @@ function JoinBox({ alliance }: { alliance: PublicAlliance }) {
       </div>
     );
   }
-  if (!alliance.acceptRequests) return <p className="text-sm text-text-muted">{t("alliance.page.request.closed")}</p>;
+  if (!alliance.acceptRequests) return <p className={cn(JOIN_ROW, "text-sm text-text-muted")}>{t("alliance.page.request.closed")}</p>;
   if (!writing) {
     return (
-      <Button className="self-start max-sm:h-11" onClick={() => setWriting(true)}>
-        {t("alliance.page.request")}
-      </Button>
+      <div className={JOIN_ROW}>
+        <Button className="max-sm:h-11" onClick={() => setWriting(true)}>
+          {t("alliance.page.request")}
+        </Button>
+      </div>
     );
   }
   return (
@@ -209,10 +218,10 @@ export default function AlliancePage() {
 
   const { alliance } = loaded;
   const description = unescapeDescription(alliance.description);
-  const stats: [string, string][] = [
-    [t("alliance.page.rank"), alliance.rank.toLocaleString()],
-    [t("alliance.members"), alliance.members.toLocaleString()],
-    [t("alliance.pixels"), alliance.pixelsPainted.toLocaleString()],
+  const stats: [string, number][] = [
+    [t("alliance.page.rank"), alliance.rank],
+    [t("alliance.members"), alliance.members],
+    [t("alliance.pixels"), alliance.pixelsPainted],
   ];
   return (
     <div className="mx-auto flex max-w-3xl flex-col gap-4 py-2">
@@ -231,10 +240,8 @@ export default function AlliancePage() {
       </div>
       <dl className="grid grid-cols-3 gap-2">
         {stats.map(([label, value]) => (
-          <div key={label} className={STAT}>
-            <dt className="text-xs text-text-muted">{label}</dt>
-            <dd className="text-base font-semibold tabular-nums [overflow-wrap:anywhere]">{value}</dd>
-          </div>
+          // A number is never broken over two lines: a phone shows a large one short.
+          <AllianceStat key={label} label={label} value={value} />
         ))}
       </dl>
       <p dir="auto" className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">

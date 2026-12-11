@@ -18,7 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/state";
 import { useT } from "@/i18n";
 import { onLive } from "@/lib/live";
-import { mapPath } from "@/lib/social-links";
+import { initials, mapPath } from "@/lib/social-links";
 import { useLatestRequest } from "@/lib/use-latest-request";
 import { useSocialUi } from "@/stores/social-ui";
 import { cn } from "@/lib/utils";
@@ -40,27 +40,30 @@ function Row({
   const t = useT();
   return (
     <li className="flex min-w-0 flex-wrap items-center gap-2.5 rounded-lg border border-border bg-surface-sunken px-3 py-2">
-      <span className="relative shrink-0">
-        <Avatar className="size-9">
-          {person.picture ? <AvatarImage src={person.picture} alt="" /> : null}
-          <AvatarFallback className="bg-primary text-xs text-primary-foreground">{person.name.slice(0, 2).toUpperCase()}</AvatarFallback>
-        </Avatar>
-        {online !== undefined ? (
-          <span
-            className={cn(
-              "absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-surface-sunken",
-              online ? "bg-success" : "bg-text-muted/50",
-            )}
-            title={t(online ? "friends.online" : "friends.offline")}
-          >
-            <span className="sr-only">{t(online ? "friends.online" : "friends.offline")}</span>
-          </span>
-        ) : null}
-      </span>
-      <span className="flex min-w-0 flex-1 items-center text-sm font-medium max-sm:min-h-11">
-        <PlayerLink id={person.id} name={person.name} onNavigate={onNavigate} className="max-sm:whitespace-normal max-sm:py-3 max-sm:[overflow-wrap:anywhere]" />
-      </span>
-      <span className="flex shrink-0 flex-wrap items-center gap-2">{children}</span>
+      {/* Picture and name ask for their full width: the buttons stay beside a short name and wrap under a long one. */}
+      <div className="flex min-w-0 max-w-full flex-[1_1_auto] items-center gap-2.5">
+        <span className="relative shrink-0">
+          <Avatar className="size-9">
+            {person.picture ? <AvatarImage src={person.picture} alt="" /> : null}
+            <AvatarFallback className="bg-primary text-xs text-primary-foreground">{initials(person.name)}</AvatarFallback>
+          </Avatar>
+          {online !== undefined ? (
+            <span
+              className={cn(
+                "absolute -bottom-0.5 -right-0.5 size-3 rounded-full ring-2 ring-surface-sunken",
+                online ? "bg-success" : "bg-text-muted/50",
+              )}
+              title={t(online ? "friends.online" : "friends.offline")}
+            >
+              <span className="sr-only">{t(online ? "friends.online" : "friends.offline")}</span>
+            </span>
+          ) : null}
+        </span>
+        <span className="flex min-w-0 flex-1 items-center text-sm font-medium max-sm:min-h-11">
+          <PlayerLink id={person.id} name={person.name} onNavigate={onNavigate} className="max-sm:whitespace-normal max-sm:py-3 max-sm:[overflow-wrap:anywhere]" />
+        </span>
+      </div>
+      <span className="ml-auto flex shrink-0 flex-wrap items-center gap-2">{children}</span>
     </li>
   );
 }
@@ -261,7 +264,8 @@ export function FriendsDialog() {
   const setOpen = useSocialUi((s) => s.setFriendsOpen);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto">
+      {/* Hung from the top: the list arrives later and must not push "Add by ID" from under the finger. */}
+      <DialogContent className="top-[7dvh] max-h-[85dvh] max-w-md translate-y-0 overflow-y-auto data-[state=closed]:!slide-out-to-top-0 data-[state=open]:!slide-in-from-top-0">
         <DialogHeader>
           <DialogTitle>{t("friends.title")}</DialogTitle>
           <DialogDescription>{t("friends.description")}</DialogDescription>

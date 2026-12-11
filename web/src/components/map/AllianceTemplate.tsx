@@ -8,7 +8,7 @@
  * The numbers come from the server (GET /alliance/template), which counts
  * the canvas once a minute at most.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { MapPin } from "lucide-react";
 import {
@@ -66,22 +66,23 @@ function SectionSkeleton() {
   const t = useT();
   return (
     <div className="space-y-3" aria-label={t("common.loading")}>
+      {/* On the sunken card the usual skeleton colour is the card's own. */}
       <div className="space-y-3 rounded-lg border border-border bg-surface-sunken p-3">
         <div className="flex items-start gap-3">
-          <Skeleton className="size-16 shrink-0" />
+          <Skeleton className="bg-surface-raised size-16 shrink-0" />
           <div className="min-w-0 flex-1 space-y-2">
-            <Skeleton className="h-4 w-2/3" />
-            <Skeleton className="h-3 w-1/3" />
-            <Skeleton className="h-3 w-1/2" />
+            <Skeleton className="bg-surface-raised h-4 w-2/3" />
+            <Skeleton className="bg-surface-raised h-3 w-1/3" />
+            <Skeleton className="bg-surface-raised h-3 w-1/2" />
           </div>
         </div>
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-2 w-full" />
-        <Skeleton className="h-8 w-32 max-sm:h-11" />
+        <Skeleton className="bg-surface-raised h-4 w-full" />
+        <Skeleton className="bg-surface-raised h-2 w-full" />
+        <Skeleton className="bg-surface-raised h-8 w-32 max-sm:h-11" />
       </div>
       <Skeleton className="h-4 w-28" />
       <div className="space-y-1">
-        {Array.from({ length: 4 }, (_, i) => (
+        {Array.from({ length: 6 }, (_, i) => (
           <Skeleton key={i} className="h-11 w-full" />
         ))}
       </div>
@@ -168,7 +169,7 @@ function Picker({ myId, busy, onPick, onCancel }: { myId: number; busy: boolean;
                 disabled={busy}
                 onClick={() => onPick(template)}
                 aria-label={t("alliance.tpl.choose.pick", { name: template.name })}
-                className="flex min-h-11 w-full items-center gap-2.5 rounded-lg border border-border bg-surface-sunken p-2 text-left outline-none touch-manipulation transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 active:bg-surface-raised disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-raised"
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-lg border border-border bg-surface-sunken p-2 text-left outline-none touch-manipulation select-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 active:bg-surface-raised disabled:opacity-50 [@media(hover:hover)_and_(pointer:fine)]:hover:bg-surface-raised"
               >
                 <span className={cn(PREVIEW, "size-11")}>
                   <img src={template.image} alt="" width={44} height={44} className="size-full object-contain [image-rendering:pixelated]" draggable={false} />
@@ -196,6 +197,7 @@ export function AllianceTemplateSection({
   myId,
   close,
   onChanged,
+  onViewChanged,
 }: {
   /** What the alliance view says: a template is set, or not. */
   summary: AllianceTemplateSummary | undefined;
@@ -204,6 +206,8 @@ export function AllianceTemplateSection({
   close: () => void;
   /** The template was set or removed: the alliance view is stale. */
   onChanged: () => void;
+  /** The list to choose from took the place of the template, or the other way: the dialog shows its first line. */
+  onViewChanged?: () => void;
 }) {
   const t = useT();
   const { flyTo } = useMap();
@@ -218,6 +222,12 @@ export function AllianceTemplateSection({
   const [removeOpen, setRemoveOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const loadedAt = useRef(0);
+  const shown = useRef(choosing);
+  useLayoutEffect(() => {
+    if (shown.current === choosing) return;
+    shown.current = choosing;
+    onViewChanged?.();
+  }, [choosing, onViewChanged]);
 
   useEffect(() => {
     if (!hasTemplate) return;

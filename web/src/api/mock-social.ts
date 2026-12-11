@@ -21,6 +21,7 @@ import type {
 import { TILE_SIZE, WORLD_PIXELS, globalPixelToLngLat, lngLatToTilePixel } from "@/game/coords";
 import { levelForPixels } from "@/game/levels";
 import { PALETTE } from "@/game/palette";
+import { MOCK_DATASET } from "./mock-dataset";
 
 const DAY_MS = 86_400_000;
 export const MOCK_MAX_FRIENDS = 200;
@@ -116,7 +117,7 @@ function fail(status: number, message: string): never {
 /** The state of a fresh world. `demo` seeds friends, a streak and one artwork. */
 export function seedSocialState(demo: boolean, now = Date.now()): MockSocialState {
   const state: MockSocialState = { friendships: [], settings: {}, showcase: {}, seedDays: {}, claims: {}, claimed: {}, online: [] };
-  if (!demo) return state;
+  if (!demo) return stressSocialState(state, now);
   const at = (daysAgo: number) => new Date(now - daysAgo * DAY_MS).toISOString();
   state.friendships.push(
     { requesterId: 2, addresseeId: 6, status: "accepted", createdAt: at(40), acceptedAt: at(39) },
@@ -129,13 +130,94 @@ export function seedSocialState(demo: boolean, now = Date.now()): MockSocialStat
   // demo: four days in a row up to yesterday (the alliance seed adds today); the owner painted today too.
   state.seedDays[2] = [1, 2, 3, 4].map((d) => dayKey(now - d * DAY_MS));
   state.seedDays[11] = [0, 1, 2].map((d) => dayKey(now - d * DAY_MS));
-  // The seeded art in Berlin.
-  const berlin = lngLatToTilePixel(13.405, 52.52);
-  const x = berlin.tileX * TILE_SIZE + berlin.x - 16;
-  const y = berlin.tileY * TILE_SIZE + berlin.y - 16;
-  const centre = globalPixelToLngLat(x + 24, y + 24);
-  state.showcase[2] = [{ slot: 0, title: "Berlin corner", x, y, w: 48, h: 48, latitude: centre.lat, longitude: centre.lng, version: 1 }];
+  state.showcase[2] = [berlinArt(0, "Berlin corner", 48, 48)];
   return state;
+}
+
+/** An artwork around the seeded art in Berlin. */
+function berlinArt(slot: number, title: string, w: number, h: number): ShowcaseEntry {
+  const berlin = lngLatToTilePixel(13.405, 52.52);
+  const x = berlin.tileX * TILE_SIZE + berlin.x + 8 - Math.floor(w / 2);
+  const y = berlin.tileY * TILE_SIZE + berlin.y + 8 - Math.floor(h / 2);
+  const centre = globalPixelToLngLat(x + w / 2, y + h / 2);
+  return { slot, title, x, y, w, h, latitude: centre.lat, longitude: centre.lng, version: 1 };
+}
+
+/**
+ * The stress worlds of the dev dataset switch (mock-dataset.ts), seen by
+ * account 1, which mock.ts signs in. Tests always run "demo" and get the
+ * empty state here.
+ */
+function stressSocialState(state: MockSocialState, now: number): MockSocialState {
+  const at = (daysAgo: number) => new Date(now - daysAgo * DAY_MS).toISOString();
+  const run = (length: number, endDaysAgo: number) => Array.from({ length }, (_, i) => dayKey(now - (endDaysAgo + i) * DAY_MS));
+  const friend = (id: number, daysAgo: number): MockFriendship => ({ requesterId: 1, addresseeId: id, status: "accepted", createdAt: at(daysAgo), acceptedAt: at(daysAgo) });
+
+  if (MOCK_DATASET === "worst") {
+    // Every name shape of mock.ts applyDataset in one list; 8 and 10 ask, 3 is asked.
+    state.friendships.push(
+      ...[4, 6, 5, 7, 9, 2, 11].map((id, i) => friend(id, i * 40)),
+      { requesterId: 10, addresseeId: 1, status: "pending", createdAt: at(0) },
+      { requesterId: 8, addresseeId: 1, status: "pending", createdAt: at(400) },
+      { requesterId: 1, addresseeId: 3, status: "pending", createdAt: at(2) },
+    );
+    state.online = [4, 5, 2];
+    // A year to the day, today painted and not claimed: the top streak tier at exactly its threshold.
+    state.seedDays[1] = run(365, 0);
+    state.claimed[1] = 127_050;
+    state.showcase[1] = [
+      // The longest title (40, no space) on the widest area, the shortest on the tallest; the third picture does not load.
+      berlinArt(0, "Wiśniewska-Kowalczyk_Schifffahrtsgesells", SHOWCASE_MAX_SIDE, SHOWCASE_MIN_SIDE),
+      berlinArt(1, "J", SHOWCASE_MIN_SIDE, SHOWCASE_MAX_SIDE),
+      berlinArt(2, "قلب 🦊 <b>pixel</b> heart", 48, 48),
+    ];
+    state.showcase[4] = [berlinArt(1, "Corner", 48, 48)];
+  }
+
+  if (MOCK_DATASET === "one") {
+    state.friendships.push(friend(4, 0));
+    state.seedDays[1] = run(1, 0);
+    state.showcase[1] = [berlinArt(0, "J", 48, 48)];
+  }
+
+  if (MOCK_DATASET === "huge") {
+    // Both server limits reached, and more requests than fit a screen.
+    for (let i = 0; i < MOCK_MAX_FRIENDS; i++) state.friendships.push(friend(12 + i, i));
+    for (let i = 0; i < 60; i++) state.friendships.push({ requesterId: 300 + i, addresseeId: 1, status: "pending", createdAt: at(i) });
+    for (let i = 0; i < MOCK_MAX_OUTGOING; i++) state.friendships.push({ requesterId: 1, addresseeId: 400 + i, status: "pending", createdAt: at(i) });
+    state.online = Array.from({ length: 70 }, (_, i) => 12 + i * 3);
+    // A broken streak: 41 days that ended three days ago.
+    state.seedDays[1] = run(41, 3);
+    state.showcase[1] = [berlinArt(0, "Berlin corner", 48, 48), berlinArt(1, "Berlin wide", 256, 64), berlinArt(2, "Berlin tall", 64, 256)];
+  }
+  return state;
+}
+
+/** Reports only the stress worlds have: every status, the longest names, a reason this build does not know. */
+function stressReports(me: SocialUser): ReturnType<SocialWorld["tickets"]> {
+  const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+  if (MOCK_DATASET === "worst") {
+    return [
+      { id: "stress-1", reporterId: me.id, reportedUserId: 10, reason: "coordinated-template-griefing-with-several-accounts", resolution: null, createdAt: at(0) },
+      { id: "stress-2", reporterId: me.id, reportedUserId: 4, reason: "multi-accounting", resolution: "ban", createdAt: at(30) },
+      { id: "stress-3", reporterId: me.id, reportedUserId: 5, reason: "inappropriate-content", resolution: "ignore", createdAt: at(24 * 400) },
+      { id: "stress-4", reporterId: me.id, reportedUserId: 7, reason: "other", resolution: "timeout", createdAt: at(24 * 12) },
+      // An account that is gone: the list shows its number.
+      { id: "stress-5", reporterId: me.id, reportedUserId: 2_147_483_647, reason: "bot", resolution: null, createdAt: at(24 * 800) },
+    ];
+  }
+  if (MOCK_DATASET === "huge") {
+    const reasons = ["griefing", "bot", "hate-speech", "doxxing", "multi-accounting", "inappropriate-content", "other"];
+    return Array.from({ length: 300 }, (_, i) => ({
+      id: `stress-${String(i).padStart(3, "0")}`,
+      reporterId: me.id,
+      reportedUserId: 20 + ((i * 37) % 1200),
+      reason: reasons[i % reasons.length]!,
+      resolution: i % 3 === 0 ? null : i % 3 === 1 ? "ban" : "ignore",
+      createdAt: at(i * 7),
+    }));
+  }
+  return [];
 }
 
 const shown = (user: SocialUser | undefined): user is SocialUser =>
@@ -154,6 +236,8 @@ function suspended(user: SocialUser): boolean {
 /* ---------------- Streak ---------------- */
 
 function paintedDays(world: SocialWorld, user: SocialUser): string[] {
+  // The empty world: nobody painted, every streak is at day 0.
+  if (MOCK_DATASET === "empty") return [];
   const days = new Set<string>(world.state().seedDays[user.id] ?? []);
   for (const [day, count] of Object.entries(user.paintDays ?? {})) if (count > 0) days.add(day);
   return [...days].sort();
@@ -244,6 +328,8 @@ function targetId(raw: unknown): number {
 
 function achievementProgress(world: SocialWorld, user: SocialUser): Record<string, number> {
   const days = paintedDays(world, user);
+  // Worst case for a big account: two kinds one step short of the top tier, the rest at it.
+  const stress = MOCK_DATASET === "worst" && user.pixelsPainted >= 1_000_000 ? { regions: 100, events: 40, "event-wins": 14, donations: 249_999 } : null;
   return {
     pixels: user.pixelsPainted,
     streak: runs(days, dayKey(Date.now())).best,
@@ -255,6 +341,7 @@ function achievementProgress(world: SocialWorld, user: SocialUser): Record<strin
     donations: 0,
     friends: friendCount(world, user.id),
     templates: user.templates?.length ?? 0,
+    ...stress,
   };
 }
 
@@ -297,7 +384,41 @@ function showcasePicture(world: SocialWorld, entry: ShowcaseEntry): string {
 
 /* ---------------- Wrap-up ---------------- */
 
+/** The biggest year: nine digit sums and the longest place names the region tables hold. */
+function stressWrapped(user: SocialUser, year: number): WrappedYear {
+  const months = [412_004, 380_911, 1_204_556, 998_120, 1_650_003, 2_480_917, 1_120_450, 904_318, 1_301_772, 1_489_604, 560_275, 346_280];
+  const pixels = months.reduce((a, b) => a + b, 0);
+  return {
+    year,
+    name: nameOf(user),
+    pixels,
+    activeDays: 365,
+    bestDay: { date: `${year}-06-14`, pixels: 412_388 },
+    longestStreak: 365,
+    busiestMonth: { month: 6, pixels: months[5]! },
+    months,
+    topRegions: [
+      { cityId: 1, name: "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch", countryCode: "GB", pixels: 6_424_605 },
+      { cityId: 2, name: "Krung Thep Mahanakhon Amon Rattanakosin", countryCode: "TH", pixels: 3_854_763 },
+      { cityId: 3, name: "Ho Chi Minh City", countryCode: "VN", pixels: 2_569_842 },
+    ],
+    topCountries: [
+      { countryId: 1, name: "United Kingdom of Great Britain and Northern Ireland", code: "GB", pixels: 6_424_605 },
+      { countryId: 2, name: "South Georgia and the South Sandwich Islands", code: "GS", pixels: 3_854_763 },
+      { countryId: 3, name: "Democratic Republic of the Congo", code: "CD", pixels: 2_569_842 },
+    ],
+    countries: 249,
+    rank: 1_284_921,
+    events: { joined: 1_284, droplets: 2_147_483_647 },
+    alliance: { id: 1, name: "WWWWWWWWWWWWWWWW" },
+    donated: 2_147_483_647,
+    streakDroplets: 127_050,
+    friendsMade: MOCK_MAX_FRIENDS,
+  };
+}
+
 function wrapped(world: SocialWorld, user: SocialUser, year: number): WrappedYear {
+  if (MOCK_DATASET === "worst") return stressWrapped(user, year);
   const current = new Date().getUTCFullYear();
   const lastMonth = year === current ? new Date().getUTCMonth() : 11;
   // The mock keeps no per-year history: the lifetime pixels are spread over the months of the year.
@@ -412,6 +533,8 @@ export function createSocialMock(world: SocialWorld): SocialApi {
 
     showcaseImageUrl: (userId, slot) => {
       const entry = world.state().showcase[userId]?.find((e) => e.slot === slot);
+      // Worst case: the third picture is not an image.
+      if (MOCK_DATASET === "worst" && slot === 2 && entry) return "data:image/png;base64,AAAA";
       return entry ? showcasePicture(world, entry) : "";
     },
 
@@ -580,8 +703,7 @@ export function createSocialMock(world: SocialWorld): SocialApi {
       await world.delay();
       const me = world.me();
       if (!Number.isInteger(page) || page < 1) fail(400, "Bad Request");
-      const mine = world
-        .tickets()
+      const mine = [...world.tickets(), ...stressReports(me)]
         .filter((ticket) => ticket.reporterId === me.id)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
       const status = (resolution: string | null): MyReportStatus => (resolution === null ? "review" : resolution === "ignore" ? "none" : "action");

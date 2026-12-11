@@ -8,7 +8,7 @@
  * Mine: publish one of the account's templates and manage what is published.
  */
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Flag, Images, Loader2, MapPin, Plus, Search, Trash2, Upload } from "lucide-react";
+import { ArrowLeft, Flag, ImageOff, Images, Loader2, MapPin, Plus, Search, Trash2, Upload } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { api } from "@/api";
@@ -27,6 +27,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { globalPixelToLngLat } from "@/game/coords";
 import { useT, type TranslationKey } from "@/i18n";
 import { roleSatisfies } from "@/lib/roles";
+import { cn } from "@/lib/utils";
 import { profilePath } from "@/lib/social-links";
 import { useLatestRequest } from "@/lib/use-latest-request";
 import { useMap } from "@/map";
@@ -55,15 +56,29 @@ interface Page {
   nextOffset: number | null;
 }
 
-function Meta({ entry }: { entry: GalleryEntry }) {
+const COMPACT_FROM = 10_000;
+const compactCount = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+
+/** Size and times added. `compact` (a card, a row) shortens a large count so the line is never cut. */
+function Meta({ entry, compact = false }: { entry: GalleryEntry; compact?: boolean }) {
   const t = useT();
+  const size = t("tpl.size", { w: entry.width.toLocaleString(), h: entry.height.toLocaleString() });
+  const full = t("gallery.imports", { count: entry.imports.toLocaleString() });
+  const short = compact && entry.imports >= COMPACT_FROM;
   return (
-    <p className="truncate text-xs tabular-nums text-text-muted">
-      {t("tpl.size", { w: entry.width.toLocaleString(), h: entry.height.toLocaleString() })}
+    <p className={(compact ? "truncate" : "break-words") + " text-xs tabular-nums text-text-muted"} title={short ? full : undefined}>
+      {size}
       {" · "}
-      {t("gallery.imports", { count: entry.imports.toLocaleString() })}
+      {short ? t("gallery.imports", { count: compactCount.format(entry.imports) }) : full}
     </p>
   );
+}
+
+/** A gallery picture, or a quiet mark in its place when the file does not load. */
+function Picture({ src, className }: { src: string; className?: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (failed === src) return <ImageOff className="size-5 text-text-muted" aria-hidden />;
+  return <img src={src} alt="" loading="lazy" decoding="async" draggable={false} onError={() => setFailed(src)} className={cn(PICTURE, className)} />;
 }
 
 /** Where the template sits, shown and copied like the pixel panel's coordinates. */
@@ -102,17 +117,17 @@ function Card({ entry, onOpen, onNavigate }: { entry: GalleryEntry; onOpen: () =
       <button
         type="button"
         onClick={onOpen}
-        className="block w-full min-w-0 touch-manipulation select-none rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(hover:hover)_and_(pointer:fine)]:hover:opacity-90"
+        className="block w-full min-w-0 touch-manipulation select-none rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-opacity duration-150 ease-out [@media(hover:hover)_and_(pointer:fine)]:hover:opacity-90"
       >
         <span className={PICTURE_BOX}>
-          <img src={api.galleryImageUrl(entry, "thumb")} alt="" loading="lazy" className={PICTURE} />
+          <Picture src={api.galleryImageUrl(entry, "thumb")} />
         </span>
-        <span className="mt-1.5 block truncate text-sm font-medium" title={entry.title}>
+        <span dir="auto" className="mt-1.5 block truncate text-sm font-medium" title={entry.title}>
           {entry.title}
         </span>
       </button>
       <AuthorLink entry={entry} onNavigate={onNavigate} />
-      <Meta entry={entry} />
+      <Meta entry={entry} compact />
     </li>
   );
 }
@@ -188,6 +203,10 @@ function Browse({ onOpen, onNavigate, reloadKey }: { onOpen: (entry: GalleryEntr
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-text-muted" aria-hidden />
           <Input
             type="search"
+            enterKeyHint="search"
+            autoCapitalize="off"
+            autoCorrect="off"
+            spellCheck={false}
             value={text}
             maxLength={40}
             onChange={(event) => {
@@ -303,13 +322,13 @@ function Detail({ entry, onBack, onGone, onAdded, onNavigate }: { entry: Gallery
       </Button>
       <div className="flex flex-col gap-3 sm:flex-row">
         {/* Lower on a phone: the actions stay in view without scrolling. */}
-        <div className={PICTURE_BOX + " max-sm:aspect-[3/2] sm:w-56 sm:shrink-0"}>
-          <img src={api.galleryImageUrl(entry, "image")} alt="" className={PICTURE + " h-full w-full"} />
+        <div className={PICTURE_BOX + " max-sm:aspect-[3/2] sm:w-56 sm:shrink-0 sm:self-start"}>
+          <Picture src={api.galleryImageUrl(entry, "image")} />
         </div>
         <div className="min-w-0 flex-1 space-y-2">
-          <h3 className="break-words text-base font-semibold">{entry.title}</h3>
+          <h3 dir="auto" className="break-words text-base font-semibold [overflow-wrap:anywhere]">{entry.title}</h3>
           <AuthorLink entry={entry} onNavigate={onNavigate} />
-          {entry.description ? <p className="break-words text-sm">{entry.description}</p> : null}
+          {entry.description ? <p dir="auto" className="break-words text-sm [overflow-wrap:anywhere]">{entry.description}</p> : null}
           {entry.tags.length > 0 ? (
             <ul className="flex flex-wrap gap-1.5" aria-label={t("gallery.tags")}>
               {entry.tags.map((tag) => (
@@ -502,6 +521,8 @@ function Mine({ onChanged }: { onChanged: () => void }) {
                 maxLength={120}
                 aria-invalid={!tagsOk}
                 autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
                 onChange={(event) => setTags(event.target.value)}
                 className="mt-1 text-text max-sm:h-11"
               />
@@ -544,13 +565,13 @@ function Mine({ onChanged }: { onChanged: () => void }) {
             {load.value.map((entry) => (
               <li key={entry.id} className="flex h-16 items-center gap-3 rounded-lg border border-border bg-surface-sunken p-2">
                 <div className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-raised p-1">
-                  <img src={api.galleryImageUrl(entry, "thumb")} alt="" className={PICTURE} />
+                  <Picture src={api.galleryImageUrl(entry, "thumb")} />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium" title={entry.title}>
+                  <p dir="auto" className="truncate text-sm font-medium" title={entry.title}>
                     {entry.title}
                   </p>
-                  {entry.removed ? <StatusBadge kind="danger">{t("gallery.mine.removed")}</StatusBadge> : <Meta entry={entry} />}
+                  {entry.removed ? <StatusBadge kind="danger">{t("gallery.mine.removed")}</StatusBadge> : <Meta entry={entry} compact />}
                 </div>
                 <Button
                   variant="ghost"

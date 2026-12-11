@@ -113,8 +113,9 @@ import {
   type PerksUser,
 } from "./mock-alliance";
 import { allianceSocialExtras, createAllianceSocialMock, socialDissolved, socialJoined, socialLog, consumeMockInvite, type AllianceSocialState } from "./mock-alliance-social";
-import { createGalleryMock, favoriteFolderFields } from "./mock-gallery";
-import { createEventsExtraMock, type EventsExtraWorld, type MockEventsExtraState } from "./mock-events-extra";
+import { DATASET_KEY, MOCK_DATASET, MOCK_DATASETS, type MockDataset } from "./mock-dataset";
+import { applyGalleryDataset, createGalleryMock, favoriteFolderFields } from "./mock-gallery";
+import { createEventsExtraMock, stressGameEvents, type EventsExtraWorld, type MockEventsExtraState } from "./mock-events-extra";
 import { COUNTRIES } from "@/game/countries";
 import { cleanName } from "@/templates/model";
 import { NAME_PATTERN } from "@/lib/names";
@@ -164,10 +165,6 @@ function unpackTargetPixels(runs: string): Record<string, number> {
 /* Mock DB shape                                                      */
 /* ------------------------------------------------------------------ */
 
-/** Dev-only stress datasets (see applyDataset at the end of this file). */
-type MockDataset = "demo" | "worst" | "empty" | "one" | "huge";
-const MOCK_DATASETS: readonly MockDataset[] = ["demo", "worst", "empty", "one", "huge"];
-const DATASET_KEY = "openplace:mock:dataset";
 
 /**
  * How the mock server links Discord: "oauth" (the Link Discord button, the
@@ -189,7 +186,8 @@ const LONG_NOTE =
   LONG_URL +
   " — every night between 02:00 and 05:00 UTC the same 400×300 area is overwritten with black, then the alliance rebuilds it, then it is overwritten again. ";
 
-const DATASET: MockDataset = readDataset();
+/** Dev-only stress dataset (mock-dataset.ts; see applyDataset at the end of this file). */
+const DATASET: MockDataset = MOCK_DATASET;
 const DB_KEY = DATASET === "demo" ? "openplace:mock:db:v1" : `openplace:mock:db:v1:${DATASET}`;
 /** Fake network latency; none under vitest, so the adapter tests stay fast. */
 const MOCK_LATENCY_MS: [number, number] = import.meta.env.MODE === "test" ? [0, 0] : readLatency();
@@ -5361,23 +5359,6 @@ function openCountsByReason() {
 /* Dev-only stress datasets (break-ui)                                */
 /* ------------------------------------------------------------------ */
 
-/** ?data=worst in the URL wins and is remembered; otherwise the stored choice. */
-function readDataset(): MockDataset {
-  if (!import.meta.env.DEV || import.meta.env.MODE === "test") return "demo";
-  try {
-    const fromUrl = new URLSearchParams(window.location.search).get("data") as MockDataset | null;
-    if (fromUrl && MOCK_DATASETS.includes(fromUrl)) {
-      window.localStorage.setItem(DATASET_KEY, fromUrl);
-      return fromUrl;
-    }
-    const stored = window.localStorage.getItem(DATASET_KEY) as MockDataset | null;
-    if (stored && MOCK_DATASETS.includes(stored)) return stored;
-  } catch {
-    /* storage blocked */
-  }
-  return "demo";
-}
-
 /**
  * Dev only: `?latency=1500` makes every mock answer take that long (kept for
  * the browser tab), so a screen can be watched while its data arrives.
@@ -5653,6 +5634,7 @@ function mockActivity(): AdminActivity {
 function applyDataset(seed: MockDB): MockDB {
   if (DATASET === "demo") return seed;
   seed.currentUserId = 1;
+  seed.gameEvents = stressGameEvents(DATASET);
   const user = (id: number) => seed.users.find((u) => u.id === id)!;
 
   if (DATASET === "worst") {
@@ -5852,6 +5834,7 @@ function applyDataset(seed: MockDB): MockDB {
     }
     seed.banWaves[0].userIds = Array.from({ length: 1000 }, (_, i) => 11 + i);
   }
+  applyGalleryDataset(seed, seed.users, DATASET);
   return seed;
 }
 

@@ -162,21 +162,27 @@ function PollRow({ poll, busy, onClose, onDelete }: { poll: EventPoll; busy: boo
   const winner = poll.options.find((option) => option.id === poll.winnerOptionId) ?? null;
   return (
     <li className="flex flex-col gap-3 rounded-lg border border-border p-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusBadge kind={poll.open ? "success" : "info"}>{t(poll.open ? "admin.polls.status.open" : "admin.polls.status.closed")}</StatusBadge>
-        <span className="min-w-0 font-medium break-words">{poll.title}</span>
-        <span className="text-xs text-text-muted">#{poll.id}</span>
-        <span className="ml-auto text-xs text-text-muted tabular-nums">
+      {/* The times and the count get a line of their own: beside a 120-letter question they would land anywhere. */}
+      <div className="flex flex-col gap-1">
+        <div className="flex items-start gap-2">
+          <StatusBadge kind={poll.open ? "success" : "info"} className="mt-0.5 shrink-0">
+            {t(poll.open ? "admin.polls.status.open" : "admin.polls.status.closed")}
+          </StatusBadge>
+          <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
+            {poll.title} <span className="text-xs font-normal text-text-muted">#{poll.id}</span>
+          </span>
+        </div>
+        <span className="text-xs text-text-muted tabular-nums">
           {t(poll.open ? "admin.polls.closes" : "admin.polls.closedAt", { time: localTime(poll.open ? poll.closesAt : (poll.closedAt ?? poll.closesAt)) })}
           {" · "}
           {t("admin.polls.total", { count: poll.totalVotes ?? 0, votes: (poll.totalVotes ?? 0).toLocaleString() })}
         </span>
       </div>
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <ul className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
         {poll.options.map((option) => (
-          <li key={option.id} className="flex min-w-0 flex-col gap-1.5">
+          <li key={option.id} className="row-span-3 grid min-w-0 grid-rows-subgrid gap-y-1.5">
             <PollOptionPicture option={option} />
-            <p className="text-sm font-medium break-words">{option.title}</p>
+            <p className="text-sm font-medium [overflow-wrap:anywhere]">{option.title}</p>
             <PollResult option={option} />
           </li>
         ))}
@@ -184,7 +190,7 @@ function PollRow({ poll, busy, onClose, onDelete }: { poll: EventPoll; busy: boo
       {!poll.open ? (
         winner ? (
           <div className="flex flex-col gap-2 rounded-lg bg-info-bg px-3 py-2 text-sm">
-            <p>{t("admin.polls.winner", { title: winner.title })}</p>
+            <p className="[overflow-wrap:anywhere]">{t("admin.polls.winner", { title: winner.title })}</p>
             <Button asChild variant="outline" size="sm" className="touch-manipulation select-none self-start max-sm:h-11">
               <a href={downloadUrl(winner.imageUrl)} download={`${winner.title}.png`}>
                 <Download className="size-4" aria-hidden />

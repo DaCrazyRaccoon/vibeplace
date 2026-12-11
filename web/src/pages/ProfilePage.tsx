@@ -23,13 +23,28 @@ import { EmptyState, ErrorState } from "@/components/ui/state";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useT } from "@/i18n";
 import { onLive } from "@/lib/live";
-import { alliancePath, mapPath, profileUrl } from "@/lib/social-links";
+import { alliancePath, initials, mapPath, profileUrl } from "@/lib/social-links";
 import { useLatestRequest } from "@/lib/use-latest-request";
-import { useAuthStore } from "@/stores/auth";
+import { useAuthReady, useAuthStore } from "@/stores/auth";
 
 type Loaded = { state: "ready"; profile: UserProfileResponse } | { state: "missing" } | { state: "error" };
 /** An answer and the page (player and viewer) it belongs to. */
 type Kept = { key: string; loaded: Loaded };
+
+/**
+ * Whose profile is the player's own, remembered for the next page load: the
+ * loading page then has the right shape before the sign-in check answers.
+ */
+const OWN_PROFILE_KEY = "openplace:own-profile-id";
+
+function rememberedOwnId(): number | null {
+  try {
+    const id = Number(window.localStorage.getItem(OWN_PROFILE_KEY));
+    return Number.isInteger(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
 
 function memberSince(month: string): string {
   const date = new Date(`${month}-01T00:00:00Z`);
@@ -119,20 +134,31 @@ function FriendActions({ profile, onChanged }: { profile: PublicProfile; onChang
   );
 }
 
-function ProfileSkeleton() {
+/**
+ * The loading page, shaped like the loaded one (picture, two lines, the
+ * buttons a visitor gets, the link, six numbers) so the numbers and cards do
+ * not jump when the profile arrives.
+ */
+function ProfileSkeleton({ actions }: { actions: boolean }) {
   const t = useT();
   return (
-    <div className="space-y-4" role="status" aria-label={t("profile.loading")}>
-      <div className="flex items-center gap-3">
-        <Skeleton className="size-16 rounded-full" />
-        <div className="flex-1 space-y-2">
-          <Skeleton className="h-6 w-40" />
-          <Skeleton className="h-4 w-56" />
+    <div className="flex flex-col gap-5" role="status" aria-label={t("profile.loading")}>
+      <div className="flex items-start gap-4">
+        <Skeleton className="size-16 shrink-0 rounded-full" />
+        <div className="min-w-0 flex-1 space-y-1">
+          <Skeleton className="h-8 w-40 max-w-full" />
+          <Skeleton className="h-5 w-56 max-w-full" />
+          {actions ? (
+            <div className="pt-1">
+              <Skeleton className="h-8 w-32 max-sm:h-11" />
+            </div>
+          ) : null}
         </div>
       </div>
+      <Skeleton className="h-9 w-56 max-w-full max-sm:h-11" />
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {Array.from({ length: 6 }, (_, i) => (
-          <Skeleton key={i} className="h-16 w-full" />
+          <Skeleton key={i} className="h-[62px] w-full" />
         ))}
       </div>
       <Skeleton className="h-40 w-full" />
@@ -145,6 +171,7 @@ export default function ProfilePage() {
   const params = useParams();
   const userId = /^[1-9]\d{0,9}$/.test(params.id ?? "") ? Number(params.id) : null;
   const viewerId = useAuthStore((s) => s.user?.id ?? null);
+  const authReady = useAuthReady();
   const latest = useLatestRequest();
   const [kept, setKept] = useState<Kept | null>(null);
   // The friend state and the own view depend on who is signed in.
@@ -170,6 +197,16 @@ export default function ProfilePage() {
     return onLive("friends", () => load(true));
   }, [load]);
 
+  useEffect(() => {
+    if (!authReady) return;
+    try {
+      if (viewerId === null) window.localStorage.removeItem(OWN_PROFILE_KEY);
+      else window.localStorage.setItem(OWN_PROFILE_KEY, String(viewerId));
+    } catch {
+      /* storage blocked: the loading page guesses */
+    }
+  }, [authReady, viewerId]);
+
   const loaded: Loaded | null = userId === null ? { state: "missing" } : kept?.key === key ? kept.loaded : null;
   const setLoaded = (next: Loaded) => setKept({ key, loaded: next });
   const retry = () => {
@@ -180,7 +217,8 @@ export default function ProfilePage() {
   if (loaded === null) {
     return (
       <div className="mx-auto max-w-3xl py-2">
-        <ProfileSkeleton />
+        {/* Someone else's profile nearly always has a button row (Last pixel, the friend buttons). */}
+        <ProfileSkeleton actions={(authReady ? viewerId : rememberedOwnId()) !== userId} />
       </div>
     );
   }
@@ -222,7 +260,7 @@ export default function ProfilePage() {
       <header className="flex flex-wrap items-start gap-4">
         <Avatar className="size-16">
           {profile.picture ? <AvatarImage src={profile.picture} alt="" /> : null}
-          <AvatarFallback className="bg-primary text-lg text-primary-foreground">{profile.name.slice(0, 2).toUpperCase()}</AvatarFallback>
+          <AvatarFallback className="bg-primary text-lg text-primary-foreground">{initials(profile.name)}</AvatarFallback>
         </Avatar>
         <div className="min-w-0 flex-1 space-y-1">
           <h1 className="flex flex-wrap items-center gap-2 text-2xl font-semibold">
@@ -244,15 +282,7 @@ export default function ProfilePage() {
             ) : null}
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-1">
-            {!own && viewerId !== null ? (
-              <FriendActions
-                profile={profile}
-                onChanged={(friend) => {
-                  setLoaded({ state: "ready", profile: { ...profile, friend } });
-                  load(true);
-                }}
-              />
-            ) : null}
+            {/* The friend buttons come last: they change with the friend state, and "Last pixel" must not move when they do. */}
             {profile.lastPixel ? (
               <Button asChild variant="outline" size="sm" className="touch-manipulation select-none max-sm:h-11">
                 <Link to={mapPath(profile.lastPixel.latitude, profile.lastPixel.longitude)}>
@@ -260,6 +290,17 @@ export default function ProfilePage() {
                   <span className="ml-1.5">{t("profile.lastPixel")}</span>
                 </Link>
               </Button>
+            ) : null}
+            {!own && viewerId !== null ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <FriendActions
+                  profile={profile}
+                  onChanged={(friend) => {
+                    setLoaded({ state: "ready", profile: { ...profile, friend } });
+                    load(true);
+                  }}
+                />
+              </div>
             ) : null}
           </div>
         </div>

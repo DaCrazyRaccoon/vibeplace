@@ -59,11 +59,14 @@ export function drawWrappedSummary(ctx: SummaryContext, summary: WrappedSummary)
     ctx.globalAlpha = 0.85;
     ctx.font = "36px system-ui, sans-serif";
     ctx.textAlign = "left";
-    ctx.fillText(fit(ctx, line.label, inner * 0.55), margin + 28, y + (rowHeight - 18) / 2 + 13);
+    const label = fit(ctx, line.label, inner * 0.55);
+    // The value gets what the label leaves, so a long place name is cut as late as possible.
+    const valueWidth = inner - 56 - ctx.measureText(label).width - 40;
+    ctx.fillText(label, margin + 28, y + (rowHeight - 18) / 2 + 13);
     ctx.globalAlpha = 1;
     ctx.font = "bold 52px system-ui, sans-serif";
     ctx.textAlign = "right";
-    ctx.fillText(fit(ctx, line.value, inner * 0.4), width - margin - 28, y + (rowHeight - 18) / 2 + 18);
+    ctx.fillText(fit(ctx, line.value, Math.max(inner * 0.4, valueWidth)), width - margin - 28, y + (rowHeight - 18) / 2 + 18);
   });
 
   ctx.textAlign = "left";

@@ -76,9 +76,13 @@ export function FavoritesPanel() {
   const [draftName, setDraftName] = useState("");
 
   const [events, setEvents] = useState<ActiveGameEvent[]>([]);
+  const eventsRead = useRef(false);
 
+  // Read once before the first opening and again at each opening: the rows
+  // are there when the panel shows, so the list below them does not jump.
   useEffect(() => {
-    if (!open) return;
+    if (!open && eventsRead.current) return;
+    eventsRead.current = true;
     let stale = false;
     api
       .getActiveGameEvents()
@@ -231,6 +235,7 @@ export function FavoritesPanel() {
                         <input
                           autoFocus
                           type="text"
+                          enterKeyHint="done"
                           maxLength={64}
                           value={draftName}
                           placeholder={t("favs.name.placeholder")}
@@ -344,8 +349,9 @@ export function FavoritesPanel() {
         </SheetHeader>
 
         {user ? (
-          <div className="px-4 pb-2">
+          <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-2">
             {newFolder === null ? (
+              <>
               <Button
                 variant="outline"
                 size="sm"
@@ -357,9 +363,12 @@ export function FavoritesPanel() {
                 <FolderPlus className="size-4" aria-hidden />
                 {t("favs.folder.new")}
               </Button>
+              {/* A disabled button says nothing to a finger: the reason sits beside it. */}
+              {folders.length >= maxFolders ? <p className="min-w-0 text-xs text-text-muted">{t("favs.folder.full", { max: maxFolders })}</p> : null}
+              </>
             ) : (
               <form
-                className="flex items-center gap-2"
+                className="flex min-w-0 flex-1 items-center gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
                   createFolder();
@@ -368,6 +377,7 @@ export function FavoritesPanel() {
                 <input
                   autoFocus
                   type="text"
+                  enterKeyHint="done"
                   maxLength={FOLDER_NAME_MAX}
                   value={newFolder}
                   placeholder={t("favs.folder.name")}
@@ -386,7 +396,7 @@ export function FavoritesPanel() {
           </div>
         ) : null}
 
-        <div className="flex-1 overflow-y-auto px-4 pb-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
           {events.length > 0 ? (
             <ul className="space-y-1.5" aria-label={t("favs.events")}>
               {events.map((event) => {
@@ -443,6 +453,7 @@ export function FavoritesPanel() {
                           <input
                             autoFocus
                             type="text"
+                            enterKeyHint="done"
                             maxLength={FOLDER_NAME_MAX}
                             value={folderDraft}
                             aria-label={t("favs.folder.name")}

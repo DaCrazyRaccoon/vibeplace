@@ -17,6 +17,7 @@ import type {
 } from "./types";
 import type { OpenplaceApi } from "./interface";
 import { ALLIANCE_CHAT_MAX, ALLIANCE_LEVELS, ALLIANCE_REQUEST_MESSAGE_MAX, allianceLevel, levelDiscount } from "@/game/alliance";
+import { MOCK_DATASET } from "./mock-dataset";
 
 const CHAT_PAGE = 50;
 const CHAT_KEEP = 500;
@@ -105,7 +106,9 @@ export function socialState(db: SocialDb): AllianceSocialState {
   if (db.allianceSocial) return db.allianceSocial;
   const state: AllianceSocialState = { nextId: 1, messages: [], activity: [], requests: [], invites: {}, requestsOff: [], templateHidden: [] };
   const first = db.alliances[0];
-  if (first) {
+  if (first && MOCK_DATASET !== "demo") {
+    seedStress(db, state, first);
+  } else if (first) {
     const members = db.users.filter((u) => u.allianceId === first.id);
     const leader = members.find((u) => u.allianceRole === "admin") ?? members[0];
     const other = members.find((u) => u !== leader);
@@ -124,6 +127,110 @@ export function socialState(db: SocialDb): AllianceSocialState {
   }
   db.allianceSocial = state;
   return state;
+}
+
+/* Dev-only stress datasets (mock-dataset.ts). Every text is at most as long as the server takes. */
+
+const STRESS_URL = "https://example.com/workspaces/vibeplace/alliances/wisniewska-kowalczyk/templates/q3-banner-final-v12?tab=comments&filter=unresolved";
+const STRESS_PROSE =
+  "Proszę wszystkich o pomoc przy lewym górnym rogu szablonu: ktoś co noc zamalowuje go na czarno, a my co rano odbudowujemy to samo miejsce. Zaczynamy od współrzędnych podanych w szablonie i idziemy w prawo, rząd po rzędzie, bez przerw. ";
+const STRESS_MESSAGES = [
+  "ok",
+  STRESS_PROSE.repeat(2).slice(0, ALLIANCE_CHAT_MAX).trim(),
+  `Template notes are here ${STRESS_URL}`,
+  "هل يمكن لأحد أن يساعدني في الزاوية اليسرى العليا؟ شكرا لكم جميعا",
+  "<script>alert(1)</script> &amp; **bold** <b>not bold</b>",
+  "👩‍👩‍👧‍👦🏳️‍🌈🦊🔥🔥🔥 LET'S GOOOOO 🎉🎉🎉",
+  "東京都渋谷区のピクセルアート共同制作プロジェクトは今夜二十一時に始まります。左上の角から右へ進んでください。",
+  "k",
+  // The longest message without a place to break.
+  (STRESS_URL + "&").repeat(4).slice(0, ALLIANCE_CHAT_MAX),
+  "A".repeat(ALLIANCE_CHAT_MAX),
+];
+const STRESS_REQUESTS = [
+  STRESS_PROSE.slice(0, ALLIANCE_REQUEST_MESSAGE_MAX).trim(),
+  (STRESS_URL + "&").repeat(2).slice(0, ALLIANCE_REQUEST_MESSAGE_MAX),
+  null,
+  "Hi",
+  "أرسم كل مساء منذ ثلاث سنوات وأريد الانضمام إلى تحالفكم، هل يمكنني ذلك؟",
+];
+/** An account that is gone: the server answers "Unknown" for its name. */
+const STRESS_GONE_USER = 999_999;
+
+function seedStress(db: SocialDb, state: AllianceSocialState, alliance: SocialAlliance) {
+  const members = db.users.filter((u) => u.allianceId === alliance.id);
+  const me = members[0];
+  const outside = db.users.filter((u) => u.allianceId == null);
+  if (alliance.invites.length === 0) alliance.invites.push("9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f");
+  const code = alliance.invites[0]!;
+  if (!me) return;
+
+  if (MOCK_DATASET === "one") {
+    // One of each: a message, a feed row, a request, and a link used once of once.
+    state.messages.push({ id: state.nextId++, allianceId: alliance.id, userId: me.id, body: "k", createdAt: ago(0) });
+    state.activity.push({ id: state.nextId++, allianceId: alliance.id, kind: "level", userId: null, data: { level: 1 }, createdAt: ago(0) });
+    if (outside[0]) state.requests.push({ allianceId: alliance.id, userId: outside[0].id, message: null, createdAt: ago(0) });
+    state.invites[code] = { createdAt: alliance.createdAt, expiresAt: new Date(Date.now() + DAY_MS - 60_000).toISOString(), maxUses: 1, uses: 1 };
+    return;
+  }
+
+  if (MOCK_DATASET === "huge") {
+    // A big quiet alliance: no message, no feed row, sixty requests, seven-digit weeks.
+    members.slice(0, 120).forEach((member, i) => {
+      (member.paintDays ??= {})[new Date().toISOString().slice(0, 10)] = i === 0 ? 9_999_999 : i === 1 ? 1 : (member.id * 7919) % 9_000_000;
+    });
+    outside.slice(0, 60).forEach((asking, i) => {
+      state.requests.push({ allianceId: alliance.id, userId: asking.id, message: STRESS_REQUESTS[i % STRESS_REQUESTS.length]!, createdAt: ago(i * 5 * 3_600_000) });
+    });
+    state.invites[code] = { createdAt: alliance.createdAt, expiresAt: null, maxUses: null, uses: 1_284 };
+    return;
+  }
+
+  if (MOCK_DATASET !== "worst") return;
+  // Removed players and an account that is gone wrote too.
+  const authors = [...members.map((u) => u.id), ...alliance.bannedUserIds, STRESS_GONE_USER];
+  const ages = [11 * 30 * DAY_MS, 12 * DAY_MS, 2 * DAY_MS, DAY_MS, 3_600_000, 60_000, 0];
+  for (let i = 0; i < CHAT_KEEP; i++) {
+    const left = CHAT_KEEP - 1 - i;
+    state.messages.push({
+      id: state.nextId++,
+      allianceId: alliance.id,
+      // The last ten are every kind of text once, every third of them mine.
+      userId: left % 3 === 1 ? me.id : authors[(i * 7) % authors.length]!,
+      body: STRESS_MESSAGES[left < 10 ? 9 - left : (i * 3) % STRESS_MESSAGES.length]!,
+      createdAt: ago(left < ages.length ? ages[ages.length - 1 - left]! : 11 * 30 * DAY_MS + left * 60_000),
+    });
+  }
+  const kinds = ["join", "leave", "removed", "restored", "promoted", "claim", "level", "template-set", "template-removed", "request-approved", "treasury", "from-a-newer-server"];
+  const treasuryKinds = ["avatar", "banner", "hq-show", "hq-move", "from-a-newer-server"];
+  for (let i = 0; i < ACTIVITY_KEEP; i++) {
+    const left = ACTIVITY_KEEP - 1 - i;
+    const kind = kinds[left % kinds.length]!;
+    state.activity.push({
+      id: state.nextId++,
+      allianceId: alliance.id,
+      kind,
+      userId: kind === "level" ? null : authors[(left * 5) % authors.length]!,
+      ...(["removed", "restored", "promoted", "request-approved"].includes(kind) ? { by: authors[(left * 3 + 1) % authors.length]! } : {}),
+      data:
+        kind === "claim"
+          ? { reward: left === 5 ? 1 : 5_000 }
+          : kind === "level"
+            ? { level: 10 }
+            : kind === "template-set"
+              ? { name: "Wiśniewska-Kowalczyk alliance banner, final version 12 (do not move it, ask Bartholomew Fitzgerald of Northwind Industries Holdings first)" }
+              : kind === "treasury"
+                ? { kind: treasuryKinds[Math.floor(left / kinds.length) % treasuryKinds.length]!, amount: left < kinds.length ? 2_000_000_000 : 10_000 }
+                : {},
+      // Inside the 90 days the feed keeps, the newest a few seconds old.
+      createdAt: ago(left === 0 ? 5_000 : Math.min(89 * DAY_MS, left * 4 * 3_600_000)),
+    });
+  }
+  outside.forEach((asking, i) => {
+    state.requests.push({ allianceId: alliance.id, userId: asking.id, message: STRESS_REQUESTS[i % STRESS_REQUESTS.length]!, createdAt: ago(i === 0 ? 0 : i * 40 * DAY_MS) });
+  });
+  // Past its date and out of uses at once.
+  state.invites[code] = { createdAt: alliance.createdAt, expiresAt: ago(2 * DAY_MS), maxUses: 50, uses: 50 };
 }
 
 /** One row of the activity feed (mock.ts calls this from join, leave, remove and so on). */

@@ -83,12 +83,12 @@ function StreakBody({ streak }: { streak: StreakView }) {
               key={step}
               aria-current={today ? "step" : undefined}
               className={cn(
-                "flex min-w-0 flex-col items-center gap-0.5 rounded-md border px-0.5 py-1.5 text-center",
+                "flex min-w-0 flex-col items-center gap-0.5 rounded-md border py-1.5 text-center",
                 done ? "border-success/50 bg-success-bg text-success" : "border-border bg-surface-sunken",
                 today && !done && "border-primary ring-2 ring-primary/30",
               )}
             >
-              <span className="text-[11px] text-text-muted">
+              <span className="whitespace-nowrap text-[11px] text-text-muted">
                 {step === steps ? t("streak.dayLast", { day: step }) : t("streak.day", { day: step })}
               </span>
               <span className="text-xs font-semibold tabular-nums">{reward}</span>

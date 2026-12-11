@@ -68,8 +68,9 @@ const dateText = (iso: string) => new Date(iso).toLocaleDateString(undefined, { 
 /** A player's name as a plain link to their profile page. */
 export function PlayerLink({ id, name, className }: { id: number; name: string; className?: string }) {
   return (
-    <Link to={playerPagePath(id)} dir="auto" className={cn(NAME_LINK, className)}>
-      {name}
+    <Link to={playerPagePath(id)} className={cn(NAME_LINK, className)}>
+      {/* bdi, not dir: a right-to-left name keeps its place at the start of the row. */}
+      <bdi>{name}</bdi>
     </Link>
   );
 }
@@ -136,7 +137,7 @@ export function AllianceLevelCard({ alliance }: { alliance: Alliance }) {
               key={step.level}
               aria-current={step.level === level ? "true" : undefined}
               className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-1 text-xs tabular-nums",
+                "flex items-center gap-2 rounded-md px-2 py-1 text-xs tabular-nums max-[359px]:flex-wrap",
                 step.level === level ? "bg-primary/10 font-semibold text-text" : step.level < level ? "text-text" : "text-text-muted",
               )}
             >
@@ -144,7 +145,7 @@ export function AllianceLevelCard({ alliance }: { alliance: Alliance }) {
               <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                 {step.discountPercent > 0 ? t("alliance.level.perk", { percent: step.discountPercent }) : t("alliance.level.perk.none")}
               </span>
-              <span className="shrink-0 text-right">
+              <span className="shrink-0 text-right max-[359px]:basis-full">
                 {step.level === level ? t("alliance.level.current") : t("alliance.level.needs", { pixels: step.pixels.toLocaleString() })}
               </span>
             </li>
@@ -187,6 +188,8 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [deleting, setDeleting] = useState<AllianceChatMessage | null>(null);
+  // Apart from the message: the question keeps its text while it closes (its box does not shrink on the way out).
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [unseenBelow, setUnseenBelow] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -308,7 +311,7 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
         removed.current.add(target.id);
         setMessages((current) => current?.filter((message) => message.id !== target.id) ?? null);
         toast.success(t("alliance.chat.deleted"));
-        setDeleting(null);
+        setDeleteOpen(false);
       })
       .catch(() => toast.error(t("alliance.error.action")))
       .finally(() => setDeleteBusy(false));
@@ -319,26 +322,30 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
   }
 
   return (
-    <div className="space-y-2">
-      <div className="relative">
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {/* The list takes the height the tab has left (the dialog is one height on every tab). */}
+      <div className="relative min-h-72 flex-1 max-sm:min-h-56">
         <div
           ref={list}
           onScroll={onScroll}
           role="log"
           aria-label={t("alliance.chat.list")}
           tabIndex={0}
-          className="h-72 overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface-sunken p-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-[45dvh]"
+          className="absolute inset-0 overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface-sunken p-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
         >
           {messages == null ? (
-            <div className="space-y-2" aria-label={t("common.loading")}>
+            // At the bottom, where the newest messages land.
+            <div className="flex min-h-full flex-col justify-end gap-2" aria-label={t("common.loading")}>
               {Array.from({ length: 5 }, (_, i) => (
-                <Skeleton key={i} className={cn("h-11", i % 2 ? "ml-auto w-1/2" : "w-2/3")} />
+                // On the sunken list the usual skeleton colour is the list's own: the bubbles' colour shows.
+                <Skeleton key={i} className={cn("h-11 bg-surface-raised", i % 2 ? "ml-auto w-1/2" : "w-2/3")} />
               ))}
             </div>
           ) : messages.length === 0 ? (
             <EmptyState title={t("alliance.chat.empty")} className="min-h-full p-4" />
           ) : (
-            <ul className="space-y-1.5">
+            // A short chat sits at the bottom, by the message box.
+            <ul className="flex min-h-full flex-col justify-end gap-1.5">
               {hasMore ? (
                 <li className="flex justify-center">
                   <Button variant="outline" size="sm" className="max-sm:h-11" onClick={loadEarlier} disabled={loadingEarlier}>
@@ -370,7 +377,10 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
                     {mine || canModerate ? (
                       <button
                         type="button"
-                        onClick={() => setDeleting(message)}
+                        onClick={() => {
+                          setDeleting(message);
+                          setDeleteOpen(true);
+                        }}
                         aria-label={t("alliance.chat.delete.label", { name: mine ? t("alliance.chat.you") : message.name })}
                         title={t("common.delete")}
                         className={ICON_BUTTON}
@@ -407,10 +417,16 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
         </Button>
       </form>
       <ConfirmDialog
-        open={deleting != null}
-        onOpenChange={(open) => !open && setDeleting(null)}
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
         title={t("alliance.chat.delete.title")}
-        description={deleting ? <span className="break-words [overflow-wrap:anywhere]">{deleting.body}</span> : undefined}
+        description={
+          deleting ? (
+            <span dir="auto" className="line-clamp-4 break-words [overflow-wrap:anywhere]">
+              {deleting.body}
+            </span>
+          ) : undefined
+        }
         confirmLabel={t("common.delete")}
         destructive
         busy={deleteBusy}
@@ -449,7 +465,8 @@ const ACTIVITY_ICONS: Record<string, ReactNode> = {
 export function activityText(entry: AllianceActivityEntry, t: ReturnType<typeof useT>): string {
   const name = entry.name ?? "-";
   const by = entry.byName ?? "-";
-  const number = (value: unknown) => (typeof value === "number" ? value.toLocaleString() : "-");
+  // 1 stays a number: the singular text is chosen by it.
+  const number = (value: unknown) => (typeof value === "number" ? (value === 1 ? 1 : value.toLocaleString()) : "-");
   switch (entry.kind) {
     case "join":
       return t("alliance.activity.join", { name });
@@ -523,7 +540,8 @@ export function AllianceActivity() {
   if (failed && entries == null) {
     return <ErrorState description={t("alliance.activity.error")} onRetry={() => setAttempt((n) => n + 1)} retryLabel={t("common.retry")} />;
   }
-  if (entries == null) return <Rows count={5} className="h-11 w-full" />;
+  // As many rows as fill the tab: a feed is rarely shorter, and "Leave alliance" under it stays where it will be.
+  if (entries == null) return <Rows count={12} className="h-11 w-full" />;
   if (entries.length === 0) return <EmptyState title={t("alliance.activity.empty")} />;
   return (
     <div className="space-y-2">
@@ -603,7 +621,7 @@ export function AllianceContributionTable({ myId }: { myId: number }) {
       {failed ? (
         <ErrorState description={t("alliance.contrib.error")} onRetry={() => setAttempt((n) => n + 1)} retryLabel={t("common.retry")} />
       ) : loaded == null ? (
-        <Rows count={4} className="h-[3.25rem] w-full" />
+        <Rows count={8} className="h-[3.25rem] w-full" />
       ) : loaded.members.length === 0 ? (
         <EmptyState title={t("alliance.contrib.empty")} />
       ) : (
@@ -612,7 +630,7 @@ export function AllianceContributionTable({ myId }: { myId: number }) {
             <li
               key={member.userId}
               aria-current={member.userId === myId ? "true" : undefined}
-              className={cn(ROW, "min-h-[3.25rem]", member.userId === myId && "border-primary/60 bg-primary/10")}
+              className={cn(ROW, "min-h-[3.25rem] max-[359px]:flex-wrap", member.userId === myId && "border-primary/60 bg-primary/10")}
             >
               <span className="w-7 shrink-0 text-center text-sm font-semibold tabular-nums text-text-muted" aria-label={t("lb.rank", { rank: i + 1 })}>
                 {i + 1}
@@ -628,7 +646,8 @@ export function AllianceContributionTable({ myId }: { myId: number }) {
                 </span>
                 {member.joinedAt ? <span className="block text-xs text-text-muted">{t("alliance.contrib.joined", { date: dateText(member.joinedAt) })}</span> : null}
               </span>
-              <span className="shrink-0 text-right text-xs tabular-nums">
+              {/* On the narrowest phones the numbers go under the name: neither is cut. */}
+              <span className="shrink-0 text-right text-xs tabular-nums max-[359px]:order-last max-[359px]:basis-full">
                 <span className={cn("block", sort === "week" ? "font-semibold text-text" : "text-text-muted")}>
                   {t("alliance.contrib.week", { count: member.weekPixels.toLocaleString() })}
                 </span>
@@ -672,7 +691,11 @@ export function AllianceRequests({ onChanged }: { onChanged: () => void }) {
   const answer = (request: AllianceJoinRequest, approve: boolean) => {
     setBusyId(request.userId);
     (approve ? api.approveAllianceJoinRequest(request.userId) : api.declineAllianceJoinRequest(request.userId))
-      .then(() => toast.success(approve ? t("alliance.requests.approved", { name: request.name }) : t("alliance.requests.declined")))
+      .then(() => {
+        // Gone at once: until the list is read again its buttons would answer a second time.
+        setView((current) => (current ? { ...current, requests: current.requests.filter((row) => row.userId !== request.userId) } : current));
+        toast.success(approve ? t("alliance.requests.approved", { name: request.name }) : t("alliance.requests.declined"));
+      })
       .catch((error: unknown) => {
         const conflict = error instanceof ApiError && error.status === 409;
         toast.error(t(conflict ? (/removed/i.test(error.message) ? "alliance.requests.error.removed" : "alliance.requests.error.gone") : "alliance.error.action"));
@@ -723,21 +746,20 @@ export function AllianceRequests({ onChanged }: { onChanged: () => void }) {
           {view.requests.map((request) => {
             const when = new Date(request.createdAt);
             return (
-              <li key={request.userId} className={cn(ROW, "flex-wrap")}>
-                <div className="min-w-0 flex-1 basis-40 text-left">
-                  <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-                    <PlayerLink id={request.userId} name={request.name} />
-                    <span className="shrink-0 text-xs tabular-nums text-text-muted">{t("common.pixelCount", { count: request.pixelsPainted.toLocaleString() })}</span>
-                    <time dateTime={request.createdAt} title={formatDateTime(when)} className="shrink-0 text-xs tabular-nums text-text-muted">
-                      {formatRelativeTime(when)}
-                    </time>
+              // The message takes the whole row: beside the buttons a long one was a narrow column.
+              <li key={request.userId} className={cn(ROW, "flex-wrap gap-y-1.5")}>
+                <p className="flex min-w-0 flex-1 basis-40 flex-wrap items-baseline gap-x-2 text-left text-sm">
+                  <PlayerLink id={request.userId} name={request.name} />
+                  <span className="shrink-0 text-xs tabular-nums text-text-muted">{t("common.pixelCount", { count: request.pixelsPainted.toLocaleString() })}</span>
+                  <time dateTime={request.createdAt} title={formatDateTime(when)} className="shrink-0 text-xs tabular-nums text-text-muted">
+                    {formatRelativeTime(when)}
+                  </time>
+                </p>
+                {request.message ? (
+                  <p dir="auto" className="basis-full whitespace-pre-wrap text-left text-sm text-text-muted [overflow-wrap:anywhere] sm:order-last">
+                    {request.message}
                   </p>
-                  {request.message ? (
-                    <p dir="auto" className="whitespace-pre-wrap text-sm text-text-muted [overflow-wrap:anywhere]">
-                      {request.message}
-                    </p>
-                  ) : null}
-                </div>
+                ) : null}
                 <div className="flex shrink-0 gap-2">
                   <Button
                     size="sm"

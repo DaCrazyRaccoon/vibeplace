@@ -86,7 +86,10 @@ export default function ReportsPage() {
                     <div className="min-w-0 flex-1 space-y-1">
                       <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-sm font-medium">
                         <PlayerLink id={report.reportedUserId} name={report.reportedName} className="max-sm:-my-3 max-sm:py-3" />
-                        <span className="text-text-muted tabular-nums">#{report.reportedUserId}</span>
+                        {/* A deleted account has its number as its name: said once. */}
+                        {report.reportedName === `#${report.reportedUserId}` ? null : (
+                          <span className="text-text-muted tabular-nums">#{report.reportedUserId}</span>
+                        )}
                       </p>
                       <p className="break-words text-sm">{reasonLabel(report.reason)}</p>
                       <p className="text-xs text-text-muted">

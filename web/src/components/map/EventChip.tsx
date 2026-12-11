@@ -285,6 +285,8 @@ export function EventChips() {
   const [events, setEvents] = useState<TypedEvent[]>([]);
   const [mine, setMine] = useState<MyGameEvent[]>([]);
   const [openId, setOpenId] = useState<number | null>(null);
+  /** The first answer came (or failed): the poll chip may join the row. */
+  const [loaded, setLoaded] = useState(false);
 
   const refresh = useCallback(() => {
     api
@@ -312,7 +314,8 @@ export function EventChips() {
           useClashTeam.getState().setTeam(team);
         });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoaded(true));
   }, []);
 
   useEffect(() => {
@@ -346,13 +349,14 @@ export function EventChips() {
         return (
           <Popover key={event.id} open={openId === event.id} onOpenChange={(open) => setOpenId(open ? event.id : null)}>
             <PopoverTrigger asChild>
-              <button type="button" className={cn(CHIP, "max-sm:min-w-20 max-sm:shrink")} title={event.title} aria-label={t("event.chip", { title: event.title })}>
+              {/* A width of its own on a phone (the row scrolls): a chip that shrank to make room would move its neighbours when the poll chip joins. */}
+              <button type="button" className={cn(CHIP, "touch-manipulation select-none max-sm:max-w-44")} title={event.title} aria-label={t("event.chip", { title: event.title })}>
                 <Icon className="size-4 shrink-0 text-warning" aria-hidden />
                 <span className="min-w-0 truncate font-medium">{event.title}</span>
                 {status ? <span className="shrink-0 text-xs text-text-muted tabular-nums">{status}</span> : null}
               </button>
             </PopoverTrigger>
-            <PopoverContent align="start" collisionPadding={12} className="flex max-h-[70dvh] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-2.5 overflow-y-auto">
+            <PopoverContent align="start" collisionPadding={12} className="flex max-h-[70dvh] w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-2.5 overflow-y-auto overscroll-contain">
               <div className="flex flex-col gap-0.5">
                 <p className="font-semibold break-words">{event.title}</p>
                 <p className="text-xs text-text-muted">
@@ -408,19 +412,20 @@ export function EventChips() {
                   ) : null}
                 </div>
               ) : null}
-              <EventLeaderboard eventId={event.id} onNavigate={() => setOpenId(null)} />
+              {/* Above the leaderboard: the list grows when its rows arrive, and nothing under it may move. */}
               <Link
                 to="/events"
-                className="flex min-h-9 w-fit items-center gap-1.5 text-sm text-text-muted underline-offset-2 hover:text-text hover:underline max-sm:min-h-11"
+                className="flex min-h-9 w-fit shrink-0 touch-manipulation items-center gap-1.5 text-sm text-text-muted underline-offset-2 max-sm:min-h-11 [@media(hover:hover)_and_(pointer:fine)]:hover:text-text [@media(hover:hover)_and_(pointer:fine)]:hover:underline"
               >
                 <History className="size-3.5" aria-hidden />
                 {t("events.title")}
               </Link>
+              <EventLeaderboard eventId={event.id} onNavigate={() => setOpenId(null)} />
             </PopoverContent>
           </Popover>
         );
       })}
-      <EventPolls chipClassName={CHIP} />
+      <EventPolls chipClassName={CHIP} ready={loaded} />
     </div>
   );
 }

@@ -59,14 +59,14 @@ export function ShapeTools({ level, compact }: ShapeToolsProps) {
 
   const pick = (kind: ShapeKind) => {
     if (!unlocked) {
-      toast.info(lockedText);
+      toast.info(lockedText, { id: "shape-locked" });
       return;
     }
     toggleShapeTool(kind);
   };
   const toggleFilled = () => {
     if (!unlocked) {
-      toast.info(lockedText);
+      toast.info(lockedText, { id: "shape-locked" });
       return;
     }
     setFilled(!filled);
@@ -124,7 +124,7 @@ export function ShapeTools({ level, compact }: ShapeToolsProps) {
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        "flex min-h-14 w-20 touch-manipulation select-none flex-col items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97]",
+        "flex min-h-14 min-w-20 max-w-28 touch-manipulation select-none flex-col items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-center text-xs leading-tight transition-[color,background-color,border-color,transform] duration-150 ease-out active:scale-[0.97]",
         pressed
           ? option
             ? "border-primary bg-surface-raised text-primary"
@@ -142,7 +142,7 @@ export function ShapeTools({ level, compact }: ShapeToolsProps) {
       open={open}
       onOpenChange={(next) => {
         if (next && !unlocked) {
-          toast.info(lockedText);
+          toast.info(lockedText, { id: "shape-locked" });
           return;
         }
         setOpen(next);
@@ -162,7 +162,7 @@ export function ShapeTools({ level, compact }: ShapeToolsProps) {
           {unlocked ? null : LOCK}
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="start" className="w-auto p-1.5" data-map-panel="" aria-label={t("paint.shapes")}>
+      <PopoverContent side="top" align="start" collisionPadding={8} className="w-auto max-w-[calc(100vw-1rem)] p-1.5" data-map-panel="" aria-label={t("paint.shapes")}>
         <div role="group" aria-label={t("paint.shapes")} className="flex gap-1.5">
           {SHAPES.map((shape) => {
             const Icon = shape.icon;

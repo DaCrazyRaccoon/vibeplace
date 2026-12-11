@@ -83,7 +83,7 @@ function ShowcaseForm({ rect, userId, onDone }: { rect: MeasuredRect; userId: nu
       <fieldset className="space-y-1.5">
         <legend className="text-sm font-medium">{t("showcase.slot")}</legend>
         {taken === null ? (
-          <Skeleton className="h-32 w-full" />
+          <Skeleton className="h-36 w-full" />
         ) : (
           SLOTS.map((s) => {
             const entry = taken.find((e) => e.slot === s);

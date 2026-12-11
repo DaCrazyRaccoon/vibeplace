@@ -157,11 +157,17 @@ export const SHAPE_MAX_SIDE = LINE_MAX_PIXELS;
 export const SHAPE_FILL_MAX_PIXELS = 40_000;
 
 let lastShapeMaxToastAt = 0;
-function hintShapeMax() {
+/** `area`: the filled-shape pixel limit cut the drag, not the side limit. */
+function hintShapeMax(area: boolean) {
   const now = Date.now();
   if (now - lastShapeMaxToastAt < 4000) return;
   lastShapeMaxToastAt = now;
-  toast.info(translate("paint.shape.max", { max: SHAPE_MAX_SIDE }));
+  toast.info(
+    area
+      ? translate("paint.shape.max.filled", { max: SHAPE_FILL_MAX_PIXELS.toLocaleString() })
+      : translate("paint.shape.max", { max: SHAPE_MAX_SIDE }),
+    { id: "shape-max" },
+  );
 }
 
 /**
@@ -178,7 +184,12 @@ export function shapeBetween(kind: ShapeKind, start: Point, cursor: Point, squar
     maxSide: SHAPE_MAX_SIDE,
     ...(filled ? { maxArea: SHAPE_FILL_MAX_PIXELS } : {}),
   });
-  if (box.capped) hintShapeMax();
+  if (box.capped) {
+    const side = (d: number) => Math.min(Math.abs(d) + 1, SHAPE_MAX_SIDE);
+    const longest = Math.max(side(dx), side(cursor.gy - start.gy));
+    const area = square ? longest * longest : side(dx) * side(cursor.gy - start.gy);
+    hintShapeMax(filled && area > SHAPE_FILL_MAX_PIXELS);
+  }
   const end = { gx: start.gx + box.dx, gy: clampGlobalY(start.gy + box.dy) };
   return shapePixels(kind, start, end, filled).map((p) => ({ gx: wrapGlobalX(p.gx), gy: p.gy }));
 }

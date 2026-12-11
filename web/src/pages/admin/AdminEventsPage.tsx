@@ -667,7 +667,7 @@ export default function AdminEventsPage() {
                     <StatusBadge kind={status === "active" ? "success" : status === "ended" ? "info" : "warning"}>
                       {t(`admin.events.status.${status}`)}
                     </StatusBadge>
-                    <span className="font-medium">{event.title}</span>
+                    <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{event.title}</span>
                     <span className="text-xs text-text-muted">#{event.id}</span>
                     {eventType !== "classic" ? (
                       <span className="flex items-center gap-1 text-xs text-text-muted">

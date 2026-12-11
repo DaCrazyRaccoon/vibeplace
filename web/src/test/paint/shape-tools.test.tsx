@@ -134,7 +134,7 @@ describe("shapeBetween", () => {
   it("caps a side at 500 pixels and a filled shape at 40,000 pixels, with a hint", () => {
     const outline = shapeBetween("rect", p(1000, 1000), p(3000, 1010), false, false);
     expect(Math.max(...outline.map((q) => q.gx)) - 1000 + 1).toBe(SHAPE_MAX_SIDE);
-    expect(toastMock.info).toHaveBeenCalledWith(translate("paint.shape.max", { max: SHAPE_MAX_SIDE }));
+    expect(toastMock.info).toHaveBeenCalledWith(translate("paint.shape.max", { max: SHAPE_MAX_SIDE }), { id: "shape-max" });
     const filled = shapeBetween("rect", p(1000, 1000), p(1400, 1400), false, true);
     expect(filled.length).toBeLessThanOrEqual(SHAPE_FILL_MAX_PIXELS);
     expect(filled).toHaveLength(200 * 200);
@@ -382,7 +382,7 @@ describe("ShapeTools buttons", () => {
       fireEvent.click(button);
     }
     expect(toastMock.info).toHaveBeenCalledTimes(3);
-    expect(toastMock.info).toHaveBeenCalledWith("Shapes unlock at level 100");
+    expect(toastMock.info).toHaveBeenCalledWith("Shapes unlock at level 100", { id: "shape-locked" });
     expect(usePaintQueue.getState()).toMatchObject({ shapeTool: null, shapeFilled: false });
     expect(useMapUi.getState().paintMode).toBe(false);
   });
@@ -438,7 +438,7 @@ describe("ShapeTools buttons", () => {
     render(<Toolbar level={1} compact />);
     const trigger = screen.getByRole("button", { name: "Shapes unlock at level 100" });
     fireEvent.click(trigger);
-    expect(toastMock.info).toHaveBeenCalledWith("Shapes unlock at level 100");
+    expect(toastMock.info).toHaveBeenCalledWith("Shapes unlock at level 100", { id: "shape-locked" });
     expect(screen.queryByRole("button", { name: "Circle" })).toBeNull();
   });
 });

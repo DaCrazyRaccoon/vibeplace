@@ -8,6 +8,7 @@
 import { ApiError } from "./types";
 import type { OpenplaceApi } from "./interface";
 import type { FavoriteFolder, FavoriteLocation, GalleryEntry, GalleryLimits } from "./types";
+import type { MockDataset } from "./mock-dataset";
 
 export const MOCK_GALLERY_LIMITS: GalleryLimits = {
   maxEntries: 10,
@@ -123,6 +124,102 @@ function seedRows(): MockGalleryRow[] {
     row(5, 8, "Cat", SEED_IMAGES.cat, 8, 9, 3, { tags: ["animal"] }),
     row(6, 2, "Old logo", SEED_IMAGES.creeper, 8, 8, 0, { removed: true }),
   ];
+}
+
+/* ---------------- Dev-only stress datasets (mock-dataset.ts) ---------------- */
+
+const svg = (w: number, h: number) =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#4f6df5"/><rect width="${w / 2}" height="${h}" fill="#f5a524"/></svg>`)}`;
+const ONE_PIXEL = png("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8Dwn4EIAAAxAQEBn0cRuAAAAABJRU5ErkJggg==");
+/** A picture that fails to load. */
+const BROKEN_IMAGE = "data:image/png;base64,broken";
+
+/** The gallery of a stress dataset; the authors are accounts that dataset keeps. */
+function stressRows(dataset: Exclude<MockDataset, "demo">): MockGalleryRow[] {
+  const pictures = Object.values(SEED_IMAGES);
+  const row = (id: number, userId: number, title: string, extra: Partial<MockGalleryRow> = {}): MockGalleryRow => ({
+    id,
+    userId,
+    title,
+    description: "",
+    tags: [],
+    image: pictures[id % pictures.length]!,
+    width: 16,
+    height: 16,
+    gx: 1_037_300 + (id % 50) * 40,
+    gy: 704_300 + Math.floor(id / 50) * 40,
+    importers: [],
+    seedImports: 0,
+    createdAt: daysAgo(id % 400),
+    removed: false,
+    ...extra,
+  });
+  if (dataset === "empty") return [];
+  if (dataset === "one") return [row(1, 4, "Cat", { image: SEED_IMAGES.cat, width: 8, height: 9, seedImports: 1 })];
+  if (dataset === "huge") {
+    return Array.from({ length: 500 }, (_, i) => row(i + 1, 2 + (i % 9), `Pattern ${i + 1}`, { seedImports: (i * 7919) % 5000, tags: i % 3 ? ["pattern"] : [] }));
+  }
+  // Worst: every limit of the publish form, and the pictures that break a square box.
+  const longText = "Wzór na obramowanie całego kafla: powtarzaj go w poziomie i w pionie, zaczynając od lewego górnego rogu. Kolory wymagają palety rozszerzonej. https://example.com/wzory/obramowania/9f8e7d6c5b4a?tab=all";
+  const rows = [
+    row(1, 10, "Donaudampfschifffahrtsgesellschaftskapit", { image: svg(4000, 50), width: 4000, height: 50, seedImports: 1_284_921, description: longText.slice(0, 200), tags: ["obramowanie-kafla", "donaudampfschiff", "wwwwwwwwwwwwwwww", "pixel-art-2026-x", "ピクセルアート共同制作本部第二会場"] }),
+    row(2, 2, "Dot", { image: ONE_PIXEL, width: 1, height: 1, seedImports: 1 }),
+    row(3, 7, "Broken picture, the file never arrives..", { image: BROKEN_IMAGE, width: 4000, height: 4000, seedImports: 0, tags: ["ab"] }),
+    row(4, 5, "قالب حدود المحيط، كرره أفقيًا وعموديًا", { image: svg(50, 4000), width: 50, height: 4000, seedImports: 999_999, description: "نمط حدود." }),
+    row(5, 6, "東京都渋谷区のピクセルアート共同制作プロジェクト本部の第二会場の旗と紋章と看板", { seedImports: 1_000, description: "J" }),
+    row(6, 1, "👩‍👩‍👧‍👦🏳️‍🌈 Zoë's <b>flag</b> &amp; friends", { seedImports: 12, tags: ["flag", "pride"] }),
+    row(7, 3, "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", { seedImports: 1_284, description: "W".repeat(200) }),
+    row(8, 8, "Cat", { image: SEED_IMAGES.cat, width: 8, height: 9 }),
+    // Mine: the account is at its limit, and one was taken down.
+    ...Array.from({ length: 9 }, (_, i) => row(9 + i, 1, i === 0 ? "Aleksandra Wiśniewska-Kowalczyk: herb II" : `Herb ${i + 1}`, { seedImports: i === 1 ? 1 : i * 1_284, width: i === 2 ? 4000 : 16, height: i === 2 ? 50 : 16, image: i === 2 ? svg(4000, 50) : i === 3 ? BROKEN_IMAGE : pictures[i % pictures.length]! })),
+    row(18, 1, "Old logo, removed by the staff last week", { removed: true }),
+    ...Array.from({ length: 30 }, (_, i) => row(19 + i, 2 + (i % 7), `Tile ${i + 1}`, { seedImports: i })),
+  ];
+  // Newest first is the opening order: the hard rows lead it.
+  return rows.map((entry, i) => ({ ...entry, id: rows.length - i }));
+}
+
+/** The favourites of a stress dataset: 200 in 30 folders (one empty), names at their limits. */
+function stressFavorites(user: GalleryUser, dataset: Exclude<MockDataset, "demo">): void {
+  if (dataset === "empty") {
+    user.favoriteFolders = [];
+    return;
+  }
+  if (dataset === "one") {
+    user.favoriteFolders = [{ id: 1, name: "J", position: 0 }];
+    for (const favorite of user.favoriteLocations) favorite.folderId = 1;
+    return;
+  }
+  if (dataset !== "worst") return;
+  const folderNames = ["WWWWWWWWWWWWWWWWWWWWWWWW", "Wiśniewska-Kowalczyk HQ2", "J", "محمد عبد الرحمن الفلاني", "東京都渋谷区ピクセル画家連合会長様の旗と紋章と看板", "👩‍👩‍👧‍👦🏳️‍🌈 Zoë", "<b>bold</b> &amp; O'Neil", "Empty one"];
+  user.favoriteFolders = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, name: [...(folderNames[i] ?? `Folder ${i + 1}`)].slice(0, FOLDER_NAME_MAX).join(""), position: i }));
+  const names = [
+    "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch (HQ)!", // 64, the rename field's limit
+    "J",
+    "", // unnamed
+    "東京都渋谷区のピクセルアート共同制作プロジェクト本部（第二会場）",
+    "https://example.com/workspaces/acme/projects/q3-launch/docs/9f8e",
+    "نور الهدى عبد الرحمن",
+  ];
+  user.favoriteLocations = Array.from({ length: 200 }, (_, i) => ({
+    id: i + 1,
+    name: names[i] ?? `Spot ${i + 1}`,
+    latitude: i === 0 ? -89.999 : ((i * 37) % 170) - 85 + 0.2213,
+    longitude: i === 0 ? -179.999 : ((i * 73) % 360) - 180 + 0.405,
+    // Six stay loose, the eighth folder stays empty, the first holds the most.
+    folderId: i < 6 ? null : i < 60 ? 1 : 2 + (i % 29 >= 6 ? (i % 29) + 1 : i % 29),
+  }));
+}
+
+/** Reshapes the seeded world's gallery and favourites for a stress dataset (mock.ts applyDataset). */
+export function applyGalleryDataset(seed: object, users: GalleryUser[], dataset: MockDataset): void {
+  if (dataset === "demo") return;
+  const bag = seed as GalleryStore;
+  bag.gallery = stressRows(dataset);
+  bag.galleryNextId = bag.gallery.length + 1;
+  bag.favoriteFolderNextId = 31;
+  const me = users.find((user) => user.id === 1);
+  if (me) stressFavorites(me, dataset);
 }
 
 export function createGalleryMock(

@@ -292,14 +292,15 @@ export function NotificationsPanel() {
                 type="button"
                 onClick={() => setSelected(null)}
                 aria-label={t("notif.back")}
-                className="flex size-7 items-center justify-center rounded-md hover:bg-surface-sunken"
+                className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-surface-sunken"
               >
                 <ArrowLeft className="size-4" aria-hidden />
               </button>
             ) : (
               <Bell className="size-4" aria-hidden />
             )}
-            {selected ? selected.title : t("notif.title")}
+            {/* An event title may be one unbroken word of 120 letters. */}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{selected ? selected.title : t("notif.title")}</span>
           </SheetTitle>
           <SheetDescription className="sr-only">
             {t("notif.title")}

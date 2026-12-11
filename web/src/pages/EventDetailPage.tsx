@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import { ArrowLeft, Download, MapPin, SearchX } from "lucide-react";
+import { ArrowLeft, Download, Droplet, MapPin, SearchX, VideoOff } from "lucide-react";
 import { api, ApiError } from "@/api";
 import type { EventRankRow, PastEventResult, PastGameEventDetail } from "@/api/types";
 import { downloadUrl } from "@/api/events-extra-urls";
@@ -46,7 +46,7 @@ function Teams({ result }: { result: Extract<PastEventResult, { kind: "clash" }>
             {team.winner ? t("events.team.winner", { name: team.name }) : team.name}
           </span>
           <span className="shrink-0 text-text-muted tabular-nums">
-            {t("events.team.score", { score: team.score.toLocaleString(), count: team.members, members: team.members })}
+            {t("events.team.score", { score: team.score.toLocaleString(), count: team.members, members: team.members.toLocaleString() })}
           </span>
         </li>
       ))}
@@ -64,9 +64,17 @@ function Row({ row, own }: { row: EventRankRow; own: boolean }) {
           <PlayerLink id={row.userId} name={row.name} className="max-sm:-my-3 max-sm:py-3" />
         </span>
       </td>
-      <td className="py-2 pr-2 text-right tabular-nums">{row.pixels.toLocaleString()}</td>
+      <td className="py-2 text-right tabular-nums sm:pr-2">
+        {row.pixels.toLocaleString()}
+        {/* A phone has no room for a droplets column beside a 16-letter name: they go under the pixels. */}
+        <span className="flex items-center justify-end gap-0.5 text-xs font-normal text-text-muted sm:hidden">
+          <Droplet className="size-3 shrink-0" aria-hidden />
+          <span className="sr-only">{t("events.col.droplets")}</span>
+          {row.droplets.toLocaleString()}
+        </span>
+      </td>
       <td className="py-2 pr-2 text-right text-text-muted tabular-nums max-sm:hidden">{t("events.share", { percent: row.percent })}</td>
-      <td className="py-2 text-right tabular-nums">{row.droplets.toLocaleString()}</td>
+      <td className="py-2 text-right tabular-nums max-sm:hidden">{row.droplets.toLocaleString()}</td>
     </tr>
   );
 }
@@ -90,9 +98,9 @@ function Leaderboard({ event }: { event: PastGameEventDetail }) {
                 <tr className="text-left text-xs text-text-muted">
                   <th scope="col" className="w-10 pb-1.5 pr-2 text-right font-normal">{t("events.col.rank")}</th>
                   <th scope="col" className="pb-1.5 pr-2 font-normal">{t("events.col.player")}</th>
-                  <th scope="col" className="w-20 pb-1.5 pr-2 text-right font-normal">{t("events.col.pixels")}</th>
+                  <th scope="col" className="w-24 pb-1.5 text-right font-normal sm:w-28 sm:pr-2">{t("events.col.pixels")}</th>
                   <th scope="col" className="w-16 pb-1.5 pr-2 text-right font-normal max-sm:hidden">{t("events.col.share")}</th>
-                  <th scope="col" className="w-24 pb-1.5 text-right font-normal">{t("events.col.droplets")}</th>
+                  <th scope="col" className="w-28 pb-1.5 text-right font-normal max-sm:hidden">{t("events.col.droplets")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -115,6 +123,50 @@ function Leaderboard({ event }: { event: PastGameEventDetail }) {
         )}
       </CardContent>
     </Card>
+  );
+}
+
+/** Above this many characters the message opens folded: an event message may be 4000. */
+const MESSAGE_FOLD = 320;
+
+function Message({ text }: { text: string }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const folded = text.length > MESSAGE_FOLD && !open;
+  return (
+    <div className="flex flex-col items-start">
+      <p className={cn("text-sm [overflow-wrap:anywhere] whitespace-pre-line", folded && "line-clamp-4")}>{text}</p>
+      {folded ? (
+        <Button variant="ghost" size="sm" className="-ml-2.5 touch-manipulation select-none max-sm:h-11" onClick={() => setOpen(true)}>
+          {t("events.more")}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The video in a box of its final shape; a line in its place when the file does not load. */
+function Timelapse({ url, title }: { url: string; title: string }) {
+  const t = useT();
+  const [failed, setFailed] = useState(false);
+  if (failed) {
+    return (
+      <p role="alert" className="flex aspect-video w-full flex-col items-center justify-center gap-1 rounded-lg border border-border bg-surface-sunken text-xs text-text-muted">
+        <VideoOff className="size-5" aria-hidden />
+        {t("events.timelapse.error")}
+      </p>
+    );
+  }
+  return (
+    <>
+      <video controls preload="metadata" playsInline src={url} onError={() => setFailed(true)} aria-label={t("events.timelapse.label", { title })} className="aspect-video w-full rounded-lg bg-black" />
+      <Button asChild variant="outline" className="touch-manipulation select-none self-start max-sm:h-11 max-sm:self-stretch">
+        <a href={downloadUrl(url)} download>
+          <Download className="size-4" aria-hidden />
+          {t("events.timelapse.download")}
+        </a>
+      </Button>
+    </>
   );
 }
 
@@ -158,7 +210,7 @@ export default function EventDetailPage() {
   }, [load, latest]);
 
   const back = (
-    <Link to="/events" className="flex min-h-11 w-fit items-center gap-1.5 text-sm text-text-muted underline-offset-2 hover:text-text hover:underline sm:min-h-9">
+    <Link to="/events" className="flex min-h-11 w-fit items-center gap-1.5 text-sm text-text-muted underline-offset-2 touch-manipulation [@media(hover:hover)_and_(pointer:fine)]:hover:text-text [@media(hover:hover)_and_(pointer:fine)]:hover:underline sm:min-h-9">
       <ArrowLeft className="size-4" aria-hidden />
       {t("events.title")}
     </Link>
@@ -208,7 +260,7 @@ export default function EventDetailPage() {
             {t("events.detail.meta", { type: t(`event.type.${event.type}`), start: eventTime(event.startsAt), end: eventTime(event.endedAt) })}
           </span>
         </p>
-        {event.message ? <p className="text-sm break-words">{event.message}</p> : null}
+        {event.message ? <Message key={event.id} text={event.message} /> : null}
       </div>
 
       <PastEventPicture event={event} />
@@ -225,13 +277,7 @@ export default function EventDetailPage() {
         <Card>
           <CardContent className={SECTION}>
             <h2 className="text-lg font-semibold">{t("events.timelapse")}</h2>
-            <video controls preload="metadata" playsInline src={event.timelapseUrl} aria-label={t("events.timelapse.label", { title: event.title })} className="aspect-video w-full rounded-lg bg-black" />
-            <Button asChild variant="outline" className="touch-manipulation select-none self-start max-sm:h-11 max-sm:self-stretch">
-              <a href={downloadUrl(event.timelapseUrl)} download>
-                <Download className="size-4" aria-hidden />
-                {t("events.timelapse.download")}
-              </a>
-            </Button>
+            <Timelapse key={event.timelapseUrl} url={event.timelapseUrl} title={event.title} />
           </CardContent>
         </Card>
       ) : null}

@@ -7,7 +7,7 @@
  * Server contract: GET /admin/link-requests?status=&page=,
  * POST /admin/link-requests/:id/approve, POST /admin/link-requests/:id/decline { note }.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Link2 } from "lucide-react";
@@ -28,6 +28,8 @@ import { debounce, LIVE_REFETCH_DEBOUNCE_MS } from "@/lib/debounce";
 import { formatDateTime } from "@/lib/format-time";
 import { onLive } from "@/lib/live";
 import { useLatestRequest } from "@/lib/use-latest-request";
+import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/stores/auth";
 
 const NOTE_MAX = 200;
 
@@ -62,22 +64,50 @@ export default function AdminLinkRequestsPage() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<LinkRequestsPage | null>(null);
   const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<number>>(() => new Set());
   const [declining, setDeclining] = useState<AdminLinkRequest | null>(null);
   const [note, setNote] = useState("");
 
   // A refetch keeps the list on screen; an older answer that lands late is dropped.
   const latest = useLatestRequest();
+  const myName = useAuthStore((s) => s.user?.name ?? null);
+  // While the mouse is on the list, a refetch of the same page waits: a row
+  // that left would pull the next row's buttons under the pointer. The counts
+  // are shown at once, the rows when the pointer leaves the list.
+  const overList = useRef(false);
+  const waiting = useRef<LinkRequestsPage | null>(null);
+  const shown = useRef<LinkRequestsPage | null>(null);
+  useEffect(() => {
+    shown.current = data;
+    // No list on screen (loading, empty, error): nothing to hold still.
+    if (!data || data.requests.length === 0) overList.current = false;
+  }, [data]);
   const load = useCallback(() => {
     latest.run(
       api.getAdminLinkRequests(filter, page),
       (next) => {
-        setData(next);
         setFailed(false);
+        const current = shown.current;
+        if (overList.current && current && current.page === next.page) {
+          waiting.current = next;
+          setData({ ...current, total: next.total, pending: next.pending });
+          return;
+        }
+        waiting.current = null;
+        setData(next);
       },
-      () => setFailed(true),
+      () => {
+        setFailed(true);
+        // A page that did not load: the pager goes back to the page on screen.
+        if (shown.current) setPage(shown.current.page);
+      },
     );
   }, [filter, page, latest]);
+  const releaseList = () => {
+    overList.current = false;
+    if (waiting.current) setData(waiting.current);
+    waiting.current = null;
+  };
 
   useEffect(() => {
     load();
@@ -93,27 +123,50 @@ export default function AdminLinkRequestsPage() {
   }, [load]);
 
   const changeFilter = (next: LinkRequestFilter) => {
+    waiting.current = null;
     setData(null);
     setFailed(false);
     setPage(1);
     setFilter(next);
   };
 
+  const inFlight = useRef(new Set<number>());
   const decide = (request: AdminLinkRequest, approve: boolean) => {
-    setBusy(true);
-    (approve ? api.approveLinkRequest(request.id) : api.declineLinkRequest(request.id, note.trim() || undefined))
+    if (inFlight.current.has(request.id)) return;
+    inFlight.current.add(request.id);
+    setBusyIds(new Set(inFlight.current));
+    const staffNote = approve ? null : note.trim() || null;
+    (approve ? api.approveLinkRequest(request.id) : api.declineLinkRequest(request.id, staffNote ?? undefined))
       .then(() => {
         toast.success(t(approve ? "admin.linking.approved" : "admin.linking.declined"));
-        setDeclining(null);
-        setNote("");
+        // The row shows the decision in place until the list is read again.
+        const decided: AdminLinkRequest = {
+          ...request,
+          status: approve ? "approved" : "declined",
+          staffNote,
+          formLinked: approve || request.formLinked,
+          decidedByName: myName,
+          decidedAt: new Date().toISOString(),
+        };
+        setData((prev) => prev && { ...prev, requests: prev.requests.map((row) => (row.id === request.id ? decided : row)) });
+        if (!approve) {
+          setDeclining(null);
+          setNote("");
+        }
       })
       .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
       .finally(() => {
-        setBusy(false);
+        inFlight.current.delete(request.id);
+        setBusyIds(new Set(inFlight.current));
         // Also after a refusal: another admin may have decided it.
         load();
       });
   };
+  /** The second click of a double click may land on the row that moved up: it decides nothing. */
+  const firstClick = (event: MouseEvent, action: () => void) => {
+    if (event.detail <= 1) action();
+  };
+  const decliningBusy = declining !== null && busyIds.has(declining.id);
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
 
@@ -152,7 +205,14 @@ export default function AdminLinkRequestsPage() {
       ) : data.requests.length === 0 ? (
         <EmptyState title={t(filter === "pending" ? "admin.linking.empty.pending" : "admin.linking.empty")} />
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul
+          className={cn("flex flex-col gap-3 transition-opacity duration-150 ease-out", data.page !== page && "opacity-60")}
+          aria-busy={data.page !== page}
+          onPointerEnter={(event) => {
+            if (event.pointerType === "mouse") overList.current = true;
+          }}
+          onPointerLeave={releaseList}
+        >
           {data.requests.map((request) => (
             <li key={request.id}>
               <Card>
@@ -165,7 +225,7 @@ export default function AdminLinkRequestsPage() {
                         to={`/admin/users?user=${request.userId}`}
                         className="inline-flex min-h-11 min-w-0 items-center text-sm font-medium text-primary underline-offset-4 hover:underline sm:min-h-0"
                       >
-                        <span className="[overflow-wrap:anywhere]">{request.name}</span>
+                        <span dir="auto" className="[overflow-wrap:anywhere]">{request.name}</span>
                       </Link>
                     )}
                     <span className="text-xs tabular-nums text-text-muted">#{request.userId}</span>
@@ -174,7 +234,7 @@ export default function AdminLinkRequestsPage() {
                     {request.formLinked && request.status !== "approved" ? (
                       <StatusBadge kind="info">{t("admin.linking.formLinked")}</StatusBadge>
                     ) : null}
-                    <span className="ml-auto text-xs text-text-muted">
+                    <span className="ml-auto text-xs tabular-nums text-text-muted">
                       {t("linking.sent", { date: formatDateTime(new Date(request.createdAt)) })}
                     </span>
                   </div>
@@ -193,8 +253,8 @@ export default function AdminLinkRequestsPage() {
                   <dl className="flex flex-col gap-2 rounded-lg bg-surface-sunken px-3 py-2 text-sm">
                     {request.answers.map((row, i) => (
                       <div key={i} className="min-w-0">
-                        <dt className="text-xs text-text-muted [overflow-wrap:anywhere]">{row.question}</dt>
-                        <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.answer}</dd>
+                        <dt dir="auto" className="text-xs text-text-muted [overflow-wrap:anywhere]">{row.question}</dt>
+                        <dd dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{row.answer}</dd>
                       </div>
                     ))}
                   </dl>
@@ -204,24 +264,27 @@ export default function AdminLinkRequestsPage() {
                       <Button
                         variant="outline"
                         className="touch-manipulation select-none max-sm:h-11"
-                        disabled={busy}
-                        onClick={() => {
-                          setNote("");
-                          setDeclining(request);
-                        }}
+                        disabled={busyIds.has(request.id)}
+                        onClick={(event) =>
+                          firstClick(event, () => {
+                            setNote("");
+                            setDeclining(request);
+                          })
+                        }
                       >
                         {t("admin.linking.decline")}
                       </Button>
                       <Button
                         className="touch-manipulation select-none max-sm:h-11"
-                        disabled={busy}
-                        onClick={() => decide(request, true)}
+                        disabled={busyIds.has(request.id)}
+                        onClick={(event) => firstClick(event, () => decide(request, true))}
                       >
                         {t("admin.linking.approve")}
                       </Button>
                     </div>
                   ) : (
-                    <div className="flex flex-col gap-1 text-xs text-text-muted">
+                    // As tall as the buttons it stands in for: a decision moves no row.
+                    <div className="flex min-h-9 flex-col justify-center gap-1 text-xs text-text-muted max-sm:min-h-11">
                       {request.decidedAt ? (
                         <p>
                           {t("admin.linking.decidedBy", {
@@ -231,7 +294,7 @@ export default function AdminLinkRequestsPage() {
                         </p>
                       ) : null}
                       {request.staffNote ? (
-                        <p className="[overflow-wrap:anywhere]">{t("admin.linking.staffNote", { note: request.staffNote })}</p>
+                        <p dir="auto" className="[overflow-wrap:anywhere]">{t("admin.linking.staffNote", { note: request.staffNote })}</p>
                       ) : null}
                     </div>
                   )}
@@ -242,13 +305,13 @@ export default function AdminLinkRequestsPage() {
         </ul>
       )}
 
-      {data ? <Pager page={data.page} totalPages={totalPages} onPageChange={setPage} /> : null}
+      {data ? <Pager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
 
       <ConfirmDialog
         open={declining !== null}
-        onOpenChange={(next) => !next && !busy && setDeclining(null)}
+        onOpenChange={(next) => !next && !decliningBusy && setDeclining(null)}
         destructive
-        busy={busy}
+        busy={decliningBusy}
         title={t("admin.linking.decline.title", { name: declining?.name ?? `#${declining?.userId ?? ""}` })}
         description={t("admin.linking.decline.body")}
         confirmLabel={t("admin.linking.decline")}
@@ -261,7 +324,8 @@ export default function AdminLinkRequestsPage() {
             rows={2}
             maxLength={NOTE_MAX}
             value={note}
-            disabled={busy}
+            disabled={decliningBusy}
+            enterKeyHint="done"
             onChange={(e) => setNote(e.target.value.replace(/[\r\n]+/g, " "))}
           />
           <span className="self-end text-xs tabular-nums text-text-muted">

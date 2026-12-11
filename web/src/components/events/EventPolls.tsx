@@ -86,7 +86,7 @@ function PollCard({
       </div>
       {poll.open && !signedIn ? (
         <p className="text-sm">
-          <Link to="/login" className="text-primary underline-offset-2 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center">
+          <Link to="/login" className="touch-manipulation text-primary underline-offset-2 [@media(hover:hover)_and_(pointer:fine)]:hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center">
             {t("common.signIn")}
           </Link>{" "}
           {t("poll.signIn")}
@@ -98,47 +98,63 @@ function PollCard({
         </p>
       ) : null}
       {!poll.open && poll.totalVotes === 0 ? <p className="text-sm text-text-muted">{t("poll.noVotes")}</p> : null}
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {/* Every option is four rows of the list's own grid (picture, title, counts, action), so the bars and buttons of a row line up under titles of any length. */}
+      <ul className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3">
         {poll.options.map((option) => {
           const mine = poll.myVote === option.id;
           const won = !poll.open && poll.winnerOptionId === option.id;
           return (
-            <li key={option.id} className="flex min-w-0 flex-col gap-1.5">
+            <li key={option.id} className="row-span-4 grid min-w-0 grid-rows-subgrid gap-y-1.5">
               <PollOptionPicture option={option} className={cn((mine || won) && "border-primary ring-2 ring-primary/40")} />
-              <p className="text-sm font-medium break-words">{option.title}</p>
-              {won ? <StatusBadge kind="success">{t("poll.winner")}</StatusBadge> : null}
-              <PollResult option={option} />
-              {poll.open ? (
-                mine ? (
-                  <p className="flex min-h-9 items-center gap-1.5 text-sm font-medium text-primary max-sm:min-h-11">
-                    <Check className="size-4" aria-hidden />
-                    {t("poll.yourVote")}
-                  </p>
-                ) : canVote ? (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="touch-manipulation select-none max-sm:h-11"
-                    disabled={busy !== null}
-                    aria-label={t("poll.voteFor", { title: option.title })}
-                    onClick={() => onVote(poll, option)}
-                  >
-                    {t("poll.vote")}
-                  </Button>
-                ) : null
-              ) : mine ? (
-                <p className="text-xs text-text-muted">{t("poll.yourVote")}</p>
-              ) : null}
+              <div className="flex min-w-0 flex-col items-start gap-1.5">
+                <p className="max-w-full text-sm font-medium [overflow-wrap:anywhere]">{option.title}</p>
+                {won ? <StatusBadge kind="success">{t("poll.winner")}</StatusBadge> : null}
+              </div>
+              {/* The room of the counts is kept while a vote can still reveal them, so the buttons stay put when it does. */}
+              <div className={cn(canVote && option.votes === null && "h-[1.625rem]")}>
+                <PollResult option={option} />
+              </div>
+              <div>
+                {poll.open ? (
+                  mine ? (
+                    <p className="flex min-h-8 items-center gap-1.5 text-sm font-medium text-primary max-sm:min-h-11">
+                      <Check className="size-4 shrink-0" aria-hidden />
+                      {t("poll.yourVote")}
+                    </p>
+                  ) : canVote ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="w-full touch-manipulation select-none max-sm:h-11"
+                      disabled={busy !== null}
+                      aria-label={t("poll.voteFor", { title: option.title })}
+                      onClick={() => onVote(poll, option)}
+                    >
+                      {t("poll.vote")}
+                    </Button>
+                  ) : null
+                ) : mine ? (
+                  <p className="text-xs text-text-muted">{t("poll.yourVote")}</p>
+                ) : null}
+              </div>
             </li>
           );
         })}
       </ul>
-      {canVote && poll.myVote != null ? <p className="text-xs text-text-muted">{t("poll.change")}</p> : null}
+      {/* Shown before the vote too: a line that came with the counts would push the next poll down. */}
+      {canVote ? <p className="text-xs text-text-muted">{t("poll.change")}</p> : null}
     </section>
   );
 }
 
-export function EventPolls({ chipClassName }: { chipClassName: string }) {
+export function EventPolls({
+  chipClassName,
+  ready = true,
+}: {
+  chipClassName: string;
+  /** False while the chips before this one are still loading: it joins the row after them, so none moves. */
+  ready?: boolean;
+}) {
   const t = useT();
   const latest = useLatestRequest();
   const signedIn = useAuthStore((state) => !!state.user);
@@ -189,8 +205,9 @@ export function EventPolls({ chipClassName }: { chipClassName: string }) {
       .finally(() => setBusy(null));
   };
 
-  const polls = list?.polls ?? [];
-  if (!list || polls.length === 0) return null;
+  // Open polls first: the dialog is where a player votes, results of closed ones come after.
+  const polls = [...(list?.polls ?? [])].sort((a, b) => Number(b.open) - Number(a.open));
+  if (!list || polls.length === 0 || !ready) return null;
   const anyOpen = polls.some((poll) => poll.open);
   const label = t(anyOpen ? "poll.chip" : "poll.chip.results");
   return (
@@ -201,7 +218,7 @@ export function EventPolls({ chipClassName }: { chipClassName: string }) {
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         {/* Hung from the top: the counts that appear after a vote make the box taller, and a centred box would move the buttons. */}
-        <DialogContent className="top-[7dvh] max-h-[85dvh] max-w-xl translate-y-0 overflow-y-auto data-[state=closed]:!slide-out-to-top-0 data-[state=open]:!slide-in-from-top-0">
+        <DialogContent className="top-[7dvh] max-h-[85dvh] max-w-xl translate-y-0 overflow-y-auto overscroll-contain data-[state=closed]:!slide-out-to-top-0 data-[state=open]:!slide-in-from-top-0">
           <DialogHeader>
             <DialogTitle>{label}</DialogTitle>
             <DialogDescription>{t("poll.intro")}</DialogDescription>

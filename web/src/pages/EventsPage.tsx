@@ -28,11 +28,14 @@ function EventCard({ event }: { event: PastGameEvent }) {
     <li className="min-w-0">
       <Link
         to={`/events/${event.id}`}
-        className={`${CARD} h-full touch-manipulation outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(hover:hover)_and_(pointer:fine)]:hover:border-primary`}
+        className={`${CARD} h-full touch-manipulation outline-none transition-[border-color,transform] duration-150 ease-out active:scale-[0.99] focus-visible:ring-[3px] focus-visible:ring-ring/50 [@media(hover:hover)_and_(pointer:fine)]:hover:border-primary`}
       >
         <PastEventPicture event={event} />
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 className="font-semibold break-words">{event.title}</h2>
+          {/* Two lines at most, so the cards of a row stay level; the event's page has the whole title. */}
+          <h2 className="line-clamp-2 font-semibold break-words" title={event.title}>
+            {event.title}
+          </h2>
           {/* The icon keeps its place beside the first line when the text wraps. */}
           <p className="flex items-start gap-x-1.5 text-xs text-text-muted">
             <Icon className="mt-px size-3.5 shrink-0" aria-hidden />
@@ -53,7 +56,7 @@ function EventCard({ event }: { event: PastGameEvent }) {
             {event.winners.map((row) => (
               <li key={row.userId} className="flex items-baseline gap-2">
                 <span className="w-4 shrink-0 text-right text-xs text-text-muted tabular-nums">{row.rank}</span>
-                <bdi className="min-w-0 flex-1 truncate">{row.name}</bdi>
+                <bdi className="min-w-0 flex-1 truncate text-left">{row.name}</bdi>
                 <span className="shrink-0 text-text-muted tabular-nums">{t("events.pixels", { count: row.pixels, pixels: row.pixels.toLocaleString() })}</span>
               </li>
             ))}

@@ -549,7 +549,7 @@ const compactNumber = (value: number) =>
  * phone shows a large one short ("2.1B"; the exact number is its title and
  * what a screen reader reads), a wider screen shows every digit.
  */
-function Stat({ label, value }: { label: string; value: number }) {
+export function AllianceStat({ label, value }: { label: string; value: number }) {
   const full = value.toLocaleString();
   const short = compactNumber(value);
   return (
@@ -701,6 +701,13 @@ function MyAlliance({
     if (area && block && (next === "chat" || area.scrollTop > block.offsetTop)) area.scrollTop = block.offsetTop;
   };
 
+  // A tab that swaps what it shows (the template for the list to choose from) starts at its first line too.
+  const toTabTop = useCallback(() => {
+    const area = scroller.current;
+    const block = tabsBlock.current;
+    if (area && block && area.scrollTop > block.offsetTop) area.scrollTop = block.offsetTop;
+  }, []);
+
   const fly = (lat: number, lng: number) => {
     flyTo({ lng, lat }, 12);
     close();
@@ -756,13 +763,16 @@ function MyAlliance({
             {alliance.name}
           </Link>
         </h2>
-        <AllianceLevelBadge level={alliance.level} className="self-start" />
-        <Badge variant="secondary" className="self-start">{t(leader ? "alliance.role.leader" : "alliance.role.member")}</Badge>
+        {/* One over the other on a phone: side by side they left a long name four short lines. */}
+        <div className="flex shrink-0 gap-2 self-start max-sm:flex-col max-sm:items-end max-sm:gap-1">
+          <AllianceLevelBadge level={alliance.level} />
+          <Badge variant="secondary">{t(leader ? "alliance.role.leader" : "alliance.role.member")}</Badge>
+        </div>
       </div>
       <dl className={STATS}>
-        <Stat label={t("alliance.treasury")} value={alliance.treasury} />
-        <Stat label={t("alliance.members")} value={alliance.members} />
-        <Stat label={t("alliance.pixels")} value={alliance.pixelsPainted} />
+        <AllianceStat label={t("alliance.treasury")} value={alliance.treasury} />
+        <AllianceStat label={t("alliance.members")} value={alliance.members} />
+        <AllianceStat label={t("alliance.pixels")} value={alliance.pixelsPainted} />
       </dl>
 
       {editing ? (
@@ -818,7 +828,7 @@ function MyAlliance({
           {/* Stays in view while the tab scrolls. The solid strip hides the rows passing under it. */}
           <div className="sticky top-0 z-10 -mx-1 bg-background px-1 pb-1">
             {/* Six tabs for a member, ten for a leader: rows of three or five, so no label is cut on a phone. */}
-            <TabsList className={cn("grid h-auto w-full", leader ? "grid-cols-5 max-sm:grid-cols-4" : "grid-cols-3")}>
+            <TabsList className={cn("grid h-auto w-full", leader ? "grid-cols-5 max-sm:grid-cols-4 max-[359px]:grid-cols-3" : "grid-cols-3")}>
               {(leader ? LEADER_TABS : MEMBER_TABS).map((tab) => (
                 <TabsTrigger
                   key={tab}
@@ -861,7 +871,7 @@ function MyAlliance({
           <TabsContent value="ranking" className="mt-0">
             <RankingTab myId={myId} onFly={fly} />
           </TabsContent>
-          <TabsContent value="chat" className="mt-0">
+          <TabsContent value="chat" className="mt-0 data-[state=active]:flex data-[state=active]:flex-col">
             <AllianceChat myId={myId} onSeen={markChatSeen} />
           </TabsContent>
           <TabsContent value="activity" className="mt-0">
@@ -875,7 +885,7 @@ function MyAlliance({
             <AllianceTreasuryTab alliance={alliance} onChanged={paid} />
           </TabsContent>
           <TabsContent value="template" className="mt-0">
-            <AllianceTemplateSection summary={alliance.template} leader={leader} myId={myId} close={close} onChanged={reload} />
+            <AllianceTemplateSection summary={alliance.template} leader={leader} myId={myId} close={close} onChanged={reload} onViewChanged={toTabTop} />
           </TabsContent>
           {leader ? (
             <>
