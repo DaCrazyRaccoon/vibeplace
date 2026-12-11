@@ -637,6 +637,7 @@ describe("Discord bot routes", () => {
 				locationLng: 2.5,
 				templateCode: null,
 				play: null,
+				timelapse: false,
 				result: null
 			});
 			expect(week[0]!.result).toEqual({ totalPixels: 0, noRewards: true, participantCount: 0, participants: [], clash: null, winnerUserIds: [] });

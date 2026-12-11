@@ -81,6 +81,14 @@ const rows: Row[] = [
   { name: "editGameEvent", call: (a) => a.editGameEvent(9, { title: "New" }), method: "POST", path: "/admin/game-events/9/edit", body: { title: "New" } },
   { name: "endGameEvent (no rewards)", call: (a) => a.endGameEvent(9, { rewards: false }), method: "POST", path: "/admin/game-events/9/end", body: { rewards: false } },
   { name: "endGameEvent", call: (a) => a.endGameEvent(9), method: "POST", path: "/admin/game-events/9/end" },
+  /* Events extra (group B) */
+  { name: "getEventHistoryDetail", call: (a) => a.getEventHistoryDetail(7), method: "GET", path: "/event/history/7" },
+  { name: "getEventLeaderboard", call: (a) => a.getEventLeaderboard(7), method: "GET", path: "/event/7/leaderboard" },
+  { name: "deleteGameEvent", call: (a) => a.deleteGameEvent(7), method: "POST", path: "/admin/game-events/7/delete" },
+  { name: "voteEventPoll", call: (a) => a.voteEventPoll(3, 12), method: "POST", path: "/event/polls/3/vote", body: { optionId: 12 } },
+  { name: "createEventPoll", call: (a) => a.createEventPoll({ title: "Next", closesAt: "2026-12-20T00:00:00.000Z", options: [{ title: "A", imageId: 1 }, { title: "B", imageId: 2 }] }), method: "POST", path: "/admin/event-polls", body: { title: "Next", closesAt: "2026-12-20T00:00:00.000Z", options: [{ title: "A", imageId: 1 }, { title: "B", imageId: 2 }] } },
+  { name: "closeEventPoll", call: (a) => a.closeEventPoll(3), method: "POST", path: "/admin/event-polls/3/close" },
+  { name: "deleteEventPoll", call: (a) => a.deleteEventPoll(3), method: "POST", path: "/admin/event-polls/3/delete" },
 
   /* Pixel / map */
   { name: "getRandomTile", call: (a) => a.getRandomTile("s0"), method: "GET", path: "/s0/tile/random" },
@@ -121,6 +129,28 @@ const rows: Row[] = [
   { name: "removeAllianceImage banner", call: (a) => a.removeAllianceImage("banner"), method: "DELETE", path: "/alliance/banner" },
   { name: "showAllianceHeadquarters", call: (a) => a.showAllianceHeadquarters(), method: "POST", path: "/alliance/hq/show" },
   { name: "getAllianceHqs", call: (a) => a.getAllianceHqs(), method: "GET", path: "/alliances/hq" },
+  /* Alliance social (group A) */
+  { name: "getAllianceChat", call: (a) => a.getAllianceChat(), method: "GET", path: "/alliance/chat" },
+  { name: "getAllianceChat before a message", call: (a) => a.getAllianceChat(40), method: "GET", path: "/alliance/chat?before=40" },
+  { name: "postAllianceChat", call: (a) => a.postAllianceChat("hi"), method: "POST", path: "/alliance/chat", body: { body: "hi" } },
+  { name: "deleteAllianceChatMessage", call: (a) => a.deleteAllianceChatMessage(7), method: "DELETE", path: "/alliance/chat/7" },
+  { name: "getAllianceActivity", call: (a) => a.getAllianceActivity(), method: "GET", path: "/alliance/activity" },
+  { name: "getAllianceActivity before an entry", call: (a) => a.getAllianceActivity(9), method: "GET", path: "/alliance/activity?before=9" },
+  { name: "getAllianceContributions", call: (a) => a.getAllianceContributions("donated"), method: "GET", path: "/alliance/contributions?sort=donated" },
+  { name: "getAllianceInvite", call: (a) => a.getAllianceInvite(), method: "GET", path: "/alliance/invite" },
+  { name: "updateAllianceInvite", call: (a) => a.updateAllianceInvite({ expiresInDays: 7, maxUses: 10 }), method: "PUT", path: "/alliance/invite", body: { expiresInDays: 7, maxUses: 10 } },
+  { name: "regenerateAllianceInvite", call: (a) => a.regenerateAllianceInvite({ expiresInDays: null, maxUses: null }), method: "POST", path: "/alliance/invite/regenerate", body: { expiresInDays: null, maxUses: null } },
+  { name: "getAllianceJoinRequests", call: (a) => a.getAllianceJoinRequests(), method: "GET", path: "/alliance/requests" },
+  { name: "approveAllianceJoinRequest", call: (a) => a.approveAllianceJoinRequest(5), method: "POST", path: "/alliance/requests/approve", body: { userId: 5 } },
+  { name: "declineAllianceJoinRequest", call: (a) => a.declineAllianceJoinRequest(5), method: "POST", path: "/alliance/requests/decline", body: { userId: 5 } },
+  { name: "setAllianceAcceptRequests", call: (a) => a.setAllianceAcceptRequests(false), method: "PUT", path: "/alliance/requests/settings", body: { acceptRequests: false } },
+  { name: "getMyAllianceJoinRequests", call: (a) => a.getMyAllianceJoinRequests(), method: "GET", path: "/alliance/requests/mine" },
+  { name: "requestToJoinAlliance", call: (a) => a.requestToJoinAlliance(3, "hello"), method: "POST", path: "/alliances/3/requests", body: { message: "hello" } },
+  { name: "requestToJoinAlliance without a message", call: (a) => a.requestToJoinAlliance(3), method: "POST", path: "/alliances/3/requests", body: {} },
+  { name: "withdrawAllianceJoinRequest", call: (a) => a.withdrawAllianceJoinRequest(3), method: "DELETE", path: "/alliances/3/requests" },
+  { name: "getAllianceTemplatePlacement", call: (a) => a.getAllianceTemplatePlacement(), method: "GET", path: "/alliance/template/placement" },
+  { name: "setAllianceTemplateHidden", call: (a) => a.setAllianceTemplateHidden(true), method: "PUT", path: "/alliance/template/hidden", body: { hidden: true } },
+  { name: "getPublicAlliance", call: (a) => a.getPublicAlliance(3), method: "GET", path: "/alliances/3" },
 
   /* Favorites */
   { name: "addFavoriteLocation", call: (a) => a.addFavoriteLocation({ latitude: 1, longitude: 2, name: "Home" }), method: "POST", path: "/favorite-location", body: { latitude: 1, longitude: 2, name: "Home" } },
@@ -132,6 +162,21 @@ const rows: Row[] = [
   { name: "createTemplate", call: (a) => a.createTemplate({ name: "Castle", image: "data:image/png;base64,AAAA", gx: 10, gy: 20, w: 30, h: 40, opacity: 0.5, visible: true, locked: false, aspectLock: true, easyPaint: false, disabled: [7], sortOrder: 2 }), method: "POST", path: "/me/templates", body: { name: "Castle", image: "data:image/png;base64,AAAA", gx: 10, gy: 20, w: 30, h: 40, opacity: 0.5, visible: true, locked: false, aspectLock: true, easyPaint: false, disabled: [7], sortOrder: 2 } },
   { name: "updateTemplate sends only the fields given", call: (a) => a.updateTemplate(5, { name: "Renamed", gx: 11 }), method: "PUT", path: "/me/templates/5", body: { name: "Renamed", gx: 11 } },
   { name: "deleteTemplate", call: (a) => a.deleteTemplate(5), method: "DELETE", path: "/me/templates/5" },
+  /* Template gallery and favourite folders (group C) */
+  { name: "getGallery", call: (a) => a.getGallery(), method: "GET", path: "/gallery" },
+  { name: "getGallery with a search, sort and page", call: (a) => a.getGallery({ q: "cat face", sort: "popular", offset: 24 }), method: "GET", path: "/gallery?q=cat+face&sort=popular&offset=24" },
+  { name: "getMyGallery", call: (a) => a.getMyGallery(), method: "GET", path: "/gallery/mine" },
+  { name: "publishGalleryTemplate", call: (a) => a.publishGalleryTemplate({ templateId: 5, title: "Castle", description: "Big", tags: ["fort"] }), method: "POST", path: "/gallery", body: { templateId: 5, title: "Castle", description: "Big", tags: ["fort"] } },
+  { name: "importGalleryTemplate", call: (a) => a.importGalleryTemplate(9), method: "POST", path: "/gallery/9/import" },
+  { name: "reportGalleryTemplate", call: (a) => a.reportGalleryTemplate(9), method: "POST", path: "/gallery/9/report", body: {} },
+  { name: "reportGalleryTemplate with notes", call: (a) => a.reportGalleryTemplate(9, "Not pixel art"), method: "POST", path: "/gallery/9/report", body: { notes: "Not pixel art" } },
+  { name: "deleteGalleryTemplate", call: (a) => a.deleteGalleryTemplate(9), method: "DELETE", path: "/gallery/9" },
+  { name: "createFavoriteFolder", call: (a) => a.createFavoriteFolder("Cities"), method: "POST", path: "/favorite-folder", body: { name: "Cities" } },
+  { name: "renameFavoriteFolder", call: (a) => a.renameFavoriteFolder(3, "Towns"), method: "POST", path: "/favorite-folder/rename", body: { id: 3, name: "Towns" } },
+  { name: "deleteFavoriteFolder", call: (a) => a.deleteFavoriteFolder(3), method: "POST", path: "/favorite-folder/delete", body: { id: 3 } },
+  { name: "reorderFavoriteFolders", call: (a) => a.reorderFavoriteFolders([6, 5]), method: "POST", path: "/favorite-folder/reorder", body: { ids: [6, 5] } },
+  { name: "moveFavoriteLocation", call: (a) => a.moveFavoriteLocation(4, 3), method: "POST", path: "/favorite-location/move", body: { id: 4, folderId: 3 } },
+  { name: "moveFavoriteLocation out of its folder", call: (a) => a.moveFavoriteLocation(4, null), method: "POST", path: "/favorite-location/move", body: { id: 4, folderId: null } },
 
   /* Leaderboards */
   { name: "getRegionLeaderboard defaults country 0 / limit 50", call: (a) => a.getRegionLeaderboard("today"), method: "GET", path: "/leaderboard/region/today/0?limit=50" },
@@ -270,6 +315,31 @@ const rows: Row[] = [
   { name: "staffPunish with reason and opId", call: (a) => a.staffPunish(3, "timeout", "griefing", "op"), method: "POST", path: "/moderator/users/punish", body: { userId: 3, action: "timeout", reason: "griefing", opId: "op" } },
   { name: "staffPunish drops an empty opId", call: (a) => a.staffPunish(3, "timeout", "r", ""), method: "POST", path: "/moderator/users/punish", body: { userId: 3, action: "timeout", reason: "r" } },
   { name: "adminSendPasswordReset", call: (a) => a.adminSendPasswordReset(3), method: "POST", path: "/admin/users/send-password-reset", body: { userId: 3 } },
+  // Group D: profiles, friends, showcase, streak, wrap-up, report status.
+  { name: "getUserProfile", call: (a) => a.getUserProfile(7), method: "GET", path: "/users/7" },
+  { name: "setShowcase", call: (a) => a.setShowcase(1, { title: "Owl", x: 10, y: 20, w: 32, h: 48 }), method: "PUT", path: "/me/showcase/1", body: { title: "Owl", x: 10, y: 20, w: 32, h: 48 } },
+  { name: "removeShowcase", call: (a) => a.removeShowcase(2), method: "DELETE", path: "/me/showcase/2" },
+  { name: "getFriends", call: (a) => a.getFriends(), method: "GET", path: "/friends" },
+  { name: "requestFriend", call: (a) => a.requestFriend(7), method: "POST", path: "/friends/request", body: { userId: 7 } },
+  { name: "acceptFriend", call: (a) => a.acceptFriend(7), method: "POST", path: "/friends/accept", body: { userId: 7 } },
+  { name: "declineFriend", call: (a) => a.declineFriend(7), method: "POST", path: "/friends/decline", body: { userId: 7 } },
+  { name: "removeFriend", call: (a) => a.removeFriend(7), method: "POST", path: "/friends/remove", body: { userId: 7 } },
+  { name: "setSocialSettings", call: (a) => a.setSocialSettings({ showOnline: false }), method: "POST", path: "/me/social-settings", body: { showOnline: false } },
+  { name: "claimStreak", call: (a) => a.claimStreak(), method: "POST", path: "/me/streak/claim" },
+  { name: "getWrapped", call: (a) => a.getWrapped(), method: "GET", path: "/me/wrapped" },
+  { name: "getWrapped with a year", call: (a) => a.getWrapped(2025), method: "GET", path: "/me/wrapped?year=2025" },
+  { name: "getMyReports", call: (a) => a.getMyReports(), method: "GET", path: "/report-user/mine" },
+  { name: "getMyReports page 2", call: (a) => a.getMyReports(2), method: "GET", path: "/report-user/mine?page=2" },
+  // Group F: account linking.
+  { name: "getLinkForm", call: (a) => a.getLinkForm(), method: "GET", path: "/me/link-form" },
+  { name: "submitLinkForm", call: (a) => a.submitLinkForm(["a", "b"]), method: "POST", path: "/me/link-form", body: { answers: ["a", "b"] } },
+  { name: "getAdminLinkRequests", call: (a) => a.getAdminLinkRequests(), method: "GET", path: "/admin/link-requests" },
+  { name: "getAdminLinkRequests with a filter and a page", call: (a) => a.getAdminLinkRequests("declined", 2), method: "GET", path: "/admin/link-requests?status=declined&page=2" },
+  { name: "getAdminLinkRequestsPending", call: (a) => a.getAdminLinkRequestsPending(), method: "GET", path: "/admin/link-requests/pending-count" },
+  { name: "approveLinkRequest", call: (a) => a.approveLinkRequest(4), method: "POST", path: "/admin/link-requests/4/approve" },
+  { name: "declineLinkRequest without a note", call: (a) => a.declineLinkRequest(4), method: "POST", path: "/admin/link-requests/4/decline", body: {} },
+  { name: "declineLinkRequest with a note", call: (a) => a.declineLinkRequest(4, "Who invited you?"), method: "POST", path: "/admin/link-requests/4/decline", body: { note: "Who invited you?" } },
+  { name: "removeFormLink", call: (a) => a.removeFormLink(7), method: "POST", path: "/admin/users/unlink-form", body: { userId: 7 } },
 ];
 
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -315,6 +385,40 @@ describe("event templates", () => {
   });
 });
 
+describe("events extra (group B)", () => {
+  const option = { id: 5, title: "Fox", imageUrl: "/event/polls/3/options/5/image.png?v=abc", width: 64, height: 64, votes: null, percent: null };
+  const poll = { id: 3, title: "Next", createdAt: "", closesAt: "", closedAt: null, open: true, winnerOptionId: null, totalVotes: null, options: [option] };
+
+  it("getEventHistory sends the page and keeps the server's picture and video paths", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonOk({ events: [{ id: 7, imageUrl: "/event/history/7/image.png?v=h", timelapseUrl: null }], nextBefore: null })));
+    const page = await api.getEventHistory("2026-12-01T00:00:00.000Z", 5);
+    expect(fetchMock.mock.calls[0][0]).toBe("/event/history?before=2026-12-01T00%3A00%3A00.000Z&limit=5");
+    expect(page.events[0].imageUrl).toBe("/event/history/7/image.png?v=h");
+    expect(page.events[0].timelapseUrl).toBeNull();
+    await api.getEventHistory();
+    expect(fetchMock.mock.calls[1][0]).toBe("/event/history");
+  });
+
+  it("getEventPolls and getAdminEventPolls GET their lists", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(jsonOk({ polls: [poll], voteBlock: null, rules: { minAccountAgeHours: 24, minPixels: 100 } })));
+    const list = await api.getEventPolls();
+    expect(fetchMock.mock.calls[0][0]).toBe("/event/polls");
+    expect(list.polls[0].options[0].imageUrl).toBe(option.imageUrl);
+    await api.getAdminEventPolls();
+    expect(fetchMock.mock.calls[1][0]).toBe("/admin/event-polls");
+  });
+
+  it("uploadEventPollImage POSTs the PNG as bytes", async () => {
+    const file = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+    await api.uploadEventPollImage(file);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/admin/event-polls/images");
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({ "content-type": "image/png" });
+    expect(init.body).toBe(file);
+  });
+});
+
 describe("account templates", () => {
   it("getTemplateImage GETs the bytes and returns them as a data URL of the stored type", async () => {
     // Every byte value, and more than one 16384-byte chunk.
@@ -333,6 +437,12 @@ describe("account templates", () => {
 
   it("allianceImageUrl builds the public image URL without a request", () => {
     expect(api.allianceImageUrl("ab/c1")).toMatch(/\/alliance\/image\/ab%2Fc1$/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("galleryImageUrl builds the public picture URLs without a request", () => {
+    expect(api.galleryImageUrl({ id: 9, imageHash: "ab12" }, "thumb")).toMatch(/\/gallery\/9\/thumb\.png\?h=ab12$/);
+    expect(api.galleryImageUrl({ id: 9, imageHash: "ab12" }, "image")).toMatch(/\/gallery\/9\/image\.png\?h=ab12$/);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -390,11 +500,20 @@ describe("JSON endpoints", () => {
       // Binary upload and URL builder of event templates: covered below.
       "uploadGameEventTarget",
       "getGameEventTemplateImage",
+      // Events extra (group B): lists whose answers are rewritten, and a binary upload: covered above.
+      "getEventHistory",
+      "getEventPolls",
+      "getAdminEventPolls",
+      "uploadEventPollImage",
       // Binary download of an account template's image: covered above.
       "getTemplateImage",
       "getAllianceTemplateImage",
       // Sync URL builder of alliance avatars and banners: covered below.
       "allianceImageUrl",
+      // Sync URL builder of gallery pictures: covered above.
+      "galleryImageUrl",
+      // Sync URL builder of showcase pictures (Group D): covered in mock-social.test.ts.
+      "showcaseImageUrl",
     ]);
     const covered = new Set(rows.map((row) => row.name.split(" ")[0].replace(/\(.*$/, "")));
     const missing = Object.keys(api).filter((key) => !special.has(key) && !covered.has(key));

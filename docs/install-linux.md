@@ -88,4 +88,4 @@ packages and from Ubuntu's (`docker.io` with `docker-compose-v2`).
 ## Next
 
 [Security checklist](security.md), [branding](branding.md), [staff and roles](staff-and-roles.md),
-[backups](backups.md).
+[backups](backups.md), [a second site on the same machine](instances.md).

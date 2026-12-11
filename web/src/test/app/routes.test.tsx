@@ -69,6 +69,7 @@ vi.mock("@/pages/admin/AdminUsersPage", async () => (await import("./page-stubs"
 vi.mock("@/pages/admin/AdminAlliancesPage", async () => (await import("./page-stubs")).stubPage("AdminAlliancesPage"));
 vi.mock("@/pages/admin/AdminAuditLogsPage", async () => (await import("./page-stubs")).stubPage("AdminAuditLogsPage"));
 vi.mock("@/pages/admin/AdminActivityPage", async () => (await import("./page-stubs")).stubPage("AdminActivityPage"));
+vi.mock("@/pages/admin/AdminLinkRequestsPage", async () => (await import("./page-stubs")).stubPage("AdminLinkRequestsPage"));
 vi.mock("@/pages/admin/AdminPalettePage", async () => (await import("./page-stubs")).stubPage("AdminPalettePage"));
 vi.mock("@/pages/admin/AdminBanWavesPage", async () => (await import("./page-stubs")).stubPage("AdminBanWavesPage"));
 
@@ -157,6 +158,7 @@ const ROUTES: Array<[path: string, page: string, access: Access, landsOn?: strin
   ["/admin/alliances", "AdminAlliancesPage", "admin"],
   ["/admin/moderation-logs", "AdminModerationLogsPage", "admin"],
   ["/admin/activity", "AdminActivityPage", "admin"],
+  ["/admin/linking", "AdminLinkRequestsPage", "admin"],
   ["/admin/audit-logs", "AdminAuditLogsPage", "admin"],
   ["/admin/ban-waves", "AdminBanWavesPage", "admin"],
   // The owner's own page sits inside the admin area, behind a second guard.

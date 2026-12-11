@@ -28,6 +28,7 @@ import { ErrorState } from "@/components/ui/state";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
 import { PlayerBadges } from "@/components/PlayerBadges";
+import { PlayerLink } from "@/components/social/PlayerLink";
 import { formatDateTime, formatRelativeTime } from "@/lib/format-time";
 import { cn } from "@/lib/utils";
 import { useTemplates } from "@/templates/store";
@@ -200,7 +201,7 @@ function PixelInfoBody() {
                 </Avatar>
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-1 text-sm font-medium">
-                    <span className="truncate">{painter.name}</span>
+                    <PlayerLink id={painter.id} name={painter.name ?? ""} />
                     <PlayerBadges milestone={painter.milestone} topPainter={painter.topPainter} />
                     {painter.verified ? (
                       <Badge className="gap-0.5 px-1.5 py-0 text-[10px]">

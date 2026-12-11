@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
-import { Check, Droplets, Grid2x2, Grid3x3, ImagePlus, Lock, PaintBucket, Paintbrush, Search, Slash, Zap } from "lucide-react";
+import { Check, Droplets, Grid2x2, Grid3x3, ImagePlus, Lock, PaintBucket, Paintbrush, Search, Shapes, Slash, Zap } from "lucide-react";
 import { api, ApiError } from "@/api";
 import {
   PRODUCT_FLAG,
@@ -24,7 +24,7 @@ import { useAuthStore } from "@/stores/auth";
 import { PAID_INDICES, PALETTE, colorPrice, isColorUnlocked } from "@/game/palette";
 import { usePaletteVersion } from "@/game/use-palette";
 import { levelProgress, pixelsForLevel } from "@/game/levels";
-import { BUCKET_TOOL_LEVEL, LINE_TOOL_LEVEL } from "@/game/tool-unlocks";
+import { BUCKET_TOOL_LEVEL, LINE_TOOL_LEVEL, SHAPE_TOOL_LEVEL } from "@/game/tool-unlocks";
 import { BRUSH_SIZES } from "@/map/brush";
 import { COUNTRIES } from "@/game/countries";
 import { decodeFlagsBitmap } from "@/game/flags";
@@ -176,6 +176,7 @@ export default function StorePage() {
   const brushLevel = (size: number) => BRUSH_SIZES.find((brush) => brush.size === size)?.level ?? 1;
   const toolCards = [
     { key: "line", level: LINE_TOOL_LEVEL, icon: <Slash className="size-5" aria-hidden />, name: t("store.tools.line.name"), body: t("store.tools.line.body") },
+    { key: "shapes", level: SHAPE_TOOL_LEVEL, icon: <Shapes className="size-5" aria-hidden />, name: t("store.tools.shapes.name"), body: t("store.tools.shapes.body") },
     { key: "brush3", level: brushLevel(3), icon: <Grid2x2 className="size-5" aria-hidden />, name: t("store.tools.brush3.name"), body: t("store.tools.brush3.body") },
     { key: "brush5", level: brushLevel(5), icon: <Grid3x3 className="size-5" aria-hidden />, name: t("store.tools.brush5.name"), body: t("store.tools.brush5.body") },
     { key: "bucket", level: BUCKET_TOOL_LEVEL, icon: <PaintBucket className="size-5" aria-hidden />, name: t("store.tools.bucket.name"), body: t("store.tools.bucket.body") },

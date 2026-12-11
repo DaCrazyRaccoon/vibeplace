@@ -234,8 +234,10 @@ describe("FavoritesPanel rename", () => {
     await user.keyboard("{Escape}");
     expect(apiMock.renameFavoriteLocation).not.toHaveBeenCalled();
     expect(screen.queryByRole("textbox")).toBeNull();
-    // Escape inside the input also reaches the sheet's dismiss listener
-    // (Radix listens on the document), so the whole panel closes as well.
+    // Only the edit is dropped: the panel stays open until the next Escape.
+    expect(useMapUi.getState().favoritesOpen).toBe(true);
+    expect(screen.getByRole("button", { name: "Rename favourite Home" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(useMapUi.getState().favoritesOpen).toBe(false);
   });
 

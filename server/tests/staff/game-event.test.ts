@@ -223,7 +223,8 @@ describe("game events", () => {
 
 			const personal = await prisma.notification.findFirst({ where: { userId: a.id, title: "Event ended: Split" } });
 			expect(personal).toMatchObject({ icon: "event", sendingUserId: a.id });
-			expect(personal!.message).toBe("The event \"Split\" is over — 4 pixel(s) were painted in total. You placed 3 pixel(s) (75% of the event) and earned **75 droplets** of the 100-droplet reward pool. Thanks for painting!");
+			// The sentence as before; the personal recap lines follow it (tests/staff/event-extra.test.ts).
+			expect(personal!.message.split("\n\n")[0]).toBe("The event \"Split\" is over — 4 pixel(s) were painted in total. You placed 3 pixel(s) (75% of the event) and earned **75 droplets** of the 100-droplet reward pool. Thanks for painting!");
 			expect(await prisma.notification.count({ where: { userId: before.id, title: "Event ended: Split" } })).toBe(0);
 
 			const broadcast = await prisma.systemNotification.findFirst({ where: { title: "Event ended: Split" } });

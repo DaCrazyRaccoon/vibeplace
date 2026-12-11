@@ -9,12 +9,14 @@ import { AuthenticatedRequest } from "../types/index.js";
 import { isCrossSiteRequest } from "../utils/cross-site.js";
 import allianceTemplate from "./alliance-template.js";
 import allianceAdditions, { handleAllianceError } from "./alliance-additions.js";
+import allianceSocial from "./alliance-social.js";
 
 const allianceService = new AllianceService(prisma);
 
 export default function (app: App) {
 	allianceTemplate(app);
 	allianceAdditions(app);
+	allianceSocial(app, allianceService);
 
 	app.get("/alliance", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
@@ -70,7 +72,8 @@ export default function (app: App) {
 			const result = await allianceService.joinAlliance(req.user!.id, invite);
 			return res.json(result);
 		} catch (error) {
-			return handleServiceError(error as Error, res);
+			// 410 with its own text for a link that expired or has no uses left.
+			return handleAllianceError(error, res);
 		}
 	};
 	// POST is the state-changing form; GET stays for the legacy frontend and

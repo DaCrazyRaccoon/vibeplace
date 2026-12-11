@@ -36,6 +36,7 @@ import { useMapUi } from "@/components/map/map-ui-store";
 import { globalPixelToLngLat } from "@/game/coords";
 import { PALETTE } from "@/game/palette";
 import { usePaintQueue } from "@/map/paint-queue";
+import { ALLIANCE_TEMPLATE_ID } from "@/templates/alliance-sync";
 import { TEMPLATE_LIMITS, type Template } from "@/templates/model";
 import { ImageFileError } from "@/templates/raster";
 import { zoomToFit } from "@/templates/share";
@@ -625,7 +626,7 @@ describe("TemplatesPanel colours", () => {
     const list = await openColors();
     expect(within(list).getByRole("button", { name: "Go to the next missing Red pixel (Shift: previous)" })).toBeEnabled();
     expect(within(list).getByRole("button", { name: "No White pixel is missing" })).toBeDisabled();
-    expect(within(list).getAllByRole("button", { name: "Go to a missing pixel once 100 or fewer are left" })[0]).toBeDisabled();
+    expect(within(list).getAllByRole("button", { name: /^Go to a missing pixel once [\d,]+ or fewer are left$/ })[0]).toBeDisabled();
   });
 
   it("flies to the next missing pixel, and to the previous one with Shift", async () => {
@@ -822,6 +823,29 @@ describe("TemplatesPanel account notes", () => {
     expect(within(panel()).getByRole("heading", { name: /Templates/ })).toHaveTextContent("2 of 12");
     expect(screen.queryByRole("link", { name: "Sign in" })).toBeNull();
     expect(row()).not.toHaveTextContent("On this device only");
+  });
+
+  it("the alliance template is not counted, and offers only what works on it", async () => {
+    await seedAccount([makeAccountTemplate(USER_ID)]);
+    const entry = makeAccountTemplate(USER_ID, { id: ALLIANCE_TEMPLATE_ID, name: "Alliance: Owl heart", remoteId: -1, locked: true });
+    act(() => {
+      useTemplates.setState((s) => ({ templates: [...s.templates, entry] }));
+      state().setExpanded(ALLIANCE_TEMPLATE_ID);
+    });
+    renderPanel();
+    // One own template: the alliance entry stays out of "n of 30".
+    expect(within(panel()).getByRole("heading", { name: /Templates/ })).toHaveTextContent("1 of 30");
+    const alliance = inRow("Alliance: Owl heart");
+    expect(alliance.getByRole("button", { name: "Go to Alliance: Owl heart" })).toBeInTheDocument();
+    expect(alliance.getByRole("button", { name: "Hide Alliance: Owl heart" })).toBeInTheDocument();
+    expect(alliance.getByRole("slider")).toBeInTheDocument();
+    expect(alliance.queryByRole("button", { name: /^Share/ })).toBeNull();
+    expect(alliance.queryByRole("button", { name: /^Delete/ })).toBeNull();
+    expect(alliance.queryByRole("button", { name: /^Edit/ })).toBeNull();
+    expect(alliance.queryByRole("textbox")).toBeNull();
+    expect(alliance.queryByRole("button", { name: /Move/ })).toBeNull();
+    // The player's own row keeps them.
+    expect(inRow().getByRole("button", { name: "Share Castle" })).toBeInTheDocument();
   });
 
   it("signed in: a template on its way to the account says so", async () => {

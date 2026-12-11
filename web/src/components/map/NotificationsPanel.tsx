@@ -28,6 +28,7 @@ import { formatDateTime, formatRelativeTime } from "@/lib/format-time";
 import { onLive } from "@/lib/live";
 import { Button } from "@/components/ui/button";
 import { CopyValue } from "@/components/ui/copy-value";
+import { NotificationLinks } from "@/components/social/NotificationLinks";
 import {
   Sheet,
   SheetContent,
@@ -349,6 +350,7 @@ export function NotificationsPanel() {
                 <RelativeTime iso={selected.createdAt} />
               </div>
               <NotificationBody html={selected.message} />
+              <NotificationLinks icon={selected.icon} onLeave={() => setOpen(false)} />
               {selected.location || selected.templateCode ? (
                 <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                   {selected.templateCode ? (

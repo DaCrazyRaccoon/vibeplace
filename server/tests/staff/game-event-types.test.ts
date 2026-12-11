@@ -260,7 +260,7 @@ describe("event types", () => {
 				]
 			});
 			const personal = await prisma.notification.findFirst({ where: { userId: a.id, title: "Event ended: Mosaic" } });
-			expect(personal!.message).toBe("The event \"Mosaic\" is over. You earned **370 droplets** in this event. Thanks for playing!");
+			expect(personal!.message.split("\n\n")[0]).toBe("The event \"Mosaic\" is over. You earned **370 droplets** in this event. Thanks for playing!");
 			// Settling again pays nothing.
 			await prisma.gameEvent.update({ where: { id }, data: { endedAt: null } });
 			await settleDueEvents(prisma);
@@ -517,7 +517,7 @@ describe("event types", () => {
 			expect(ended.payouts.participants.map((p: { name: string; droplets: number; pixels: number }) => [p.name, p.pixels, p.droplets])).toEqual([
 				["cl_w1", 3, 500], ["cl_l1", 2, 50], ["cl_w2", 1, 0], ["cl_l2", 1, 0]
 			]);
-			expect((await prisma.notification.findFirst({ where: { userId: l1.id, title: "Event ended: Clash pay" } }))!.message)
+			expect((await prisma.notification.findFirst({ where: { userId: l1.id, title: "Event ended: Clash pay" } }))!.message.split("\n\n")[0])
 				.toBe("The event \"Clash pay\" is over. Team 1 won with 9 pixel(s). You earned **50 droplets** in this event. Thanks for playing!");
 			// The end is paid once.
 			await prisma.gameEvent.update({ where: { id }, data: { endedAt: null } });
@@ -602,7 +602,7 @@ describe("event types", () => {
 			expect(await droplets(green.id)).toBe(50);
 			expect((await eventRow(id)).payouts.participants.map((p: { name: string; pixels: number; droplets: number }) => [p.name, p.pixels, p.droplets]))
 				.toEqual([["pal_red", 3, 500], ["pal_green", 4, 50], ["pal_redlow", 2, 0]]);
-			expect((await prisma.notification.findFirst({ where: { userId: green.id, title: "Event ended: Palette pay" } }))!.message)
+			expect((await prisma.notification.findFirst({ where: { userId: green.id, title: "Event ended: Palette pay" } }))!.message.split("\n\n")[0])
 				.toBe("The event \"Palette pay\" is over. Red won with 6 pixel(s). You earned **50 droplets** in this event. Thanks for playing!");
 		});
 

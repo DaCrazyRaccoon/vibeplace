@@ -28,6 +28,8 @@ const mapPageImport = import("@/pages/MapPage");
 const MapPage = lazy(() => mapPageImport);
 const ArchivePage = lazy(() => import("@/pages/ArchivePage"));
 const StatusPage = lazy(() => import("@/pages/StatusPage"));
+const EventsPage = lazy(() => import("@/pages/EventsPage"));
+const EventDetailPage = lazy(() => import("@/pages/EventDetailPage"));
 const LoginPage = lazy(() => import("@/pages/auth/LoginPage"));
 const RegisterPage = lazy(() => import("@/pages/auth/RegisterPage"));
 const ResetPage = lazy(() => import("@/pages/auth/ResetPage"));
@@ -43,6 +45,12 @@ const PaymentSuccessPage = lazy(() => import("@/pages/PaymentSuccessPage"));
 const OfflinePage = lazy(() => import("@/pages/OfflinePage"));
 const TwitchMigrationPage = lazy(() => import("@/pages/TwitchMigrationPage"));
 const AppealPage = lazy(() => import("@/pages/AppealPage"));
+// Group A: public alliance page.
+const AlliancePage = lazy(() => import("@/pages/AlliancePage"));
+// Group D: public profile, own reports, yearly wrap-up.
+const ProfilePage = lazy(() => import("@/pages/ProfilePage"));
+const ReportsPage = lazy(() => import("@/pages/ReportsPage"));
+const WrappedPage = lazy(() => import("@/pages/WrappedPage"));
 const ModerationPage = lazy(() => import("@/pages/ModerationPage"));
 const RecycleBinPage = lazy(() => import("@/pages/RecycleBinPage"));
 const AppealsPage = lazy(() => import("@/pages/AppealsPage"));
@@ -64,6 +72,7 @@ const AdminUsersPage = lazy(() => import("@/pages/admin/AdminUsersPage"));
 const AdminAlliancesPage = lazy(() => import("@/pages/admin/AdminAlliancesPage"));
 const AdminAuditLogsPage = lazy(() => import("@/pages/admin/AdminAuditLogsPage"));
 const AdminActivityPage = lazy(() => import("@/pages/admin/AdminActivityPage"));
+const AdminLinkRequestsPage = lazy(() => import("@/pages/admin/AdminLinkRequestsPage"));
 const AdminBanWavesPage = lazy(() => import("@/pages/admin/AdminBanWavesPage"));
 
 function PageFallback() {
@@ -155,6 +164,12 @@ export default function App() {
     return onLive("suspension", () => void refresh());
   }, [signedIn, refresh]);
 
+  // Group F: staff approved, declined or removed the account link.
+  useEffect(() => {
+    if (!signedIn) return;
+    return onLive("link", () => void refresh());
+  }, [signedIn, refresh]);
+
   // Auto buy (store): buys the upgrades the player picked when the droplets are there.
   useEffect(() => startAutoBuy(), []);
 
@@ -219,12 +234,19 @@ export default function App() {
         <Route path="/payment/success" element={page(PaymentSuccessPage)} />
         <Route path="/offline" element={page(OfflinePage)} />
         <Route path="/status" element={page(StatusPage)} />
+        <Route path="/events" element={page(EventsPage)} />
+        <Route path="/events/:id" element={page(EventDetailPage)} />
         <Route path="/terms/code-of-conduct" element={page(CodeOfConductPage)} />
         <Route path="/terms/privacy" element={page(PrivacyPage)} />
         <Route path="/terms/return" element={page(ReturnPage)} />
         <Route path="/terms/terms-of-service" element={page(TermsOfServicePage)} />
         <Route path="/twitch-migration" element={page(TwitchMigrationPage)} />
         <Route path="/appeal" element={page(AppealPage)} />
+        <Route path="/alliance/:id" element={page(AlliancePage)} />
+        <Route path="/u/:id" element={page(ProfilePage)} />
+        <Route path="/reports" element={<RequireAuth>{page(ReportsPage)}</RequireAuth>} />
+        {/* The page gates itself: lib/wrapped.ts WRAPPED_AUDIENCE. */}
+        <Route path="/wrapped" element={page(WrappedPage)} />
         <Route
           path="/moderation"
           element={
@@ -282,6 +304,7 @@ export default function App() {
           <Route path="alliances" element={page(AdminAlliancesPage)} />
           <Route path="moderation-logs" element={page(AdminModerationLogsPage)} />
           <Route path="activity" element={page(AdminActivityPage)} />
+          <Route path="linking" element={page(AdminLinkRequestsPage)} />
           <Route path="palette" element={<RequireRole role="owner">{page(AdminPalettePage)}</RequireRole>} />
           <Route path="audit-logs" element={page(AdminAuditLogsPage)} />
           <Route path="ban-waves" element={page(AdminBanWavesPage)} />

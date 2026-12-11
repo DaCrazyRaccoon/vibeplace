@@ -58,6 +58,8 @@ describe("GET /me", () => {
 			extraColorsBitmap: 0,
 			ownedColors: [],
 			favoriteLocations: [],
+			favoriteFolders: [],
+			maxFavoriteFolders: 20,
 			flagsBitmap: "AA==",
 			role: "user",
 			isCustomer: false,
@@ -67,6 +69,12 @@ describe("GET /me", () => {
 			pixelsPainted: 7,
 			// The only painter of this database leads the all-time board.
 			topPainter: true,
+			streak: { current: 0, best: 0, paintedToday: false, claimedToday: false, nextReward: 50, rewards: [50, 100, 150, 200, 250, 300, 350], resetsAt: expect.any(String) },
+			social: { showOnline: true, allowFriendRequests: true },
+			linked: false,
+			linkMethods: { email: false, discord: false, form: false },
+			linkForm: { enabled: false, status: "none" },
+			paintRequiresLink: false,
 			showLastPixel: true,
 			chargesFullDm: false,
 			autoBuyProduct: null,
@@ -203,8 +211,8 @@ describe("GET /me", () => {
 		const res = await a.get("/me");
 		expect(res.body.maxFavoriteLocations).toBe(11);
 		expect(res.body.favoriteLocations).toEqual([
-			{ id: home.id, name: "Home", latitude: 1.5, longitude: -2.5 },
-			{ id: work.id, name: "", latitude: 3, longitude: 4 }
+			{ id: home.id, name: "Home", latitude: 1.5, longitude: -2.5, folderId: null },
+			{ id: work.id, name: "", latitude: 3, longitude: 4, folderId: null }
 		]);
 	});
 

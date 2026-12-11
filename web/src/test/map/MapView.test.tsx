@@ -4,7 +4,7 @@
  * "openplace:map" event on create and on destroy, plus the initial view
  * wiring from the page URL. maplibre-gl is replaced by a recording fake.
  */
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -66,7 +66,8 @@ import MapView from "@/map/MapView";
 import { ThemeProvider } from "@/lib/theme";
 import { registerPixelProtocol } from "@/map/pixel-protocol";
 import { isMapUsable } from "@/map/map-utils";
-import { PIXEL_TILES } from "@/map/constants";
+import { MAP_STYLE_DARK, MAP_STYLE_LIGHT, PIXEL_TILES } from "@/map/constants";
+import { MAP_STYLES, useMapStyle } from "@/map/map-style";
 import type * as maplibregl from "maplibre-gl";
 import { mapContext, resetMapContext } from "../components/helpers/map-mock";
 import { installLocalStorage } from "../components/helpers/dom";
@@ -216,5 +217,40 @@ describe("MapView pixel tile refresh (audit R-70)", () => {
     map.getSource.mockReturnValue(undefined);
     vi.advanceTimersByTime(PIXEL_TILES.refreshIntervalMs);
     expect(map.refreshTiles).not.toHaveBeenCalled();
+  });
+});
+
+describe("MapView base style (map style choice)", () => {
+  beforeEach(() => {
+    useMapStyle.setState({ choice: "auto" });
+    document.documentElement.dataset.theme = "light";
+  });
+
+  it("auto follows the UI theme: liberty in light", () => {
+    renderMapView();
+    expect(fake.FakeMaplibreMap.instances[0].options.style).toBe(MAP_STYLE_LIGHT);
+  });
+
+  it("opens with the saved choice, whatever the theme", () => {
+    useMapStyle.setState({ choice: "night" });
+    renderMapView();
+    expect(fake.FakeMaplibreMap.instances[0].options.style).toBe(MAP_STYLES.night.url);
+  });
+
+  it("a new choice swaps the style once; the same style again does nothing", () => {
+    renderMapView();
+    const map = fake.FakeMaplibreMap.instances[0];
+    act(() => useMapStyle.getState().setChoice("positron"));
+    expect(map.setStyle).toHaveBeenCalledTimes(1);
+    expect(map.setStyle).toHaveBeenLastCalledWith(MAP_STYLES.positron.url);
+    act(() => useMapStyle.getState().setChoice("positron"));
+    expect(map.setStyle).toHaveBeenCalledTimes(1);
+    // Back to auto in the light theme: liberty again. "Light" is the same style, so no swap.
+    act(() => useMapStyle.getState().setChoice("auto"));
+    expect(map.setStyle).toHaveBeenLastCalledWith(MAP_STYLE_LIGHT);
+    act(() => useMapStyle.getState().setChoice("light"));
+    expect(map.setStyle).toHaveBeenCalledTimes(2);
+    act(() => useMapStyle.getState().setChoice("dark"));
+    expect(map.setStyle).toHaveBeenLastCalledWith(MAP_STYLE_DARK);
   });
 });

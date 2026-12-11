@@ -200,6 +200,71 @@ Discord keeps a card as it was when the link was posted: the number is from that
 card says so ("as of" with a relative time). Discord also stores cards for a while on its side, so the same link posted again soon after may
 show the stored card.
 
+## Events extra
+
+Past events, the leaderboard of a running event, template polls and the timelapse video. Code:
+`routes/event-extra.ts`, `services/event-history.ts`, `services/event-poll.ts`; migration
+`20261213000000_events_extra` (tables `GameEventImage`, `EventPoll`, `EventPollOption`,
+`EventPollVote`). The public routes answer display names, account ids, pixels and droplets of an
+event and nothing else of a player. "viewer" = the session cookie is read when there is one; the
+route works without it.
+
+| Route | Auth | Body | Purpose |
+|---|---|---|---|
+| `GET /event/history?before=&limit=` | public | `limit` 1 to 30 (12 by default); `before`: an ISO time, only events that ended earlier | `{ events, nextBefore }`: ended events, newest end first. `nextBefore` is the `before` of the next page or `null`. `Cache-Control: public, max-age=30`. `400` on a bad value. |
+| `GET /event/history/:id` | viewer | | One ended event: the list entry plus `message`, `location` (`{ lat, lng, zoom }`, `null` for a treasure hunt), `leaderboard` (the first 100) and `me` (the viewer's own row, or `null`). `404` for an event that is running or unknown. |
+| `GET /event/history/:id/image.png` | public | | The final picture (PNG, longest side at most 1024 px, unpainted pixels transparent). `ETag`, `304` on `If-None-Match`; cached for a year with `?v=` (the form `imageUrl` has), 5 minutes without. `404` when the event has none. |
+| `GET /event/:id/leaderboard` | viewer | | A running event: `{ id, type, updatedAt, totalPixels, participants, counts, players, me }`. `players`: the first 50 by pixels, each `{ rank, userId, name, pixels }`; `me`: the viewer's row wherever it ranks, or `null`. Built at most every 30 s. `counts` says what a pixel is here: `pixels` (classic), `correct` (template pixels of a mosaic, tour or tile build), `team` (pixels in the team's colours, clash) or `finds` (treasure). `404` when the event is not running. |
+| `GET /files/events/:id/timelapse.mp4` | public | `?download=1` adds `Content-Disposition: attachment` with a file name from the title | The timelapse video. `Accept-Ranges: bytes`; one `Range` is answered with `206` and `Content-Range`, a range outside the file with `416`. `ETag`; cached for a year with `?v=` (the form `timelapseUrl` has). `404` when there is none. |
+| `POST /admin/game-events/:id/delete` | admin | | Removes an ENDED event: its row, teams, award records, template, notices, final picture and timelapse file. Droplets it paid stay. `400` while it runs, `404` unknown. Log `event-delete`. |
+| `GET /event/polls` | viewer | | `{ polls, voteBlock, rules }`: the open polls and those closed in the last 3 days. `voteBlock`: why the viewer cannot vote (`"new"`, `"pixels"`, `"suspended"`) or `null`. `rules`: `{ minAccountAgeHours: 24, minPixels: 100 }`. |
+| `GET /event/polls/:pollId/options/:optionId/image.png` | public | `?download=1` for a download name | The PNG of one option, cached for a year, `ETag`. |
+| `POST /event/polls/:pollId/vote` | session | `{ optionId }` | Casts the vote or moves it. `403` with the reason for an account younger than 24 hours, with fewer than 100 pixels painted, banned or timed out; `404` unknown poll; `409` closed; `400` an option the poll does not have; `429` after 20 votes a minute. |
+| `GET /admin/event-polls` | admin | | `{ polls }`: the newest 30 with their counts. |
+| `POST /admin/event-polls/images` | admin | the PNG file, `Content-Type: image/png`, at most 512 KiB and 4000 px a side | `{ success, imageId, width, height }`. A picture no poll takes within a day is removed. `400` not a PNG, `413` too large. |
+| `POST /admin/event-polls` | admin | `{ title, closesAt, options: [{ title, imageId }] }` | Creates a poll with 2 to 6 options. `title` up to 120 characters, an option's up to 80, no control characters; `closesAt` in the future, 60 days at most; each `imageId` from the upload route, used once. `{ success, id }`. Log `event-poll`. |
+| `POST /admin/event-polls/:pollId/close` | admin | | Closes it now. `400` when it is closed already. |
+| `POST /admin/event-polls/:pollId/delete` | admin | | Removes the poll, its options and votes. |
+
+A history entry is `{ id, title, type, startsAt, endedAt, rewardDroplets, noRewards, totalPixels,
+participants, winners, result, hasImage, imageUrl, imageWidth, imageHeight, hasTimelapse,
+timelapseUrl }`. `participants` is a count. `winners`: the first three of the leaderboard. A
+leaderboard row is `{ rank, userId, name, pixels, percent, droplets }`, ordered by pixels, then
+droplets, then account id; rows with the same pixels and droplets share a rank. `name` is the
+name the player goes by today. `result` depends on the type: `null` (classic),
+`{ kind: "clash", teams: [{ name, colorId, score, members, winner }] }`,
+`{ kind: "mosaic", percent, correct, total }`, `{ kind: "stops", done, stops }` (tour, tile build)
+or `{ kind: "treasure", found, spots }`.
+
+**Final picture.** When an event ends (the payout or "end without rewards"), the server draws
+its area from the canvas and stores the PNG in `GameEventImage`: the template's box for a mosaic,
+tour or tile build, the box around the event tiles for a classic event or a clash, nothing for a
+treasure hunt. A box wider than the zoomed-out tiles can show at 2048 px is cut to the event's
+first tile. A failure is logged and the event stays settled.
+
+**Recap notice.** The personal "Event ended" notice keeps its sentence and gains labelled lines:
+`**Rank** 3 of 41`, `**Pixels**`, `**Share**`, `**Droplets**`, for a clash `**Team**` and
+`**Team result**`, for a mosaic `**Template**` and `**Milestones**`, and last
+`**Event page** /events/<id>`, which the notification panel shows as a button to that page.
+
+**Polls.** A player has one vote per poll (`EventPollVote`, key poll and player) and may move it
+until `closesAt`. A poll entry is `{ id, title, createdAt, closesAt, closedAt, open,
+winnerOptionId, totalVotes, options: [{ id, title, imageUrl, width, height, votes, percent }] }`,
+plus `myVote` in `GET /event/polls`. `totalVotes`, `votes` and `percent` are `null` for a player
+until they voted or the poll closed; an admin always gets them. Closing (the 30 s event sweep once
+`closesAt` passed, or the admin) stores the winner: most votes, the earlier option on a tie, none
+without votes. Every player gets the notice "Vote closed: <title>" with the winner and its share.
+No event is created: the admin downloads the winning picture and makes the mosaic with the event
+form. A deleted account's votes are removed.
+
+**Timelapse upload** (the outside bot, same key and rules as the other `/bot/*` routes):
+`POST /bot/events/:id/timelapse`, headers `Authorization: Bearer <BOT_API_KEY>` and
+`Content-Type: video/mp4`, body the raw MP4 file, at most 25 MiB. `200 { ok: true }`; a second
+upload replaces the file. `404` unknown event, `409` not ended yet, `413` too large, `415` another
+content type, `400` not an MP4, `401` wrong key. The file is `timelapse-<id>.mp4` in
+`EVENT_MEDIA_DIR` (default `event-media` in the working directory). `GET /bot/events` says
+`timelapse: true` on an event whose file is there.
+
 ## Discord bot
 
 For the outside Discord bot, a separate program that reaches the app over the private Docker
@@ -244,7 +309,8 @@ on the same account stays); otherwise the running timeout (`lifted: "timeout"`).
 
 `GET /bot/events`: each event is `{ id, title, message, type, rewardDroplets, lowerCooldown, cooldownMs,
 startsAt, endsAt, endedAt, tiles, activeTiles, locationLat, locationLng, templateCode, play,
-result }`. `tiles` to `play` are the view of `GET /event/active`, so treasure coordinates and later
+timelapse, result }`. `timelapse` is true once the site holds the event's video
+(`POST /bot/events/:id/timelapse`, section "Events extra"). `tiles` to `play` are the view of `GET /event/active`, so treasure coordinates and later
 tour stops never leave the server. `result` is `null` until `endedAt` is set (also for the few
 seconds between `endsAt` and the payout), then:
 `{ totalPixels, noRewards, participantCount, participants, clash, winnerUserIds }`.
@@ -386,6 +452,80 @@ wraps around the 2,048,000 pixels of the world and `gy` is clamped so the templa
 `image`, `gx`, `gy`, `w` and `h` are required. These two routes read a JSON body of up to 3 MiB
 (every other route: 1 MiB).
 
+## Template gallery
+
+Templates that players publish for everyone (tables `TemplateGalleryEntry` and
+`TemplateGalleryImport`, migration `20261214000000_gallery_bookmarks`; rules in
+`services/template-gallery.ts`, routes in `routes/template-gallery.ts`). An entry holds its own
+PNG copy of the picture (re-encoded, so no file metadata becomes public) and a small picture for
+the grid; changing or deleting the source template does not change it. Entries that staff removed
+and entries of banned authors are hidden from every public route (404).
+
+`GalleryEntry` is `{ id, title, description, tags, author: { id, name }, width, height, gx, gy,
+imports, imageHash, createdAt }`: `author.name` is the display name, `width`/`height` the placed
+size and `gx`/`gy` the top-left corner in canvas pixels, `createdAt` an ISO string. `limits` is
+`{ maxEntries: 10, minAccountAgeHours: 24, minPixels: 500, titleMin: 3, titleMax: 40,
+descriptionMax: 200, maxTags: 5, tagMin: 2, tagMax: 16 }`.
+
+- `GET /gallery?q=&sort=new|popular&before=&offset=` (public): `{ entries: GalleryEntry[],
+  nextBefore, nextOffset, limits }`, 24 per page. `q` (at most 40 characters) searches the title,
+  the tags and the author's display name. `sort=new` (default) is newest first and pages with
+  `before=<nextBefore>`; `sort=popular` is most imports first and pages with
+  `offset=<nextOffset>` (at most 2400). The value that does not apply is `null`, as is the one of
+  the last page. 400 for a refused value.
+- `GET /gallery/mine` (session): `{ entries, limits }`, the caller's own entries, newest first,
+  each with `removed` (true when staff took it down).
+- `GET /gallery/:id` (public): `{ entry }`, or 404 `Gallery template not found`.
+- `GET /gallery/:id/image.png` and `GET /gallery/:id/thumb.png` (public): the PNG and its small
+  copy (at most 256 pixels per side), with `ETag`, `Cache-Control: public, max-age=3600` and
+  `X-Content-Type-Options: nosniff`; 304 for a matching `If-None-Match`.
+- `POST /gallery` (session), body `{ templateId, title, description?, tags? }`: 201 `{ entry }`.
+  Publishes one of the caller's account templates. Title 3 to 40 characters, description at most
+  200, at most 5 tags of 2 to 16 letters, digits or hyphens (stored lower case, a leading `#` is
+  dropped); whitespace runs become one space, control characters are refused, and every text
+  passes the word filter of user names. 400 for a refused field, 403 for a banned or timed-out
+  account, for an account younger than 24 hours and for one with fewer than 500 painted pixels,
+  404 `Template not found`, 409 `Gallery limit reached (max 10)` (entries that staff removed do
+  not count), 413 when the PNG copy is over 2 MiB, 429 after 5 publishes in an hour.
+- `POST /gallery/:id/import` (session): `{ imports, counted }`. Counts an import once per
+  account; the author's own imports never count. The client adds the template itself from the
+  entry and its picture.
+- `POST /gallery/:id/report` (session), body `{ reason?, notes? }`: `{ success: true }`. Files a
+  ticket about the author like `/report-user` does, with `Gallery template #<id> "<title>"` and
+  the notes (at most 500 characters) as the ticket notes, the entry picture as its image and the
+  centre of the entry as its place. `reason` is a ban reason (default `inappropriate-content`).
+  The limits of a player report apply (429, and 409 for a second open report about the same
+  player); 400 for the caller's own entry, 403 for a banned or timed-out account.
+- `DELETE /gallery/:id` (session): `{ success: true }`. The author deletes the entry for good.
+  A moderator or admin (not suspended) takes an entry of another account down: the row stays
+  with `removedBy`, the moderation log gets `gallery-remove` (`{ entryId, title }`) and the
+  author gets a notification that does not name the staff member. 403 for anyone else.
+
+Imports, reports and deletes share 60 writes per minute and account. Deleting an account
+removes its entries and its import rows.
+
+## Favourite folders
+
+Folders for favourite locations (table `FavoriteFolder`, column `FavoriteLocation.folderId`,
+migration `20261214000000_gallery_bookmarks`; `routes/favorite-folders.ts`). Every route needs a
+session and changes only the caller's own rows; 60 writes per minute and account (429). Folder
+names are private: 1 to 24 characters after trimming, no control characters.
+
+- `GET /me` also answers `favoriteFolders: { id, name, position }[]` (ordered by `position`),
+  `maxFavoriteFolders: 20`, and `folderId` (a folder id or `null`) on every favourite location.
+- `POST /favorite-folder`, body `{ name }`: `{ success: true, folder: { id, name, position } }`.
+  400 `Invalid folder name`, 403 `Maximum favorite folders reached` at 20.
+- `POST /favorite-folder/rename`, body `{ id, name }`: `{ success: true, name }`.
+- `POST /favorite-folder/delete`, body `{ id }`: `{ success: true }`. Its favourites stay,
+  without a folder.
+- `POST /favorite-folder/reorder`, body `{ ids }` (every folder id of the account, in the new
+  order): `{ success: true }`, 400 `Invalid folder order` otherwise.
+- `POST /favorite-location/move`, body `{ id, folderId }` (`folderId: null` takes it out of its
+  folder): `{ success: true, folderId }`.
+
+Ids are JSON numbers. 400 `Invalid folder ID` / `Invalid location ID`, 404
+`Favorite folder not found` / `Favorite location not found` (also for rows of another account).
+
 ## Alliance template
 
 One template per alliance that the members paint together (table `AllianceTemplate`, migration
@@ -487,6 +627,174 @@ Leader = alliance role `admin`. Errors are `{ error, status }`.
   world pixels from the headquarters pixel on both axes counts; every 20 pay 1 droplet in the
   paint transaction and the rest waits in `AllianceCashback` until the player leaves the
   alliance. The headquarters pixel is read at most every 30 s per alliance and process.
+
+## Alliance social
+
+Chat, activity feed, contribution table, levels, join requests, invite link limits, the public
+alliance page and the alliance template on every member's map (tables `AllianceMessage`,
+`AllianceActivity`, `AllianceJoinRequest`, `AllianceMemberPref`, new columns
+`AllianceExtra.acceptRequests`, `AllianceExtra.levelSeen`, `AllianceInvite.expiresAt`, `maxUses`,
+`uses`; migration `20261212000000_alliance_social`; code in `services/alliance-social.ts`,
+`alliance-activity.ts`, `alliance-levels.ts`, routes in `routes/alliance-social.ts`). Every route
+needs a session; all but the player's join-request routes need a membership (403 `Forbidden`
+without one). Leader = alliance role `admin`. Errors are `{ error, status }`. Text a player
+writes is trimmed, refused with control characters, and refused (400 `The text contains
+offensive words`), never censored, when the username word filter matches. It is stored and sent
+as typed: clients show it as text, never as HTML.
+
+- Levels: the level (1 to 10) comes from the alliance's lifetime pixels and is not stored.
+  Thresholds: 0, 10,000, 50,000, 150,000, 400,000, 1,000,000, 2,500,000, 5,000,000, 10,000,000,
+  25,000,000. A level only adds a treasury discount: 5% per level above 1, 40% at most, applied
+  by the server to every treasury purchase. `GET /alliance` gains `level`, `levelStart`,
+  `nextLevelAt` (null at level 10), `discountPercent`, `levels: [{ level, pixels,
+  discountPercent }]`, `baseCosts` (the prices before the discount; `costs` are now the prices of
+  this alliance), `acceptRequests`, `chatLatestId` (0 without a message) and, for leaders,
+  `requests` (open join requests). A level reached since the last look is announced once (a
+  conditional update of `levelSeen`): one `level` activity row and a notification to each leader.
+- `GET /alliance/chat[?before=<id>]`: `{ messages: [{ id, userId, name, picture?, body,
+  createdAt }], hasMore, canModerate }`. The newest 50 (older than `before`), oldest first.
+  `canModerate` is true for a leader. 400 for a bad `before`.
+- `POST /alliance/chat`, body `{ body }` (1 to 300 characters): `{ message }`. 403 `Suspended
+  accounts cannot post in the chat` for a banned or timed-out account, 400 for bad text, 429 past
+  5 messages in 10 s per account. An alliance keeps its newest 500 messages. Every member with an
+  open `/live` stream gets the signal `alliance-chat`.
+- `DELETE /alliance/chat/:id` (the author or a leader): `{ success: true }`; 403 for another
+  member, 404 for an unknown, deleted or foreign message. Sends `alliance-chat` too.
+  Messages go with the alliance and with the author's account; a player who leaves no longer
+  reads the chat (their messages stay for the members).
+- `GET /alliance/activity[?before=<id>]`: `{ entries: [{ id, kind, userId, name, byId?, byName?,
+  data, createdAt }], hasMore }`, newest first, 50 per page, 90 days and 500 rows at most.
+  `kind`: `join`, `leave`, `removed` and `restored` and `promoted` (with `byId`/`byName`: the
+  leader), `claim` (`data: { key, reward }`), `level` (`data: { level }`, no player),
+  `template-set` (`data: { name }`), `template-removed`, `request-approved` (with the leader),
+  `treasury` (`data: { kind, amount }`: a purchase and its price).
+- `GET /alliance/contributions[?sort=week|donated]`: `{ sort, members: [{ userId, name, picture?,
+  role, joinedAt, weekPixels, donated }] }`: the top 100 members by pixels since the start of
+  the UTC day seven days ago (`UserRegionStats`, as the week ranking) or by droplets given to the
+  treasury (the sum of the `donate` ledger rows). Kept 60 s per alliance and sort.
+- Invite link (leaders). `GET /alliance/invites` keeps answering `[code]`.
+  - `GET /alliance/invite`: `{ code, createdAt, expiresAt, maxUses, uses }`.
+  - `PUT /alliance/invite`, body `{ expiresInDays: null | 1 | 7, maxUses: null | 1 | 10 | 50 }`
+    (a missing field is null): sets the limits of the current link; the expiry counts from now
+    and the uses so far stay. 400 for another value.
+  - `POST /alliance/invite/regenerate`, same body: a new code with these limits and 0 uses. The
+    old code answers 404 from then on.
+  - `POST|GET /alliance/join/:invite` answers 410 `This invite link has expired` or `This invite
+    link has no uses left`. A use is counted in the join transaction, under the alliance lock.
+- Join requests.
+  - `POST /alliances/:id/requests`, body `{ message? }` (200 characters at most): `{ success:
+    true }`. 403 for a suspended account, for a player removed from that alliance (`You cannot
+    ask to join this alliance`) and when the alliance turned requests off (`This alliance does
+    not accept join requests`); 404 unknown alliance; 409 `You are already in an alliance`,
+    `Already requested`, or `You have 3 open join requests. Withdraw one first`; 429 past 10
+    requests in 10 minutes. The leaders get one notification per requester in 24 hours.
+  - `DELETE /alliances/:id/requests`: withdraws the caller's request; 404 without one.
+  - `GET /alliance/requests/mine`: `{ requests: [{ allianceId, name, message, createdAt }], max: 3 }`.
+  - `GET /alliance/requests` (leader): `{ acceptRequests, requests: [{ userId, name, picture?,
+    pixelsPainted, message, createdAt }] }`, oldest first.
+  - `POST /alliance/requests/approve`, body `{ userId }` (leader): the join transaction of an
+    invite; `{ success: true }`. 404 when the request is gone (withdrawn, answered, or the player
+    joined elsewhere: every join and every new alliance removes all open requests of the player),
+    409 `This player joined another alliance` or `This player was removed from the alliance.
+    Allow them back first`. The player is notified.
+  - `POST /alliance/requests/decline`, body `{ userId }` (leader): `{ success: true }`, 404
+    without a request. The player is notified and may ask again.
+  - `PUT /alliance/requests/settings`, body `{ acceptRequests: boolean }` (leader):
+    `{ success: true, acceptRequests }`. Default on. Open requests stay.
+- Alliance template on the member's map. The client shows the alliance template to every member
+  without a copy in their account templates.
+  - `GET /alliance/template/placement`: `{ template: { name, gx, gy, w, h, naturalW, naturalH,
+    imageHash, imageMime, setAt } | null, hidden }`. No progress count, so it is cheap.
+  - `PUT /alliance/template/hidden`, body `{ hidden: boolean }`: `{ success: true, hidden }`.
+    Kept per account (`AllianceMemberPref`) until the player leaves the alliance.
+  - Setting or removing the template sends the signal `alliance-template` to the members online.
+- `GET /alliances/:id` (public, `Cache-Control: public, max-age=60`, kept 60 s on the server, 120
+  requests a minute per address): `{ id, name, description, avatarHash, bannerHash, level,
+  members, pixelsPainted, rank, createdAt, hq, acceptRequests, topMembers: [{ id, name,
+  pixelsPainted }] }`. `hq` is `{ latitude, longitude }` only when the headquarters is public,
+  else null. `rank` is the place by lifetime pixels. `topMembers`: the 10 members with the most
+  lifetime pixels. 404 for an unknown id. Nothing else of the alliance or its members is sent.
+- Link preview: `/alliance/<id>` (the page of the SPA) previews as the alliance name with its
+  member and pixel counts, and a picture of the headquarters when that is public.
+- Live signals (`GET /live`): `alliance-chat` and `alliance-template`, to members only.
+- Clean-up: the last member out removes messages, activity rows and requests of the alliance;
+  deleting an account removes its messages and requests.
+
+## Profiles and social
+
+Services `src/services/profile.ts`, `friends.ts`, `achievements.ts`, `streak.ts`, `wrapped.ts`;
+routes `src/routes/users.ts`; tables `Friendship`, `UserSocialSettings`, `ProfileShowcase`,
+`UserAchievement`, `UserStreak`, `StreakClaim` (migration `20261215000000_profiles_social`).
+Refusals answer `{ error, status }`. Writes count against 30 a minute per account (`429`).
+Deleting an account deletes its rows of the six tables.
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `GET /users/:id` | public (a session adds `friend`) | The profile of a player: `id`, `name` (display name), `picture?`, `equippedFlag`, `level` (the level the app shows), `pixelsPainted` (lifetime), `rank` (all-time player board, `null` without a pixel, kept 5 minutes), `milestone?`, `topPainter?`, `alliance` (`{ id, name }` or `null`), `memberSince` (`"YYYY-MM"`), `streak` (`{ current, best }`), `achievements`, `showcase`, `lastPixel?` (`{ latitude, longitude }`, only while the player shows the last pixel), `acceptsFriendRequests`, `own?` (the caller's own profile), `friend?` (`none`, `outgoing`, `incoming`, `friends`; signed-in callers, not on the own profile). A banned account answers `{ id, name, suspended: true }` and nothing else. An unknown, deleted, disabled or system account, or an id that is not a number, is `404`. Never the e-mail, addresses, the Discord name or id, the role or the unlocked flags. 120 a minute per address. |
+| `GET /users/:id/showcase/:slot.png` | public | PNG of one showcase slot (0 to 2), cut from the live canvas at its natural size; unpainted pixels are transparent. Kept 60 seconds (`Cache-Control: public, max-age=60`). `404` for an empty slot or an account without a public profile. |
+| `PUT /me/showcase/:slot` | session, not suspended | `{ title, x, y, w, h }`: sets the slot (replaces it) to a rectangle of the canvas in world pixels. Title 1 to 40 characters, no control characters, word filter of the user names; each side 16 to 512; inside the canvas. Answers `{ success, entry }`. |
+| `DELETE /me/showcase/:slot` | session | Empties the slot. |
+| `GET /friends` | session | `{ friends, incoming, outgoing, limits }`. A friend: `{ id, name, picture?, equippedFlag, online, since, lastPixel? }`, online first, then by name. `online` is true while the friend has the game open and shows it. `lastPixel` only while the friend shows the last pixel. A request: `{ id, name, picture?, equippedFlag, createdAt }`. Banned and deleted accounts are left out. |
+| `POST /friends/request` | session, not suspended | `{ userId }`. Answers `{ success, state }`: `outgoing`, or `friends` when that player had asked the caller. `400` yourself or a bad id, `404` unknown, `403` a banned player or one who takes no requests, `409` already friends, already asked, 200 friends, or 50 open requests. The receiver gets one notification (icon `friend`) per sender a day. |
+| `POST /friends/accept` | session, not suspended | `{ userId }`: accepts that player's request (`404` without one, `409` when a list is full). The sender gets a notification. |
+| `POST /friends/decline` | session | `{ userId }`: removes that player's request. No notification. |
+| `POST /friends/remove` | session | `{ userId }`: ends the friendship, or takes back the caller's own request. No notification. |
+| `POST /me/social-settings` | session | `{ showOnline?, allowFriendRequests? }` (booleans, at least one). Answers `{ success, social }`. Both are on without a row. |
+| `POST /me/streak/claim` | session, not suspended | Pays today's streak reward once: `{ success, reward, droplets, streak }`. `400` before a pixel was painted today (UTC), `409` when today was claimed. |
+| `GET /me/wrapped` | session, owner only for now | The caller's year (`?year=`, 2025 to the current year; the current one by default): `pixels`, `activeDays`, `bestDay`, `longestStreak`, `busiestMonth`, `months` (12 numbers), `topRegions`, `topCountries`, `countries`, `rank` (among all players by pixels of that year), `events` (`{ joined, droplets }`, typed events), `alliance` (the current one), `donated`, `streakDroplets`, `friendsMade`. Anyone outside the audience gets `404`. The audience is `WRAPPED_AUDIENCE` in `src/services/wrapped.ts` (`"owner"`; set `"everyone"` to release it). |
+| `GET /report-user/mine` | session | The caller's own reports, newest first, 20 a page (`?page=`): `{ reports, page, pageSize, total }`, a report being `{ id, createdAt, reportedUserId, reportedName, reason, status }`. `status` is `review` (open), `action` (timeout or ban, not told apart) or `none` (ignored). Never the moderator, the notes, the picture or the place. |
+
+`GET /me` adds `streak` (`{ current, best, paintedToday, claimedToday, nextReward, rewards, resetsAt }`)
+and `social` (`{ showOnline, allowFriendRequests }`).
+
+- **Friends.** One `Friendship` row per pair. Both players get the live signal `friends` after a
+  change and refetch `GET /friends`.
+- **Streak.** A day counts when the player painted at least one pixel on that UTC day (the day
+  buckets of `UserRegionStats`; the paint path is not touched, the streak is brought up to date
+  when it is read). A missed day shows 0. The reward of streak day n is 50 x min(n, 7) droplets.
+- **Achievements.** The catalogue is `ACHIEVEMENTS` in `src/services/achievements.ts`: `pixels`,
+  `streak`, `days`, `regions`, `events`, `event-wins`, `donations`, `friends`, `templates`, each
+  with 3 to 5 tiers. An entry of a profile is `{ code, tiers, tier, unlockedAt, progress? }`
+  (`tier` 0 = locked; `progress` only on the own profile). A reached tier is stored once and
+  announced once (icon `achievement`, one notification for all tiers of one evaluation).
+  Evaluated when a profile is opened (another player's at most once a minute) and after a friend
+  or streak action; never in the paint path. No droplets. The milestone badges are unchanged.
+- **Link preview.** A crawler that asks for `/u/:id` gets the player's name, level and pixels.
+
+## Account linking
+
+Service `src/services/link.ts`; routes `src/routes/link.ts`; tables `LinkRequest`, `UserLink`
+(migration `20261216000000_link_form`). Refusals answer `{ error, status }`. Deleting an account
+deletes its rows of both tables.
+
+An account is **linked** when its email is verified, Discord is linked, or an admin approved its
+link form (a `UserLink` row). `isLinkedAccount` in the service is the one rule.
+
+| Setting (`.env`) | Default | Meaning |
+|---|---|---|
+| `REQUIRE_LINKED_TO_PAINT` | `false` | `true`: `POST /:season/pixel/:tileX/:tileY` answers `403 { error, code: "link_required", status }` for an account that is not linked. Staff (moderators, admins, the owner) are exempt. Checked after the suspension checks, before the human check. At start the server logs a warning when this is on and no way to link exists (no `SMTP_HOST`, no Discord, form off). |
+| `LINK_FORM_ENABLED` | `false` | `true`: players can send the link form. |
+| `LINK_FORM_QUESTIONS` | one question | Up to 5 questions separated by `\|`, 120 characters each. Default: "Who are you and how did you find this server?" |
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `GET /link/config` | public | `{ paintRequiresLink, methods: { email, discord, form } }`: the rule and the ways to link that this server offers. |
+| `GET /me/link-form` | session | `{ enabled, questions, maxAnswerLength, linked, linkMethods: { email, discord, form }, offered: { email, discord, form }, paintRequiresLink, status, request, retryAt }`. `status`: `none`, `pending`, `approved`, `declined`. `request` is the caller's own latest request (`{ id, status, answers: [{ question, answer }], staffNote, createdAt, decidedAt }`; `staffNote` only after a decline) or `null`. `retryAt`: when a new request is possible after a decline (24 hours), else `null`. With the form off: `enabled: false`, no questions. |
+| `POST /me/link-form` | session, not suspended | `{ answers: string[] }`, one answer per question: trimmed, 1 to 500 characters, line breaks allowed, other control characters refused (`400`). `404` with the form off, `403` suspended, `409` linked already, a pending request, or a decline less than 24 hours ago (with `retryAt`). 5 an hour per account (`429`). Answers `{ success, ... }` with the fields of the `GET`. Staff get the live signal `link-request`. |
+| `GET /admin/link-requests` | admin | `?status=` `pending` (default, oldest first), `approved`, `declined`, `all` (newest first); `?page=`, 20 a page. `{ requests, page, pageSize, total, pending }`; a request: `{ id, userId, name, username, accountCreatedAt, pixelsPainted, banned, formLinked, answers, status, staffNote, decidedBy, decidedByName, createdAt, decidedAt }`. `400` for an unknown status or page. |
+| `GET /admin/link-requests/pending-count` | admin | `{ count }`. |
+| `POST /admin/link-requests/:id/approve` | admin | Approves a pending request and links the account. `404` unknown, `409` decided already. The player gets a notification and the live signal `link`. Moderation log `link-approve`. |
+| `POST /admin/link-requests/:id/decline` | admin | `{ note? }` (200 characters at most, one line; shown to the player). Same answers as approve. Moderation log `link-decline`. |
+| `POST /admin/users/unlink-form` | admin | `{ userId }`: removes the form link (`404` without one). The player gets a notification and the live signal `link`. Moderation log `link-remove`. |
+
+`GET /me` adds `linked`, `linkMethods` (`{ email, discord, form }`: how this account is linked),
+`linkForm` (`{ enabled, status }`) and `paintRequiresLink`.
+
+- **Privacy.** The answers leave the server only in the admin routes and in the caller's own
+  `GET /me/link-form`. The player never learns which admin decided.
+- **Cooldown.** A form link recharges like a verified email (`EMAIL_VERIFIED_COOLDOWN_MS`) in the
+  paint path, the store and `GET /me`. The time of the "charges are full" DM does not count it.
+- **Username and password changes** accept a form link like a verified email or Discord.
 
 ## Area rollback
 

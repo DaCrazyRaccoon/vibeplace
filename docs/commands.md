@@ -24,6 +24,26 @@ menu: start, stop, restart, status, backup, update.
 | `./vibeplace.sh run <command>` | Run a command inside the server image, for the operator scripts. |
 | `./vibeplace.sh uninstall` | Delete the site, its database and settings. Asks first. Backups stay. |
 
+## Several instances
+
+One machine can run several sites ([several instances](instances.md)).
+
+| Command | What it does |
+|---|---|
+| `./vibeplace.sh new <name>` | Make another instance with its own rules, data and port. |
+| `./vibeplace.sh new <name> --from <other>` | The same, starting from the settings of another instance. No passwords, keys or data are copied. |
+| `./vibeplace.sh list` | Show the name, status, port and address of every instance. |
+| `./vibeplace.sh update --all` | Update every instance, one after the other. |
+| `./vibeplace.sh remove <name>` | Delete one instance and its data. Offers a backup, then asks you to type the name. |
+
+Every command in the first table works on one instance. Without a name it is the default
+instance, the site you installed first. To pick another one:
+
+```sh
+./vibeplace.sh restart creative                           # the name after the command
+./vibeplace.sh promote --name creative YOUR_NAME owner    # or --name, needed for promote, restore and run
+```
+
 ## Operator scripts
 
 The server has maintenance scripts. Each one prints what it would do and changes nothing until
@@ -44,4 +64,10 @@ The scripts are thin wrappers around Docker Compose. These work too:
 docker compose ps
 docker compose logs -f app
 docker compose exec db mariadb -uroot -p vibeplace   # asks for DB_ROOT_PASSWORD from .env
+```
+
+For an instance other than the default one, add its project and its settings file:
+
+```sh
+docker compose -p vibeplace-creative --env-file instances/creative/.env ps
 ```

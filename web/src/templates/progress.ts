@@ -123,8 +123,14 @@ export function computeProgress(target: Int16Array, canvas: Uint8ClampedArray | 
   return { total: correct + missing + wrong, correct, missing, wrong, colors, correctMask };
 }
 
-/** A colour offers "go to a missing pixel" once this few are left: stepping through thousands helps nobody. */
+/** A colour offers "go to a missing pixel" once this few are left, or a quarter of the colour if that is more. */
 export const MISSING_STEP_LIMIT = 100;
+const MISSING_STEP_SHARE = 0.25;
+
+/** How many pixels of a colour with `total` pixels may be missing for "go to a missing pixel". */
+export function missingStepLimit(total: number): number {
+  return Math.max(MISSING_STEP_LIMIT, Math.floor(total * MISSING_STEP_SHARE));
+}
 
 export interface MissingStep {
   /** Pixel index inside the template. */
@@ -146,12 +152,18 @@ export function stepMissing(
   colorIndex: number,
   cursor: number | null,
   back = false,
-  limit = MISSING_STEP_LIMIT,
+  limit?: number,
 ): MissingStep | null {
+  let cap = limit;
+  if (cap === undefined) {
+    let total = 0;
+    for (let p = 0; p < target.length; p++) if (target[p] === colorIndex) total++;
+    cap = missingStepLimit(total);
+  }
   const gaps: number[] = [];
   for (let p = 0; p < target.length; p++) {
     if (target[p] !== colorIndex || correctMask[p]) continue;
-    if (gaps.length >= limit) return null;
+    if (gaps.length >= cap) return null;
     gaps.push(p);
   }
   if (gaps.length === 0) return null;

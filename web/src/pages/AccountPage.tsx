@@ -27,6 +27,8 @@ import { Switch } from "@/components/ui/switch";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { AccountSettings } from "@/components/account/AccountSettings";
+import { LinkAccountCard } from "@/components/account/LinkAccountCard";
+import { FriendsPrivacy } from "@/components/social/FriendsPrivacy";
 
 /** While a link code is shown, the profile is read again this often to see the link arrive. */
 export const LINK_POLL_MS = 4000;
@@ -347,7 +349,12 @@ export default function AccountPage() {
         </CardContent>
       </Card>
 
+      {/* Group F: whether the account is linked, and the link form where the server has one */}
+      <LinkAccountCard user={user} />
+
       <AccountSettings key={user.id} user={user} />
+
+      <FriendsPrivacy user={user} />
 
       <ConfirmDialog
         open={unlinkTarget !== null}

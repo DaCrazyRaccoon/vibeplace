@@ -23,6 +23,7 @@ import { isMapUsable } from "./map-utils";
 import { watchStyleLayers } from "./style-layers";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { useTheme } from "@/lib/theme";
+import { useMapLook } from "./map-style";
 import { toast } from "sonner";
 import { EMPTY, bordersFor, boxHolds, growBox, indexSites, type Box, type DelaunayModule, type SiteIndex } from "./region-borders";
 import { useT } from "@/i18n";
@@ -110,7 +111,8 @@ function viewBox(map: maplibregl.Map): Box {
 export function RegionLinesLayer() {
   const { map, mode } = useMap();
   const enabled = useMapUi((s) => s.regionLines);
-  const { resolvedTheme } = useTheme();
+  // Whether the base style is light or dark: the map style choice may differ from the UI theme.
+  const resolvedTheme = useMapLook(useTheme().resolvedTheme);
   const t = useT();
 
   useEffect(() => {

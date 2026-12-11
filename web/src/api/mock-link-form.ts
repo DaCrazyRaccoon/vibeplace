@@ -1,0 +1,421 @@
+/**
+ * Mock server rules of Group F: account linking by a form that an admin
+ * approves, and the rule that only linked accounts paint. mock.ts owns the
+ * world, sign-in and persistence and hands this file the parts it needs
+ * (LinkWorld). Server: services/link.ts, routes/link.ts.
+ *
+ * Dev server only: `?linking=required` in the URL turns the paint rule on,
+ * `?linking=noform` turns the form off, `?linking=required-noform` does both
+ * and `?linking=default` goes back (form on, rule off). The choice is kept.
+ */
+import { ApiError } from "./types";
+import type { OpenplaceApi } from "./interface";
+import {
+  LINK_REQUIRED_CODE,
+  type AdminLinkRequest,
+  type LinkAnswer,
+  type LinkFormStatus,
+  type LinkFormView,
+  type LinkMethods,
+  type MeLinkFields,
+} from "./types-link";
+
+const DAY_MS = 86_400_000;
+export const MOCK_LINK_QUESTIONS = ["Who are you and how did you find this server?", "Who invited you?"];
+export const MOCK_MAX_ANSWER = 500;
+export const MOCK_MAX_STAFF_NOTE = 200;
+export const MOCK_LINK_PAGE = 20;
+const LINK_REQUIRED_MESSAGE = "Link your account to paint on this server.";
+
+export interface MockLinkSettings {
+  /** LINK_FORM_ENABLED */
+  formEnabled: boolean;
+  /** REQUIRE_LINKED_TO_PAINT */
+  required: boolean;
+}
+
+const LINK_MODES = {
+  default: { formEnabled: true, required: false },
+  required: { formEnabled: true, required: true },
+  noform: { formEnabled: false, required: false },
+  "required-noform": { formEnabled: false, required: true },
+} as const satisfies Record<string, MockLinkSettings>;
+type LinkMode = keyof typeof LINK_MODES;
+const LINK_MODE_KEY = "openplace:mock:linking";
+
+/** ?linking= in the URL wins and is remembered; otherwise the stored choice (dev server only). */
+function readLinkMode(): LinkMode {
+  if (!import.meta.env.DEV || import.meta.env.MODE === "test") return "default";
+  try {
+    const fromUrl = new URLSearchParams(window.location.search).get("linking");
+    if (fromUrl && fromUrl in LINK_MODES) {
+      window.localStorage.setItem(LINK_MODE_KEY, fromUrl);
+      return fromUrl as LinkMode;
+    }
+    const stored = window.localStorage.getItem(LINK_MODE_KEY);
+    if (stored && stored in LINK_MODES) return stored as LinkMode;
+  } catch {
+    /* storage blocked */
+  }
+  return "default";
+}
+
+let settings: MockLinkSettings = { ...LINK_MODES[readLinkMode()] };
+
+export function getMockLinkSettings(): MockLinkSettings {
+  return settings;
+}
+
+/** Tests: switch the form and the paint rule. No argument = the defaults. */
+export function setMockLinkSettings(next: Partial<MockLinkSettings> = LINK_MODES.default): void {
+  settings = { ...settings, ...next };
+}
+
+interface MockLinkRequest {
+  id: number;
+  userId: number;
+  answers: LinkAnswer[];
+  status: "pending" | "approved" | "declined";
+  staffNote: string | null;
+  decidedBy: number | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+/** What the mock world keeps for this group (MockDB.linkForm; absent in older stored worlds). */
+export interface MockLinkState {
+  requests: MockLinkRequest[];
+  /** Accounts with a form link (the server's UserLink rows). */
+  linked: number[];
+  nextId: number;
+}
+
+/** The fields of a mock account this file reads. */
+export interface LinkUser {
+  id: number;
+  username: string;
+  nickname: string | null;
+  role: string;
+  banned: boolean;
+  timeoutUntil: string | null;
+  pixelsPainted: number;
+  discordUserId: string | null;
+  email?: string | null;
+  emailVerified?: boolean;
+  createdAt: string;
+}
+
+export interface LinkWorld {
+  state(): MockLinkState;
+  users(): LinkUser[];
+  /** The signed-in account, or a 401. */
+  me(): LinkUser;
+  /** The signed-in admin, or a 403. */
+  admin(): LinkUser;
+  notify(userId: number, title: string, message: string): void;
+  audit(action: string, userId: number, notes: string): void;
+  save(): void;
+  delay(): Promise<void>;
+}
+
+function fail(status: number, message: string, extra: Record<string, unknown> = {}): never {
+  throw new ApiError(status, message, { error: message, status, ...extra });
+}
+
+/** The state of a fresh world. `demo` seeds one request of each kind. */
+export function seedLinkState(demo: boolean, now = Date.now()): MockLinkState {
+  const state: MockLinkState = { requests: [], linked: [], nextId: 1 };
+  if (!demo) return state;
+  const at = (daysAgo: number) => new Date(now - daysAgo * DAY_MS).toISOString();
+  const answers = (first: string, second: string): LinkAnswer[] => [
+    { question: MOCK_LINK_QUESTIONS[0], answer: first },
+    { question: MOCK_LINK_QUESTIONS[1], answer: second },
+  ];
+  state.requests.push(
+    {
+      id: state.nextId++,
+      userId: 6,
+      answers: answers("Pixel Pro from the art club.", "The owner."),
+      status: "approved",
+      staffNote: null,
+      decidedBy: 1,
+      createdAt: at(9),
+      decidedAt: at(8),
+    },
+    {
+      id: state.nextId++,
+      userId: 7,
+      answers: answers("hi", "nobody"),
+      status: "declined",
+      staffNote: "Tell us who invited you.",
+      decidedBy: 1,
+      createdAt: at(3),
+      decidedAt: at(2),
+    },
+    {
+      id: state.nextId++,
+      userId: 10,
+      answers: answers("I am Newbie. I found the server on the school forum.\nI want to paint the school logo.", "Pixel Pro"),
+      status: "pending",
+      staffNote: null,
+      decidedBy: null,
+      createdAt: at(0.2),
+      decidedAt: null,
+    },
+  );
+  state.linked.push(6);
+  return state;
+}
+
+const nameOf = (user: LinkUser) => user.nickname || user.username;
+const suspended = (user: LinkUser) => user.banned || (user.timeoutUntil != null && Date.parse(user.timeoutUntil) > Date.now());
+const isStaff = (role: string) => role === "moderator" || role === "admin" || role === "owner";
+
+function methodsOf(world: LinkWorld, user: LinkUser): LinkMethods {
+  return {
+    email: Boolean(user.email) && user.emailVerified === true,
+    discord: user.discordUserId != null,
+    form: world.state().linked.includes(user.id),
+  };
+}
+
+function latestOf(world: LinkWorld, userId: number): MockLinkRequest | undefined {
+  return world.state().requests.filter((row) => row.userId === userId).sort((a, b) => b.id - a.id)[0];
+}
+
+function statusOf(latest: MockLinkRequest | undefined, formLinked: boolean): LinkFormStatus {
+  if (formLinked) return "approved";
+  return latest?.status === "pending" || latest?.status === "declined" ? latest.status : "none";
+}
+
+function retryAtOf(latest: MockLinkRequest | undefined): string | null {
+  if (latest?.status !== "declined" || !latest.decidedAt) return null;
+  const at = Date.parse(latest.decidedAt) + DAY_MS;
+  return at > Date.now() ? new Date(at).toISOString() : null;
+}
+
+/** What GET /me adds (server services/link.ts meLinkFields). */
+export function mockMeLinkFields(world: LinkWorld, user: LinkUser): Required<MeLinkFields> {
+  const methods = methodsOf(world, user);
+  return {
+    linked: methods.email || methods.discord || methods.form,
+    linkMethods: methods,
+    linkForm: { enabled: settings.formEnabled, status: settings.formEnabled || methods.form ? statusOf(latestOf(world, user.id), methods.form) : "none" },
+    paintRequiresLink: settings.required,
+  };
+}
+
+/** The paint 403 of an account that must link first, or null (server routes/pixel.ts). */
+export function mockLinkRequiredError(world: LinkWorld, user: LinkUser): ApiError | null {
+  if (!settings.required || isStaff(user.role)) return null;
+  const methods = methodsOf(world, user);
+  if (methods.email || methods.discord || methods.form) return null;
+  return new ApiError(403, LINK_REQUIRED_MESSAGE, { error: LINK_REQUIRED_MESSAGE, code: LINK_REQUIRED_CODE, status: 403 });
+}
+
+/** True for an account with a form link (the admin user card). */
+export function mockFormLinked(world: LinkWorld, userId: number): boolean {
+  return world.state().linked.includes(userId);
+}
+
+function view(world: LinkWorld, user: LinkUser): LinkFormView {
+  const methods = methodsOf(world, user);
+  const latest = latestOf(world, user.id);
+  const status = statusOf(latest, methods.form);
+  const shown = latest && latest.status === status ? latest : null;
+  return {
+    enabled: settings.formEnabled,
+    questions: settings.formEnabled ? [...MOCK_LINK_QUESTIONS] : [],
+    maxAnswerLength: MOCK_MAX_ANSWER,
+    linked: methods.email || methods.discord || methods.form,
+    linkMethods: methods,
+    offered: { email: true, discord: true, form: settings.formEnabled },
+    paintRequiresLink: settings.required,
+    status,
+    request: shown
+      ? {
+          id: shown.id,
+          status: shown.status,
+          answers: shown.answers.map((row) => ({ ...row })),
+          staffNote: shown.status === "declined" ? shown.staffNote : null,
+          createdAt: shown.createdAt,
+          decidedAt: shown.decidedAt,
+        }
+      : null,
+    retryAt: methods.form ? null : retryAtOf(latest),
+  };
+}
+
+// eslint-disable-next-line no-control-regex -- control characters are what this looks for
+const CONTROL = /[\x00-\x1F\x7F-\x9F]/;
+// eslint-disable-next-line no-control-regex -- the same, but a line break is fine in an answer
+const CONTROL_BUT_NEWLINE = /[\x00-\x09\x0B-\x1F\x7F-\x9F]/;
+
+function cleanAnswers(raw: unknown): LinkAnswer[] {
+  if (!Array.isArray(raw) || raw.length !== MOCK_LINK_QUESTIONS.length) fail(400, "Answer every question");
+  return MOCK_LINK_QUESTIONS.map((question, index) => {
+    const value: unknown = (raw as unknown[])[index];
+    if (typeof value !== "string") fail(400, "Answer every question");
+    const answer = (value as string).replaceAll("\r\n", "\n").trim();
+    if (!answer) fail(400, "Answer every question");
+    if (answer.length > MOCK_MAX_ANSWER) fail(400, `An answer can have ${MOCK_MAX_ANSWER} characters at most`);
+    if (CONTROL_BUT_NEWLINE.test(answer)) fail(400, "An answer has characters that cannot be used");
+    return { question, answer };
+  });
+}
+
+function cleanNote(raw: unknown): string | null {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (typeof raw !== "string") fail(400, "The note must be text");
+  const note = (raw as string).trim();
+  if (!note) return null;
+  if (note.length > MOCK_MAX_STAFF_NOTE) fail(400, `The note can have ${MOCK_MAX_STAFF_NOTE} characters at most`);
+  if (CONTROL.test(note)) fail(400, "The note has characters that cannot be used");
+  return note;
+}
+
+type LinkApi = Pick<
+  OpenplaceApi,
+  | "getLinkForm"
+  | "submitLinkForm"
+  | "getAdminLinkRequests"
+  | "getAdminLinkRequestsPending"
+  | "approveLinkRequest"
+  | "declineLinkRequest"
+  | "removeFormLink"
+>;
+
+export function createLinkFormMock(world: LinkWorld): LinkApi {
+  const byId = (id: number) => world.users().find((u) => u.id === id);
+  const pendingCount = () => world.state().requests.filter((row) => row.status === "pending").length;
+
+  const adminRow = (row: MockLinkRequest): AdminLinkRequest => {
+    const user = byId(row.userId);
+    const staff = row.decidedBy == null ? undefined : byId(row.decidedBy);
+    return {
+      id: row.id,
+      userId: row.userId,
+      name: user ? nameOf(user) : null,
+      username: user?.username ?? null,
+      accountCreatedAt: user?.createdAt ?? null,
+      pixelsPainted: user?.pixelsPainted ?? 0,
+      banned: user?.banned ?? false,
+      formLinked: world.state().linked.includes(row.userId),
+      answers: row.answers.map((answer) => ({ ...answer })),
+      status: row.status,
+      staffNote: row.staffNote,
+      decidedBy: row.decidedBy,
+      decidedByName: staff ? nameOf(staff) : null,
+      createdAt: row.createdAt,
+      decidedAt: row.decidedAt,
+    };
+  };
+
+  const decide = (id: number, approve: boolean, note: string | null) => {
+    const admin = world.admin();
+    if (!Number.isInteger(id) || id <= 0) fail(400, "Bad request id");
+    const row = world.state().requests.find((r) => r.id === id);
+    if (!row) fail(404, "Request not found");
+    if (row.status !== "pending") fail(409, "This request was decided already");
+    row.status = approve ? "approved" : "declined";
+    row.staffNote = approve ? null : note;
+    row.decidedBy = admin.id;
+    row.decidedAt = new Date().toISOString();
+    if (approve) {
+      if (!world.state().linked.includes(row.userId)) world.state().linked.push(row.userId);
+      world.notify(row.userId, "Your account is linked", "Staff approved your link request.");
+    } else {
+      world.notify(
+        row.userId,
+        "Your link request was declined",
+        note ? `Staff note: ${note} You can send a new request after 24 hours.` : "You can send a new request after 24 hours.",
+      );
+    }
+    world.audit(approve ? "link-approve" : "link-decline", row.userId, note ?? "");
+    world.save();
+    return { success: true as const, userId: row.userId };
+  };
+
+  return {
+    getLinkForm: async () => {
+      await world.delay();
+      return view(world, world.me());
+    },
+
+    submitLinkForm: async (answers) => {
+      await world.delay();
+      const user = world.me();
+      if (suspended(user)) fail(403, "Suspended accounts cannot do this");
+      if (!settings.formEnabled) fail(404, "The link form is not available on this server");
+      const clean = cleanAnswers(answers);
+      const methods = methodsOf(world, user);
+      if (methods.email || methods.discord || methods.form) fail(409, "Your account is linked already");
+      const latest = latestOf(world, user.id);
+      if (latest?.status === "pending") fail(409, "Your request is waiting for review");
+      const retryAt = retryAtOf(latest);
+      if (retryAt) fail(409, "Your last request was declined. You can send a new one later.", { retryAt });
+      const state = world.state();
+      state.requests.push({
+        id: state.nextId++,
+        userId: user.id,
+        answers: clean,
+        status: "pending",
+        staffNote: null,
+        decidedBy: null,
+        createdAt: new Date().toISOString(),
+        decidedAt: null,
+      });
+      world.save();
+      return { success: true, ...view(world, user) };
+    },
+
+    getAdminLinkRequests: async (status = "pending", page = 1) => {
+      await world.delay();
+      world.admin();
+      if (!["pending", "approved", "declined", "all"].includes(status)) fail(400, "Unknown status");
+      if (!Number.isInteger(page) || page < 1) fail(400, "Bad page");
+      const rows = world
+        .state()
+        .requests.filter((row) => status === "all" || row.status === status)
+        .sort((a, b) => (status === "pending" ? a.id - b.id : b.id - a.id));
+      return {
+        requests: rows.slice((page - 1) * MOCK_LINK_PAGE, page * MOCK_LINK_PAGE).map(adminRow),
+        page,
+        pageSize: MOCK_LINK_PAGE,
+        total: rows.length,
+        pending: pendingCount(),
+      };
+    },
+
+    getAdminLinkRequestsPending: async () => {
+      await world.delay();
+      world.admin();
+      return { count: pendingCount() };
+    },
+
+    approveLinkRequest: async (id) => {
+      await world.delay();
+      return decide(id, true, null);
+    },
+
+    declineLinkRequest: async (id, note) => {
+      await world.delay();
+      world.admin();
+      return decide(id, false, cleanNote(note));
+    },
+
+    removeFormLink: async (userId) => {
+      await world.delay();
+      const admin = world.admin();
+      void admin;
+      if (!Number.isInteger(userId) || userId <= 0) fail(400, "Bad user id");
+      const state = world.state();
+      if (!state.linked.includes(userId)) fail(404, "This account has no form link");
+      state.linked = state.linked.filter((id) => id !== userId);
+      world.notify(userId, "Your account link was removed", "Staff removed the link of your account.");
+      world.audit("link-remove", userId, "");
+      world.save();
+      return { success: true };
+    },
+  };
+}

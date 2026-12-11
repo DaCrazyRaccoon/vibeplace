@@ -33,6 +33,8 @@ export type ModerationAction =
 	| "event-edit"
 	| "event-create"
 	| "event-payout"
+	| "event-delete"
+	| "event-poll"
 	| "appeal-approve"
 	| "appeal-reject"
 	| "timeout"
@@ -54,7 +56,11 @@ export type ModerationAction =
 	| "area-rollback"
 	| "template-restore"
 	| "palette-add"
-	| "palette-edit";
+	| "palette-edit"
+	| "gallery-remove"
+	| "link-approve"
+	| "link-decline"
+	| "link-remove";
 
 export interface ModLogInput {
 	/** Staff user id; 0 = automatic/system. */

@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as maplibregl from "maplibre-gl";
-import { Trash2, X } from "lucide-react";
+import { LayoutTemplate, Loader2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, SEASON, type AreaPainter } from "@/api";
 import { useMap } from "@/map";
@@ -24,8 +24,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AreaRollback } from "./AreaRollback";
+import { ShowcaseFromArea } from "./ShowcaseFromArea";
 import { useT } from "@/i18n";
 import { useMapUi } from "./map-ui-store";
+import { AreaTemplateError, areaFitsTemplate, makeAreaTemplate } from "@/templates/area-template";
+import { TEMPLATE_LIMITS } from "@/templates/model";
+import { useTemplates } from "@/templates/store";
 
 const SOURCE_ID = "openplace-measure";
 const FILL_LAYER_ID = "openplace-measure-fill";
@@ -111,6 +115,8 @@ export function MeasureTool() {
   const setMeasureActive = useMapUi((s) => s.setMeasureActive);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** "Make template" is reading the canvas. */
+  const [making, setMaking] = useState(false);
   const isStaff = !!user && roleSatisfies(user.role, "moderator");
   const isAdmin = !!user && roleSatisfies(user.role, "admin");
   /** Staff: painters inside the rectangle + which of them to delete. The
@@ -228,6 +234,28 @@ export function MeasureTool() {
 
   if (!active) return null;
 
+  /** The painted pixels of the rectangle become a template that sits on it. */
+  const makeTemplate = () => {
+    if (!cornerA || !cornerB) return;
+    const rect = measureRect(cornerA, cornerB);
+    const tooLarge = () => toast.error(t("measure.template.tooLarge", { max: TEMPLATE_LIMITS.maxSide.toLocaleString() }));
+    if (!areaFitsTemplate(rect)) return tooLarge();
+    setMaking(true);
+    makeAreaTemplate(rect, (position) => t("measure.template.name", { position }))
+      .then((template) => {
+        toast.success(t("measure.template.done", { name: template.name }));
+        setMeasureActive(false);
+        const templates = useTemplates.getState();
+        templates.setExpanded(template.id);
+        templates.setPanelOpen(true);
+      })
+      .catch((error: unknown) => {
+        if (error instanceof AreaTemplateError && error.reason === "tooLarge") tooLarge();
+        else toast.error(t(error instanceof AreaTemplateError ? "measure.template.empty" : "measure.template.error"));
+      })
+      .finally(() => setMaking(false));
+  };
+
   const allSelected = painters !== null && selected.size === painters.length;
   /** Live pixels the current selection would delete. */
   const selectedCount = painters?.reduce((sum, p) => sum + (selected.has(p.userId) ? p.count : 0), 0) ?? 0;
@@ -302,9 +330,18 @@ export function MeasureTool() {
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => useMapUi.getState().clearMeasure()}>
-              {t("measure.clear")}
+            <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => useMapUi.getState().clearMeasure()}>
+              <span>
+                {t("measure.clear")}{" "}
+                {/* No Esc key on a touch screen. */}
+                <span className="[@media(pointer:coarse)]:hidden">{t("measure.clear.key")}</span>
+              </span>
             </Button>
+            <Button variant="outline" size="sm" className="max-sm:h-11" disabled={making} onClick={makeTemplate}>
+              {making ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <LayoutTemplate className="size-4" aria-hidden />}
+              {t("measure.template")}
+            </Button>
+            <ShowcaseFromArea rect={measureRect(cornerA, cornerB)} />
             <p className="w-full text-xs text-text-muted">{t("measure.repick")}</p>
           </div>
 

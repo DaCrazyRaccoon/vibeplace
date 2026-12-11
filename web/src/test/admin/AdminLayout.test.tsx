@@ -22,6 +22,7 @@ const LIVE_TABS = [
   ["Alliances", "/admin/alliances"],
   ["Moderation log", "/admin/moderation-logs"],
   ["Activity", "/admin/activity"],
+  ["Link requests", "/admin/linking"],
 ] as const;
 
 function renderLayout(path: string) {

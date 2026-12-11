@@ -10,6 +10,8 @@
 import { translate } from "@/i18n";
 import { deflateGrid } from "@/game/event-template";
 import { API_BASE } from "./base";
+import { pastEventUrls, pastPageUrls, pollListUrls } from "./events-extra-urls";
+import type { EventPollList, PastGameEventDetail } from "./types-events-extra";
 import type { OpenplaceApi } from "./interface";
 import {
   ApiError,
@@ -274,6 +276,19 @@ export function createRealClient(): OpenplaceApi {
         timeoutMs: UPLOAD_TIMEOUT_MS,
       }),
     getGameEventTemplateImage: async (id, stop, tileX, tileY) => `${API_BASE}/event/${id}/template/${stop}/${tileX}/${tileY}`,
+    /* Events extra (group B); the server's picture and video paths get the API base (events-extra-urls.ts). */
+    getEventHistory: async (before, limit) => pastPageUrls(await get(withQuery("/event/history", { before, limit }))),
+    getEventHistoryDetail: async (id) => pastEventUrls(await get<PastGameEventDetail>(`/event/history/${id}`)),
+    getEventLeaderboard: (id) => get(`/event/${id}/leaderboard`),
+    deleteGameEvent: (id) => post(`/admin/game-events/${id}/delete`),
+    getEventPolls: async () => pollListUrls(await get<EventPollList>("/event/polls")),
+    voteEventPoll: (pollId, optionId) => post(`/event/polls/${pollId}/vote`, { optionId }),
+    getAdminEventPolls: async () => pollListUrls(await get("/admin/event-polls")),
+    uploadEventPollImage: (file) =>
+      request("/admin/event-polls/images", { method: "POST", body: file, headers: { "content-type": "image/png" }, timeoutMs: UPLOAD_TIMEOUT_MS }),
+    createEventPoll: (req) => post("/admin/event-polls", req),
+    closeEventPoll: (pollId) => post(`/admin/event-polls/${pollId}/close`),
+    deleteEventPoll: (pollId) => post(`/admin/event-polls/${pollId}/delete`),
     deleteMe: (confirmText, password) => del("/me", { confirmText, password }),
     changeUsername: (username, password) => post("/me/username", { username, password }),
     changePassword: (currentPassword, newPassword) => post("/me/password", { currentPassword, newPassword }),
@@ -343,6 +358,26 @@ export function createRealClient(): OpenplaceApi {
     allianceImageUrl: (hash) => `${API_BASE}/alliance/image/${encodeURIComponent(hash)}`,
     showAllianceHeadquarters: () => post("/alliance/hq/show"),
     getAllianceHqs: () => get("/alliances/hq"),
+    /* Alliance social (group A) */
+    getAllianceChat: (before) => get(before == null ? "/alliance/chat" : `/alliance/chat?before=${before}`),
+    postAllianceChat: (body) => post("/alliance/chat", { body }),
+    deleteAllianceChatMessage: (id) => del(`/alliance/chat/${id}`),
+    getAllianceActivity: (before) => get(before == null ? "/alliance/activity" : `/alliance/activity?before=${before}`),
+    getAllianceContributions: (sort) => get(`/alliance/contributions?sort=${sort}`),
+    getAllianceInvite: () => get("/alliance/invite"),
+    updateAllianceInvite: (limits) => request("/alliance/invite", { method: "PUT", body: JSON.stringify(limits) }),
+    regenerateAllianceInvite: (limits) => post("/alliance/invite/regenerate", limits),
+    getAllianceJoinRequests: () => get("/alliance/requests"),
+    approveAllianceJoinRequest: (userId) => post("/alliance/requests/approve", { userId }),
+    declineAllianceJoinRequest: (userId) => post("/alliance/requests/decline", { userId }),
+    setAllianceAcceptRequests: (acceptRequests) =>
+      request("/alliance/requests/settings", { method: "PUT", body: JSON.stringify({ acceptRequests }) }),
+    getMyAllianceJoinRequests: () => get("/alliance/requests/mine"),
+    requestToJoinAlliance: (allianceId, message) => post(`/alliances/${allianceId}/requests`, message ? { message } : {}),
+    withdrawAllianceJoinRequest: (allianceId) => del(`/alliances/${allianceId}/requests`),
+    getAllianceTemplatePlacement: () => get("/alliance/template/placement"),
+    setAllianceTemplateHidden: (hidden) => request("/alliance/template/hidden", { method: "PUT", body: JSON.stringify({ hidden }) }),
+    getPublicAlliance: (id) => get(`/alliances/${id}`),
 
     /* Favorites */
     addFavoriteLocation: (req) => post("/favorite-location", req),
@@ -362,6 +397,20 @@ export function createRealClient(): OpenplaceApi {
     createTemplate: (req) => post("/me/templates", req),
     updateTemplate: (id, req) => request(`/me/templates/${id}`, { method: "PUT", body: JSON.stringify(req) }),
     deleteTemplate: (id) => request(`/me/templates/${id}`, { method: "DELETE" }),
+
+    /* Template gallery and favourite folders (group C) */
+    getGallery: (query = {}) => get(withQuery("/gallery", query)),
+    getMyGallery: () => get("/gallery/mine"),
+    galleryImageUrl: (entry, kind) => `${API_BASE}/gallery/${entry.id}/${kind}.png?h=${encodeURIComponent(entry.imageHash)}`,
+    publishGalleryTemplate: (req) => post("/gallery", req),
+    importGalleryTemplate: (id) => post(`/gallery/${id}/import`),
+    reportGalleryTemplate: (id, notes) => post(`/gallery/${id}/report`, notes ? { notes } : {}),
+    deleteGalleryTemplate: (id) => request(`/gallery/${id}`, { method: "DELETE" }),
+    createFavoriteFolder: (name) => post("/favorite-folder", { name }),
+    renameFavoriteFolder: (id, name) => post("/favorite-folder/rename", { id, name }),
+    deleteFavoriteFolder: (id) => post("/favorite-folder/delete", { id }),
+    reorderFavoriteFolders: (ids) => post("/favorite-folder/reorder", { ids }),
+    moveFavoriteLocation: (id, folderId) => post("/favorite-location/move", { id, folderId }),
 
     /* Leaderboards */
     getRegionLeaderboard: (mode, country = 0, limit = 50) =>
@@ -517,5 +566,29 @@ export function createRealClient(): OpenplaceApi {
     staffPunish: (userId, action, reason, opId) =>
       post("/moderator/users/punish", { userId, action, reason, ...(opId ? { opId } : {}) }),
     adminSendPasswordReset: (userId) => post("/admin/users/send-password-reset", { userId }),
+
+    /* Group D: profiles, friends, showcase, streak, wrap-up, report status */
+    getUserProfile: (userId) => get(`/users/${userId}`),
+    showcaseImageUrl: (userId, slot, version) => `${API_BASE}/users/${userId}/showcase/${slot}.png?v=${version}`,
+    setShowcase: (slot, req) => request(`/me/showcase/${slot}`, { method: "PUT", body: JSON.stringify(req) }),
+    removeShowcase: (slot) => request(`/me/showcase/${slot}`, { method: "DELETE" }),
+    getFriends: () => get("/friends"),
+    requestFriend: (userId) => post("/friends/request", { userId }),
+    acceptFriend: (userId) => post("/friends/accept", { userId }),
+    declineFriend: (userId) => post("/friends/decline", { userId }),
+    removeFriend: (userId) => post("/friends/remove", { userId }),
+    setSocialSettings: (patch) => post("/me/social-settings", patch),
+    claimStreak: () => post("/me/streak/claim"),
+    getWrapped: (year) => get(withQuery("/me/wrapped", { year })),
+    getMyReports: (page) => get(withQuery("/report-user/mine", { page })),
+
+    /* Group F: account linking */
+    getLinkForm: () => get("/me/link-form"),
+    submitLinkForm: (answers) => post("/me/link-form", { answers }),
+    getAdminLinkRequests: (status, page) => get(withQuery("/admin/link-requests", { status, page })),
+    getAdminLinkRequestsPending: () => get("/admin/link-requests/pending-count"),
+    approveLinkRequest: (id) => post(`/admin/link-requests/${id}/approve`),
+    declineLinkRequest: (id, note) => post(`/admin/link-requests/${id}/decline`, note ? { note } : {}),
+    removeFormLink: (userId) => post("/admin/users/unlink-form", { userId }),
   };
 }

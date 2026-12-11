@@ -83,7 +83,8 @@ export function AccountSettings({ user }: { user: MeProfile }) {
   const t = useT();
   const refresh = useAuthStore((s) => s.refresh);
   const patchUser = useAuthStore((s) => s.patchUser);
-  const verified = !!user.emailVerified || !!user.discordUserId;
+  // Group F: a form link that staff approved counts like the two others.
+  const verified = !!user.emailVerified || !!user.discordUserId || !!user.linkMethods?.form;
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<"username" | "password" | "sessions" | "delete" | null>(null);
 

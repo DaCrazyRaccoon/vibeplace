@@ -2,7 +2,8 @@
  * The "Template" part of the alliance dialog: the one template an alliance
  * paints together, how far it is, and how many of its standing pixels each
  * member painted. Leaders choose it from their account templates, change it
- * and remove it; every member can put it on their own map.
+ * and remove it; it is on every member's map by itself
+ * (AllianceTemplateSync), and a member may hide it there.
  *
  * The numbers come from the server (GET /alliance/template), which counts
  * the canvas once a minute at most.
@@ -30,6 +31,8 @@ import { formatRelativeTime } from "@/lib/format-time";
 import { cn } from "@/lib/utils";
 import { zoomToFit } from "@/templates/share";
 import { useTemplates } from "@/templates/store";
+import { isAllianceTemplate } from "@/templates/alliance-sync";
+import { refreshAllianceTemplate, setAllianceTemplateVisible } from "./AllianceTemplateSync";
 import type { Template } from "@/templates/model";
 
 /** The board is asked again after a paint, this often at most. */
@@ -56,9 +59,6 @@ function templateImage(template: Pick<AllianceTemplateInfo, "imageHash" | "image
 export function resetAllianceTemplateImages() {
   images.clear();
 }
-
-const samePlace = (a: Pick<Template, "gx" | "gy" | "w" | "h">, b: Pick<AllianceTemplateInfo, "gx" | "gy" | "w" | "h">) =>
-  a.gx === b.gx && a.gy === b.gy && a.w === b.w && a.h === b.h;
 
 const shareText = (percent: number) => percent.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
@@ -148,7 +148,7 @@ function Picker({ myId, busy, onPick, onCancel }: { myId: number; busy: boolean;
   const t = useT();
   const templates = useTemplates((s) => s.templates);
   // Only templates saved to the account can be copied by the server.
-  const own = templates.filter((template) => template.remoteId != null && template.owner === myId);
+  const own = templates.filter((template) => template.remoteId != null && template.owner === myId && !isAllianceTemplate(template));
   return (
     <section aria-label={t("alliance.tpl.choose.title")} className="space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -285,6 +285,7 @@ export function AllianceTemplateSection({
         setView(null);
         setOverride(true);
         setAttempt((n) => n + 1);
+        refreshAllianceTemplate();
         onChanged();
       })
       .catch(() => toast.error(t("alliance.error.action")))
@@ -300,44 +301,24 @@ export function AllianceTemplateSection({
         setRemoveOpen(false);
         setView(null);
         setOverride(false);
+        refreshAllianceTemplate();
         onChanged();
       })
       .catch(() => toast.error(t("alliance.error.action")))
       .finally(() => setBusy(false));
   };
 
-  const showOnMap = async () => {
+  const showOnMap = () => {
     if (!template) return;
-    setBusy(true);
-    try {
-      const store = useTemplates.getState();
-      // Already in my list (my own account copy, or added before): only made visible.
-      let mine = store.templates.find((entry) => samePlace(entry, template) && entry.remoteImageHash === template.imageHash);
-      if (!mine) {
-        const url = await templateImage(template);
-        mine =
-          useTemplates.getState().templates.find((entry) => samePlace(entry, template) && entry.image === url) ??
-          store.add({
-            name: template.name,
-            image: url,
-            naturalW: template.naturalW,
-            naturalH: template.naturalH,
-            gx: template.gx,
-            gy: template.gy,
-            w: template.w,
-            h: template.h,
-            locked: true,
-            visible: true,
-          });
-      }
-      if (!mine.visible) store.update(mine.id, { visible: true });
-      flyTo(globalPixelToLngLat(template.gx + template.w / 2, template.gy + template.h / 2), zoomToFit(template.w, template.h));
-      close();
-    } catch {
-      toast.error(t("alliance.tpl.error.image"));
-    } finally {
-      setBusy(false);
+    // The template is on every member's map already: this only takes "hidden" back.
+    if (!setAllianceTemplateVisible(true)) {
+      api
+        .setAllianceTemplateHidden(false)
+        .then(refreshAllianceTemplate)
+        .catch(() => {});
     }
+    flyTo(globalPixelToLngLat(template.gx + template.w / 2, template.gy + template.h / 2), zoomToFit(template.w, template.h));
+    close();
   };
 
   if (choosing) return <Picker myId={myId} busy={busy} onPick={pick} onCancel={() => setChoosing(false)} />;
@@ -400,7 +381,7 @@ export function AllianceTemplateSection({
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" className="max-sm:h-11" onClick={() => void showOnMap()} disabled={busy}>
+          <Button size="sm" className="max-sm:h-11" onClick={showOnMap} disabled={busy}>
             <MapPin className="size-4" aria-hidden />
             {t("alliance.tpl.show")}
           </Button>

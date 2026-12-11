@@ -69,11 +69,23 @@ vibeplace.cmd promote YOUR_NAME owner       # Windows
 
 Read [docs/security.md](docs/security.md) before you invite players.
 
+## More than one site
+
+One machine can run several sites, each with its own rules, players and port:
+
+```sh
+./vibeplace.sh new creative      # Linux, macOS
+vibeplace.cmd new creative       # Windows
+```
+
+Guide: [docs/instances.md](docs/instances.md).
+
 ## Guides
 
 | Guide | What it covers |
 |---|---|
 | [Commands](docs/commands.md) | Start, stop, logs, update, backup and every other command |
+| [Several instances](docs/instances.md) | More than one site on one machine, each with its own rules, data and port |
 | [Custom domain](docs/custom-domain.md) | DNS, HTTPS, reverse proxies |
 | [Cloudflare Tunnel](docs/cloudflare-tunnel.md) | A public site from a home machine |
 | [Branding](docs/branding.md) | Site name, logo, colours, texts, rules |
@@ -98,12 +110,14 @@ installer/                   the setup wizard
 web/                         the web app (React, Vite, MapLibre GL)
 server/                      the game server (Node.js, Prisma, MariaDB)
 branding/                    your logo
+instances/                   settings and backups of the extra instances (made by "new")
 docs/                        the guides
 ```
 
 The server serves the web app itself, so one container runs the whole game. The database is
 MariaDB in a second container. Settings live in two files that the installer writes: `.env`
-(ports, domain, database passwords) and `app.env` (game settings).
+(ports, domain, database passwords) and `app.env` (game settings). Each extra instance has its
+own two files in `instances/<name>/`.
 
 ## Credits and licence
 

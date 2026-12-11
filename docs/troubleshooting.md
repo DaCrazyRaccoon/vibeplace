@@ -24,7 +24,7 @@ and ends with a code. The same information, by code:
 | `VP-OTHER-FOLDER` | vibeplace is already installed from another folder on this machine. | Use that folder, or uninstall there first. |
 | `VP-SETTINGS-LOST` | The database of an earlier install exists but `.env` is gone. | Put `.env` and `app.env` back from a backup folder, or `uninstall` to start fresh. |
 | `VP-SETUP` | The setup questions did not finish. | Run it again. Move vibeplace out of a read-only or protected folder. |
-| `VP-PORT` | A port the site needs is used by another program. | Stop that program, or run `setup` and pick another port. With automatic HTTPS the ports are 80 and 443. |
+| `VP-PORT` | A port the site needs is used by another program or by another instance. | Stop that program, or run `setup` and pick another port. With automatic HTTPS the ports are 80 and 443. |
 | `VP-NETWORK` | A download failed. | Check the internet connection and run it again. "too many requests" from Docker Hub: wait an hour. |
 | `VP-DISK` | Less than 1.5 GB of disk left for Docker. | Free space (`docker system prune`), run it again. |
 | `VP-MEMORY` | Docker has less than 2 GB of memory. | Windows and macOS: Docker Desktop > Settings > Resources. Linux: add swap (below). |
@@ -40,8 +40,9 @@ your earlier answers, the build continues where it stopped, and a database that 
 half created (nobody had an account yet) is created again by itself. Ctrl+C is safe at any
 moment.
 
-One machine runs one copy. Moving or renaming the vibeplace folder is fine: start it from the
-new place. A second copy next to the first is refused (`VP-OTHER-FOLDER`).
+One machine runs one vibeplace folder. Moving or renaming the folder is fine: start it from the
+new place. A second copy of the folder next to the first is refused (`VP-OTHER-FOLDER`). For a
+second site, make an instance in the same folder: [several instances](instances.md).
 
 ## Installing
 
@@ -108,6 +109,18 @@ first start. Put the old `DB_PASSWORD` and `DB_ROOT_PASSWORD` back (a backup fol
 
 **Start over with an empty canvas.** `./vibeplace.sh uninstall`, then install again. This
 deletes every account and pixel.
+
+## Several instances
+
+**The command changed the wrong site.** Without a name, a command works on the default
+instance. Name the other one: `./vibeplace.sh restart creative`. `./vibeplace.sh list` shows
+the names.
+
+**"Port ... belongs to the instance ...".** Two instances cannot share a port. Run
+`./vibeplace.sh setup <name>` and take the port it offers.
+
+**Signing in to one test site signs me out of the other.** `localhost:8080` and
+`localhost:8081` share the cookies of the browser. Use a private window for the second site.
 
 ## Asking for help
 

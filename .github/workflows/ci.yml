@@ -35,7 +35,9 @@ jobs:
           [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path installer/vibeplace.ps1), [ref]$null, [ref]$errors)
           if ($errors.Count -gt 0) { $errors | Out-String | Write-Host; exit 1 }
       - name: Setup wizard parses
-        run: node --check installer/wizard.mjs
+        run: node --check installer/wizard.mjs && node --check installer/instances.mjs
+      - name: Setup wizard tests
+        run: node --test installer/test.mjs
       - name: Share service tests
         run: node --test share/test.mjs
 
@@ -114,6 +116,21 @@ jobs:
           ./vibeplace.sh stop
           ./vibeplace.sh start
           curl -fsS -o /dev/null -w 'http %{http_code}\n' http://localhost:8080/
+      - name: A second instance next to the first
+        run: |
+          ./vibeplace.sh new second --defaults
+          ./vibeplace.sh list
+          curl -fsS -o /dev/null -w 'second: http %{http_code}\n' http://localhost:8081/
+          curl -fsS -o /dev/null -w 'first: http %{http_code}\n' http://localhost:8080/
+          test "$(docker volume ls -q --filter name=vibeplace-second_db-data)" = vibeplace-second_db-data
+      - name: Removing the second instance leaves the first
+        run: |
+          echo second | ./vibeplace.sh remove second
+          ./vibeplace.sh list
+          test -z "$(docker volume ls -q --filter name=vibeplace-second_)"
+          curl -fsS -o /dev/null -w 'first: http %{http_code}\n' http://localhost:8080/
       - name: Server log when something failed
         if: failure()
-        run: docker compose logs --tail 200
+        run: |
+          docker compose logs --tail 200
+          if [ -f instances/second/.env ]; then docker compose -p vibeplace-second --env-file instances/second/.env logs --tail 200; fi

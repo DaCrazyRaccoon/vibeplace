@@ -39,6 +39,61 @@ die() {
 }
 fail() { paint 31 "$*" >&2; printf '\n' >&2; exit 1; }
 
+# ---- instances ---------------------------------------------------------
+# One machine can hold several instances (docs/instances.md). The default one keeps
+# its files in this folder (.env, app.env, backups/), as a single install always did.
+# A named one keeps them in instances/<name>/ and has its own Compose project, so
+# its containers, network, volumes and images carry its name.
+INSTANCE=default
+ENV_FILE=.env
+APP_FILE=app.env
+BACKUP_DIR=backups
+NAME_ARG=""
+DC=()
+DC_TEXT="docker compose"
+ALL=0
+NAME_RULE="Use lowercase letters, digits and dashes, at most 32 characters, with a letter or digit first and last."
+
+valid_name() {
+	local pattern='^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$'
+	[[ "$1" =~ $pattern ]] && [ "$1" != default ] && [ "$1" != all ]
+}
+
+# Every later command works on this instance.
+select_instance() {
+	INSTANCE=$1
+	if [ "$INSTANCE" = default ]; then
+		ENV_FILE=.env; APP_FILE=app.env; BACKUP_DIR=backups; NAME_ARG=""; DC=(); DC_TEXT="docker compose"
+		return 0
+	fi
+	valid_name "$INSTANCE" || fail "\"$INSTANCE\" is not a valid instance name. $NAME_RULE"
+	ENV_FILE=instances/$INSTANCE/.env
+	APP_FILE=instances/$INSTANCE/app.env
+	BACKUP_DIR=instances/$INSTANCE/backups
+	NAME_ARG=" --name $INSTANCE"
+	DC=(-p "vibeplace-$INSTANCE" --env-file "$ENV_FILE")
+	DC_TEXT="docker compose -p vibeplace-$INSTANCE --env-file $ENV_FILE"
+}
+
+# Docker Compose for the chosen instance.
+dc() { docker compose ${DC[@]+"${DC[@]}"} "$@"; }
+
+# A command to show, for the chosen instance:  cmdline start  ->  ./vibeplace.sh start --name creative
+cmdline() { printf './vibeplace.sh %s%s' "$*" "$NAME_ARG"; }
+
+# Every instance that has settings, the default one first.
+instance_names() {
+	local dir
+	[ -f .env ] && echo default
+	for dir in instances/*/; do
+		[ -f "${dir}.env" ] || continue
+		dir=${dir%/}
+		dir=${dir##*/}
+		if valid_name "$dir"; then echo "$dir"; fi
+	done
+	return 0
+}
+
 # A green frame around a title and the site address.
 box() {
 	local title="$1" url="$2" width=${#1} bar
@@ -79,7 +134,7 @@ need_docker() {
 }
 
 # Files the build needs. A broken download or a half-extracted archive stops here.
-REQUIRED_FILES="compose.yml docker/Dockerfile docker/share.Dockerfile docker/Caddyfile installer/wizard.mjs share/server.mjs server/package.json server/prisma/schema.prisma web/package.json web/index.html"
+REQUIRED_FILES="compose.yml docker/Dockerfile docker/share.Dockerfile docker/Caddyfile installer/wizard.mjs installer/instances.mjs share/server.mjs server/package.json server/prisma/schema.prisma web/package.json web/index.html"
 need_files() {
 	local file missing=""
 	for file in $REQUIRED_FILES; do [ -f "$file" ] || missing="$missing $file"; done
@@ -87,7 +142,17 @@ need_files() {
 		"These files are missing:$missing. The download or the extraction did not finish." "Download vibeplace again and extract the whole archive."
 }
 
-project() { local name=""; [ -f .env ] && name=$(setting COMPOSE_PROJECT_NAME); echo "${name:-vibeplace}"; }
+project() {
+	local name=""
+	if [ "$INSTANCE" != default ]; then echo "vibeplace-$INSTANCE"; return 0; fi
+	[ -f .env ] && name=$(setting COMPOSE_PROJECT_NAME)
+	echo "${name:-vibeplace}"
+}
+
+# The running container of one part (app, front, ...) of the chosen instance.
+running() {
+	docker ps -q --filter "label=com.docker.compose.project=$(project)" --filter "label=com.docker.compose.service=$1"
+}
 
 # Checks before an install. Nothing is changed yet.
 # A site made from another folder that still exists is another copy. A folder that
@@ -107,12 +172,12 @@ preflight() {
 	local name memory free root
 	name=$(project)
 	one_copy
-	if [ ! -f .env ] && docker volume inspect "${name}_db-data" >/dev/null 2>&1; then
+	if [ ! -f "$ENV_FILE" ] && docker volume inspect "${name}_db-data" >/dev/null 2>&1; then
 		die VP-SETTINGS-LOST "A database of an earlier install exists, but its settings are gone." \
-			"The file .env held the database password. Without it the old database cannot be opened." \
-			"Put .env and app.env back (every backup folder has them). To throw the old data away: ./vibeplace.sh uninstall, then install again."
+			"The file $ENV_FILE held the database password. Without it the old database cannot be opened." \
+			"Put $ENV_FILE and $APP_FILE back (every backup folder has them). To throw the old data away: $(cmdline uninstall), then install again."
 	fi
-	if [ -f .env ]; then ok "An install was found in this folder. Your earlier answers are the defaults, and your data is kept."; fi
+	if [ -f "$ENV_FILE" ]; then ok "An install was found in this folder. Your earlier answers are the defaults, and your data is kept."; fi
 	memory=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
 	if [ "$memory" -gt 0 ] 2>/dev/null && [ "$memory" -lt 1900000000 ]; then
 		warn "Docker has less than 2 GB of memory. The build may stop with \"Killed\" (docs/troubleshooting.md)."
@@ -124,27 +189,59 @@ preflight() {
 	fi
 }
 
+# The ports an instance publishes on the machine, from its .env file.
+ports_of() {
+	case "$(setting_in "$1" COMPOSE_PROFILES)" in
+		*https*) echo "80 443" ;;
+		*) setting_in "$1" HTTP_PORT ;;
+	esac
+}
+
 # The ports the site will listen on must be free, unless the site itself holds them.
 check_ports() {
-	local ports port
-	[ -z "$(docker ps -q --filter "name=^$(project)-front")" ] || return 0
-	case "$(setting COMPOSE_PROFILES)" in
-		*https*) ports="80 443" ;;
-		*) ports=$(setting HTTP_PORT) ;;
-	esac
+	local ports port other theirs
+	ports=$(ports_of "$ENV_FILE")
+	# No other instance, running or stopped, may have the same port.
+	for other in $(instance_names); do
+		[ "$other" != "$INSTANCE" ] || continue
+		if [ "$other" = default ]; then theirs=$(ports_of .env); else theirs=$(ports_of "instances/$other/.env"); fi
+		for port in $ports; do
+			case " $theirs " in
+				*" $port "*) die VP-PORT "Port $port belongs to the instance \"$other\"." \
+					"Two instances cannot listen on one port." "Run $(cmdline setup) and pick another port." ;;
+			esac
+		done
+	done
+	[ -z "$(running front)$(running front-https)" ] || return 0
 	for port in $ports; do
 		if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then
 			die VP-PORT "Port $port is already in use." \
-				"Another program on this machine listens on that port." "Stop that program, or run ./vibeplace.sh setup and pick another port."
+				"Another program on this machine listens on that port." "Stop that program, or run $(cmdline setup) and pick another port."
 		fi
 	done
 }
 
-need_settings() {
-	[ -f .env ] && [ -f app.env ] || fail "Not set up yet. Run ./install.sh first."
+# Ports from 8080 up that a program on this machine holds. The setup wizard runs in a
+# container and cannot look itself, so it gets this list and offers the first free port.
+busy_ports() {
+	local port found=""
+	for port in $(seq 8080 8129); do
+		if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then found="$found $port"; fi
+	done
+	echo "${found# }"
 }
 
-setting() { sed -n "s/^$1=//p" .env | tail -n 1 | sed 's/^"//; s/"$//'; }
+need_settings() {
+	if [ -f "$ENV_FILE" ] && [ -f "$APP_FILE" ]; then return 0; fi
+	[ "$INSTANCE" = default ] || fail "There is no instance named \"$INSTANCE\". See them with ./vibeplace.sh list, or make it with ./vibeplace.sh new $INSTANCE"
+	fail "Not set up yet. Run ./install.sh first."
+}
+
+setting_in() {
+	[ -f "$1" ] || return 0
+	sed -n "s/^$2=//p" "$1" | tail -n 1 | sed 's/^"//; s/"$//'
+}
+setting() { setting_in "$ENV_FILE" "$1"; }
 
 wizard() {
 	if ! docker image inspect "$NODE_IMAGE" >/dev/null 2>&1; then
@@ -155,10 +252,13 @@ wizard() {
 	[ -t 0 ] && tty=(-it)
 	local force=0
 	[ "$COLOR" = 1 ] && force=1
-	local status=0
-	docker run --rm "${tty[@]}" -u "$(id -u):$(id -g)" -e VIBEPLACE_ANSWERS -e VIBEPLACE_STEP -e NO_COLOR -e FORCE_COLOR="$force" \
+	local status=0 who=()
+	[ "$INSTANCE" = default ] || who=(--name "$INSTANCE")
+	VIBEPLACE_BUSY_PORTS=$(busy_ports)
+	export VIBEPLACE_BUSY_PORTS
+	docker run --rm "${tty[@]}" -u "$(id -u):$(id -g)" -e VIBEPLACE_ANSWERS -e VIBEPLACE_STEP -e VIBEPLACE_BUSY_PORTS -e NO_COLOR -e FORCE_COLOR="$force" \
 		-v "$PWD":/work -w /work \
-		"$NODE_IMAGE" node installer/wizard.mjs "$@" || status=$?
+		"$NODE_IMAGE" node installer/wizard.mjs ${who[@]+"${who[@]}"} "$@" || status=$?
 	case "$status" in
 		0) ;;
 		130) printf '\n'; warn "Setup was cancelled. Nothing was changed."; exit 130 ;;
@@ -167,13 +267,13 @@ wizard() {
 }
 
 db_sql() {
-	docker compose exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot vibeplace -N -B' <<<"$1"
+	dc exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot vibeplace -N -B' <<<"$1"
 }
 
-site_url() { sed -n 's/^EXTERNAL_URL=//p' app.env | tail -n 1 | sed 's/^"//; s/"$//'; }
+site_url() { setting_in "$APP_FILE" EXTERNAL_URL; }
 
 site_healthy() {
-	[ "$(docker inspect -f '{{.State.Health.Status}}' "$(docker compose ps -q app)" 2>/dev/null)" = healthy ]
+	[ "$(docker inspect -f '{{.State.Health.Status}}' "$(dc ps -q app)" 2>/dev/null)" = healthy ]
 }
 
 wait_healthy() {
@@ -203,9 +303,9 @@ wait_healthy() {
 		printf '\n'
 	fi
 	printf '\nLast lines of the server log:\n' >&2
-	docker compose logs --tail 12 --no-log-prefix app >&2 2>&1 || true
+	dc logs --tail 12 --no-log-prefix app >&2 2>&1 || true
 	die VP-START "The site did not start within 3 minutes." \
-		"The server did not report ready. The log lines above usually name the reason." "Run ./vibeplace.sh logs for the full log, fix what it names, then ./vibeplace.sh start."
+		"The server did not report ready. The log lines above usually name the reason." "Run $(cmdline logs) for the full log, fix what it names, then $(cmdline start)."
 }
 
 # After a failed build: find the usual causes without asking the person to read the build output.
@@ -233,7 +333,7 @@ diagnose_build() {
 
 cmd_build() {
 	say "Building vibeplace (the first time takes 5 to 15 minutes)"
-	docker compose build app share || diagnose_build
+	dc build app share || diagnose_build
 }
 
 # True when nobody has an account: the database holds nothing worth keeping.
@@ -243,19 +343,21 @@ database_unused() {
 	case "$out" in *"doesn't exist"*) return 0 ;; *) return 1 ;; esac
 }
 
-run_migrations() { docker compose run --rm tools node dist/scripts/setup.js --yes 2>&1 | tee "$1"; }
+run_migrations() { dc run --rm tools node dist/scripts/setup.js --yes 2>&1 | tee "$1"; }
 
 cmd_migrate() {
 	say "Preparing the database"
 	local log
 	log=$(mktemp)
-	docker compose up -d db || die VP-DATABASE "The database did not start." "See the lines above." "Run:  docker compose logs db   and fix what it names."
+	dc up -d db || die VP-DATABASE "The database did not start." "See the lines above." "Run:  $DC_TEXT logs db   and fix what it names."
+	# The server writes the event media as a normal user. A volume first used by an older image belongs to root.
+	dc run --rm --no-deps -T --user root tools chown node:node /event-media >/dev/null 2>&1 || true
 	if run_migrations "$log"; then rm -f "$log"; return 0; fi
 	if grep -q 'P3009\|failed migrations' "$log" && database_unused; then
 		warn "An earlier install stopped while the database was being created. Nobody has an account yet, so the database is created again from empty."
-		docker compose rm -sf db >/dev/null 2>&1 || true
+		dc rm -sf db >/dev/null 2>&1 || true
 		docker volume rm "$(project)_db-data" >/dev/null
-		docker compose up -d db
+		dc up -d db
 		if run_migrations "$log"; then rm -f "$log"; return 0; fi
 	fi
 	local text
@@ -263,12 +365,12 @@ cmd_migrate() {
 	case "$text" in
 		*P3009* | *"failed migrations"*) die VP-DATABASE-UPGRADE "The database upgrade stopped half-way." \
 			"An earlier upgrade step failed, and the database takes no new steps until that is settled. The data of your players is still there." \
-			"Put the last backup back (./vibeplace.sh restore backups/<folder>), then run the update again. Help: docs/troubleshooting.md." ;;
+			"Put the last backup back ($(cmdline restore) $BACKUP_DIR/<folder>), then run the update again. Help: docs/troubleshooting.md." ;;
 		*P1000* | *"Access denied for user"*) die VP-DATABASE-PASSWORD "The database refused the password." \
-			"The passwords in .env are not the ones this database was created with: the file was replaced or edited." \
-			"Put the original .env back (every backup folder has it). For a site without data: ./vibeplace.sh uninstall, then install again." ;;
+			"The passwords in $ENV_FILE are not the ones this database was created with: the file was replaced or edited." \
+			"Put the original $ENV_FILE back (every backup folder has it). For a site without data: $(cmdline uninstall), then install again." ;;
 		*P1001* | *"Can't reach database"*) die VP-DATABASE "The database did not answer." \
-			"It is still starting, or it stopped." "Wait a minute and run this again. If it repeats: docker compose logs db" ;;
+			"It is still starting, or it stopped." "Wait a minute and run this again. If it repeats: $DC_TEXT logs db" ;;
 		*) die VP-DATABASE "Preparing the database failed." "The lines above show the error." "Run this again. If it repeats, see docs/troubleshooting.md." ;;
 	esac
 }
@@ -284,14 +386,14 @@ drop_unused() {
 	case "$profiles" in *,http,*) ;; *) unused+=(front) ;; esac
 	case "$profiles" in *,https,*) ;; *) unused+=(front-https) ;; esac
 	case "$profiles" in *,tunnel,*) ;; *) unused+=(cloudflared) ;; esac
-	[ ${#unused[@]} -eq 0 ] || docker compose "${ALL_WAYS[@]}" rm -sf "${unused[@]}" >/dev/null 2>&1 || true
+	[ ${#unused[@]} -eq 0 ] || dc "${ALL_WAYS[@]}" rm -sf "${unused[@]}" >/dev/null 2>&1 || true
 }
 
 # What a running site still needs from the person before others can open it.
 access_notes() {
 	case ",$(setting COMPOSE_PROFILES)," in
 		*,tunnel,*)
-			[ -n "$(setting TUNNEL_TOKEN)" ] || warn "No tunnel token yet: nobody can reach the site. Add TUNNEL_TOKEN to .env (docs/cloudflare-tunnel.md), then: ./vibeplace.sh restart" ;;
+			[ -n "$(setting TUNNEL_TOKEN)" ] || warn "No tunnel token yet: nobody can reach the site. Add TUNNEL_TOKEN to $ENV_FILE (docs/cloudflare-tunnel.md), then: $(cmdline restart)" ;;
 		*,https,*)
 			printf 'The first visit can take a minute while the certificate is made. A certificate error means the\n'
 			printf 'domain does not point to this machine yet, or ports 80 and 443 are closed (docs/troubleshooting.md).\n' ;;
@@ -301,16 +403,16 @@ access_notes() {
 start_stack() {
 	local log
 	log=$(mktemp)
-	if ! docker compose up -d 2>&1 | tee "$log"; then
+	if ! dc up -d 2>&1 | tee "$log"; then
 		# A front container whose port was refused would start without its port next time.
-		docker compose "${ALL_WAYS[@]}" rm -sf front front-https >/dev/null 2>&1 || true
+		dc "${ALL_WAYS[@]}" rm -sf front front-https >/dev/null 2>&1 || true
 		if grep -qi 'port is already allocated\|address already in use\|ports are not available' "$log"; then
 			rm -f "$log"
 			die VP-PORT "A port the site needs is already in use." "Another program on this machine listens on it (the line above names the port)." \
-				"Stop that program, or run ./vibeplace.sh setup and pick another port."
+				"Stop that program, or run $(cmdline setup) and pick another port."
 		fi
 		rm -f "$log"
-		die VP-START "The site could not be started." "The lines above show what Docker refused." "Fix what they name, then run ./vibeplace.sh start."
+		die VP-START "The site could not be started." "The lines above show what Docker refused." "Fix what they name, then run $(cmdline start)."
 	fi
 	rm -f "$log"
 	wait_healthy
@@ -318,8 +420,8 @@ start_stack() {
 }
 
 cmd_start() { need_settings; one_copy; drop_unused; check_ports; start_stack; printf 'Open '; paint 36 "$(site_url)"; printf '\n'; }
-cmd_stop() { need_settings; docker compose "${ALL_WAYS[@]}" stop; ok "Stopped. Your data is kept. Start again with ./vibeplace.sh start"; }
-cmd_restart() { need_settings; one_copy; drop_unused; docker compose up -d --force-recreate; wait_healthy; access_notes; }
+cmd_stop() { need_settings; dc "${ALL_WAYS[@]}" stop; ok "Stopped. Your data is kept. Start again with $(cmdline start)"; }
+cmd_restart() { need_settings; one_copy; drop_unused; check_ports; dc up -d --force-recreate; wait_healthy; access_notes; }
 
 cmd_install() {
 	preflight
@@ -335,9 +437,37 @@ cmd_install() {
 	STEPS=0
 	box "vibeplace is running" "$(site_url)"
 	printf '\nOpen the address and create your account. Then make yourself the owner:\n\n    '
-	paint 33 './vibeplace.sh promote YOUR_NAME owner'
+	paint 33 "./vibeplace.sh promote$NAME_ARG YOUR_NAME owner"
 	printf '\n\nMore: README.md and the docs folder.\n'
 	offer_regions "$@"
+}
+
+# Another instance next to the ones that exist: its own rules, data and port.
+cmd_new() {
+	local name=$INSTANCE
+	if [ "$name" = default ]; then
+		{ [ -t 0 ] && [ -t 1 ]; } || fail "Usage: ./vibeplace.sh new <name>   $NAME_RULE"
+		printf 'Name of the new instance, for example creative: '
+		read -r name || name=""
+		valid_name "$name" || fail "\"$name\" is not a valid instance name. $NAME_RULE"
+		select_instance "$name"
+	fi
+	[ ! -f "$ENV_FILE" ] || fail "An instance named \"$INSTANCE\" already exists. Pick another name. To finish an install that stopped: $(cmdline install)"
+	cmd_install --new "$@"
+}
+
+# Name, status, port and address of every instance.
+cmd_list() {
+	local names name state ports
+	names=$(instance_names)
+	if [ -z "$names" ]; then echo "No instance yet. Run ./install.sh first."; return 0; fi
+	printf '%-22s %-8s %-8s %s\n' NAME STATUS PORT ADDRESS
+	for name in $names; do
+		select_instance "$name"
+		if [ -n "$(running app)" ]; then state=running; else state=stopped; fi
+		ports=$(ports_of "$ENV_FILE")
+		printf '%-22s %-8s %-8s %s\n' "$name" "$state" "${ports// /,}" "$(site_url)"
+	done
 }
 
 # City names (GeoNames) feed the regional leaderboards and the region shown under the map.
@@ -353,63 +483,105 @@ offer_regions() {
 	fi
 	case "$answer" in
 		y | Y | yes | Yes | YES)
-			docker compose run --rm tools npx tsx scripts/setup.ts || warn "City names were not added. Try again with ./vibeplace.sh regions"
+			dc run --rm tools npx tsx scripts/setup.ts || warn "City names were not added. Try again with $(cmdline regions)"
 			;;
 		*)
 			printf '\nCity names for the regional leaderboards are not installed. Add them any time:\n\n    '
-			paint 33 './vibeplace.sh regions'
+			paint 33 "$(cmdline regions)"
 			printf '\n'
 			;;
 	esac
 }
 
-cmd_update() {
+# One instance: backup, build, database upgrade, restart. The build reuses every step
+# that an earlier build made, so with several instances only the first one takes long.
+update_one() {
 	need_settings
+	cmd_backup
+	cmd_build
+	cmd_migrate
+	dc up -d
+	wait_healthy
+	if [ "$INSTANCE" = default ]; then say "Updated."; else say "Updated the instance \"$INSTANCE\"."; fi
+}
+
+cmd_update() {
+	local names="" name status failed=""
+	if [ "$ALL" = 1 ]; then
+		names=$(instance_names)
+		[ -n "$names" ] || fail "Not set up yet. Run ./install.sh first."
+	else
+		need_settings
+	fi
 	if [ -d .git ]; then
 		say "Downloading the new version"
 		git pull --ff-only || fail "Could not download the new version. Nothing was changed. If you edited files here, see docs/updating.md."
 	fi
 	need_files
-	cmd_backup
-	cmd_build
-	cmd_migrate
-	docker compose up -d
-	wait_healthy
-	say "Updated."
+	if [ "$ALL" != 1 ]; then update_one; return 0; fi
+	for name in $names; do
+		say "Instance \"$name\""
+		# In its own shell: a problem with one instance does not stop the next one.
+		set +e
+		(set -e; select_instance "$name"; update_one)
+		status=$?
+		set -e
+		[ "$status" != 130 ] || exit 130
+		[ "$status" = 0 ] || failed="$failed $name"
+	done
+	[ -z "$failed" ] || fail "Not updated:$failed. The lines above say why. Try each one again: ./vibeplace.sh update <name>"
+	say "Every instance is updated."
 }
 
 cmd_backup() {
 	need_settings
 	local stamp dir
 	stamp=$(date -u +%Y-%m-%d_%H%M%S)
-	dir="backups/$stamp"
+	dir="$BACKUP_DIR/$stamp"
 	mkdir -p "$dir"
-	chmod 700 backups "$dir"
+	chmod 700 "$BACKUP_DIR" "$dir"
 	say "Backup to $dir"
-	docker compose up -d db
-	docker compose exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb-dump -uroot --single-transaction --quick --routines vibeplace' < /dev/null | gzip > "$dir/database.sql.gz"
-	docker compose run --rm --no-deps -T tools tar -C /archive -cf - . < /dev/null > "$dir/archive.tar"
-	docker compose run --rm --no-deps -T --user root tools tar -C /shares -cf - . < /dev/null > "$dir/shares.tar"
-	cp .env app.env "$dir/"
-	chmod 600 "$dir"/*
+	dc up -d db
+	dc exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb-dump -uroot --single-transaction --quick --routines vibeplace' < /dev/null | gzip > "$dir/database.sql.gz"
+	dc run --rm --no-deps -T tools tar -C /archive -cf - . < /dev/null > "$dir/archive.tar"
+	dc run --rm --no-deps -T --user root tools tar -C /event-media -cf - . < /dev/null > "$dir/event-media.tar"
+	dc run --rm --no-deps -T --user root tools tar -C /shares -cf - . < /dev/null > "$dir/shares.tar"
+	cp "$ENV_FILE" "$APP_FILE" "$dir/"
+	chmod 600 "$dir"/* "$dir"/.env
 	echo "Done: $(du -sh "$dir" | cut -f1). The folder holds your secret keys: keep it private."
 }
 
 cmd_restore() {
 	need_settings
-	local dir=${1:-}
-	[ -n "$dir" ] && [ -f "$dir/database.sql.gz" ] || fail "Usage: ./vibeplace.sh restore backups/<folder>"
-	printf 'This REPLACES the current database and archive with %s.\nType RESTORE to continue: ' "$dir"
+	local dir=${1:-} owner=""
+	[ -n "$dir" ] && [ -f "$dir/database.sql.gz" ] || fail "Usage: $(cmdline restore) $BACKUP_DIR/<folder>"
+	# A backup from the folder of another instance is most likely a slip.
+	case "${dir#./}" in
+		instances/*/backups/*) owner=${dir#./}; owner=${owner#instances/}; owner=${owner%%/*} ;;
+		backups/*) owner=default ;;
+	esac
+	if [ -n "$owner" ] && [ "$owner" != "$INSTANCE" ]; then
+		fail "That backup belongs to the instance \"$owner\", and this command works on \"$INSTANCE\". Run: ./vibeplace.sh restore --name $owner $dir   To use it here anyway, copy the folder to $BACKUP_DIR first."
+	fi
+	if [ "$INSTANCE" = default ]; then
+		printf 'This REPLACES the current database and archive with %s.\n' "$dir"
+	else
+		printf 'This REPLACES the database and archive of the instance "%s" with %s.\n' "$INSTANCE" "$dir"
+	fi
+	printf 'Type RESTORE to continue: '
 	read -r answer
 	[ "$answer" = RESTORE ] || fail "Nothing was changed."
-	docker compose stop app
-	docker compose up -d db
-	gunzip -c "$dir/database.sql.gz" | docker compose exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot vibeplace'
+	dc stop app
+	dc up -d db
+	gunzip -c "$dir/database.sql.gz" | dc exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot vibeplace'
 	if [ -f "$dir/archive.tar" ]; then
-		docker compose run --rm --no-deps -T tools sh -c 'find /archive -mindepth 1 -delete; tar -C /archive -xf -' < "$dir/archive.tar"
+		dc run --rm --no-deps -T tools sh -c 'find /archive -mindepth 1 -delete; tar -C /archive -xf -' < "$dir/archive.tar"
+	fi
+	if [ -f "$dir/event-media.tar" ]; then
+		dc run --rm --no-deps -T --user root tools sh -c 'find /event-media -mindepth 1 -delete; tar -C /event-media -xf -; chown -R node:node /event-media' < "$dir/event-media.tar"
 	fi
 	if [ -f "$dir/shares.tar" ]; then
-		docker compose run --rm --no-deps -T --user root tools sh -c 'find /shares -mindepth 1 -delete; tar -C /shares -xf -; chown -R node:node /shares' < "$dir/shares.tar"
+		dc run --rm --no-deps -T --user root tools sh -c 'find /shares -mindepth 1 -delete; tar -C /shares -xf -; chown -R node:node /shares' < "$dir/shares.tar"
 	fi
 	echo "The settings files of the backup are in $dir (.env, app.env). Copy them back if the keys changed."
 	cmd_start
@@ -437,14 +609,48 @@ cmd_promote() {
 
 cmd_staff() { need_settings; db_sql "SELECT CONCAT(role, '  ', name) FROM User WHERE role IN ('moderator','global_moderator','admin','owner') ORDER BY FIELD(role,'owner','admin','global_moderator','moderator'), name;"; }
 
+# Deletes the chosen instance and nothing else: every Docker call carries its project name.
 cmd_uninstall() {
-	printf 'This DELETES the site: database, archive and settings. Backups in ./backups stay.\nType DELETE to continue: '
+	local word=DELETE tag=local answer project ids
+	project=$(project)
+	if [ "$INSTANCE" = default ]; then
+		printf 'This DELETES the site: database, archive and settings. Backups in ./backups stay.\n'
+	else
+		word=$INSTANCE
+		tag=$INSTANCE
+		[ -d "instances/$INSTANCE" ] || [ -n "$(docker ps -aq --filter "label=com.docker.compose.project=$project")" ] \
+			|| fail "There is no instance named \"$INSTANCE\". See them with ./vibeplace.sh list"
+		printf 'This DELETES the instance "%s": database, archive and settings. No other instance is touched.\nBackups in %s stay.\n' "$INSTANCE" "$BACKUP_DIR"
+	fi
+	# Asked on a terminal only, so a script that answers the next question still works.
+	if [ -t 0 ] && [ -f "$ENV_FILE" ] && [ -f "$APP_FILE" ]; then
+		printf 'Make a backup first? (Y/n) '
+		read -r answer || answer=""
+		case "$answer" in n | N | no | No | NO) ;; *) cmd_backup ;; esac
+	fi
+	printf 'Type %s to continue: ' "$word"
 	read -r answer
-	[ "$answer" = DELETE ] || fail "Nothing was changed."
-	docker compose --profile http --profile https --profile tunnel --profile tools down --volumes --remove-orphans
-	docker image rm vibeplace-app:local vibeplace-share:local >/dev/null 2>&1 || true
-	rm -f .env app.env
-	echo "Removed. Delete this folder to remove the files too."
+	[ "$answer" = "$word" ] || fail "Nothing was changed."
+	if [ "$INSTANCE" = default ] || { [ -f "$ENV_FILE" ] && [ -f "$APP_FILE" ]; }; then
+		dc --profile http --profile https --profile tunnel --profile tools down --volumes --remove-orphans
+	else
+		# A settings file is gone, so Compose cannot read the stack: remove what carries the project label.
+		ids=$(docker ps -aq --filter "label=com.docker.compose.project=$project")
+		# shellcheck disable=SC2086
+		[ -z "$ids" ] || docker rm -f $ids >/dev/null
+		ids=$(docker volume ls -q --filter "label=com.docker.compose.project=$project")
+		# shellcheck disable=SC2086
+		[ -z "$ids" ] || docker volume rm $ids >/dev/null
+		docker network rm "${project}_default" >/dev/null 2>&1 || true
+	fi
+	docker image rm "vibeplace-app:$tag" "vibeplace-share:$tag" >/dev/null 2>&1 || true
+	rm -f "$ENV_FILE" "$APP_FILE"
+	if [ "$INSTANCE" = default ]; then
+		echo "Removed. Delete this folder to remove the files too."
+	else
+		rmdir "instances/$INSTANCE" 2>/dev/null || true
+		echo "Removed the instance \"$INSTANCE\"."
+	fi
 }
 
 # A numbered menu: ./vibeplace.sh with no command on a terminal.
@@ -452,29 +658,31 @@ cmd_menu() {
 	local choice
 	while true; do
 		printf '\n'; paint '1;36' 'vibeplace'; printf '  '
-		if [ -f app.env ]; then paint 36 "$(site_url)"; else printf 'not installed yet: run ./install.sh'; fi
+		[ "$INSTANCE" = default ] || printf 'instance "%s"  ' "$INSTANCE"
+		if [ -f "$APP_FILE" ]; then paint 36 "$(site_url)"; else printf 'not installed yet: run ./install.sh'; fi
 		printf '\n\n'
-		printf '  1. Start the site\n  2. Stop the site\n  3. Restart\n  4. What is running\n  5. Back up\n  6. Update to a new version\n  7. Watch the server log (Ctrl+C to leave)\n  8. All commands\n  0. Leave\n\n'
+		printf '  1. Start the site\n  2. Stop the site\n  3. Restart\n  4. What is running\n  5. Back up\n  6. Update to a new version\n  7. Watch the server log (Ctrl+C to leave)\n  8. All commands\n  9. List the instances\n  0. Leave\n\n'
 		printf 'Type a number: '
 		read -r choice || return 0
 		case "$choice" in
 			1) (cmd_start) || true ;;
 			2) (cmd_stop) || true ;;
 			3) (cmd_restart) || true ;;
-			4) docker compose ps || true ;;
+			4) dc ps || true ;;
 			5) (cmd_backup) || true ;;
 			6) (cmd_update) || true ;;
-			7) (trap 'exit 0' INT; docker compose logs -f --tail 100 app) || true ;;
+			7) (trap 'exit 0' INT; dc logs -f --tail 100 app) || true ;;
 			8) usage ;;
+			9) (cmd_list) || true ;;
 			0 | q | "") return 0 ;;
-			*) warn "Type a number from 0 to 8." ;;
+			*) warn "Type a number from 0 to 9." ;;
 		esac
 	done
 }
 
 usage() {
 	cat <<'EOF'
-Usage: ./vibeplace.sh <command>      (no command: a menu)
+Usage: ./vibeplace.sh <command> [instance]      (no command: a menu)
 
   start | stop | restart     run or stop the site
   status                     what is running
@@ -482,13 +690,24 @@ Usage: ./vibeplace.sh <command>      (no command: a menu)
   setup                      ask the setup questions again, then: restart
   rebuild                    build again after a name or logo change, then restart
   update                     new version: backup, build, database upgrade, restart
-  backup                     save database, archive, share codes and settings to ./backups
+  backup                     save database, archive, event media, share codes and settings
   restore <folder>           put a backup back
   promote <name> <role>      roles: user, moderator, global_moderator, admin, owner
   staff                      list the owner, admins and moderators
   regions                    download city names for the regional leaderboards
   run <command...>           run a command in the server image (operator scripts)
   uninstall                  delete the site and its data
+
+Several instances on one machine (docs/instances.md):
+
+  new <name>                 make another instance: its own rules, data and port
+  new <name> --from <other>  the same, starting from the settings of another instance
+  list                       name, status, port and address of every instance
+  update --all               update every instance, one after the other
+  remove <name>              delete one instance and its data
+
+Every command works on one instance. Name it after the command (start creative) or
+with --name (promote --name creative Ann admin). Without a name: the first install.
 EOF
 }
 
@@ -498,25 +717,61 @@ if [ -z "$command" ]; then
 	if [ -t 0 ] && [ -t 1 ]; then command=menu; else command=help; fi
 fi
 case "$command" in help | -h | --help) usage; exit 0 ;; esac
+
+# The instance: --name <name> anywhere, or the first word after the commands listed below.
+# After "run" only a leading --name counts: the rest belongs to the command that is run.
+chosen=""
+rest=()
+if [ "$command" = run ]; then
+	case "${1:-}" in
+		--name) [ $# -ge 2 ] || fail "--name needs a name."; chosen=$2; shift 2 ;;
+		--name=*) chosen=${1#--name=}; shift ;;
+	esac
+else
+	while [ $# -gt 0 ]; do
+		case "$1" in
+			--name) [ $# -ge 2 ] || fail "--name needs a name."; chosen=$2; shift 2 ;;
+			--name=*) chosen=${1#--name=}; shift ;;
+			--all) ALL=1; shift ;;
+			*) rest+=("$1"); shift ;;
+		esac
+	done
+	set -- ${rest[@]+"${rest[@]}"}
+	case "$command" in
+		menu | install | new | setup | settings | start | stop | restart | status | logs | rebuild | update | backup | staff | regions | uninstall | remove)
+			if [ -z "$chosen" ] && [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then chosen=$1; shift; fi ;;
+	esac
+fi
+if [ "$ALL" = 1 ]; then
+	{ [ "$command" = update ] && [ -z "$chosen" ]; } || fail "--all works with update only, and without an instance name:  ./vibeplace.sh update --all"
+fi
+[ "$command" != remove ] || [ -n "$chosen" ] || fail "Usage: ./vibeplace.sh remove <name>   See the names with ./vibeplace.sh list"
+select_instance "${chosen:-default}"
+
 need_docker
 case "$command" in
 	menu) cmd_menu ;;
 	install) cmd_install "$@" ;;
-	setup) wizard "$@"; echo "Run ./vibeplace.sh restart to use the new settings." ;;
+	new) cmd_new "$@" ;;
+	list) cmd_list ;;
+	setup | settings)
+		[ "$INSTANCE" = default ] || need_settings
+		wizard "$@"
+		echo "Run $(cmdline restart) to use the new settings." ;;
 	start) cmd_start ;;
 	stop) cmd_stop ;;
 	restart) cmd_restart ;;
-	status) docker compose ps ;;
-	logs) docker compose logs -f --tail 100 app ;;
-	rebuild) need_settings; need_files; cmd_build; docker compose up -d; wait_healthy ;;
+	status) dc ps ;;
+	logs) dc logs -f --tail 100 app ;;
+	rebuild) need_settings; need_files; cmd_build; dc up -d; wait_healthy ;;
 	update) cmd_update ;;
 	backup) cmd_backup ;;
 	restore) cmd_restore "$@" ;;
 	promote) cmd_promote "$@" ;;
 	staff) cmd_staff ;;
-	regions) need_settings; docker compose up -d db; docker compose run --rm tools npx tsx scripts/setup.ts ;;
-	run) need_settings; docker compose run --rm tools "$@" ;;
-	uninstall) cmd_uninstall ;;
+	regions) need_settings; dc up -d db; dc run --rm tools npx tsx scripts/setup.ts ;;
+	run) need_settings; dc run --rm tools "$@" ;;
+	uninstall | remove) cmd_uninstall ;;
 	help | -h | --help) usage ;;
 	*) usage; exit 1 ;;
 esac

@@ -9,7 +9,7 @@
  * tick the ones to work on, sort them, pick one as the paint colour.
  */
 import { useEffect, useRef, useState } from "react";
-import { ChevronDown, Eye, EyeOff, ImagePlus, Import, LayoutTemplate, Loader2, Lock, MapPin, Move, Share2, Pencil, Trash2, X } from "lucide-react";
+import { ChevronDown, Eye, EyeOff, ImagePlus, Images, Import, LayoutTemplate, Loader2, Lock, MapPin, Move, Share2, Pencil, Trash2, X } from "lucide-react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -26,12 +26,15 @@ import { cn } from "@/lib/utils";
 import { useMap, usePaintQueue } from "@/map";
 import { useAuthStore } from "@/stores/auth";
 import { TEMPLATE_LIMITS, type Template } from "./model";
-import { MISSING_STEP_LIMIT, progressPercent } from "./progress";
+import { missingStepLimit, progressPercent } from "./progress";
 import { TEMPLATE_FILE_ACCEPT, useAddTemplateFile } from "./add-file";
 import { zoomToFit } from "./share";
 import { stepMissingPixel, templateGrid } from "./analysis";
 import { deviceOnlyReason, syncTemplates, useTemplates, type ColorSort, type ProgressSummary } from "./store";
 import { TemplateRestore } from "./TemplateRestore";
+import { useGallery } from "./gallery";
+import { TemplateGalleryDialog } from "./TemplateGallery";
+import { isAllianceTemplate } from "./alliance-sync";
 
 /** A row action whose state is on (hidden). */
 const ICON_BUTTON_ON = "bg-surface-raised text-text";
@@ -170,7 +173,8 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
         {shown.length === 0 ? <li className="px-2.5 py-2 text-xs text-text-muted">{t("tpl.colors.allDone")}</li> : null}
         {shown.map((row) => {
           const color = PALETTE[row.index]!;
-          const canGo = row.left != null && row.left > 0 && row.left <= MISSING_STEP_LIMIT;
+          const stepLimit = missingStepLimit(row.total);
+          const canGo = row.left != null && row.left > 0 && row.left <= stepLimit;
           const goTitle =
             row.left == null
               ? off.has(row.index)
@@ -178,8 +182,8 @@ function ColorList({ template, progress }: { template: Template; progress: Progr
                 : t("tpl.color.goTo.wait")
               : row.left === 0
                 ? t("tpl.color.goTo.done", { name: color.name })
-                : row.left > MISSING_STEP_LIMIT
-                  ? t("tpl.color.goTo.many", { count: MISSING_STEP_LIMIT })
+                : row.left > stepLimit
+                  ? t("tpl.color.goTo.many", { count: stepLimit.toLocaleString() })
                   : t("tpl.color.goTo", { name: color.name });
           const isOff = off.has(row.index);
           const locked = !isColorUnlocked(row.index, bitmap);
@@ -245,6 +249,9 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
   const setPanelOpen = useTemplates((s) => s.setPanelOpen);
   const [name, setName] = useState<string | null>(null);
   const isStaff = useAuthStore((s) => s.user != null && roleSatisfies(s.user.role, "moderator"));
+  // The alliance template belongs to the alliance: it can be found, hidden and
+  // dimmed here, but not shared, edited, renamed, moved or deleted.
+  const own = !isAllianceTemplate(template);
 
   const percent = progress ? progressPercent(progress) : null;
   const left = progress ? progress.total - progress.correct : null;
@@ -308,7 +315,7 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
         />
       </div>
 
-      <div className="flex items-center justify-between gap-0.5 px-1 py-1">
+      <div className={cn("flex items-center gap-0.5 px-1 py-1", own ? "justify-between" : "justify-start")}>
         <button type="button" className={ICON_BUTTON} onClick={goTo} aria-label={t("tpl.goTo.name", { name: template.name })} title={t("tpl.goTo")}>
           <MapPin className="size-4" aria-hidden />
         </button>
@@ -321,6 +328,8 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
         >
           {template.visible ? <Eye className="size-4" aria-hidden /> : <EyeOff className="size-4" aria-hidden />}
         </button>
+        {own ? (
+          <>
         <button type="button" className={ICON_BUTTON} onClick={() => setSharing(template.id)} aria-label={t("tpl.share.name", { name: template.name })} title={t("tpl.share")}>
           <Share2 className="size-4" aria-hidden />
         </button>
@@ -342,6 +351,8 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
         >
           <Trash2 className="size-4" aria-hidden />
         </button>
+          </>
+        ) : null}
       </div>
 
       {expanded ? (
@@ -353,6 +364,7 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
               {t(`tpl.deviceOnly.${reason}`)}
             </p>
           ) : null}
+          {own ? (
           <label className="flex items-center gap-2 text-xs font-medium">
             <span className="w-14 shrink-0 text-text-muted">{t("tpl.name")}</span>
             <input
@@ -373,6 +385,7 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
               className="h-9 min-w-0 flex-1 rounded-md border border-border bg-surface-raised px-2 text-sm font-normal outline-none focus-visible:border-primary max-sm:h-11 max-sm:text-base"
             />
           </label>
+          ) : null}
           <label className="flex items-center gap-2 text-xs font-medium">
             <span className="w-14 shrink-0 text-text-muted">{t("tpl.opacity")}</span>
             <input
@@ -386,10 +399,12 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
             />
             <span className="w-9 shrink-0 text-right tabular-nums text-text-muted">{Math.round(template.opacity * 100)}%</span>
           </label>
+          {own ? (
           <Button variant="outline" size="sm" className="w-full max-sm:h-11" onClick={move}>
             <Move className="size-4" aria-hidden />
             <span className="truncate">{t("tpl.move")}</span>
           </Button>
+          ) : null}
           {isStaff ? <TemplateRestore template={template} /> : null}
           <div>
             <p className="mb-1.5 text-xs font-medium text-text-muted">{t("tpl.colors")}</p>
@@ -471,6 +486,18 @@ function PanelBody() {
           }}
         />
       </div>
+      <Button
+        variant="outline"
+        className="w-full max-sm:h-11"
+        onClick={() => {
+          useGallery.getState().setOpen(true);
+          // A phone has room for one sheet: the gallery takes the panel's place.
+          if (isMobile) useTemplates.getState().setPanelOpen(false);
+        }}
+      >
+        <Images className="size-4" aria-hidden />
+        {t("gallery.open")}
+      </Button>
 
       {!ready ? (
         <p className="py-8 text-center text-sm text-text-muted">{t("tpl.loading")}</p>
@@ -542,13 +569,16 @@ export function TemplatesPanel() {
   const isMobile = useIsMobile();
   const open = useTemplates((s) => s.panelOpen);
   const setOpen = useTemplates((s) => s.setPanelOpen);
-  const count = useTemplates((s) => s.templates.length);
+  // The alliance template is not one of the player's: it does not count towards the limit.
+  const count = useTemplates((s) => s.templates.reduce((n, template) => (isAllianceTemplate(template) ? n : n + 1), 0));
   const max = useTemplates((s) => s.limits.maxTemplates);
   const signedIn = useAuthStore((s) => s.user != null);
   const countText = signedIn && count > 0 ? t("tpl.count", { count, max }) : null;
 
   if (isMobile) {
     return (
+      <>
+      <TemplateGalleryDialog />
       <Sheet open={open} onOpenChange={setOpen}>
         {/* Only the list scrolls: the title and the close button stay in reach. */}
         <SheetContent side="bottom" className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden">
@@ -567,11 +597,16 @@ export function TemplatesPanel() {
           </div>
         </SheetContent>
       </Sheet>
+      </>
     );
   }
 
-  if (!open) return null;
-  return <DesktopPanel countText={countText} onClose={() => setOpen(false)} />;
+  return (
+    <>
+      <TemplateGalleryDialog />
+      {open ? <DesktopPanel countText={countText} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
 }
 
 function DesktopPanel({ countText, onClose }: { countText: string | null; onClose: () => void }) {

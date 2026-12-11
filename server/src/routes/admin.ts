@@ -17,6 +17,7 @@ import { normalizeRecoveryCode } from "../utils/recovery-code.js";
 import { isAdminRole, isOwnerRole, mayActOn, OWNER_PROTECTED } from "../utils/roles.js";
 import { RENAME_NOTIFICATION_TITLE, staffRenameNotificationMessage } from "../services/boot-checks.js";
 import { emitToUser } from "../services/live.js";
+import { isFormLinked } from "../services/link.js";
 import { assignNewTickets, openTicketsCount, severeOpenTicketsCount, ticketListReport, ticketListUser } from "./staff-tickets.js";
 
 const REPORT_REASONS = [
@@ -206,6 +207,8 @@ export default function (app: App) {
 					alliance_name: alliance?.name,
 					pixels_painted: user.pixelsPainted,
 					phone_validated: false,
+					// Only for an account an admin linked from its form (services/link.ts).
+					...(await isFormLinked(prisma, user.id) ? { form_linked: true } : {}),
 					discord: user.discord
 				});
 		} catch (error) {

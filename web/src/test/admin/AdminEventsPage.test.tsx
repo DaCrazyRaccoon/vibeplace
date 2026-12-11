@@ -59,6 +59,8 @@ beforeEach(() => {
   resetApiMock(mockApi);
   vi.clearAllMocks();
   mockApi.getAntibotConfig.mockResolvedValue({ turnstileSiteKey: null, stepUp: true, paintTicket: true });
+  // The polls section loads its own list (its tests: PollsSection.test.tsx).
+  mockApi.getAdminEventPolls.mockResolvedValue({ polls: [] });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
 });
@@ -77,6 +79,8 @@ describe("AdminEventsPage list", () => {
     );
     expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Loading…")).toHaveTextContent("Loading…");
+    // The polls section has its own list.
+    expect(await screen.findByText("No polls yet.")).toBeInTheDocument();
   });
 
   it("shows the empty state", async () => {
@@ -260,6 +264,26 @@ describe("AdminEventsPage end now", () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("already ended"));
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it("an ended event links to its page and is deleted after a confirmation", async () => {
+    renderPage([makeEvent({ id: 5, title: "Old one", endedAt: "2026-09-01T00:00:00.000Z", payouts: { totalPixels: 0, participants: [] } })]);
+    mockApi.deleteGameEvent.mockResolvedValue({ success: true });
+    expect(await screen.findByRole("link", { name: "Event page" })).toHaveAttribute("href", "/events/5");
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByRole("alertdialog")).toHaveTextContent('Delete "Old one"?');
+    expect(mockApi.deleteGameEvent).not.toHaveBeenCalled();
+    await act(async () => void (await confirmDialog("Delete")));
+    expect(mockApi.deleteGameEvent).toHaveBeenCalledWith(5);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Event deleted."));
+    expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(2);
+  });
+
+  it("a running event has no delete button", async () => {
+    renderPage([makeEvent({ id: 5 })]);
+    await screen.findByRole("button", { name: "End event now" });
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Event page" })).toBeNull();
   });
 
   it("cancelling leaves the event alone", async () => {

@@ -34,7 +34,9 @@ export default function JoinPage() {
         navigate("/", { replace: true });
       })
       .catch((e: unknown) => {
-        setError(e instanceof ApiError ? e.message : t("join.error"));
+        // 410: the link ran out (its date or its uses); the server text says which.
+        if (e instanceof ApiError && e.status === 410) setError(t(/expired/i.test(e.message) ? "join.error.expired" : "join.error.used"));
+        else setError(e instanceof ApiError ? e.message : t("join.error"));
       })
       .finally(() => setBusy(false));
   };

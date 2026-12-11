@@ -10,7 +10,7 @@
  * background wipe or restore can end minutes after the admin moved on).
  * Audit B-67: each card shows its own load error with a retry.
  */
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ArchiveRestore, Ban, Clock3, Droplets, Eraser, KeyRound, MailCheck, Search, StickyNote } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -43,6 +43,7 @@ import { mayActOn } from "@/lib/roles";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FormLinkAction } from "@/components/staff/FormLinkAction";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StatusBadge, AccountStandingBadge } from "@/components/ui/status-badge";
@@ -79,7 +80,7 @@ const ROLE_LABELS: Partial<Record<string, TranslationKey>> = {
 
 export default function AdminUsersPage() {
   const t = useT();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => String(parsePositiveId(new URLSearchParams(window.location.search).get("user") ?? "") ?? ""));
   const [loading, setLoading] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [user, setUser] = useState<AdminUserDetail | null>(null);
@@ -194,6 +195,16 @@ export default function AdminUsersPage() {
       .catch(() => current() && setNotFound(true))
       .finally(() => current() && setLoading(false));
   };
+
+  // Group F: /admin/users?user=12 opens that account (the link requests page links here).
+  useEffect(() => {
+    const id = parsePositiveId(new URLSearchParams(window.location.search).get("user") ?? "");
+    if (id === null) return;
+    // After the first paint: the lookup sets state.
+    const timer = window.setTimeout(() => load(id), 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the page opens
+  }, []);
 
   /** Refreshes the header (standing, name, role) in place after a panel action (audit B-68). */
   const refreshHeader = (id: number) => {
@@ -561,6 +572,8 @@ export default function AdminUsersPage() {
                   <KeyRound className="mr-2 size-4" aria-hidden />
                   {t("admin.users.sendReset")}
                 </Button>
+                {/* Group F: only for an account linked from its link form */}
+                <FormLinkAction user={user} disabled={busy} onRemoved={() => refreshHeader(user.id)} />
                 {banned ? (
                   <Button variant="destructive" onClick={() => setConfirm("ban")} disabled={busy}>
                     {t("admin.users.removeBan")}

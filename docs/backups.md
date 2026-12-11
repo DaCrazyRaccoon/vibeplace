@@ -12,10 +12,14 @@ It writes a folder `backups/<date>_<time>` with:
 |---|---|
 | `database.sql.gz` | Every account, pixel, alliance and setting stored in the database |
 | `archive.tar` | The canvas snapshots |
+| `event-media.tar` | The media files of events |
 | `shares.tar` | The template share codes |
 | `.env`, `app.env` | Your settings **and secret keys** |
 
 The site keeps running during a backup.
+
+With [several instances](instances.md), a backup holds one instance. `./vibeplace.sh backup creative`
+writes to `instances/creative/backups/`. Back up each instance.
 
 **Keep backups private and off the machine.** The folder holds the keys that sign sessions and
 decrypt player emails. Copy it to another computer or an encrypted cloud folder. A backup that
@@ -41,14 +45,20 @@ Delete old folders now and then, or add a second line that keeps 14 days:
 
 On Windows use **Task Scheduler** with the program `vibeplace.cmd` and the argument `backup`.
 
+Add one line or one task for each extra instance, with its name after `backup`
+(`./vibeplace.sh backup creative`).
+
 ## Restore
 
 ```sh
 ./vibeplace.sh restore backups/2026-01-31_041500
 ```
 
-It asks you to type `RESTORE`, then replaces the database, the archive and the share codes with the backup and
-starts the site. Everything painted since that backup is gone.
+It asks you to type `RESTORE`, then replaces the database, the archive, the event media and the share codes
+with the backup and starts the site. Everything painted since that backup is gone.
+
+For another instance, name it:
+`./vibeplace.sh restore --name creative instances/creative/backups/2026-01-31_041500`.
 
 If the secret keys changed since the backup (a fresh install), also copy the backup's `.env`
 and `app.env` over the current ones before you restore, then run `./vibeplace.sh restart`.

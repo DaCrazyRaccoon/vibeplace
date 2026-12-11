@@ -156,3 +156,21 @@ describe("progressPercent", () => {
     expect(progressPercent({ total: 1, correct: 1 })).toBe(100);
   });
 });
+
+describe("missingStepLimit", () => {
+  it("is 100 pixels or a quarter of the colour, whichever is higher", async () => {
+    const { missingStepLimit, stepMissing } = await import("@/templates/progress");
+    expect(missingStepLimit(10)).toBe(100);
+    expect(missingStepLimit(400)).toBe(100);
+    expect(missingStepLimit(401)).toBe(100);
+    expect(missingStepLimit(1000)).toBe(250);
+    expect(missingStepLimit(40_002)).toBe(10_000);
+    // 1,000 pixels of one colour: 250 missing may be stepped through, 251 may not.
+    const target = new Int16Array(1000).fill(5);
+    const mask = new Uint8Array(1000).fill(1);
+    mask.fill(0, 0, 250);
+    expect(stepMissing(target, mask, 5, null)).toEqual({ p: 0, at: 1, count: 250 });
+    mask[250] = 0;
+    expect(stepMissing(target, mask, 5, null)).toBeNull();
+  });
+});

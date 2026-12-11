@@ -1,7 +1,8 @@
 /**
  * MapView — full-viewport MapLibre map.
  *
- * - Vector base styles switch by theme: liberty (light) / fiord (dark).
+ * - Vector base styles: the player's map style choice (map-style.ts); "auto"
+ *   switches by theme, liberty (light) / fiord (dark).
  * - Satellite raster mode behind SATELLITE_SOURCE (provider constant).
  * - Pixel tile overlay via the custom "opx" protocol (see pixel-protocol.ts):
  *   raster source tileSize 1000, zooms 4–11 (overview pyramid below the
@@ -30,12 +31,11 @@ import { applyPixelResampling, prefersReducedMotion, trackMapRemoval } from "./m
 import {
   DEFAULT_VIEW,
   LOCATION_STORAGE_KEY,
-  MAP_STYLE_DARK,
-  MAP_STYLE_LIGHT,
   PIXEL_TILES,
   SATELLITE_SOURCE,
   pixelResampling,
 } from "./constants";
+import { resolveMapStyle, useMapStyle } from "./map-style";
 import { CITY_ZOOM, randomMajorCity } from "@/game/major-cities";
 import type { LngLat } from "@/game/coords";
 import { useMapUi } from "@/components/map/map-ui-store";
@@ -170,13 +170,15 @@ function applyMode(map: maplibregl.Map, mode: BasemapMode) {
 export default function MapView() {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const appliedThemeRef = useRef<"light" | "dark" | null>(null);
+  /** URL of the base style the map was last given. */
+  const appliedStyleRef = useRef<string | null>(null);
   const modeRef = useRef<BasemapMode>("vector");
   const writeTimerRef = useRef<number | null>(null);
   /** Params the map itself just wrote — the deep-link effect must ignore
    *  them, or the write-back echoes into a jumpTo that kills a held drag. */
   const selfWriteRef = useRef<string | null>(null);
   const { resolvedTheme } = useTheme();
+  const styleChoice = useMapStyle((s) => s.choice);
   const [searchParams, setSearchParams] = useSearchParams();
   const { _register, _unregister } = useMap();
 
@@ -187,8 +189,11 @@ export default function MapView() {
     registerPixelProtocol();
 
     const initial = parseInitialView(new URLSearchParams(window.location.search));
-    const styleUrl = document.documentElement.dataset.theme === "dark" ? MAP_STYLE_DARK : MAP_STYLE_LIGHT;
-    appliedThemeRef.current = document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+    const styleUrl = resolveMapStyle(
+      useMapStyle.getState().choice,
+      document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+    ).url;
+    appliedStyleRef.current = styleUrl;
 
     const map = new maplibregl.Map({
       container,
@@ -356,13 +361,15 @@ export default function MapView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Theme → base style switch.
+  // Theme or map style choice → base style switch. The custom layers come
+  // back through the "styledata" handler above.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || appliedThemeRef.current === resolvedTheme) return;
-    appliedThemeRef.current = resolvedTheme;
-    map.setStyle(resolvedTheme === "dark" ? MAP_STYLE_DARK : MAP_STYLE_LIGHT);
-  }, [resolvedTheme]);
+    const styleUrl = resolveMapStyle(styleChoice, resolvedTheme).url;
+    if (!map || appliedStyleRef.current === styleUrl) return;
+    appliedStyleRef.current = styleUrl;
+    map.setStyle(styleUrl);
+  }, [resolvedTheme, styleChoice]);
 
   // React to deep links pasted while the map is already open (rare but cheap).
   useEffect(() => {

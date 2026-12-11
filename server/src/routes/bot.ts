@@ -17,6 +17,8 @@ import { AuthenticatedRequest, UserRole } from "../types/index.js";
 import { isBlockedRole, isOwnerRole, isStaffRole, OWNER_PROTECTED } from "../utils/roles.js";
 import { parsePositiveInt } from "../validators/common.js";
 import { resolveRefusal, suspensionChangedSince } from "./appeal.js";
+import { uploadTimelapse } from "./event-extra.js";
+import { timelapseInfo } from "../services/event-history.js";
 
 /**
  * Routes for the outside Discord bot (`/bot/*`) and the player's link code
@@ -231,6 +233,8 @@ async function listEvents(req: Request, res: Response) {
 				select: { eventId: true, userId: true }
 			})
 			: [];
+		// Ended events whose timelapse video the site already holds.
+		const withTimelapse = new Set((await Promise.all(ended.map(async event => (await timelapseInfo(event.id) ? event.id : null)))).filter(id => id !== null));
 
 		return res.json({
 			now: now.toISOString(),
@@ -280,6 +284,7 @@ async function listEvents(req: Request, res: Response) {
 					// view as GET /event/active, so treasure coordinates and
 					// later tour stops stay on the server.
 					...publicEventView(event),
+					timelapse: withTimelapse.has(event.id),
 					result
 				};
 			})
@@ -472,6 +477,7 @@ export default function (app: App) {
 	app.post("/bot/lift-suspension", botRoute(liftSuspension));
 
 	app.get("/bot/events", botRoute(listEvents));
+	app.post("/bot/events/:id/timelapse", botRoute(uploadTimelapse));
 
 	app.get("/bot/badges", botRoute(listBadges));
 	app.get("/bot/badges/:discordUserId", botRoute(playerBadges));

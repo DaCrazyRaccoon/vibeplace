@@ -1,6 +1,6 @@
 /**
  * Keys for the paint toolbar, after the usual image editors: B brush, C colours,
- * L line, G bucket, T easy paint (it follows the template), [ and ] brush size,
+ * L line, R rectangle, O ellipse, F filled shapes, G bucket, T easy paint (it follows the template), [ and ] brush size,
  * Enter paints the queue, Delete discards it. Space, E, I, Ctrl+Z and Escape
  * live with their tools (PaintLayer, ColorPickerLayer).
  *
@@ -17,6 +17,9 @@ const KEYS: Record<string, string> = {
   c: "palette",
   l: "line",
   g: "bucket",
+  r: "rect",
+  o: "ellipse",
+  f: "fill",
   t: "easy",
   Enter: "submit",
   Delete: "discard",

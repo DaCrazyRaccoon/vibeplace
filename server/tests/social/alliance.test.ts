@@ -58,7 +58,17 @@ describe("GET /alliance", () => {
 			avatarHash: null,
 			bannerHash: null,
 			costs: { avatar: 5000, banner: 10_000, hqShow: 10_000, hqMove: 5000 },
-			hqBonus: { radius: 500, pixelsPerDroplet: 20 }
+			hqBonus: { radius: 500, pixelsPerDroplet: 20 },
+			// Alliance social features (tests/social/alliance-social.test.ts).
+			baseCosts: { avatar: 5000, banner: 10_000, hqShow: 10_000, hqMove: 5000 },
+			discountPercent: 0,
+			level: 1,
+			levelStart: 0,
+			nextLevelAt: 10_000,
+			levels: expect.any(Array),
+			acceptRequests: true,
+			chatLatestId: 0,
+			requests: 0
 		});
 	});
 

@@ -52,6 +52,9 @@ const ACTIONS = [
   "event-edit",
   "event-end",
   "event-payout",
+  "event-delete",
+  "event-poll",
+  "gallery-remove",
   "appeal-approve",
   "appeal-reject",
   "pfp-delete",
@@ -69,6 +72,9 @@ const ACTIONS = [
   "alliance-image-delete",
   "palette-add",
   "palette-edit",
+  "link-approve",
+  "link-decline",
+  "link-remove",
 ] as const;
 
 function actionKind(action: string): StatusKind {

@@ -151,7 +151,8 @@ describe("API on the preview sample", () => {
 					id: expect.any(Number),
 					name: expect.any(String),
 					latitude: expect.any(Number),
-					longitude: expect.any(Number)
+					longitude: expect.any(Number),
+					folderId: null
 				});
 			}
 			expect(res.body.picture).toMatch(/^data:image\//);

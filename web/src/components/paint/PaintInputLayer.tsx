@@ -21,6 +21,12 @@
  * applies exactly like normal painting. Holding SHIFT snaps the line to
  * the nearest 45°; lines are hard-capped at 500 pixels.
  *
+ * RECTANGLE AND ELLIPSE (same unlock as the line tool): a left drag (or one
+ * finger) previews the shape from the press point to the cursor the same
+ * way. Outlines by default, filled with the toolbar toggle; SHIFT makes a
+ * square or a circle; a side is capped like a line, a filled shape also by
+ * its area. The brush widens outlines as it widens lines.
+ *
  * PAINT BUCKET: while it's active, HOLDING a left press (or a finger) fills
  * the connected area of the colour under it, nearest pixels first, slowly
  * then faster, until release, the end of the area or the charge cap
@@ -46,6 +52,7 @@ import { useMapUi } from "@/components/map/map-ui-store";
 import { easyPaintPixels } from "@/components/map/easy-paint";
 import { brushPoints, effectiveBrushSize, useBrush } from "@/map/brush";
 import { BucketFill, readBucketRegion } from "@/map/bucket-fill";
+import { constrainShape, shapePixels, type ShapeKind } from "@/map/shapes";
 import { useAuthStore } from "@/stores/auth";
 import { translate } from "@/i18n";
 
@@ -144,6 +151,38 @@ export function lineEndpoint(start: Point, cursor: Point, snap45: boolean): Poin
   return { gx: wrapGlobalX(start.gx + dx), gy: clampGlobalY(start.gy + dy) };
 }
 
+/** A side of a rectangle or ellipse is capped like a line. */
+export const SHAPE_MAX_SIDE = LINE_MAX_PIXELS;
+/** A filled shape holds at most this many pixels (200×200). */
+export const SHAPE_FILL_MAX_PIXELS = 40_000;
+
+let lastShapeMaxToastAt = 0;
+function hintShapeMax() {
+  const now = Date.now();
+  if (now - lastShapeMaxToastAt < 4000) return;
+  lastShapeMaxToastAt = now;
+  toast.info(translate("paint.shape.max", { max: SHAPE_MAX_SIDE }));
+}
+
+/**
+ * The pixels of a shape dragged from `start` to `cursor`: `square` (SHIFT)
+ * makes a square or circle, the size limits apply, X takes the short way
+ * round the world and wraps, and the shape stops at the top and bottom edge.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- exported for unit tests
+export function shapeBetween(kind: ShapeKind, start: Point, cursor: Point, square: boolean, filled: boolean): Point[] {
+  let dx = cursor.gx - start.gx;
+  if (Math.abs(dx) > WORLD_PIXELS / 2) dx = dx > 0 ? dx - WORLD_PIXELS : dx + WORLD_PIXELS;
+  const box = constrainShape(dx, cursor.gy - start.gy, {
+    square,
+    maxSide: SHAPE_MAX_SIDE,
+    ...(filled ? { maxArea: SHAPE_FILL_MAX_PIXELS } : {}),
+  });
+  if (box.capped) hintShapeMax();
+  const end = { gx: start.gx + box.dx, gy: clampGlobalY(start.gy + box.dy) };
+  return shapePixels(kind, start, end, filled).map((p) => ({ gx: wrapGlobalX(p.gx), gy: p.gy }));
+}
+
 /** Paint bucket pace: one step every BUCKET_TICK_MS, from 1 pixel a step up to BUCKET_MAX_RATE (about 400 pixels a second after two seconds). */
 const BUCKET_TICK_MS = 50;
 const BUCKET_RATE_STEP = 0.5;
@@ -231,14 +270,21 @@ export function PaintInputLayer() {
     let lineStart: Point | null = null;
     let lineBase: Map<number, number> | null = null;
     let linePreview: Point[] = [];
+    /** What the drag draws: a line, or a rectangle or ellipse (same preview rules). */
+    let lineKind: "line" | ShapeKind = "line";
 
     const updateLinePreview = (cursor: Point, snap45: boolean) => {
       if (!lineStart || !lineBase) return;
       const base = lineBase;
-      const end = lineEndpoint(lineStart, cursor, snap45);
-      // The brush widens the line like a freehand stroke.
-      const points = brushed(lineBetween(lineStart, end));
       const queue = usePaintQueue.getState();
+      // The brush widens a line or an outline like a freehand stroke; a
+      // filled shape is its own pixels.
+      const points =
+        lineKind === "line"
+          ? brushed(lineBetween(lineStart, lineEndpoint(lineStart, cursor, snap45)))
+          : queue.shapeFilled
+            ? shapeBetween(lineKind, lineStart, cursor, snap45, true)
+            : brushed(shapeBetween(lineKind, lineStart, cursor, snap45, false));
       const onLine = new Set(points.map(pointKey));
       const dropped = linePreview.filter((p) => !onLine.has(pointKey(p)));
       // One store update per move (audit P-52f): preview pixels that fell
@@ -257,7 +303,8 @@ export function PaintInputLayer() {
       linePreview = points;
     };
 
-    const startLine = (anchor: Point) => {
+    const startLine = (anchor: Point, kind: "line" | ShapeKind) => {
+      lineKind = kind;
       lineStart = anchor;
       lineBase = new Map(
         usePaintQueue.getState().queue.map((p) => [p.globalX * WORLD_PIXELS + p.globalY, p.colorIndex]),
@@ -387,8 +434,10 @@ export function PaintInputLayer() {
       const start = pendingTouch;
       pendingTouch = null;
       usePaintQueue.getState().beginStroke();
-      if (usePaintQueue.getState().bucketTool) startBucket(toPoint(start));
-      else if (usePaintQueue.getState().lineTool) startLine(toPoint(start));
+      const tools = usePaintQueue.getState();
+      if (tools.bucketTool) startBucket(toPoint(start));
+      else if (tools.lineTool) startLine(toPoint(start), "line");
+      else if (tools.shapeTool) startLine(toPoint(start), tools.shapeTool);
       else advanceTo(start);
     };
 
@@ -510,7 +559,12 @@ export function PaintInputLayer() {
         return;
       }
       if (button === 0 && usePaintQueue.getState().lineTool) {
-        startLine(toPoint(event.lngLat));
+        startLine(toPoint(event.lngLat), "line");
+        return;
+      }
+      const shape = usePaintQueue.getState().shapeTool;
+      if (button === 0 && shape) {
+        startLine(toPoint(event.lngLat), shape);
         return;
       }
       strokeApply = button === 2 ? unqueuePoints : paintPoints;

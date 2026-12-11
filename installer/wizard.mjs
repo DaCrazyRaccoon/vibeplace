@@ -1,21 +1,40 @@
 #!/usr/bin/env node
-// vibeplace setup wizard. Asks a few questions and writes .env and app.env.
+// vibeplace setup wizard. Asks a few questions and writes the two settings files of
+// one instance (.env and app.env; docs/instances.md says where they live).
 // No packages needed. install.sh / install.cmd run it in a Node container:
 //
 //   node installer/wizard.mjs               ask the questions
 //   node installer/wizard.mjs --defaults    no questions: a local test site
 //   VIBEPLACE_ANSWERS='{"access":"domain","domain":"example.com"}' node installer/wizard.mjs
 //
+//   --name <name>   the instance (without it: the default one)
+//   --new           the instance must not exist yet
+//   --from <name>   with --new: start from the settings of that instance
+//
+// VIBEPLACE_BUSY_PORTS lists ports that other programs on the machine hold; the
+// wizard runs in a container and cannot look itself.
+//
 // Running it again keeps the passwords and keys that are already in the files.
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import {
+	DEFAULT_INSTANCE, accessProblem, buildFiles, cloneSettings, instanceFiles, isInstanceName, linkAnswers, listInstances,
+	nameProblem, NAME_RULE, nobodyCanPaint, parsePorts, pickPort, portProblem, portsOfOthers, questionsProblem,
+	readSettings, tidyQuestions
+} from "./instances.mjs";
 
 const ROOT = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
-const STACK_FILE = `${ROOT}.env`;
-const APP_FILE = `${ROOT}app.env`;
 
-const useDefaults = process.argv.includes("--defaults");
+const args = process.argv.slice(2);
+const option = name => (args.includes(name) ? args[args.indexOf(name) + 1] ?? "" : undefined);
+const instance = option("--name") ?? DEFAULT_INSTANCE;
+const isNew = args.includes("--new");
+const FILES = instanceFiles(instance);
+const STACK_FILE = `${ROOT}${FILES.stack}`;
+const APP_FILE = `${ROOT}${FILES.app}`;
+
+const useDefaults = args.includes("--defaults");
 const preset = process.env.VIBEPLACE_ANSWERS ? JSON.parse(process.env.VIBEPLACE_ANSWERS) : null;
 const interactive = !useDefaults && preset === null;
 
@@ -84,22 +103,15 @@ async function showBanner() {
 	}
 }
 
-/** KEY=value lines of a settings file; missing file = empty. */
-function readSettings(file) {
-	const values = {};
-	if (!existsSync(file)) return values;
-	for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
-		const match = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim());
-		if (!match) continue;
-		let value = match[2];
-		if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
-		values[match[1]] = value;
-	}
-	return values;
-}
-
-const oldStack = readSettings(STACK_FILE);
-const oldApp = readSettings(APP_FILE);
+// What is saved for this instance. For a new instance made from another one: that one's
+// settings without its passwords, keys, address and port.
+let oldStack = readSettings(STACK_FILE);
+let oldApp = readSettings(APP_FILE);
+const instances = listInstances(ROOT);
+const others = portsOfOthers(instances, instance);
+// The instance's own port is no obstacle: when the site runs, the machine reports it as held.
+const busy = parsePorts(process.env.VIBEPLACE_BUSY_PORTS);
+busy.delete(Number(oldStack.HTTP_PORT));
 const secret = bytes => randomBytes(bytes).toString("hex");
 
 // Lines are read through one iterator, so answers that arrive early (a pipe) are not lost.
@@ -177,6 +189,17 @@ async function askMatching(question, fallback, pattern, message, tidy = value =>
 	}
 }
 
+/** Asks until `problem(answer)` is "". */
+async function askValid(question, fallback, problem, tidy = value => value) {
+	for (;;) {
+		const answer = tidy(await ask(question, fallback));
+		const message = problem(answer);
+		if (message === "") return answer;
+		if (!rl || inputEnded) throw new Error(`${question}: "${answer}" is not valid. ${message}`);
+		console.log(yellow(`  ${message}`));
+	}
+}
+
 const DOMAIN = /^(?=.{4,253}$)(?:[\da-z](?:[\da-z-]{0,61}[\da-z])?\.)+[a-z]{2,63}$/i;
 const PORT = { test: value => /^[1-9]\d{1,4}$/.test(value) && Number(value) <= 65535 };
 /** "https://Play.Example.com/" is taken as play.example.com. */
@@ -201,6 +224,18 @@ function oldDomain() {
 	}
 }
 
+/** Email or Discord is set up, so accounts can be linked without the form. */
+const hasEmail = a => (a.smtp?.host ?? oldApp.SMTP_HOST ?? "") !== "";
+const hasDiscord = () => Boolean(oldApp.DISCORD_CLIENT_ID);
+const cannotPaint = a => nobodyCanPaint({ ...linkAnswers(a, oldApp), email: hasEmail(a), discord: hasDiscord() });
+
+/** Takes the settings of another instance as the starting values of this new one. */
+function startFrom(name) {
+	const source = instances.find(entry => entry.name === name);
+	if (!source) throw new Error(`There is no instance named "${name}" to copy the settings from.`);
+	({ stack: oldStack, app: oldApp } = cloneSettings(source));
+}
+
 async function collect() {
 	const a = { ...preset };
 	const pick = async (key, getter) => {
@@ -211,34 +246,59 @@ async function collect() {
 	await showBanner();
 	console.log(dim("  Your own pixel canvas."));
 	const step = process.env.VIBEPLACE_STEP ? `[${process.env.VIBEPLACE_STEP}] ` : "";
-	console.log(`\n${cyan(bold("==>"))} ${bold(`${step}A few questions`)}`);
+	const title = instance === DEFAULT_INSTANCE ? "A few questions" : `A few questions for the instance "${instance}"`;
+	console.log(`\n${cyan(bold("==>"))} ${bold(`${step}${title}`)}`);
 	console.log(dim("Press Enter to accept the value in [brackets]. You can run this again at any time.\n"));
+
+	if (isNew) {
+		const from = option("--from") ?? a.from ?? (instances.length > 0 && interactive
+			? await askChoice("Start from the settings of an existing instance?", [
+				{ value: "", label: "No, start with the usual settings" },
+				...instances.map(entry => ({ value: entry.name, label: `Copy the settings of "${entry.name}"` }))
+			], "")
+			: "");
+		if (from !== "") {
+			startFrom(from);
+			console.log(dim(`\nThe settings of "${from}" are the values in [brackets]. Passwords, keys, tokens, the address and the data are not copied.\n`));
+		}
+	}
 
 	await pick("siteName", () => askMatching("Name of your site", oldStack.BRAND_NAME ?? "vibeplace", NAME,
 		"Use up to 40 characters, without quotes, $ or backslashes."));
 
-	await pick("access", () => askChoice("How will people reach your site?", [
-		{ value: "local", label: "Only this computer or my home network (a test site, no domain needed)" },
-		{ value: "domain", label: "My own domain, this machine is reachable from the internet (automatic HTTPS)" },
-		{ value: "tunnel", label: "My own domain through a Cloudflare Tunnel (no open ports, works at home)" },
-		{ value: "proxy", label: "My own domain behind a reverse proxy I already run" }
-	], oldAccess()));
+	const savedAccess = accessProblem(oldAccess(), others) === "" ? oldAccess() : "local";
+	for (;;) {
+		await pick("access", () => askChoice("How will people reach your site?", [
+			{ value: "local", label: "Only this computer or my home network (a test site, no domain needed)" },
+			{ value: "domain", label: "My own domain, this machine is reachable from the internet (automatic HTTPS)" },
+			{ value: "tunnel", label: "My own domain through a Cloudflare Tunnel (no open ports, works at home)" },
+			{ value: "proxy", label: "My own domain behind a reverse proxy I already run" }
+		], savedAccess));
+		const problem = accessProblem(a.access, others);
+		if (problem === "") break;
+		if (!interactive || inputEnded) throw new Error(problem);
+		console.log(yellow(`  ${problem}`));
+		a.access = undefined;
+	}
 
 	if (a.access !== "local") {
 		await pick("domain", () => askMatching("Domain of the site, without https://", oldDomain(), DOMAIN,
 			"Type a domain such as play.example.com.", bareDomain));
 		a.domain = bareDomain(a.domain);
 	}
+	// The saved port, or the first one from 8080 that no instance and no other program holds.
+	const freePort = String(pickPort([...others.keys(), ...busy]));
+	const savedPort = portProblem(oldStack.HTTP_PORT, others, busy) === "" ? oldStack.HTTP_PORT : freePort;
 	if (a.access === "local" || a.access === "proxy") {
-		await pick("port", () => askMatching("Port on this machine", oldStack.HTTP_PORT ?? "8080", PORT,
-			"Type a port number from 10 to 65535."));
+		await pick("port", () => askValid("Port on this machine", savedPort, port => portProblem(port, others, busy)));
 	}
+	a.defaultPort = savedPort;
 	if (a.access === "local") {
 		await pick("lan", () => askYesNo("Let other devices on your home network open the site", oldStack.BIND_ADDRESS === "0.0.0.0"));
 	}
 	if (a.access === "tunnel") {
 		console.log(dim("\nThe tunnel token comes from the Cloudflare dashboard (docs/cloudflare-tunnel.md)."));
-		console.log(dim("Leave it empty to add it later as TUNNEL_TOKEN in the .env file."));
+		console.log(dim(`Leave it empty to add it later as TUNNEL_TOKEN in ${FILES.stack}.`));
 		await pick("tunnelToken", () => ask("Cloudflare Tunnel token", oldStack.TUNNEL_TOKEN ?? "", true));
 	}
 
@@ -256,116 +316,56 @@ async function collect() {
 			from: await ask("Sender address", oldApp.SMTP_FROM ?? `${a.siteName} <no-reply@${a.domain ?? "example.com"}>`)
 		};
 	}
+
+	const saved = linkAnswers({}, oldApp);
+	const askQuestions = () => pick("linkQuestions", () => askValid("Questions of the form, up to 5, separated by | (optional)",
+		saved.linkQuestions, questionsProblem, tidyQuestions));
+	console.log(dim("\nA player links an account with an email, with Discord or with a form."));
+	await pick("requireLinked", () => askYesNo("Only linked accounts can paint", saved.requireLinked));
+	await pick("linkForm", () => askYesNo("Let players link with a form reviewed by an admin, for servers without email or a Discord bot", saved.linkForm));
+	if (a.linkForm) await askQuestions();
+	if (cannotPaint(a) && interactive && !inputEnded) {
+		console.log(yellow("  Nobody could paint: this site has no email, no Discord and no form, so no account can be linked."));
+		if (await askYesNo("Turn on the form", true)) {
+			a.linkForm = true;
+			await askQuestions();
+		}
+	}
 	return a;
 }
 
-function quote(value) {
-	return /^[\w./:@+-]*$/.test(value) ? value : `"${String(value).replaceAll('"', "")}"`;
-}
-
-function render(title, entries) {
-	const lines = [`# ${title}`, "# Written by the vibeplace installer. You can edit it; restart afterwards.", ""];
-	for (const entry of entries) {
-		if (typeof entry === "string") lines.push(entry === "" ? "" : `# ${entry}`);
-		else lines.push(`${entry[0]}=${quote(entry[1] ?? "")}`);
-	}
-	return `${lines.join("\n")}\n`;
-}
-
-function build(a) {
-	const local = a.access === "local";
-	const port = a.port ?? oldStack.HTTP_PORT ?? "8080";
-	const url = local ? `http://localhost:${port}` : `https://${a.domain}`;
-	const profiles = { domain: "https", tunnel: "http,tunnel" }[a.access] ?? "http";
-	const smtp = a.smtp ?? {};
-
-	const stack = render("Stack settings (Docker Compose reads this file)", [
-		"Site name. Changing it needs a rebuild (docs/branding.md).",
-		["BRAND_NAME", a.siteName],
-		"",
-		"development = a test site over plain http. production = a public site over https.",
-		["APP_MODE", local ? "development" : "production"],
-		"",
-		"Where the site listens on this machine (not used with your own domain and automatic HTTPS).",
-		"127.0.0.1 = this machine only, 0.0.0.0 = the network too.",
-		["BIND_ADDRESS", local && a.lan ? "0.0.0.0" : "127.0.0.1"],
-		["HTTP_PORT", port],
-		"",
-		"http = plain http on the port above. https = own domain with automatic HTTPS (ports 80 and 443).",
-		"http,tunnel = a Cloudflare Tunnel.",
-		["COMPOSE_PROFILES", profiles],
-		"The domain for automatic HTTPS, or :80 for plain http.",
-		["SITE_ADDRESS", a.access === "domain" ? a.domain : ":80"],
-		"Where the visitor's address comes from: direct = the connection, proxy = your own",
-		"reverse proxy, cloudflare = the Cloudflare Tunnel.",
-		["CLIENT_ADDRESS", { proxy: "proxy", tunnel: "cloudflare" }[a.access] ?? "direct"],
-		["TUNNEL_TOKEN", a.tunnelToken ?? oldStack.TUNNEL_TOKEN ?? ""],
-		"",
-		"Human check, Cloudflare Turnstile (docs/anti-bot.md). Both keys or none.",
-		["TURNSTILE_SITE_KEY", oldStack.TURNSTILE_SITE_KEY ?? oldApp.TURNSTILE_SITE_KEY ?? ""],
-		["TURNSTILE_SECRET_KEY", oldStack.TURNSTILE_SECRET_KEY ?? oldApp.TURNSTILE_SECRET_KEY ?? ""],
-		"",
-		"Template share codes (docs/template-sharing.md). Empty = stored by this stack.",
-		"An https address = another share service. Changing it needs a rebuild.",
-		["SHARE_SERVICE_ORIGIN", a.shareOrigin ?? oldStack.SHARE_SERVICE_ORIGIN ?? ""],
-		"",
-		"Database passwords, made by the installer. Do not change them after the first start.",
-		["DB_PASSWORD", oldStack.DB_PASSWORD || secret(24)],
-		["DB_ROOT_PASSWORD", oldStack.DB_ROOT_PASSWORD || secret(24)]
-	]);
-
-	const carried = Object.entries(oldApp).filter(([key]) => !MANAGED.has(key));
-	const app = render("Game server settings (docs/configuration.md lists every setting)", [
-		"Public address of the site. Email links use it.",
-		["EXTERNAL_URL", url],
-		"",
-		"Who tells the server the visitor's address: cloudflare (a Cloudflare Tunnel) or true (the stack's front proxy).",
-		["TRUST_PROXY_HEADERS", a.access === "tunnel" ? "cloudflare" : "true"],
-		"",
-		"Secret keys, made by the installer. Keep them with your backups and never share them.",
-		"Changing JWT_SECRET signs everyone out. Never change EMAIL_ENCRYPTION_KEY once players have emails.",
-		["JWT_SECRET", oldApp.JWT_SECRET || secret(48)],
-		["EMAIL_ENCRYPTION_KEY", oldApp.EMAIL_ENCRYPTION_KEY || secret(32)],
-		"",
-		"Email (docs/email.md). Empty SMTP_HOST = no email.",
-		["SMTP_HOST", smtp.host ?? oldApp.SMTP_HOST ?? ""],
-		["SMTP_PORT", smtp.port ?? oldApp.SMTP_PORT ?? "587"],
-		["SMTP_USER", smtp.user ?? oldApp.SMTP_USER ?? ""],
-		["SMTP_PASS", smtp.pass ?? oldApp.SMTP_PASS ?? ""],
-		["SMTP_FROM", smtp.from ?? oldApp.SMTP_FROM ?? `${a.siteName} <no-reply@${a.domain ?? "example.com"}>`],
-		"Refuse throwaway email addresses, with a list that is refreshed weekly.",
-		["DISPOSABLE_EMAIL_REFRESH", oldApp.DISPOSABLE_EMAIL_REFRESH ?? "1"],
-		"",
-		"Canvas archive: hours between snapshots. 24 = daily, 0 = off.",
-		["ARCHIVE_INTERVAL_HOURS", a.archive ? (Number(oldApp.ARCHIVE_INTERVAL_HOURS) > 0 ? oldApp.ARCHIVE_INTERVAL_HOURS : "24") : "0"],
-		"",
-		"Bot detectors (docs/anti-bot.md). The human-check keys are in .env.",
-		["ANTIBOT_ENABLED", oldApp.ANTIBOT_ENABLED ?? ""],
-		...(carried.length > 0 ? ["", "Your own settings, kept from the previous file.", ...carried] : [])
-	]);
-	return { stack, app, url, profiles };
-}
-
-/** Keys the wizard writes itself; any other key in an existing app.env is carried over. */
-const MANAGED = new Set(["EXTERNAL_URL", "TRUST_PROXY_HEADERS", "JWT_SECRET", "EMAIL_ENCRYPTION_KEY", "SMTP_HOST", "SMTP_PORT",
-	"SMTP_USER", "SMTP_PASS", "SMTP_FROM", "DISPOSABLE_EMAIL_REFRESH", "ARCHIVE_INTERVAL_HOURS", "ANTIBOT_ENABLED",
-	"TURNSTILE_SITE_KEY", "TURNSTILE_SECRET_KEY"]);
-
 try {
+	if (!isInstanceName(instance)) throw new Error(`"${instance}" is not a valid instance name. ${NAME_RULE}`);
+	if (isNew) {
+		const problem = nameProblem(instance, instances.map(entry => entry.name));
+		if (problem !== "") throw new Error(problem);
+	}
 	const answers = await collect();
 	if (!NAME.test(answers.siteName ?? "")) throw new Error("siteName is missing or not valid.");
 	if (!["local", "domain", "tunnel", "proxy"].includes(answers.access)) throw new Error("access must be local, domain, tunnel or proxy.");
 	if (answers.access !== "local" && !DOMAIN.test(answers.domain ?? "")) throw new Error("domain is missing or not valid.");
 	if (answers.shareOrigin && !/^https:\/\/[\da-z.-]+(:\d+)?$/i.test(answers.shareOrigin)) throw new Error("shareOrigin must look like https://share.example.com.");
-	const { stack, app, url } = build(answers);
+	if (answers.port !== undefined) {
+		const problem = portProblem(answers.port, others, busy);
+		if (problem !== "") throw new Error(problem);
+	}
+	const questions = questionsProblem(answers.linkQuestions ?? "");
+	if (questions !== "") throw new Error(`linkQuestions is not valid. ${questions}`);
+	const { stack, app, url } = buildFiles(answers, { stack: oldStack, app: oldApp }, { name: instance, secret, defaultPort: answers.defaultPort });
+	const before = readSettings(STACK_FILE);
+	if (instance !== DEFAULT_INSTANCE) mkdirSync(`${ROOT}${FILES.dir}`, { recursive: true, mode: 0o700 });
 	writeFileSync(STACK_FILE, stack, { mode: 0o600 });
 	writeFileSync(APP_FILE, app, { mode: 0o600 });
-	console.log(`\n${green("ok")} Settings saved to .env and app.env.`);
+	console.log(`\n${green("ok")} Settings saved to ${FILES.stack} and ${FILES.app}.`);
 	console.log(`${green("ok")} Site address: ${cyan(url)}`);
-	const rebuilt = ["BRAND_NAME", "SHARE_SERVICE_ORIGIN"].some(key => oldStack[key] !== undefined && oldStack[key] !== readSettings(STACK_FILE)[key]);
+	const rebuilt = ["BRAND_NAME", "SHARE_SERVICE_ORIGIN"].some(key => before[key] !== undefined && before[key] !== readSettings(STACK_FILE)[key]);
 	if (rebuilt && !process.env.VIBEPLACE_STEP) console.log(yellow("The site name changed: run the rebuild command, not just restart (docs/branding.md)."));
 	if (answers.access === "tunnel" && !(answers.tunnelToken ?? oldStack.TUNNEL_TOKEN)) {
-		console.log(yellow("Add TUNNEL_TOKEN to .env before the site can be reached (docs/cloudflare-tunnel.md)."));
+		console.log(yellow(`Add TUNNEL_TOKEN to ${FILES.stack} before the site can be reached (docs/cloudflare-tunnel.md).`));
+	}
+	if (cannotPaint(answers)) {
+		console.log(yellow("Nobody can paint yet: only linked accounts may, and this site has no email, no Discord and no form."));
+		console.log(yellow(`Set LINK_FORM_ENABLED=true in ${FILES.app}, or run the setup again and turn on the form.`));
 	}
 } catch (error) {
 	console.error(`\n${red("Setup stopped:")} ${error.message}`);

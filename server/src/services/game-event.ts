@@ -859,7 +859,7 @@ export async function advanceEvents(prisma: PrismaClient): Promise<void> {
  * credit the painter who holds the coordinate at settlement time.
  */
 async function contributions(
-	prisma: Prisma.TransactionClient,
+	prisma: Db,
 	tiles: EventTile[],
 	startsAt: Date,
 	endsAt: Date,
@@ -877,6 +877,53 @@ async function contributions(
 	return rows.map(r => ({ userId: r.paintedBy, pixels: Number(r.n) }));
 }
 
+/**
+ * Pixels that count for each player of a RUNNING event right now, by the
+ * rule its settlement will use: pixels standing in the area (classic),
+ * correct template pixels (mosaic, the open stop of a tour or tile build,
+ * plus the stops already paid), pixels in the team's colours (clash) and
+ * treasures found. For the public leaderboard; nothing is written.
+ */
+export async function liveStandings(prisma: PrismaClient, event: SerializedEvent): Promise<Map<number, number>> {
+	const pixels = new Map<number, number>();
+	const add = (userId: number, n: number) => pixels.set(userId, (pixels.get(userId) ?? 0) + n);
+	const now = new Date();
+	switch (event.type) {
+	case "classic":
+		for (const row of await contributions(prisma, event.tiles, event.startsAt, now)) add(row.userId, row.pixels);
+		break;
+	case "mosaic":
+		for (const [userId, n] of (await cachedScan(prisma, event.id, 0, event.startsAt)).byUser) add(userId, n);
+		break;
+	case "tour":
+	case "tilebuild": {
+		for (const award of await prisma.gameEventAward.findMany({ where: { eventId: event.id, kind: "stop" }, select: { userId: true, pixels: true } })) add(award.userId, award.pixels);
+		const stop = (event.state as StopsState).stop;
+		if (stop < (event.config as StopsConfig).stops.length) {
+			for (const [userId, n] of (await cachedScan(prisma, event.id, stop, event.startsAt)).byUser) add(userId, n);
+		}
+		break;
+	}
+	case "clash": {
+		const members = await prisma.gameEventMember.findMany({ where: { eventId: event.id }, select: { userId: true, team: true } });
+		const teamOf = new Map(members.map(m => [m.userId, m.team]));
+		for (const [team, entry] of (event.config as ClashConfig).teams.entries()) {
+			for (const row of await contributions(prisma, event.tiles, event.startsAt, now, teamColors(entry))) {
+				if (teamOf.get(row.userId) === team) add(row.userId, row.pixels);
+			}
+		}
+		break;
+	}
+	case "treasure":
+		for (const award of await prisma.gameEventAward.findMany({ where: { eventId: event.id }, select: { userId: true, pixels: true } })) add(award.userId, award.pixels);
+		break;
+	}
+	for (const [userId, n] of pixels) {
+		if (n <= 0) pixels.delete(userId);
+	}
+	return pixels;
+}
+
 /** Longest a settlement transaction may run: ~1 ms per participant, with room to spare. */
 const SETTLEMENT_TIMEOUT_MS = 120_000;
 
@@ -884,7 +931,7 @@ interface TypedOutcome {
 	/** Pixels that count for each player (the type decides which). */
 	pixels: Map<number, number>;
 	/** Clash only: the result for the end notices. */
-	clash?: { scores: number[]; winners: number[]; names: string[] };
+	clash?: { scores: number[]; winners: number[]; names: string[]; teamOf: Map<number, number> };
 }
 
 /** The final payouts of a typed event, inside the settlement transaction. */
@@ -933,7 +980,7 @@ async function settleTyped(tx: Prisma.TransactionClient, event: SerializedEvent)
 		}
 		await payAwards(tx, event.id, awards);
 		await tx.gameEvent.update({ where: { id: event.id }, data: { state: JSON.stringify({ scores, sizes: await clashSizes(tx, event.id, scores.length) } satisfies ClashState) } });
-		return { pixels, clash: { scores, winners, names: config.teams.map(teamName) } };
+		return { pixels, clash: { scores, winners, names: config.teams.map(teamName), teamOf } };
 	}
 	// Treasure: every prize was paid when its spot was found.
 	const found = await tx.gameEventAward.findMany({ where: { eventId: event.id }, select: { userId: true, pixels: true } });
@@ -1025,6 +1072,35 @@ async function settleEvent(prisma: PrismaClient, eventId: number): Promise<void>
 				: ` ${clash.winners.map(team => clash.names[team] ?? `Team ${team + 1}`)
 					.join(" and ")} won with ${Math.max(...clash.scores)
 					.toLocaleString()} pixel(s).`);
+	// The recap under the sentence: one labelled line per personal number
+	// (lib/notification-body.ts lays "**Label** value" out as a field). Rank
+	// is by pixels, the order of the event page's leaderboard.
+	const ranked = rankParticipants(participants);
+	const rankOf = new Map(ranked.map((p, index) => [p.userId, index + 1]));
+	const mosaic = event.type === "mosaic" ? await mosaicRecap(prisma, event) : null;
+	const teamResult = (team: number): string => {
+		if (!clash || clash.winners.length === 0) return "No team scored";
+		if (!clash.winners.includes(team)) return "Did not win";
+		return clash.winners.length > 1 ? "Tied for first" : "Won";
+	};
+	const recap = (p: EventPayout): string => {
+		const team = clash?.teamOf.get(p.userId);
+		return [
+			`**Rank** ${rankOf.get(p.userId) ?? participants.length} of ${participants.length}`,
+			`**Pixels** ${p.pixels.toLocaleString()}`,
+			`**Share** ${p.percent}% of the event`,
+			`**Droplets** ${p.droplets.toLocaleString()}`,
+			clash && team !== undefined ? `**Team** ${clash.names[team] ?? `Team ${team + 1}`}` : null,
+			clash && team !== undefined
+				? `**Team result** ${teamResult(team)}, ${(clash.scores[team] ?? 0).toLocaleString()} pixel(s)`
+				: null,
+			mosaic ? `**Template** ${mosaic.percent}% complete` : null,
+			mosaic && mosaic.total > 0 ? `**Milestones** ${mosaic.reached.length > 0 ? `${mosaic.reached.join("%, ")}% reached` : "None reached"}` : null,
+			// The event page: the notification panel shows this line as a button.
+			`**Event page** ${eventPagePath(event.id)}`
+		].filter(Boolean)
+			.join("\n\n");
+	};
 	// ONE "Event ended" notification per participant: the end announcement
 	// and their personal payout merged (no separate gift notification). One
 	// INSERT for all of them (audit P-41); a failed batch falls back to one
@@ -1034,9 +1110,9 @@ async function settleEvent(prisma: PrismaClient, eventId: number): Promise<void>
 			userId: p.userId,
 			icon: "event",
 			title: `Event ended: ${event.title}`,
-			message: typed
+			message: `${typed
 				? `The event "${event.title}" is over.${clashLine} You earned **${p.droplets.toLocaleString()} droplets** in this event. Thanks for playing!`
-				: `The event "${event.title}" is over — ${totalPixels.toLocaleString()} pixel(s) were painted in total. You placed ${p.pixels.toLocaleString()} pixel(s) (${p.percent}% of the event) and earned **${p.droplets.toLocaleString()} droplets** of the ${event.rewardDroplets.toLocaleString()}-droplet reward pool. Thanks for painting!`,
+				: `The event "${event.title}" is over — ${totalPixels.toLocaleString()} pixel(s) were painted in total. You placed ${p.pixels.toLocaleString()} pixel(s) (${p.percent}% of the event) and earned **${p.droplets.toLocaleString()} droplets** of the ${event.rewardDroplets.toLocaleString()}-droplet reward pool. Thanks for painting!`}\n\n${recap(p)}`,
 			sendingUserId: p.userId
 		})));
 		for (const userId of failed) {
@@ -1077,6 +1153,52 @@ async function settleEvent(prisma: PrismaClient, eventId: number): Promise<void>
 		}
 	});
 	console.log(`[GameEvent] settled "${event.title}" (#${eventId}): ${participants.length} participant(s), ${totalPixels} pixel(s), ${event.rewardDroplets} droplets distributed proportionally`);
+	await captureFinalImage(prisma, eventId);
+}
+
+/** The path of an ended event's page in the SPA. */
+export function eventPagePath(eventId: number): string {
+	return `/events/${eventId}`;
+}
+
+/**
+ * The order of an ended event's leaderboard: most pixels first, then most
+ * droplets, then the older account. A copy; the stored payouts keep theirs.
+ */
+export function rankParticipants(participants: EventPayout[]): EventPayout[] {
+	return participants.toSorted((a, b) => b.pixels - a.pixels || b.droplets - a.droplets || a.userId - b.userId);
+}
+
+/** Mosaic recap: how much of the template stood at the end and which milestones were paid. */
+async function mosaicRecap(prisma: PrismaClient, event: SerializedEvent): Promise<{ percent: number; total: number; reached: number[] } | null> {
+	try {
+		const row = await prisma.gameEvent.findUnique({ where: { id: event.id }, select: { state: true } });
+		const state = row?.state ? JSON.parse(row.state) as MosaicState : null;
+		if (!state) return null;
+		const milestones = (event.config as MosaicConfig).milestones;
+		return {
+			percent: state.percent,
+			total: milestones.length,
+			reached: (state.hit ?? []).map(index => milestones[index]?.percent)
+				.filter((percent): percent is number => typeof percent === "number")
+				.toSorted((a, b) => a - b)
+		};
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Stores the picture of the event's area as it stands now (the event just
+ * ended). Never throws: an event is settled whether or not its picture was made.
+ */
+async function captureFinalImage(prisma: PrismaClient, eventId: number): Promise<void> {
+	try {
+		const { captureEventImage } = await import("./event-history.js");
+		await captureEventImage(prisma, eventId);
+	} catch (error) {
+		console.error(`[GameEvent] final picture of event ${eventId} failed:`, error);
+	}
 }
 
 /**
@@ -1122,6 +1244,7 @@ export async function endEventWithoutRewards(prisma: PrismaClient, eventId: numb
 		console.error("[GameEvent] end broadcast failed:", error);
 	}
 	console.log(`[GameEvent] ended "${ended.title}" (#${eventId}) without rewards`);
+	await captureFinalImage(prisma, eventId);
 	return true;
 }
 
@@ -1138,4 +1261,41 @@ export async function settleDueEvents(prisma: PrismaClient): Promise<void> {
 			console.error(`[GameEvent] settlement of event ${event.id} failed:`, error);
 		}
 	}
+	// Template polls close in the same sweep (services/event-poll.ts).
+	try {
+		const { closeDuePolls } = await import("./event-poll.js");
+		await closeDuePolls(prisma);
+	} catch (error) {
+		console.error("[GameEvent] poll sweep failed:", error);
+	}
+}
+
+/**
+ * Removes an ENDED event for good: its row, teams, award records, template,
+ * leftover notices, final picture and timelapse file. Droplets it paid stay
+ * with the players. False when there is no such ended event.
+ */
+export async function deleteEndedEvent(prisma: PrismaClient, eventId: number): Promise<{ title: string } | null> {
+	const removed = await prisma.$transaction(async (tx) => {
+		const rows = await tx.$queryRaw<{ id: number; title: string }[]>(Prisma.sql`SELECT id, title FROM GameEvent WHERE id = ${eventId} AND endedAt IS NOT NULL FOR UPDATE`);
+		const row = rows[0];
+		if (!row) return null;
+		await tx.gameEventMember.deleteMany({ where: { eventId } });
+		await tx.gameEventAward.deleteMany({ where: { eventId } });
+		await tx.gameEventTarget.deleteMany({ where: { eventId } });
+		await tx.gameEventImage.deleteMany({ where: { eventId } });
+		await tx.gameEvent.delete({ where: { id: eventId } });
+		return { title: row.title };
+	});
+	if (!removed) return null;
+	invalidateEventCache();
+	try {
+		await clearEventNotices(prisma, eventId);
+		const { removeTimelapse, resetEventHistoryCaches } = await import("./event-history.js");
+		await removeTimelapse(eventId);
+		resetEventHistoryCaches();
+	} catch (error) {
+		console.error(`[GameEvent] clean-up of deleted event ${eventId} failed:`, error);
+	}
+	return removed;
 }

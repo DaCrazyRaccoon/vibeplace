@@ -12,8 +12,8 @@ Before you invite players to a public site:
       change how people reach the site. A wrong value lets visitors fake their address and
       dodge bans and limits.
 - [ ] **Backups exist, off the machine, and one was restored as a test** ([backups](backups.md)).
-- [ ] **The settings files are private.** `.env`, `app.env` and the backup folders hold
-      passwords and keys. Do not commit them, do not paste them into chats.
+- [ ] **The settings files are private.** `.env`, `app.env`, the `instances` folder and the
+      backup folders hold passwords and keys. Do not commit them, do not paste them into chats.
 - [ ] **Few admins.** An admin can change any role and any balance, except the owner's.
 - [ ] **The human check is on** for a public site ([bot protection](anti-bot.md)).
 - [ ] **Email is set up**, so players can recover accounts without staff ([email](email.md)).
@@ -24,8 +24,10 @@ Before you invite players to a public site:
 
 - The database and the app have no published port. Visitors reach only the front proxy.
 - The app and the share service run as a normal user, with a read-only file system, no Linux
-  capabilities and no way to gain privileges. They can write only to their own volume
-  (archive, share codes).
+  capabilities and no way to gain privileges. They can write only to their own volumes
+  (archive, event media, share codes).
+- Each [instance](instances.md) has its own network, database, volumes and secrets. One
+  instance cannot read the data of another.
 - Passwords are stored as bcrypt hashes. Emails are encrypted at rest.
 - Sessions are signed cookies (`HttpOnly`, `SameSite=Lax`, `Secure` in production).
 - Writes from other sites are refused (CSRF), and every answer carries security headers.

@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { AllianceDialog } from "@/components/map/AllianceDialog";
 import { resetAllianceTemplateImages } from "@/components/map/AllianceTemplate";
+import { AllianceTemplateSync, refreshAllianceTemplate } from "@/components/map/AllianceTemplateSync";
+import { ALLIANCE_TEMPLATE_ID } from "@/templates/alliance-sync";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { type Alliance, type AllianceTemplateView } from "@/api";
 import { resetTemplatesForTests, setTemplatesUser, useTemplates } from "@/templates/store";
@@ -108,7 +110,7 @@ beforeEach(() => {
   toastMock.error.mockClear();
   signIn(makeUser({ id: 2 }));
   apiMock.getAllianceLeaderboard.mockResolvedValue([]);
-  apiMock.getAllianceInvites.mockResolvedValue(["inv-1"]);
+  apiMock.getAllianceInvite.mockResolvedValue({ code: "inv-1", createdAt: "2026-01-01T00:00:00.000Z", expiresAt: null, maxUses: null, uses: 0 });
   apiMock.getAllianceProgress.mockResolvedValue({ achievements: [], missions: [] });
   apiMock.getAllianceTemplateImage.mockResolvedValue(IMAGE);
 });
@@ -266,19 +268,25 @@ describe("alliance template: set", () => {
 });
 
 describe("alliance template: show on map", () => {
+  const PLACED = { name: "Owl banner", imageHash: "hash-1", imageMime: "image/png", naturalW: 40, naturalH: 25, gx: 1_100_000, gy: 670_000, w: 40, h: 25, setAt: SUMMARY.setAt };
+
   beforeEach(() => {
     apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, template: SUMMARY });
     apiMock.getAllianceTemplate.mockResolvedValue(VIEW);
+    apiMock.setAllianceTemplateHidden.mockImplementation((hidden: boolean) => Promise.resolve({ success: true, hidden }));
+    signIn(makeUser({ id: 2, allianceId: 4 }));
   });
 
-  it("adds it to my templates once, locked at its place, flies there and closes", async () => {
-    const user = userEvent.setup();
-    await openTemplateTab(user);
-    await user.click(await screen.findByRole("button", { name: "Show on map" }));
-
-    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(1));
-    expect(useTemplates.getState().templates[0]).toMatchObject({
-      name: "Owl banner",
+  it("is on the member's map by itself, apart from their own templates: locked, never theirs to upload", async () => {
+    apiMock.getAllianceTemplatePlacement.mockResolvedValue({ template: PLACED, hidden: false });
+    addAccountTemplate();
+    render(<AllianceTemplateSync />);
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(2));
+    const [own, shared] = useTemplates.getState().templates;
+    expect(own).toMatchObject({ name: "My castle" });
+    expect(shared).toMatchObject({
+      id: ALLIANCE_TEMPLATE_ID,
+      name: "Alliance: Owl banner",
       image: IMAGE,
       gx: 1_100_000,
       gy: 670_000,
@@ -286,38 +294,86 @@ describe("alliance template: show on map", () => {
       h: 25,
       locked: true,
       visible: true,
+      dirty: false,
+      imageDirty: false,
     });
+    // It is not a template of the account: nothing uploads it.
+    expect(apiMock.createTemplate).not.toHaveBeenCalled();
+  });
+
+  it("takes a hidden one back on Show on map, flies there and closes", async () => {
+    apiMock.getAllianceTemplatePlacement.mockResolvedValue({ template: PLACED, hidden: true });
+    const user = userEvent.setup();
+    render(<AllianceTemplateSync />);
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(1));
+    expect(useTemplates.getState().templates[0]!.visible).toBe(false);
+    await openTemplateTab(user);
+    await user.click(await screen.findByRole("button", { name: "Show on map" }));
+    await waitFor(() => expect(apiMock.setAllianceTemplateHidden).toHaveBeenCalledWith(false));
+    expect(useTemplates.getState().templates[0]!.visible).toBe(true);
     expect(mapContext.flyTo).toHaveBeenCalledTimes(1);
     expect(useMapUi.getState().allianceOpen).toBe(false);
-
-    // Hidden meanwhile: the second time only shows it again.
-    const added = useTemplates.getState().templates[0]!;
-    useTemplates.getState().update(added.id, { visible: false });
-    act(() => useMapUi.setState({ allianceOpen: true }));
-    await user.click(await screen.findByRole("tab", { name: "Template" }));
-    await user.click(await screen.findByRole("button", { name: "Show on map" }));
-    await waitFor(() => expect(mapContext.flyTo).toHaveBeenCalledTimes(2));
-    expect(useTemplates.getState().templates).toHaveLength(1);
-    expect(useTemplates.getState().templates[0]!.visible).toBe(true);
   });
 
-  it("uses my own account copy when it is the same image at the same place", async () => {
-    const user = userEvent.setup();
-    addAccountTemplate({ gx: 1_100_000, gy: 670_000, remoteImageHash: "hash-1", visible: false });
-    await openTemplateTab(user);
-    await user.click(await screen.findByRole("button", { name: "Show on map" }));
-    await waitFor(() => expect(mapContext.flyTo).toHaveBeenCalledTimes(1));
+  it("hides it for this account from the templates list, and deleting it there only hides it", async () => {
+    apiMock.getAllianceTemplatePlacement.mockResolvedValue({ template: PLACED, hidden: false });
+    render(<AllianceTemplateSync />);
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(1));
+    act(() => useTemplates.getState().update(ALLIANCE_TEMPLATE_ID, { visible: false, gx: 5, name: "Mine now" }));
+    expect(apiMock.setAllianceTemplateHidden).toHaveBeenCalledWith(true);
+    // Hidden, and neither moved nor renamed.
+    expect(useTemplates.getState().templates[0]).toMatchObject({ visible: false, gx: 1_100_000, name: "Alliance: Owl banner" });
+    act(() => useTemplates.getState().update(ALLIANCE_TEMPLATE_ID, { visible: true, opacity: 0.4 }));
+    expect(useTemplates.getState().templates[0]).toMatchObject({ visible: true, opacity: 0.4 });
+    act(() => useTemplates.getState().remove(ALLIANCE_TEMPLATE_ID));
     expect(useTemplates.getState().templates).toHaveLength(1);
-    expect(useTemplates.getState().templates[0]).toMatchObject({ name: "My castle", visible: true });
+    expect(useTemplates.getState().templates[0]!.visible).toBe(false);
+    expect(apiMock.setAllianceTemplateHidden).toHaveBeenLastCalledWith(true);
   });
 
-  it("says so when the image cannot be loaded, and adds nothing", async () => {
-    const user = userEvent.setup();
-    apiMock.getAllianceTemplateImage.mockRejectedValue(new Error("down"));
-    await openTemplateTab(user);
-    await user.click(await screen.findByRole("button", { name: "Show on map" }));
-    await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("The template image could not be loaded. Try again."));
+  it("shows it again when the server could not save that it is hidden", async () => {
+    apiMock.getAllianceTemplatePlacement.mockResolvedValue({ template: PLACED, hidden: false });
+    apiMock.setAllianceTemplateHidden.mockRejectedValue(new Error("down"));
+    render(<AllianceTemplateSync />);
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(1));
+    act(() => useTemplates.getState().update(ALLIANCE_TEMPLATE_ID, { visible: false }));
+    await waitFor(() => expect(useTemplates.getState().templates[0]!.visible).toBe(true));
+  });
+
+  it("leaves the map when the leader removes it, and when the player leaves the alliance", async () => {
+    apiMock.getAllianceTemplatePlacement.mockResolvedValue({ template: PLACED, hidden: false });
+    render(<AllianceTemplateSync />);
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(1));
+    apiMock.getAllianceTemplatePlacement.mockResolvedValue({ template: null, hidden: false });
+    act(() => refreshAllianceTemplate());
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(0));
+
+    apiMock.getAllianceTemplatePlacement.mockResolvedValue({ template: PLACED, hidden: false });
+    act(() => refreshAllianceTemplate());
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(1));
+    act(() => {
+      signIn(makeUser({ id: 2, allianceId: null }));
+    });
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(0));
+  });
+
+  it("asks nothing for a player without an alliance", () => {
+    signIn(makeUser({ id: 2, allianceId: null }));
+    render(<AllianceTemplateSync />);
+    expect(apiMock.getAllianceTemplatePlacement).not.toHaveBeenCalled();
     expect(useTemplates.getState().templates).toHaveLength(0);
-    expect(useMapUi.getState().allianceOpen).toBe(true);
+  });
+
+  it("is not offered as a template a leader can choose", async () => {
+    apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, role: "admin", template: SUMMARY });
+    apiMock.getAllianceTemplatePlacement.mockResolvedValue({ template: PLACED, hidden: false });
+    addAccountTemplate();
+    const user = userEvent.setup();
+    render(<AllianceTemplateSync />);
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(2));
+    await openTemplateTab(user);
+    await user.click(await screen.findByRole("button", { name: "Change" }));
+    expect(screen.getByRole("button", { name: "Use My castle" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Use Alliance: Owl banner" })).toBeNull();
   });
 });

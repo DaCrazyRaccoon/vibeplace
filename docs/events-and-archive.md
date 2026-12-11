@@ -30,6 +30,9 @@ Every event action is in the moderation log.
 A **template code** links the event to an image that players can overlay on the map
 ([template sharing](template-sharing.md)).
 
+Media files of events are stored in a Docker volume of the instance, not in the
+database. `./vibeplace.sh backup` includes them.
+
 ## Archive
 
 With `ARCHIVE_INTERVAL_HOURS=24` in `app.env` (the installer's default) the server saves a

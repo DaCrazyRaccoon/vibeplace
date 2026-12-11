@@ -168,6 +168,23 @@ export default function (app: App) {
 		}
 	});
 
+	// The caller's own reports and what became of them, 20 a page (?page=1).
+	app.get("/report-user/mine", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const raw = req.query["page"];
+			const page = raw === undefined ? 1 : (typeof raw === "string" && /^[1-9]\d{0,5}$/.test(raw) ? Number(raw) : Number.NaN);
+			if (Number.isNaN(page)) {
+				return res.status(400)
+					.json({ error: "Bad Request", status: 400 });
+			}
+			return res.json(await ticketService.listMine(req.user!.id, page));
+		} catch (error) {
+			console.error("Error listing the caller's reports:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
+
 	app.post("/admin/ban-user", authMiddleware, adminMiddleware, reportImage, async (req: AuthenticatedRequest, res) => {
 		try {
 			const ticket = await makeTicket(req, res, { sanction: true });

@@ -10,6 +10,7 @@ import { rateLimiter } from "../services/rate-limiter.js";
 import { canonicalEmailTaken, setCanonicalEmail } from "../services/antibot.js";
 import { validateUpdateUser } from "../validators/user.js";
 import { NotificationService } from "../services/notification.js";
+import { isFormLinked } from "../services/link.js";
 import { createErrorResponse, HTTP_STATUS } from "../utils/response.js";
 import { prisma } from "../config/database.js";
 import { AuthenticatedRequest } from "../types/index.js";
@@ -554,7 +555,7 @@ export default function (app: App) {
 			if (!user) {
 				return;
 			}
-			if (!isVerifiedAccount(user)) {
+			if (!isVerifiedAccount(user) && !await isFormLinked(prisma, user.id)) {
 				return deny(res, HTTP_STATUS.FORBIDDEN, NOT_VERIFIED);
 			}
 			// A suspended account keeps the name it was suspended under (audit X-18).
@@ -618,7 +619,7 @@ export default function (app: App) {
 			if (!user) {
 				return;
 			}
-			if (!isVerifiedAccount(user)) {
+			if (!isVerifiedAccount(user) && !await isFormLinked(prisma, user.id)) {
 				return deny(res, HTTP_STATUS.FORBIDDEN, NOT_VERIFIED);
 			}
 			if (newPassword === currentPassword) {

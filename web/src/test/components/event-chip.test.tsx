@@ -106,14 +106,55 @@ beforeEach(() => {
   resetStores();
   vi.clearAllMocks();
   useEventGhost.setState({ shown: true });
+  // Every panel carries the event's leaderboard (its own tests: event-extras.test.tsx).
+  apiMock.getEventLeaderboard.mockResolvedValue({ id: 0, type: "classic", updatedAt: "2026-12-09T00:00:00.000Z", totalPixels: 0, participants: 0, counts: "pixels", players: [], me: null });
 });
 
 describe("EventChips", () => {
-  it("shows nothing for classic events and none at all", async () => {
-    const view = renderChips([classic]);
+  it("shows nothing without an event", async () => {
+    const view = renderChips([]);
     await waitFor(() => expect(apiMock.getActiveGameEvents).toHaveBeenCalled());
     expect(view.queryByRole("button")).toBeNull();
     expect(apiMock.getMyGameEvents).not.toHaveBeenCalled();
+  });
+
+  it("classic: a chip whose panel holds the leaderboard and the way to the past events", async () => {
+    const user = userEvent.setup();
+    signIn();
+    apiMock.getEventLeaderboard.mockResolvedValue({
+      id: 9,
+      type: "classic",
+      updatedAt: "2026-12-09T00:00:00.000Z",
+      totalPixels: 30,
+      participants: 2,
+      counts: "pixels",
+      players: [{ rank: 1, userId: 7, name: "Ann", pixels: 20 }, { rank: 2, userId: 2, name: "demo", pixels: 10 }],
+      me: { rank: 2, userId: 2, name: "demo", pixels: 10 },
+    });
+    renderChips([classic]);
+    await user.click(await screen.findByRole("button", { name: "Event: Old style" }));
+    const panel = await screen.findByRole("dialog");
+    expect(panel).toHaveTextContent("Classic. Ends");
+    // A classic event keeps nothing per player.
+    expect(apiMock.getMyGameEvents).not.toHaveBeenCalled();
+    expect(apiMock.getEventLeaderboard).toHaveBeenCalledWith(9);
+    const board = within(panel).getByRole("region", { name: "Leaderboard" });
+    expect(await within(board).findByRole("link", { name: "Ann" })).toHaveAttribute("href", "/u/7");
+    expect(within(board).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["1Ann20", "2demo10"]);
+    expect(within(panel).getByRole("link", { name: "Past events" })).toHaveAttribute("href", "/events");
+    expect(within(panel).getByRole("button", { name: "Open location" })).toBeInTheDocument();
+  });
+
+  it("puts the template poll chip in the same row", async () => {
+    apiMock.getEventPolls.mockResolvedValue({
+      polls: [{ id: 1, title: "Next", createdAt: "", closesAt: "2099-01-01T00:00:00.000Z", closedAt: null, open: true, winnerOptionId: null, totalVotes: null, myVote: null, options: [] }],
+      voteBlock: null,
+      rules: { minAccountAgeHours: 24, minPixels: 100 },
+    });
+    renderChips([mosaic]);
+    const chip = await screen.findByRole("button", { name: "Event: Big picture" });
+    const poll = await screen.findByRole("button", { name: "Vote for the next mosaic" });
+    expect(poll.parentElement).toBe(chip.parentElement);
   });
 
   it("puts the progress on each chip", async () => {

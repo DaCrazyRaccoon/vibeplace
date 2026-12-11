@@ -7,7 +7,9 @@ import { RegionService } from "./region.js";
 import { PixelService, pixelService } from "./pixel.js";
 import { badgeFields, topPainterId } from "./badges.js";
 import { allianceTemplateSummary, deleteAllianceTemplate } from "./alliance-template.js";
-import { allianceAdditionsSummary, deleteAllianceAdditions, deleteMemberAdditions, setHeadquarters } from "./alliance-additions.js";
+import { AllianceActionError, allianceAdditionsSummary, deleteAllianceAdditions, deleteMemberAdditions, setHeadquarters } from "./alliance-additions.js";
+import { announceLevel, logActivity, logActivitySafe } from "./alliance-activity.js";
+import { assertInviteUsable, clearJoinRequests, deleteAllianceSocial, deleteMemberSocial, notifyRequester, resetPublicAllianceCache, socialSummary } from "./alliance-social.js";
 
 /** VARCHAR(500) since the Batch 6 migration (audit D19). */
 const ALLIANCE_DESCRIPTION_COLUMN_LENGTH = 500;
@@ -57,6 +59,8 @@ export async function detachFromAlliance(tx: Prisma.TransactionClient, userId: n
 	});
 	// The cashback pixels counted near this alliance's headquarters.
 	await deleteMemberAdditions(tx, userId);
+	// Their choice to hide the alliance template.
+	await deleteMemberSocial(tx, userId);
 
 	const remaining = await tx.user.count({ where: { allianceId } });
 	if (remaining === 0) {
@@ -64,6 +68,8 @@ export async function detachFromAlliance(tx: Prisma.TransactionClient, userId: n
 		await tx.bannedUser.deleteMany({ where: { allianceId } });
 		await deleteAllianceTemplate(tx, allianceId);
 		await deleteAllianceAdditions(tx, allianceId);
+		// Chat, activity feed and open join requests.
+		await deleteAllianceSocial(tx, allianceId);
 		await tx.alliance.delete({ where: { id: allianceId } });
 		return { allianceId, dissolved: true };
 	}
@@ -192,6 +198,10 @@ export class AllianceService {
 		const template = await allianceTemplateSummary(this.prisma, user.alliance.id);
 		// Treasury, pictures, and the prices and cashback rule the dialog shows.
 		const additions = await allianceAdditionsSummary(this.prisma, user.alliance.id);
+		// Level, chat marker, and for leaders the open join requests.
+		const pixels = Math.max(0, user.alliance.pixelsPainted || 0);
+		const social = await socialSummary(this.prisma, user.alliance.id, user.allianceRole === "admin", pixels);
+		void announceLevel(this.prisma, user.alliance.id, pixels);
 
 		return {
 			id: user.alliance.id,
@@ -211,7 +221,8 @@ export class AllianceService {
 			createdAt: user.alliance.createdAt.toISOString(),
 			updatedAt: user.alliance.updatedAt.toISOString(),
 			...(template && { template }),
-			...additions
+			...additions,
+			...social
 		};
 	}
 
@@ -278,6 +289,7 @@ export class AllianceService {
 				if (claimed.count === 0) {
 					throw new ValidationError("Already in alliance");
 				}
+				await clearJoinRequests(tx, userId);
 
 				return { id: alliance.id };
 			});
@@ -353,7 +365,8 @@ export class AllianceService {
 		}
 
 		let invite = await this.prisma.allianceInvite.findFirst({
-			where: { allianceId: user.allianceId }
+			where: { allianceId: user.allianceId },
+			orderBy: { createdAt: "asc" }
 		});
 
 		if (!invite) {
@@ -407,7 +420,26 @@ export class AllianceService {
 			throw new Error("Forbidden");
 		}
 
+		// A link past its date or out of uses answers 410 with its own text.
+		assertInviteUsable(inviteRecord);
+
 		const allianceId = inviteRecord.allianceId;
+		const joined = await this.joinInTransaction(userId, allianceId, { inviteId });
+		if (joined) {
+			await logActivitySafe(this.prisma, allianceId, "join", userId);
+		}
+
+		return { success: "true" };
+	}
+
+	/**
+	 * The one join transaction, for an invite link and for an approved join
+	 * request. Returns true when the player joined now, false when they were
+	 * a member already. With `inviteId` the invite is read again under the
+	 * alliance lock (a regenerated link is "Not Found", a used-up one 410)
+	 * and its use is counted. Every open join request of the player goes.
+	 */
+	private async joinInTransaction(userId: number, allianceId: number, via: { inviteId?: string; approvedBy?: number }): Promise<boolean> {
 		const joined = await this.prisma.$transaction(async (tx) => {
 			// Same lock order as detachFromAlliance: the user, then the alliance.
 			// The alliance lock waits for a last member who is removing it.
@@ -417,6 +449,24 @@ export class AllianceService {
 			);
 			if (!alliance) {
 				throw new Error("Not Found");
+			}
+			if (via.approvedBy !== undefined) {
+				// The request must still be open: a withdrawal or a second leader was faster.
+				const open = await tx.allianceJoinRequest.count({ where: { userId, allianceId } });
+				if (open === 0) {
+					throw new AllianceActionError("Not Found", 404);
+				}
+				const banned = await tx.bannedUser.findUnique({ where: { userId_allianceId: { userId, allianceId } }, select: { id: true } });
+				if (banned) {
+					throw new AllianceActionError("This player was removed from the alliance. Allow them back first", 409);
+				}
+			}
+			if (via.inviteId !== undefined) {
+				const invite = await tx.allianceInvite.findUnique({ where: { id: via.inviteId } });
+				if (!invite || invite.allianceId !== allianceId) {
+					throw new Error("Not Found");
+				}
+				assertInviteUsable(invite);
 			}
 			// Conditional join (audit B-22): the unconditional update let one
 			// player join two alliances at once, the second one silently.
@@ -429,9 +479,25 @@ export class AllianceService {
 					allianceJoinedAt: new Date()
 				}
 			});
-			if (updated.count === 1) return true;
+			if (updated.count === 1) {
+				if (via.inviteId !== undefined) {
+					await tx.allianceInvite.update({ where: { id: via.inviteId }, data: { uses: { increment: 1 } } });
+				}
+				// A player in an alliance has no open requests anywhere.
+				await clearJoinRequests(tx, userId);
+				if (via.approvedBy !== undefined) {
+					await logActivity(tx, allianceId, "request-approved", userId, { by: via.approvedBy });
+				}
+				return true;
+			}
 			const current = await tx.user.findUnique({ where: { id: userId }, select: { allianceId: true } });
-			if (current?.allianceId === allianceId) return false;
+			if (current?.allianceId === allianceId) {
+				await clearJoinRequests(tx, userId);
+				return false;
+			}
+			if (via.approvedBy !== undefined) {
+				throw new AllianceActionError("This player joined another alliance", 409);
+			}
 			// L-23: the legacy text stays for old clients.
 			throw new ValidationError("Already Reported");
 		}, MEMBERSHIP_TX);
@@ -439,9 +505,33 @@ export class AllianceService {
 		// Update UserRegionStats with new alliance
 		if (joined) {
 			await this.restampRegionStats(userId, null, allianceId);
+			resetPublicAllianceCache();
 		}
+		return joined;
+	}
 
-		return { success: "true" };
+	/**
+	 * A leader lets a player who asked in. The join is the transaction of a
+	 * join by invite; when the player joined another alliance meanwhile the
+	 * request is removed and the answer is 409.
+	 */
+	async approveJoinRequest(userId: number, requesterId: number) {
+		const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { allianceId: true, allianceRole: true } });
+		if (!user?.allianceId || user.allianceRole !== "admin") {
+			throw new Error("Forbidden");
+		}
+		const allianceId = user.allianceId;
+		try {
+			await this.joinInTransaction(requesterId, allianceId, { approvedBy: userId });
+		} catch (error) {
+			// The request of a player who went elsewhere is of no use any more.
+			if (error instanceof AllianceActionError && error.message === "This player joined another alliance") {
+				await this.prisma.allianceJoinRequest.deleteMany({ where: { userId: requesterId, allianceId } });
+			}
+			throw error;
+		}
+		void notifyRequester(this.prisma, requesterId, allianceId, true);
+		return { success: true };
 	}
 
 	async leaveAlliance(userId: number) {
@@ -462,6 +552,10 @@ export class AllianceService {
 		// did it (left is null).
 		if (left) {
 			await this.restampRegionStats(userId, left.allianceId, null);
+			resetPublicAllianceCache();
+			if (!left.dissolved) {
+				await logActivitySafe(this.prisma, left.allianceId, "leave", userId);
+			}
 		}
 
 		return { success: true };
@@ -594,6 +688,7 @@ export class AllianceService {
 		if (promoted.count === 0) {
 			throw new Error("Not Found");
 		}
+		await logActivitySafe(this.prisma, user.allianceId, "promoted", promotedUserId, { by: userId });
 	}
 
 	async banUser(userId: number, bannedUserId: number) {
@@ -655,6 +750,10 @@ export class AllianceService {
 		}, MEMBERSHIP_TX);
 		if (removed) {
 			await this.restampRegionStats(bannedUserId, allianceId, null);
+			resetPublicAllianceCache();
+			if (!removed.dissolved) {
+				await logActivitySafe(this.prisma, allianceId, "removed", bannedUserId, { by: userId });
+			}
 		}
 
 		return { success: true };
@@ -680,6 +779,7 @@ export class AllianceService {
 		if (lifted.count === 0) {
 			throw new Error("Not Found");
 		}
+		await logActivitySafe(this.prisma, user.allianceId, "restored", unbannedUserId, { by: userId });
 
 		return { success: true };
 	}

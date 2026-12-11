@@ -4,6 +4,7 @@
  * Seeded: the Owls (admin leads, demo is a member) have 12,500 droplets in
  * the treasury, an avatar, a headquarters in Berlin that is not public, and
  * today's mission reached. The Foxes (pixelpro leads) show theirs on the map.
+ * With 124,000 pixels the Owls are level 3: they pay 10% less (group A).
  */
 import { beforeEach, describe, expect, it } from "vitest";
 import { createMockClient, resetMockDB } from "@/api/mock";
@@ -152,16 +153,16 @@ describe("mock: alliance avatar and banner", () => {
     expect((await failure(api.setAllianceImage("avatar", PNG_1X1))).status).toBe(403);
     await signIn("admin");
     const first = await api.setAllianceImage("avatar", PNG_1X1);
-    expect(first).toMatchObject({ success: true, treasury: 7_500 });
+    expect(first).toMatchObject({ success: true, treasury: 8_000 });
     expect((await api.getMyAlliance()).avatarHash).toBe(first.hash);
     expect(api.allianceImageUrl(first.hash)).toBe(PNG_1X1);
-    expect((await api.setAllianceImage("avatar", PNG_1X1)).treasury).toBe(2_500);
+    expect((await api.setAllianceImage("avatar", PNG_1X1)).treasury).toBe(3_500);
     const low = await failure(api.setAllianceImage("avatar", PNG_1X1));
     expect(low.status).toBe(403);
-    expect(low.message).toMatch(/5000 droplets/);
+    expect(low.message).toMatch(/4500 droplets/);
     expect((await api.getAllianceTreasury()).entries.slice(0, 2).map((e) => [e.kind, e.amount])).toEqual([
-      ["avatar", -5000],
-      ["avatar", -5000],
+      ["avatar", -4500],
+      ["avatar", -4500],
     ]);
   });
 
@@ -183,7 +184,7 @@ describe("mock: alliance avatar and banner", () => {
       expect((await failure(api.setAllianceImage("avatar", image))).status).toBe(400);
     }
     expect((await failure(api.setAllianceImage("banner", pngHeader(960, 321)))).status).toBe(400);
-    expect((await api.setAllianceImage("banner", pngHeader(960, 320))).treasury).toBe(2_500);
+    expect((await api.setAllianceImage("banner", pngHeader(960, 320))).treasury).toBe(3_500);
   });
 
   it("lets the leader remove an image for free, and an admin delete one with a log line", async () => {
@@ -197,7 +198,7 @@ describe("mock: alliance avatar and banner", () => {
 
     await api.setAllianceImage("avatar", PNG_1X1);
     expect(await api.deleteAllianceImage(1, "avatar")).toEqual({ success: true });
-    expect(await api.getMyAlliance()).toMatchObject({ avatarHash: null, treasury: 7_500 });
+    expect(await api.getMyAlliance()).toMatchObject({ avatarHash: null, treasury: 8_000 });
     expect((await failure(api.deleteAllianceImage(999, "avatar"))).status).toBe(404);
     await signIn("demo");
     expect((await failure(api.deleteAllianceImage(1, "banner"))).status).toBe(403);
@@ -207,12 +208,12 @@ describe("mock: alliance avatar and banner", () => {
 describe("mock: alliance headquarters", () => {
   it("charges a move, and nothing for the first headquarters", async () => {
     await signIn("admin");
-    expect(await api.updateAllianceHeadquarters(48.85, 2.35)).toEqual({ success: true, treasury: 7_500 });
-    expect((await api.getAllianceTreasury()).entries[0]).toMatchObject({ kind: "hq-move", amount: -5000 });
+    expect(await api.updateAllianceHeadquarters(48.85, 2.35)).toEqual({ success: true, treasury: 8_000 });
+    expect((await api.getAllianceTreasury()).entries[0]).toMatchObject({ kind: "hq-move", amount: -4500 });
     await api.updateAllianceHeadquarters(48.86, 2.35);
     const error = await failure(api.updateAllianceHeadquarters(48.87, 2.35));
     expect(error.status).toBe(403);
-    expect(error.message).toBe("The treasury needs 5000 droplets to move the headquarters");
+    expect(error.message).toBe("The treasury needs 4500 droplets to move the headquarters");
     expect((await api.getMyAlliance()).hq).toEqual({ latitude: 48.86, longitude: 2.35 });
 
     await signIn("newbie");
@@ -225,7 +226,7 @@ describe("mock: alliance headquarters", () => {
     await signIn("demo");
     expect((await failure(api.showAllianceHeadquarters())).status).toBe(403);
     await signIn("admin");
-    expect(await api.showAllianceHeadquarters()).toEqual({ success: true, treasury: 2_500 });
+    expect(await api.showAllianceHeadquarters()).toEqual({ success: true, treasury: 3_500 });
     expect((await api.getMyAlliance()).hqPublic).toBe(true);
     expect((await failure(api.showAllianceHeadquarters())).status).toBe(409);
     expect(await api.getAllianceHqs()).toContainEqual({ id: 1, name: "Owls", latitude: 52.52, longitude: 13.405, avatarHash: "seedowlsavatar" });

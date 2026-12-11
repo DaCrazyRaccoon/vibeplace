@@ -27,6 +27,7 @@ import { TILE_SIZE, WORLD_PIXELS } from "@/game/coords";
 import { PALETTE, TRANSPARENT_INDEX, isColorUnlocked, isPickableColor, onPaletteChange } from "@/game/palette";
 import { isFlagOwned } from "@/game/flags";
 import { newCommitId, paintTicket } from "@/lib/antibot";
+import type { ShapeKind } from "./shapes";
 
 /** The server's cap on pixels in one paint request (its MAX_PIXELS_PER_REQUEST default). */
 export const MAX_PIXELS_PER_REQUEST = 10_000;
@@ -55,18 +56,23 @@ export interface QueuedPixel {
  * The tool the eraser replaced, so a second eraser toggle goes back to it
  * (brush, E, E is the brush again). null: the eraser came from inspect mode.
  */
-let beforeEraser: "brush" | "line" | "bucket" | null = null;
+let beforeEraser: "brush" | "line" | "bucket" | ShapeKind | null = null;
+
+/** The tool that is on in paint mode besides the eraser (null: none of line, bucket, shape). */
+const dragTool = (queue: { lineTool: boolean; bucketTool: boolean; shapeTool: ShapeKind | null }) =>
+  queue.lineTool ? "line" : queue.bucketTool ? "bucket" : queue.shapeTool;
 
 export function toggleBrushTool(): void {
   const ui = useMapUi.getState();
   const queue = usePaintQueue.getState();
-  const brushActive = ui.paintMode && !queue.eraser && !queue.lineTool && !queue.bucketTool;
+  const brushActive = ui.paintMode && !queue.eraser && !queue.lineTool && !queue.bucketTool && !queue.shapeTool;
   if (brushActive) {
     ui.setPaintMode(false);
   } else {
     if (queue.eraser) queue.toggleEraser();
     if (queue.lineTool) queue.setLineTool(false);
     if (queue.bucketTool) queue.setBucketTool(false);
+    if (queue.shapeTool) queue.setShapeTool(null);
     ui.setPaintMode(true);
   }
 }
@@ -84,13 +90,15 @@ export function toggleEraserTool(): void {
       // Back to the tool the eraser replaced, with its colour.
       queue.toggleEraser();
       if (back === "line") queue.setLineTool(true);
-      if (back === "bucket") queue.setBucketTool(true);
+      else if (back === "bucket") queue.setBucketTool(true);
+      else if (back !== "brush") queue.setShapeTool(back);
     }
   } else {
-    beforeEraser = !ui.paintMode ? null : queue.lineTool ? "line" : queue.bucketTool ? "bucket" : queue.eraser ? null : "brush";
+    beforeEraser = !ui.paintMode ? null : (dragTool(queue) ?? (queue.eraser ? null : "brush"));
     if (!queue.eraser) queue.toggleEraser();
     if (queue.lineTool) queue.setLineTool(false);
     if (queue.bucketTool) queue.setBucketTool(false);
+    if (queue.shapeTool) queue.setShapeTool(null);
     ui.setPaintMode(true);
   }
 }
@@ -121,6 +129,34 @@ export function toggleBucketTool(): void {
     if (queue.eraser) queue.toggleEraser();
     queue.setBucketTool(true);
     ui.setPaintMode(true);
+  }
+}
+
+/**
+ * Rectangle and ellipse tools (same unlock as the line tool, gated in the
+ * toolbar): a drag from corner to corner queues the shape.
+ */
+export function toggleShapeTool(kind: ShapeKind): void {
+  const ui = useMapUi.getState();
+  const queue = usePaintQueue.getState();
+  if (ui.paintMode && queue.shapeTool === kind) {
+    ui.setPaintMode(false);
+    queue.setShapeTool(null);
+  } else {
+    if (queue.eraser) queue.toggleEraser();
+    queue.setShapeTool(kind);
+    ui.setPaintMode(true);
+  }
+}
+
+/** Where the "filled shapes" choice is kept between visits. */
+export const SHAPE_FILLED_STORAGE_KEY = "openplace:paint:shape-filled";
+
+function readStoredShapeFilled(): boolean {
+  try {
+    return window.localStorage.getItem(SHAPE_FILLED_STORAGE_KEY) === "1";
+  } catch {
+    return false;
   }
 }
 
@@ -361,7 +397,11 @@ interface PaintQueueState {
   lineTool: boolean;
   /** Paint bucket mode (hold to fill a connected area). Never on with the line tool. */
   bucketTool: boolean;
-  /** True while a line drag is in flight — the preview renderer skips the
+  /** Rectangle or ellipse mode (drag corner to corner). Never on with the line tool or the bucket. */
+  shapeTool: ShapeKind | null;
+  /** Shapes are filled instead of outlined (one choice for both shapes). */
+  shapeFilled: boolean;
+  /** True while a line or shape drag is in flight — the preview renderer skips the
    *  (worker-round-tripped) outline layer until release so it can't trail
    *  behind the moving line. */
   lineDragging: boolean;
@@ -374,6 +414,8 @@ interface PaintQueueState {
   toggleEraser: () => void;
   setLineTool: (on: boolean) => void;
   setBucketTool: (on: boolean) => void;
+  setShapeTool: (kind: ShapeKind | null) => void;
+  setShapeFilled: (filled: boolean) => void;
   setLineDragging: (on: boolean) => void;
   /** Dedupes by coordinate (last write wins). */
   enqueue: (pixel: QueuedPixelInput) => EnqueueResult;
@@ -437,6 +479,8 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
   eraser: false,
   lineTool: false,
   bucketTool: false,
+  shapeTool: null,
+  shapeFilled: readStoredShapeFilled(),
   lineDragging: false,
   committing: false,
   undoStack: [],
@@ -451,9 +495,21 @@ export const usePaintQueue = create<PaintQueueState>((set, get) => ({
     });
   },
 
-  setLineTool: (on) => set({ lineTool: on, ...(on ? { bucketTool: false } : { lineDragging: false }) }),
+  setLineTool: (on) => set({ lineTool: on, ...(on ? { bucketTool: false, shapeTool: null } : { lineDragging: false }) }),
 
-  setBucketTool: (on) => set({ bucketTool: on, ...(on ? { lineTool: false, lineDragging: false } : {}) }),
+  setBucketTool: (on) => set({ bucketTool: on, ...(on ? { lineTool: false, shapeTool: null, lineDragging: false } : {}) }),
+
+  setShapeTool: (kind) =>
+    set({ shapeTool: kind, ...(kind ? { lineTool: false, bucketTool: false } : { lineDragging: false }) }),
+
+  setShapeFilled: (filled) => {
+    try {
+      window.localStorage.setItem(SHAPE_FILLED_STORAGE_KEY, filled ? "1" : "0");
+    } catch {
+      // Private mode: the choice lasts until the page closes.
+    }
+    set({ shapeFilled: filled });
+  },
 
   setLineDragging: (on) => set({ lineDragging: on }),
 
@@ -689,6 +745,6 @@ onPaletteChange(() => {
 // second eraser toggle then goes back to the tool that was on, too.
 usePaintQueue.subscribe((state, prev) => {
   if (state.eraser && !prev.eraser) {
-    beforeEraser = !useMapUi.getState().paintMode ? null : prev.lineTool ? "line" : prev.bucketTool ? "bucket" : "brush";
+    beforeEraser = !useMapUi.getState().paintMode ? null : (dragTool(prev) ?? "brush");
   }
 });

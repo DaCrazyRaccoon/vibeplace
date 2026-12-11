@@ -513,7 +513,7 @@ describe("5. the patched game reads the upgraded data", () => {
 		expect(res.body.charges.max).toBe(Number(old["maxCharges"]));
 		const favorites = rows(before, "FavoriteLocation")
 			.filter(f => f["userId"] === "1")
-			.map(f => ({ id: Number(f["id"]), name: f["name"], latitude: Number(f["latitude"]), longitude: Number(f["longitude"]) }));
+			.map(f => ({ id: Number(f["id"]), name: f["name"], latitude: Number(f["latitude"]), longitude: Number(f["longitude"]), folderId: null }));
 		expect(favorites.length).toBe(2);
 		expect(res.body.favoriteLocations).toEqual(favorites);
 	});
@@ -684,7 +684,17 @@ describe("5. the patched game reads the upgraded data", () => {
 			avatarHash: null,
 			bannerHash: null,
 			costs: { avatar: 5000, banner: 10_000, hqShow: 10_000, hqMove: 5000 },
-			hqBonus: { radius: 500, pixelsPerDroplet: 20 }
+			hqBonus: { radius: 500, pixelsPerDroplet: 20 },
+			// Alliance social: level 1 (5,000 lifetime pixels), no discount, nothing waiting.
+			level: 1,
+			levelStart: 0,
+			nextLevelAt: 10_000,
+			discountPercent: 0,
+			levels: expect.any(Array),
+			baseCosts: { avatar: 5000, banner: 10_000, hqShow: 10_000, hqMove: 5000 },
+			acceptRequests: true,
+			chatLatestId: 0,
+			requests: 0
 		});
 	});
 

@@ -13,6 +13,7 @@ import {
 	TemplateInputError
 } from "../services/user-templates.js";
 import { AuthenticatedRequest } from "../types/index.js";
+import templateGallery from "./template-gallery.js";
 
 /**
  * Templates saved to the account (services/user-templates.ts). Every route
@@ -105,6 +106,9 @@ function writeAllowed(req: AuthenticatedRequest, res: Response): boolean {
 }
 
 export default function (app: App) {
+	// The public gallery of published templates.
+	templateGallery(app);
+
 	app.get("/me/templates", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const rows = await prisma.userTemplate.findMany({

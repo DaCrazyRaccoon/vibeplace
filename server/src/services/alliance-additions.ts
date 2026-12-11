@@ -3,6 +3,8 @@ import sharp from "sharp";
 import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { dayBucket, startOfUtcWeekWindow } from "../utils/day-bucket.js";
 import { decodeTemplateImage, TemplateInputError } from "./user-templates.js";
+import { announceLevel, logActivity } from "./alliance-activity.js";
+import { allianceLevel, discountedCost, levelDiscount } from "./alliance-levels.js";
 
 /**
  * Alliance additions (routes/alliance-additions.ts): the treasury and its
@@ -16,7 +18,11 @@ import { decodeTemplateImage, TemplateInputError } from "./user-templates.js";
  * not import alliance.ts or pixel.ts (both import it).
  */
 
-/** Treasury prices in droplets. GET /alliance sends them. */
+/**
+ * Treasury base prices in droplets. An alliance above level 1 pays less
+ * (alliance-levels.ts); GET /alliance sends the prices of the alliance as
+ * `costs` and these as `baseCosts`.
+ */
 export const ALLIANCE_COSTS = { avatar: 5000, banner: 10_000, hqShow: 10_000, hqMove: 5000 } as const;
 /** Cashback near the headquarters: `pixelsPerDroplet` pixels inside the square of `radius` world pixels pay 1 droplet. */
 export const HQ_BONUS = { radius: 500, pixelsPerDroplet: 20 } as const;
@@ -43,7 +49,7 @@ export type LedgerKind = "donate" | "avatar" | "banner" | "hq-show" | "hq-move";
 
 /** A refusal with its own status and text; the routes answer `{ error, status }`. */
 export class AllianceActionError extends Error {
-	constructor(message: string, readonly status: 400 | 403 | 404 | 409) {
+	constructor(message: string, readonly status: 400 | 403 | 404 | 409 | 410 | 429) {
 		super(message);
 		this.name = "AllianceActionError";
 	}
@@ -61,6 +67,8 @@ interface LockedMember {
 	joinedAt: Date | null;
 	hqLatitude: number | null;
 	hqLongitude: number | null;
+	/** Level of the alliance (1 when its row was not locked). */
+	level: number;
 }
 
 /** Locks the user row, then the row of their alliance. A player in no alliance is "Forbidden". */
@@ -71,10 +79,10 @@ async function lockMember(tx: Prisma.TransactionClient, userId: number, lockAlli
 	if (!user?.allianceId) {
 		throw new Error("Forbidden");
 	}
-	let alliance: { hqLatitude: number | null; hqLongitude: number | null } | undefined;
+	let alliance: { hqLatitude: number | null; hqLongitude: number | null; pixelsPainted: number } | undefined;
 	if (lockAlliance) {
-		[alliance] = await tx.$queryRaw<{ hqLatitude: number | null; hqLongitude: number | null }[]>(
-			Prisma.sql`SELECT hqLatitude, hqLongitude FROM Alliance WHERE id = ${user.allianceId} LIMIT 1 FOR UPDATE`
+		[alliance] = await tx.$queryRaw<{ hqLatitude: number | null; hqLongitude: number | null; pixelsPainted: number }[]>(
+			Prisma.sql`SELECT hqLatitude, hqLongitude, pixelsPainted FROM Alliance WHERE id = ${user.allianceId} LIMIT 1 FOR UPDATE`
 		);
 		if (!alliance) {
 			throw new Error("Forbidden");
@@ -87,7 +95,8 @@ async function lockMember(tx: Prisma.TransactionClient, userId: number, lockAlli
 		leader: user.allianceRole === "admin",
 		joinedAt: user.allianceJoinedAt,
 		hqLatitude: alliance?.hqLatitude ?? null,
-		hqLongitude: alliance?.hqLongitude ?? null
+		hqLongitude: alliance?.hqLongitude ?? null,
+		level: allianceLevel(Number(alliance?.pixelsPainted ?? 0))
 	};
 }
 
@@ -103,10 +112,12 @@ async function membership(prisma: PrismaClient, userId: number): Promise<{ allia
 /* ---------------- Treasury ------------------------------------------- */
 
 /**
- * Takes `cost` droplets out of the treasury and writes the ledger row. Call
- * inside a transaction that holds the alliance row lock. Returns what is left.
+ * Takes the price of `baseCost` at the alliance's level out of the treasury
+ * and writes the ledger row and the activity row. Call inside a transaction
+ * that holds the alliance row lock. Returns what is left.
  */
-async function spend(tx: Prisma.TransactionClient, member: LockedMember, kind: LedgerKind, cost: number, purpose: string): Promise<number> {
+async function spend(tx: Prisma.TransactionClient, member: LockedMember, kind: LedgerKind, baseCost: number, purpose: string): Promise<number> {
+	const cost = discountedCost(baseCost, member.level);
 	const extra = await tx.allianceExtra.findUnique({ where: { allianceId: member.allianceId }, select: { treasury: true } });
 	const treasury = extra?.treasury ?? 0;
 	if (treasury < cost) {
@@ -114,6 +125,7 @@ async function spend(tx: Prisma.TransactionClient, member: LockedMember, kind: L
 	}
 	await tx.allianceExtra.update({ where: { allianceId: member.allianceId }, data: { treasury: { decrement: cost } } });
 	await tx.allianceLedger.create({ data: { allianceId: member.allianceId, userId: member.userId, kind, amount: -cost } });
+	await logActivity(tx, member.allianceId, "treasury", member.userId, { kind, amount: cost });
 	return treasury - cost;
 }
 
@@ -170,16 +182,22 @@ export async function treasuryView(prisma: PrismaClient, userId: number) {
 
 /** What GET /alliance adds to the alliance of a member. */
 export async function allianceAdditionsSummary(prisma: PrismaClient, allianceId: number) {
-	const [extra, images] = await Promise.all([
+	const [extra, images, alliance] = await Promise.all([
 		prisma.allianceExtra.findUnique({ where: { allianceId } }),
-		prisma.allianceImage.findMany({ where: { allianceId }, select: { kind: true, hash: true } })
+		prisma.allianceImage.findMany({ where: { allianceId }, select: { kind: true, hash: true } }),
+		prisma.alliance.findUnique({ where: { id: allianceId }, select: { pixelsPainted: true } })
 	]);
+	const level = allianceLevel(Math.max(0, alliance?.pixelsPainted ?? 0));
+	const price = (base: number) => discountedCost(base, level);
 	return {
 		treasury: extra?.treasury ?? 0,
 		hqPublic: extra?.hqPublic ?? false,
 		avatarHash: images.find(image => image.kind === "avatar")?.hash ?? null,
 		bannerHash: images.find(image => image.kind === "banner")?.hash ?? null,
-		costs: ALLIANCE_COSTS,
+		// What this alliance pays at its level, and the prices before the discount.
+		costs: { avatar: price(ALLIANCE_COSTS.avatar), banner: price(ALLIANCE_COSTS.banner), hqShow: price(ALLIANCE_COSTS.hqShow), hqMove: price(ALLIANCE_COSTS.hqMove) },
+		baseCosts: ALLIANCE_COSTS,
+		discountPercent: levelDiscount(level),
 		hqBonus: HQ_BONUS
 	};
 }
@@ -257,6 +275,8 @@ export async function progressView(prisma: PrismaClient, userId: number) {
 	const { allianceId } = await membership(prisma, userId);
 	const now = new Date();
 	const standing = await standingOf(prisma, allianceId, userId, now);
+	// A level the alliance reached since the last look is announced once.
+	void announceLevel(prisma, allianceId, standing.pixels);
 	const claims = await prisma.allianceClaim.findMany({ where: { userId }, select: { claimKey: true, period: true } });
 	const claimed = new Set(claims.map(claim => `${claim.claimKey}|${claim.period}`));
 	return {
@@ -307,7 +327,7 @@ export async function claimReward(prisma: PrismaClient, userId: number, key: unk
 	}
 	const now = new Date();
 	try {
-		return await prisma.$transaction(async (tx) => {
+		const paid = await prisma.$transaction(async (tx) => {
 			// The user row lock makes two claims of one player run one at a time.
 			const member = await lockMember(tx, userId, false);
 			const period = mission ? missionPeriod(mission.period, now).key : "";
@@ -335,8 +355,11 @@ export async function claimReward(prisma: PrismaClient, userId: number, key: unk
 			const reward = (achievement ?? mission!).reward;
 			await tx.allianceClaim.create({ data: { userId, claimKey: key, period, allianceId: member.allianceId, droplets: reward } });
 			await tx.user.update({ where: { id: userId }, data: { droplets: { increment: reward } } });
-			return { success: true, reward, droplets: member.droplets + reward };
+			await logActivity(tx, member.allianceId, "claim", userId, { key, reward });
+			return { result: { success: true, reward, droplets: member.droplets + reward }, allianceId: member.allianceId, pixels: standing.pixels };
 		}, MEMBERSHIP_TX);
+		void announceLevel(prisma, paid.allianceId, paid.pixels);
+		return paid.result;
 	} catch (error) {
 		if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
 			throw new AllianceActionError("Already claimed", 409);

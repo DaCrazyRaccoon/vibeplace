@@ -1,5 +1,7 @@
 import { PrismaClient } from "@prisma/client";
 import { badgeFields, topPainterId } from "./badges.js";
+import { meSocialFields } from "./streak.js";
+import { deleteLinkRows, meLinkFields } from "./link.js";
 import { envNumber } from "../config/env.js";
 import { calculateChargeRecharge } from "../utils/charges.js";
 import { englishDataset, englishRecommendedTransformers, RegExpMatcher } from "obscenity";
@@ -189,9 +191,13 @@ export class UserService {
 		}
 
 		const ownedColors = await this.prisma.userColor.findMany({ where: { userId: user.id }, select: { colorId: true }, orderBy: { colorId: "asc" } });
+		// Folders of the favourite locations (routes/favorite-folders.ts).
+		const favoriteFolders = await this.prisma.favoriteFolder.findMany({ where: { userId: user.id }, select: { id: true, name: true, position: true }, orderBy: [{ position: "asc" }, { id: "asc" }] });
 
 		// Lower-cooldown events drop everyone's effective recharge to 2s.
-		const cooldownMs = await effectiveCooldownMs(this.prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified, user.discordUserId != null));
+		// Linking (services/link.ts): an approved form recharges like a verified email.
+		const link = await meLinkFields(this.prisma, user);
+		const cooldownMs = await effectiveCooldownMs(this.prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified || link.linkMethods.form, user.discordUserId != null));
 		const updatedCharges = calculateChargeRecharge(
 			user.currentCharges,
 			user.maxCharges,
@@ -253,8 +259,12 @@ export class UserService {
 				id: loc.id,
 				name: loc.name,
 				latitude: loc.latitude,
-				longitude: loc.longitude
+				longitude: loc.longitude,
+				// A folder that is gone counts as no folder.
+				folderId: favoriteFolders.some(folder => folder.id === loc.folderId) ? loc.folderId : null
 			})),
+			favoriteFolders,
+			maxFavoriteFolders: 20,
 			flagsBitmap,
 			role: user.role,
 			isCustomer: user.isCustomer,
@@ -263,6 +273,10 @@ export class UserService {
 			picture: user.picture ?? "",
 			pixelsPainted: user.pixelsPainted,
 			...badgeFields(user.id, user.pixelsPainted, await topPainterId()),
+			// Daily streak and friends list switches (services/streak.ts).
+			...(await meSocialFields(this.prisma, user.id)),
+			// linked, linkMethods, linkForm, paintRequiresLink (services/link.ts).
+			...link,
 			showLastPixel: user.showLastPixel,
 			chargesFullDm: user.chargesFullDm,
 			autoBuyProduct: user.autoBuyProduct,
@@ -347,10 +361,17 @@ export class UserService {
 		const { detachFromAlliance } = await import("./alliance.js");
 		const left = await this.prisma.$transaction(async (tx) => {
 			const detached = await detachFromAlliance(tx, userId);
+			// Alliance chat messages and open join requests of the account.
+			await (await import("./alliance-social.js")).deleteAccountSocial(tx, userId);
 			// Pixels and stats stay (the history is the canvas); everything
 			// personal goes so the address can be reused (audit BUG-24).
 			await tx.profilePicture.deleteMany({ where: { userId } });
 			await tx.userTemplate.deleteMany({ where: { userId } });
+			await (await import("./friends.js")).deleteSocialRows(tx, userId);
+			await deleteLinkRows(tx, userId);
+			await tx.eventPollVote.deleteMany({ where: { userId } });
+			await tx.favoriteFolder.deleteMany({ where: { userId } });
+			await (await import("./template-gallery.js")).deleteGalleryOfUser(tx, userId);
 			await tx.session.deleteMany({ where: { userId } });
 			await tx.passwordResetToken.deleteMany({ where: { userId } });
 			await tx.emailVerificationToken.deleteMany({ where: { userId } });

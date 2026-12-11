@@ -141,7 +141,7 @@ describe("AllianceDialog without an alliance", () => {
   it("creates an alliance with the trimmed name", async () => {
     apiMock.createAlliance.mockResolvedValue({ id: 9 });
     apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, id: 9, name: "Foxes", role: "admin", members: 1 });
-    apiMock.getAllianceInvites.mockResolvedValue(["inv-9"]);
+    apiMock.getAllianceInvite.mockResolvedValue({ code: "inv-9", createdAt: "2026-01-01T00:00:00.000Z", expiresAt: null, maxUses: null, uses: 0 });
     const user = userEvent.setup();
     openDialog();
     const name = await screen.findByLabelText("New alliance");
@@ -182,11 +182,11 @@ describe("AllianceDialog as a member", () => {
     expect(rows[0]).toHaveTextContent("900 px");
     expect(apiMock.getAllianceLeaderboard).toHaveBeenCalledWith("all-time");
     // Ranking and the alliance template; the leader lists are not offered.
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Ranking", "Goals", "Treasury", "Template"]);
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Ranking", "Chat", "Goals", "Treasury", "Template", "Activity"]);
     expect(screen.queryByRole("button", { name: "Edit description" })).toBeNull();
     expect(screen.queryByRole("button", { name: /headquarters here/ })).toBeNull();
     expect(screen.queryByRole("tab", { name: "Manage" })).toBeNull();
-    expect(apiMock.getAllianceInvites).not.toHaveBeenCalled();
+    expect(apiMock.getAllianceInvite).not.toHaveBeenCalled();
     expect(apiMock.getAllianceMembers).not.toHaveBeenCalled();
   });
 
@@ -199,12 +199,12 @@ describe("AllianceDialog as a member", () => {
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label") ?? button.textContent);
     expect(names.sort()).toEqual(["Close", "Fly to Me", "Go to headquarters", "Leave alliance"].sort());
-    // Ranking periods are the only other control.
-    expect(within(dialog).getAllByRole("radio")).toHaveLength(4);
+    // The list switch (pixels or contributions) and the ranking periods are the only other controls.
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(6);
     expect(within(dialog).queryByRole("textbox")).toBeNull();
     expect(within(dialog).queryByText("Invite link")).toBeNull();
     for (const call of [
-      apiMock.getAllianceInvites,
+      apiMock.getAllianceInvite,
       apiMock.getAllianceMembers,
       apiMock.getAllianceBannedMembers,
       apiMock.updateAllianceHeadquarters,
@@ -259,7 +259,7 @@ describe("AllianceDialog as a member", () => {
 describe("AllianceDialog as a leader", () => {
   beforeEach(() => {
     apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, role: "admin" });
-    apiMock.getAllianceInvites.mockResolvedValue(["inv-1"]);
+    apiMock.getAllianceInvite.mockResolvedValue({ code: "inv-1", createdAt: "2026-01-01T00:00:00.000Z", expiresAt: null, maxUses: null, uses: 0 });
     apiMock.getAllianceMembers.mockResolvedValue({
       data: [
         { id: 2, name: "Me", role: "admin" },
@@ -275,7 +275,7 @@ describe("AllianceDialog as a leader", () => {
     openDialog();
     await screen.findByRole("heading", { name: "Night Owls" });
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Ranking", "Goals", "Treasury", "Template", "Members", "Removed", "Manage",
+      "Ranking", "Chat", "Goals", "Treasury", "Template", "Activity", "Members", "Requests", "Removed", "Manage",
     ]);
     // Every member's part stays under the description.
     expect(screen.getByRole("button", { name: "Go to headquarters" })).toBeInTheDocument();
@@ -284,7 +284,7 @@ describe("AllianceDialog as a leader", () => {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     expect(screen.queryByText("Invite link")).toBeNull();
-    expect(apiMock.getAllianceInvites).not.toHaveBeenCalled();
+    expect(apiMock.getAllianceInvite).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("tab", { name: "Manage" }));
     expect(screen.getByRole("button", { name: "Change avatar" })).toBeInTheDocument();

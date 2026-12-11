@@ -4,6 +4,7 @@ import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { imageTarget, type TemplateTarget } from "./template-progress.js";
 import { MAX_IMAGE_PIXELS } from "./user-templates.js";
 import { onPaletteChange } from "../utils/colors.js";
+import { logActivitySafe, signalMembers } from "./alliance-activity.js";
 
 /**
  * The template of an alliance (table AllianceTemplate): one picture on the
@@ -253,6 +254,9 @@ export async function setAllianceTemplate(prisma: PrismaClient, userId: number, 
 		update: copy
 	});
 	dropAllianceTemplateCache(allianceId);
+	// The feed row, and the members' maps pick the new template up at once.
+	await logActivitySafe(prisma, allianceId, "template-set", userId, { name: source.name.slice(0, 80) });
+	void signalMembers(prisma, allianceId, "alliance-template");
 	return { success: true };
 }
 
@@ -262,8 +266,12 @@ export async function removeAllianceTemplate(prisma: PrismaClient, userId: numbe
 	if (!admin) {
 		throw new Error("Forbidden");
 	}
-	await prisma.allianceTemplate.deleteMany({ where: { allianceId } });
+	const removed = await prisma.allianceTemplate.deleteMany({ where: { allianceId } });
 	dropAllianceTemplateCache(allianceId);
+	if (removed.count > 0) {
+		await logActivitySafe(prisma, allianceId, "template-removed", userId);
+		void signalMembers(prisma, allianceId, "alliance-template");
+	}
 	return { success: true };
 }
 

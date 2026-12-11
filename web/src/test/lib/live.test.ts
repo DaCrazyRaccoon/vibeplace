@@ -143,6 +143,14 @@ describe("connection", () => {
       "suspension",
       // Anti-bot: a new bot flag for the staff review queue.
       "botflag",
+      // Group D: the friends list or its requests changed.
+      "friends",
+      // Group A: a new alliance chat message, the alliance template changed.
+      "alliance-chat",
+      "alliance-template",
+      // Group F: the own link request was decided, a link request arrived (staff).
+      "link",
+      "link-request",
       // Batch 7 (B-66): an open stream resets the back-off.
       "open",
       // Batch 4 (BUG-35): the error listener drives the reconnect.

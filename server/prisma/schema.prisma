@@ -124,6 +124,10 @@ model AllianceInvite {
   allianceId Int
   alliance   Alliance @relation(fields: [allianceId], references: [id])
   createdAt  DateTime @default(now())
+  /// Limits of the link (services/alliance-social.ts); null: none.
+  expiresAt  DateTime?
+  maxUses    Int?
+  uses       Int      @default(0)
 }
 
 model FavoriteLocation {
@@ -133,6 +137,58 @@ model FavoriteLocation {
   name      String @default("")
   latitude  Float
   longitude Float
+  /// The FavoriteFolder it is filed in; null = no folder (group C, bookmarks).
+  folderId  Int?
+}
+
+/// A folder of favourite locations (routes/favorite-folders.ts). No foreign
+/// keys: deleting a folder clears folderId of its favourites in service code.
+model FavoriteFolder {
+  id       Int    @id @default(autoincrement())
+  userId   Int
+  name     String @db.VarChar(24)
+  position Int    @default(0)
+
+  @@index([userId])
+}
+
+/// A template published to the public gallery (services/template-gallery.ts).
+/// The picture is a PNG copy, so later changes of the source template do not
+/// change the entry. removedBy: the staff account that took it down.
+model TemplateGalleryEntry {
+  id          Int       @id @default(autoincrement())
+  userId      Int
+  templateId  Int?
+  title       String    @db.VarChar(40)
+  description String    @default("") @db.VarChar(200)
+  /// Lower-case tags joined with commas; "" when none.
+  tags        String    @default("") @db.VarChar(120)
+  image       Bytes     @db.MediumBlob
+  imageHash   String    @db.Char(64)
+  /// A small PNG of the picture for the grid.
+  thumb       Bytes     @db.MediumBlob
+  /// The placed size and the top-left corner in canvas pixels.
+  width       Int
+  height      Int
+  gx          Int
+  gy          Int
+  imports     Int       @default(0)
+  createdAt   DateTime  @default(now())
+  removedBy   Int?
+  removedAt   DateTime?
+
+  @@index([userId])
+  @@index([removedBy, imports])
+}
+
+/// One row per account that imported a gallery entry: an import counts once.
+model TemplateGalleryImport {
+  entryId   Int
+  userId    Int
+  createdAt DateTime @default(now())
+
+  @@id([entryId, userId])
+  @@index([userId])
 }
 
 model BannedIP {
@@ -370,6 +426,61 @@ model GameEventTarget {
 
   @@unique([uploadId, stop, tileX, tileY])
   @@index([eventId, stop])
+}
+
+/// Events extra (services/event-history.ts): the picture of an event's area
+/// as it stood when the event ended, a PNG of at most 1024 px a side.
+model GameEventImage {
+  eventId   Int      @id
+  image     Bytes    @db.MediumBlob
+  width     Int
+  height    Int
+  /// SHA-256 of `image`, hex.
+  hash      String   @db.Char(64)
+  createdAt DateTime @default(now())
+}
+
+/// A community vote on the next mosaic template (services/event-poll.ts).
+model EventPoll {
+  id             Int       @id @default(autoincrement())
+  title          String    @db.VarChar(120)
+  closesAt       DateTime
+  /// Set when the poll closed (the sweep or an admin); the winner is stored with it.
+  closedAt       DateTime?
+  createdBy      Int
+  winnerOptionId Int?
+  createdAt      DateTime  @default(now())
+
+  @@index([closedAt, closesAt])
+}
+
+/// One template a poll offers: a title and its PNG (512 KiB at most).
+/// pollId 0 = uploaded and not in a poll yet (removed after a day).
+model EventPollOption {
+  id        Int      @id @default(autoincrement())
+  pollId    Int
+  position  Int
+  title     String   @db.VarChar(80)
+  image     Bytes    @db.MediumBlob
+  width     Int
+  height    Int
+  /// SHA-256 of `image`, hex.
+  hash      String   @db.Char(64)
+  createdAt DateTime @default(now())
+
+  @@index([pollId, position])
+}
+
+/// The vote of one player in one poll; changing it rewrites the row.
+model EventPollVote {
+  pollId    Int
+  userId    Int
+  optionId  Int
+  createdAt DateTime @default(now())
+
+  @@id([pollId, userId])
+  @@index([pollId, optionId])
+  @@index([userId])
 }
 
 model EmailVerificationToken {
@@ -843,6 +954,109 @@ model UserColor {
   @@id([userId, colorId])
 }
 
+/// Profiles and social (migration 20261215000000_profiles_social). No
+/// foreign keys, like the other tables of the patch: services/friends.ts
+/// deleteSocialRows removes a deleted account's rows.
+///
+/// Two players as friends, or one asking the other (services/friends.ts).
+/// One row per pair: userLow is the lower id of the two.
+model Friendship {
+  id          Int       @id @default(autoincrement())
+  requesterId Int
+  addresseeId Int
+  userLow     Int
+  userHigh    Int
+  /// "pending" or "accepted".
+  status      String    @db.VarChar(8)
+  createdAt   DateTime  @default(now())
+  acceptedAt  DateTime?
+
+  @@unique([userLow, userHigh])
+  @@index([requesterId, status])
+  @@index([addresseeId, status])
+}
+
+/// Privacy switches of the friends list. No row = both on.
+model UserSocialSettings {
+  userId              Int     @id
+  showOnline          Boolean @default(true)
+  allowFriendRequests Boolean @default(true)
+}
+
+/// A favourite artwork on a profile (services/profile.ts): a rectangle of
+/// the live canvas, in world pixels. Three slots (0 to 2) per player.
+model ProfileShowcase {
+  userId    Int
+  slot      Int      @db.UnsignedTinyInt
+  title     String   @db.VarChar(40)
+  x         Int
+  y         Int
+  w         Int
+  h         Int
+  createdAt DateTime @default(now())
+
+  @@id([userId, slot])
+}
+
+/// A reached tier of an achievement (services/achievements.ts); tier 1 is
+/// the first. Written once, when the tier is first seen as reached.
+model UserAchievement {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  code       String   @db.VarChar(24)
+  tier       Int      @db.UnsignedTinyInt
+  unlockedAt DateTime @default(now())
+
+  @@unique([userId, code, tier])
+}
+
+/// Daily streak (services/streak.ts): days in a row with at least one pixel.
+/// `current` is the run that ended on lastDay ("YYYY-MM-DD", UTC).
+model UserStreak {
+  userId  Int    @id
+  current Int    @default(0)
+  best    Int    @default(0)
+  lastDay String @db.Char(10)
+}
+
+/// The streak reward of one UTC day. The unique key makes a second payout
+/// of the same day impossible.
+model StreakClaim {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  day       String   @db.Char(10)
+  streakDay Int
+  droplets  Int
+  createdAt DateTime @default(now())
+
+  @@unique([userId, day])
+}
+
+/// Form linking (services/link.ts): the answers a player sent and what an
+/// admin decided. `answers` is JSON: [{ question, answer }]. `staffNote` is
+/// shown to the player after a decline.
+model LinkRequest {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  answers   String    @db.Text
+  status    String    @default("pending") @db.VarChar(8)
+  staffNote String?   @db.VarChar(200)
+  decidedBy Int?
+  createdAt DateTime  @default(now())
+  decidedAt DateTime?
+
+  @@index([userId, id])
+  @@index([status, id])
+}
+
+/// An account that an admin linked from its form. The row is the link:
+/// removing it unlinks the account.
+model UserLink {
+  userId     Int      @id
+  method     String   @default("form") @db.VarChar(8)
+  approvedAt DateTime @default(now())
+}
+
 /// Alliance additions (services/alliance-additions.ts): the pooled droplets
 /// of an alliance and whether its headquarters is on the public map. One row
 /// per alliance, written on first use and removed with the alliance.
@@ -850,6 +1064,58 @@ model AllianceExtra {
   allianceId Int     @id
   treasury   Int     @default(0)
   hqPublic   Boolean @default(false)
+  /// Players may ask to join from the public alliance page (services/alliance-social.ts).
+  acceptRequests Boolean @default(true)
+  /// The highest alliance level that was announced (activity row and leader notifications).
+  levelSeen      Int     @default(1)
+}
+
+/// Alliance chat (services/alliance-social.ts): the newest 500 messages per
+/// alliance. Removed with the alliance and with the author's account.
+model AllianceMessage {
+  id         Int      @id @default(autoincrement())
+  allianceId Int
+  userId     Int
+  body       String   @db.VarChar(300)
+  createdAt  DateTime @default(now())
+  /// The leader or author who deleted the message; null: shown.
+  deletedBy  Int?
+
+  @@index([allianceId, id])
+  @@index([userId])
+}
+
+/// Alliance activity feed: 500 rows or 90 days per alliance. `data` is a
+/// small JSON object. Removed with the alliance.
+model AllianceActivity {
+  id         Int      @id @default(autoincrement())
+  allianceId Int
+  kind       String   @db.VarChar(24)
+  userId     Int?
+  data       String   @default("{}") @db.VarChar(255)
+  createdAt  DateTime @default(now())
+
+  @@index([allianceId, id])
+}
+
+/// An open request to join an alliance. Removed when it is answered or
+/// withdrawn, when the player joins any alliance, and with the alliance.
+model AllianceJoinRequest {
+  id         Int      @id @default(autoincrement())
+  allianceId Int
+  userId     Int
+  message    String?  @db.VarChar(200)
+  createdAt  DateTime @default(now())
+
+  @@unique([userId, allianceId])
+  @@index([allianceId, id])
+}
+
+/// What a member chose for their current alliance: the alliance template
+/// hidden on their map. Removed when they leave.
+model AllianceMemberPref {
+  userId         Int     @id
+  templateHidden Boolean @default(false)
 }
 
 /// Every change of an alliance treasury: a gift (amount above 0) or a

@@ -76,3 +76,4 @@ The site starts by itself when Docker Desktop starts. To have it start with Wind
 - A test site on your PC is reachable only from your PC or home network. To open it to the
   world, see [Cloudflare Tunnel](cloudflare-tunnel.md) (the easy way from home).
 - [Branding](branding.md), [staff and roles](staff-and-roles.md), [troubleshooting](troubleshooting.md).
+- A second site on the same PC, with other rules: [several instances](instances.md).

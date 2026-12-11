@@ -4,8 +4,12 @@ import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { AuthenticatedRequest } from "../types/index.js";
 import { maxFavoriteLocationsFor } from "../services/user.js";
+import favoriteFolders from "./favorite-folders.js";
 
 export default function (app: App) {
+	// Folders, and moving a favourite into one.
+	favoriteFolders(app);
+
 	app.post("/favorite-location", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const { latitude, longitude } = req.body ?? {};

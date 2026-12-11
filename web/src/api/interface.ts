@@ -58,6 +58,12 @@ import type {
   CheckoutSession,
   CheckRobotsRules,
   FavoriteLocation,
+  FavoriteFolder,
+  GalleryEntry,
+  GalleryLimits,
+  GalleryListResponse,
+  GalleryPublishRequest,
+  GallerySort,
   TemplateListResponse,
   TemplateMeta,
   TemplateWriteRequest,
@@ -233,6 +239,32 @@ export interface OpenplaceApi {
   showAllianceHeadquarters(): Promise<{ success: true; treasury: number }>;
   /** Public: every headquarters shown on the map. */
   getAllianceHqs(): Promise<AllianceHqMarker[]>;
+  /* Alliance social (group A) */
+  /** Alliance chat: the newest 50 messages, or the 50 before `before`, oldest first. */
+  getAllianceChat(before?: number): Promise<import("./types").AllianceChatPage>;
+  postAllianceChat(body: string): Promise<{ message: import("./types").AllianceChatMessage }>;
+  /** The author or a leader. */
+  deleteAllianceChatMessage(id: number): Promise<SuccessResponse>;
+  getAllianceActivity(before?: number): Promise<import("./types").AllianceActivityPage>;
+  getAllianceContributions(sort: import("./types").AllianceContributionSort): Promise<import("./types").AllianceContributions>;
+  /** Leader: the invite link with its limits and uses. */
+  getAllianceInvite(): Promise<import("./types").AllianceInviteInfo>;
+  updateAllianceInvite(limits: import("./types").AllianceInviteLimits): Promise<import("./types").AllianceInviteInfo>;
+  /** Leader: a new code; the old one stops working. */
+  regenerateAllianceInvite(limits: import("./types").AllianceInviteLimits): Promise<import("./types").AllianceInviteInfo>;
+  /** Leader: open join requests. */
+  getAllianceJoinRequests(): Promise<import("./types").AllianceJoinRequests>;
+  approveAllianceJoinRequest(userId: number): Promise<SuccessResponse>;
+  declineAllianceJoinRequest(userId: number): Promise<SuccessResponse>;
+  setAllianceAcceptRequests(acceptRequests: boolean): Promise<{ success: true; acceptRequests: boolean }>;
+  getMyAllianceJoinRequests(): Promise<import("./types").MyAllianceJoinRequests>;
+  requestToJoinAlliance(allianceId: number, message?: string): Promise<SuccessResponse>;
+  withdrawAllianceJoinRequest(allianceId: number): Promise<SuccessResponse>;
+  /** Where the alliance template goes on my map, and whether I hid it. */
+  getAllianceTemplatePlacement(): Promise<import("./types").AllianceTemplatePlacement>;
+  setAllianceTemplateHidden(hidden: boolean): Promise<{ success: true; hidden: boolean }>;
+  /** Public: what everyone may see of an alliance. */
+  getPublicAlliance(id: number): Promise<import("./types").PublicAlliance>;
 
   /* ---------------- Favorite locations ---------------- */
   addFavoriteLocation(req: {
@@ -250,6 +282,28 @@ export interface OpenplaceApi {
   createTemplate(req: TemplateWriteRequest): Promise<{ template: TemplateMeta }>;
   updateTemplate(id: number, req: Partial<TemplateWriteRequest>): Promise<{ template: TemplateMeta }>;
   deleteTemplate(id: number): Promise<SuccessResponse>;
+
+  /* ---------------- Template gallery and favourite folders (group C) ---------------- */
+  /** Published templates, 24 a page (public). */
+  getGallery(query?: { q?: string; sort?: GallerySort; before?: number; offset?: number }): Promise<GalleryListResponse>;
+  /** The caller's own entries, newest first, each with `removed`. */
+  getMyGallery(): Promise<{ entries: GalleryEntry[]; limits: GalleryLimits }>;
+  /** URL of an entry's PNG ("image") or its small copy for the grid ("thumb"). Sync. */
+  galleryImageUrl(entry: Pick<GalleryEntry, "id" | "imageHash">, kind: "image" | "thumb"): string;
+  publishGalleryTemplate(req: GalleryPublishRequest): Promise<{ entry: GalleryEntry }>;
+  /** Counts an import (once per account, never the author's own). */
+  importGalleryTemplate(id: number): Promise<{ imports: number; counted: boolean }>;
+  reportGalleryTemplate(id: number, notes?: string): Promise<SuccessResponse>;
+  /** The author deletes the entry; staff take another account's entry down. */
+  deleteGalleryTemplate(id: number): Promise<SuccessResponse>;
+  createFavoriteFolder(name: string): Promise<{ success: true; folder: FavoriteFolder }>;
+  renameFavoriteFolder(id: number, name: string): Promise<SuccessResponse>;
+  /** Its favourites stay, without a folder. */
+  deleteFavoriteFolder(id: number): Promise<SuccessResponse>;
+  /** Every folder id of the account, in the new order. */
+  reorderFavoriteFolders(ids: number[]): Promise<SuccessResponse>;
+  /** Files a favourite in a folder; null takes it out. */
+  moveFavoriteLocation(id: number, folderId: number | null): Promise<SuccessResponse>;
 
   /* ---------------- Leaderboards (public) ---------------- */
   getRegionLeaderboard(mode: LeaderboardMode, country?: number, limit?: number): Promise<LeaderboardEntry[]>;
@@ -401,6 +455,27 @@ export interface OpenplaceApi {
   /** URL of the template image of one tile of an unlocked stop, or null. */
   getGameEventTemplateImage(id: number, stop: number, tileX: number, tileY: number): Promise<string | null>;
 
+  /* ---------------- Events extra (group B): history, leaderboards, template polls ---------------- */
+  /** Public: ended events, newest first. `before`: the `nextBefore` of the page above. */
+  getEventHistory(before?: string, limit?: number): Promise<import("./types-events-extra").PastGameEventPage>;
+  /** Public: one ended event with its leaderboard, and the caller's own row when signed in. */
+  getEventHistoryDetail(id: number): Promise<import("./types-events-extra").PastGameEventDetail>;
+  /** Public: the first 50 players of a running event, and the caller's own rank when signed in. */
+  getEventLeaderboard(id: number): Promise<import("./types-events-extra").EventLeaderboard>;
+  /** Admin: remove an ended event with its picture and video. */
+  deleteGameEvent(id: number): Promise<SuccessResponse>;
+  /** Public: the open template polls and those closed in the last days. */
+  getEventPolls(): Promise<import("./types-events-extra").EventPollList>;
+  /** Cast the vote of the signed-in player, or move it. */
+  voteEventPoll(pollId: number, optionId: number): Promise<SuccessResponse>;
+  /** Admin: every poll with its counts. */
+  getAdminEventPolls(): Promise<{ polls: import("./types-events-extra").EventPoll[] }>;
+  /** Admin: the PNG of one option, sent before createEventPoll. */
+  uploadEventPollImage(file: Blob): Promise<{ success: true; imageId: number; width: number; height: number }>;
+  createEventPoll(req: import("./types-events-extra").CreateEventPollRequest): Promise<{ success: true; id: number }>;
+  closeEventPoll(pollId: number): Promise<SuccessResponse>;
+  deleteEventPoll(pollId: number): Promise<SuccessResponse>;
+
   /* ---------------- Audit logs (FRONTEND EXTENSION, legacy /admin/logs) ---------------- */
   getAuditLogs(filters?: {
     actorId?: number;
@@ -507,4 +582,43 @@ export interface OpenplaceApi {
   staffPunish(userId: number, action: "timeout" | "ban", reason?: string, opId?: string): Promise<SuccessResponse>;
   /** Admin: issue + deliver a password-reset link (layered channels). */
   adminSendPasswordReset(userId: number): Promise<PasswordResetResult>;
+
+  /* ------------- Group D: profiles, friends, showcase, streak, wrap-up, report status ------------- */
+  /** Public. 404 for an unknown, deleted or disabled account; a banned one answers `suspended`. */
+  getUserProfile(userId: number): Promise<import("./types-social").UserProfileResponse>;
+  /** URL of the PNG of one showcase slot, as the canvas is now. */
+  showcaseImageUrl(userId: number, slot: number, version: number): string;
+  /** Puts an area of the canvas in a slot (0 to 2) of the own profile; a taken slot is replaced. */
+  setShowcase(slot: number, req: import("./types-social").ShowcaseRequest): Promise<{ success: true; entry: import("./types-social").ShowcaseEntry }>;
+  removeShowcase(slot: number): Promise<SuccessResponse>;
+  getFriends(): Promise<import("./types-social").FriendsResponse>;
+  /** Sends a request; a request already open from that player makes the two friends at once. */
+  requestFriend(userId: number): Promise<import("./types-social").FriendActionResponse>;
+  acceptFriend(userId: number): Promise<import("./types-social").FriendActionResponse>;
+  declineFriend(userId: number): Promise<import("./types-social").FriendActionResponse>;
+  /** Ends a friendship or takes back the own open request. */
+  removeFriend(userId: number): Promise<import("./types-social").FriendActionResponse>;
+  setSocialSettings(patch: Partial<import("./types-social").SocialSettings>): Promise<{ success: true; social: import("./types-social").SocialSettings }>;
+  /** Today's streak reward. 400 before the first pixel of the day, 409 once claimed. */
+  claimStreak(): Promise<import("./types-social").StreakClaimResponse>;
+  /** The caller's year. 404 for an account outside the audience (the owner only, for now). */
+  getWrapped(year?: number): Promise<import("./types-social").WrappedYear>;
+  /** The caller's own reports and what became of them, 20 a page. */
+  getMyReports(page?: number): Promise<import("./types-social").MyReportsResponse>;
+
+  /* Group F: account linking (types-link.ts) */
+  /** The link form of this server, the caller's own latest request and whether the account is linked. */
+  getLinkForm(): Promise<import("./types-link").LinkFormView>;
+  /** One answer per question. 404 form off, 409 linked, pending or declined less than 24 hours ago, 403 suspended. */
+  submitLinkForm(answers: string[]): Promise<{ success: true } & import("./types-link").LinkFormView>;
+  /** Admin: link requests, 20 a page. Pending is the default filter. */
+  getAdminLinkRequests(status?: import("./types-link").LinkRequestFilter, page?: number): Promise<import("./types-link").AdminLinkRequestsPage>;
+  /** Admin: how many requests wait for a decision. */
+  getAdminLinkRequestsPending(): Promise<{ count: number }>;
+  /** Admin: approves a pending request and links the account. 409 once decided. */
+  approveLinkRequest(id: number): Promise<{ success: true; userId: number }>;
+  /** Admin: declines a pending request; the optional note is shown to the player. */
+  declineLinkRequest(id: number, note?: string): Promise<{ success: true; userId: number }>;
+  /** Admin: removes the form link of an account. 404 without one. */
+  removeFormLink(userId: number): Promise<SuccessResponse>;
 }

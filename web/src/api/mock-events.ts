@@ -760,11 +760,21 @@ export function settleMockEvent(world: MockEventWorld, event: MockEventRecord): 
     .sort((a, b) => b.droplets - a.droplets || b.pixels - a.pixels || a.userId - b.userId);
   event.payouts = { totalPixels, participants };
   world.clearNotices(event.id);
+  // The recap lines of the server's settleEvent: rank by pixels, then the event's page.
+  const byPixels = [...participants].sort((a, b) => b.pixels - a.pixels || b.droplets - a.droplets || a.userId - b.userId);
   for (const p of participants) {
+    const first = byPixels.findIndex((other) => other.pixels === p.pixels && other.droplets === p.droplets);
     world.notify(
       p.userId,
       `Event ended: ${event.title}`,
-      `The event "${event.title}" is over.${clashLine} You earned **${p.droplets.toLocaleString()} droplets** in this event. Thanks for playing!`,
+      [
+        `The event "${event.title}" is over.${clashLine} You earned **${p.droplets.toLocaleString()} droplets** in this event. Thanks for playing!`,
+        `**Rank** ${first + 1} of ${participants.length}`,
+        `**Pixels** ${p.pixels.toLocaleString()}`,
+        `**Share** ${p.percent ?? 0}% of the event`,
+        `**Droplets** ${p.droplets.toLocaleString()}`,
+        `**Event page** /events/${event.id}`,
+      ].join("\n\n"),
     );
   }
   world.notify(-1, `Event ended: ${event.title}`, `The event "${event.title}" is over.${clashLine} Thanks for playing!`);

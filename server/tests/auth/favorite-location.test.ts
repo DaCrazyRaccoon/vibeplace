@@ -50,7 +50,7 @@ describe("POST /favorite-location", () => {
 		expect(res.body).toEqual({ id: expect.any(Number), success: true });
 		const row = await prisma.favoriteLocation.findUniqueOrThrow({ where: { id: res.body.id } });
 		expect(row).toMatchObject({ userId: user.id, latitude: 48.85, longitude: 2.35, name: "Paris" });
-		expect((await a.get("/me")).body.favoriteLocations).toEqual([{ id: res.body.id, name: "Paris", latitude: 48.85, longitude: 2.35 }]);
+		expect((await a.get("/me")).body.favoriteLocations).toEqual([{ id: res.body.id, name: "Paris", latitude: 48.85, longitude: 2.35, folderId: null }]);
 	});
 
 	it("a missing or non-string name is stored as an empty string; names are trimmed and capped at 64 like /rename (Batch 3, B2-29)", async () => {

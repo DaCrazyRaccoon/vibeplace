@@ -12,6 +12,7 @@
  * player, so it waits for a confirmation (audit B-46).
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import {
   ChevronDown,
@@ -49,6 +50,7 @@ import {
 } from "./events/TypedEventForms";
 import { TileBackdrop } from "./events/TilePreview";
 import { EditEventDialog } from "./events/EditEventDialog";
+import { PollsSection } from "./events/PollsSection";
 import { TILE_COUNT, lngLatToTilePixel } from "@/game/coords";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -297,6 +299,7 @@ export default function AdminEventsPage() {
   const [endTarget, setEndTarget] = useState<AdminGameEvent | null>(null);
   const [endNoRewards, setEndNoRewards] = useState(false);
   const [editTarget, setEditTarget] = useState<AdminGameEvent | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<AdminGameEvent | null>(null);
   /** A valid draft waiting for the admin's confirmation (audit B-46). */
   const [confirmCreate, setConfirmCreate] = useState<{
     rewardDroplets: number;
@@ -492,6 +495,20 @@ export default function AdminEventsPage() {
       .then(() => {
         toast.success(t(endNoRewards ? "admin.events.endedNoRewards" : "admin.events.ended"));
         setEndTarget(null);
+        load();
+      })
+      .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
+      .finally(() => setBusy(false));
+  };
+
+  const deleteEvent = () => {
+    if (!deleteTarget) return;
+    setBusy(true);
+    api
+      .deleteGameEvent(deleteTarget.id)
+      .then(() => {
+        toast.success(t("admin.events.deleted"));
+        setDeleteTarget(null);
         load();
       })
       .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
@@ -750,12 +767,36 @@ export default function AdminEventsPage() {
                       </Button>
                     </div>
                   ) : null}
+                  {status === "ended" ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button asChild variant="outline" size="sm" className="max-sm:h-11">
+                        <Link to={`/events/${event.id}`}>{t("admin.events.page")}</Link>
+                      </Button>
+                      <Button variant="destructive" size="sm" className="max-sm:h-11" disabled={busy} onClick={() => setDeleteTarget(event)}>
+                        <Trash2 className="mr-1.5 size-4" aria-hidden />
+                        {t("common.delete")}
+                      </Button>
+                    </div>
+                  ) : null}
                 </CardContent>
               </Card>
             );
           })}
         </div>
       )}
+
+      <PollsSection />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        destructive
+        busy={busy}
+        title={t("admin.events.delete.confirm.title", { title: deleteTarget?.title ?? "" })}
+        description={t("admin.events.delete.confirm.body")}
+        confirmLabel={t("common.delete")}
+        onConfirm={deleteEvent}
+      />
 
       <ConfirmDialog
         open={confirmCreate !== null}

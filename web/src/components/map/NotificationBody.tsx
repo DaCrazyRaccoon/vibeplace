@@ -10,7 +10,28 @@
  *   <p><strong>Ends</strong> 12/19/2026, 5:00 PM</p>
  */
 import { useMemo } from "react";
+import { Link, useInRouterContext } from "react-router";
+import { Trophy } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n";
 import { parseNotificationBody } from "@/lib/notification-body";
+
+/** A line such as "Event page /events/12": a button to that page of this site. */
+function PageLink({ path }: { path: string }) {
+  const t = useT();
+  const routed = useInRouterContext();
+  const content = (
+    <>
+      <Trophy className="size-4" aria-hidden />
+      {t("notif.event.page")}
+    </>
+  );
+  return (
+    <Button asChild variant="outline" className="w-full touch-manipulation select-none max-sm:h-11">
+      {routed ? <Link to={path}>{content}</Link> : <a href={path}>{content}</a>}
+    </Button>
+  );
+}
 
 /** "20%: 10,000 droplets" reads as two columns; anything else as one line. */
 function Row({ text }: { text: string }) {
@@ -32,6 +53,8 @@ export function NotificationBody({ html }: { html: string }) {
       {parts.map((part, index) =>
         part.kind === "text" ? (
           <p key={index}>{part.text}</p>
+        ) : part.kind === "link" ? (
+          <PageLink key={index} path={part.path} />
         ) : part.kind === "list" ? (
           <ul key={index} className="divide-y divide-border">
             {part.rows.map((row, i) => (

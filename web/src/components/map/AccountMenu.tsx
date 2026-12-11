@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { api } from "@/api";
 import { useAuthStore } from "@/stores/auth";
 import { roleSatisfies } from "@/lib/roles";
+import { SocialDialogs, SocialMenuItems } from "@/components/social/SocialMenuItems";
 import { levelProgress } from "@/game/levels";
 import { onLive } from "@/lib/live";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -114,6 +115,7 @@ export function AccountMenu() {
   return (
     <DropdownMenu>
       {navigateBridge}
+      <SocialDialogs />
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -151,7 +153,7 @@ export function AccountMenu() {
         </Button>
       </DropdownMenuTrigger>
 
-      <DropdownMenuContent align="end" className="w-64">
+      <DropdownMenuContent align="end" className="w-64 max-sm:[&_[role=menuitem]]:min-h-10">
         <DropdownMenuLabel className="flex flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-1.5 font-medium">
             <span className="min-w-0 [overflow-wrap:anywhere]">{user.name}</span>
@@ -189,6 +191,7 @@ export function AccountMenu() {
           <ShieldCheck className="size-4" aria-hidden />
           <span>{t("acct.account")}</span>
         </DropdownMenuItem>
+        <SocialMenuItems user={user} navigate={navigate} />
         {roleSatisfies(user.role, "moderator") ? (
           <>
             <DropdownMenuSeparator />

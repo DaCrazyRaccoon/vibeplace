@@ -8,6 +8,7 @@ import { leaderboardService } from "./services/leaderboard.js";
 import { PIXEL_APPEAL_DAYS, purgeExpiredDeletions, resumeInterruptedBanOps } from "./services/pixel-moderation.js";
 import { advanceEvents, settleDueEvents } from "./services/game-event.js";
 import { runBootChecks } from "./services/boot-checks.js";
+import { warnIfNobodyCanLink } from "./services/link.js";
 import { purgeExpiredSessions } from "./services/session-cleanup.js";
 import { purgeOldMissionClaims } from "./services/alliance-additions.js";
 import { antibotEnabled, backfillCanonicalEmails, liveDetector, logDays, purgePaintLog, runBatchDetectors } from "./services/antibot.js";
@@ -37,6 +38,8 @@ const SHUTDOWN_GRACE_MS = 8000;
 // Legacy-email sweep and sentinel checks run BEFORE the server listens
 // (audit B5-30, D20); a failure here stops the start.
 await runBootChecks(prisma);
+// REQUIRE_LINKED_TO_PAINT without any way to link an account (services/link.ts).
+warnIfNobodyCanLink();
 // The palette (built-in colours plus the owner's, utils/colors.ts) is read
 // before the first request, then again every minute.
 await loadPalette(prisma);

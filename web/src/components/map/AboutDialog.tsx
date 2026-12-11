@@ -183,6 +183,15 @@ export function AboutDialog() {
           </p>
         </div>
         <DialogFooter>
+          {/* Group B: the past events, in a new tab like the status page. */}
+          <a
+            href="/events"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex min-h-11 items-center justify-center text-sm text-text-muted underline-offset-2 hover:text-text hover:underline sm:min-h-9"
+          >
+            {t("events.title")}
+          </a>
           {/* New tab, like the rules, so the map is not left. */}
           <a
             href="/status"

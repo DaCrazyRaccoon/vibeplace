@@ -63,6 +63,19 @@ a plain restart never does.
 ./vibeplace.sh rebuild
 ```
 
+## The installer
+
+The setup wizard is `installer/wizard.mjs`. The parts that only compute (instance names,
+ports, the text of the settings files) are in `installer/instances.mjs` and have tests:
+
+```sh
+node --test installer/test.mjs
+```
+
+One test renders `compose.yml` for three instances with `docker compose config` and checks
+that they share no project, volume, network, port, image or secret. It starts nothing, and it
+is skipped when Docker is not installed.
+
 ## Conventions
 
 - UI texts live in `web/src/i18n/en.ts`. Labels are a few words; no long descriptions.

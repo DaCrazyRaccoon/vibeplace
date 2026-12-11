@@ -106,6 +106,17 @@ describe("JoinPage", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
+  it("says that a link has expired or is used up (410, group A)", async () => {
+    signedIn();
+    mockApi.joinAlliance.mockRejectedValueOnce(new ApiError(410, "This invite link has expired"));
+    mockApi.joinAlliance.mockRejectedValueOnce(new ApiError(410, "This invite link has no uses left"));
+    renderAt(<JoinPage />, "/join?invite=abc");
+    await userEvent.click(screen.getByRole("button", { name: t("join.accept") }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This invite link has expired.");
+    await userEvent.click(screen.getByRole("button", { name: t("join.accept") }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("This invite link has no uses left."));
+  });
+
   it("shows the join.error copy for a non-ApiError failure", async () => {
     signedIn();
     mockApi.joinAlliance.mockRejectedValue(new Error("boom"));

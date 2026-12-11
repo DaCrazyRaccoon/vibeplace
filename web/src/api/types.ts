@@ -74,10 +74,72 @@ export interface FavoriteLocation {
   name: string;
   latitude: number;
   longitude: number;
+  /** The folder it is filed in; null or absent: none. */
+  folderId?: number | null;
+}
+
+/** A folder of favourite locations (private to the account). */
+export interface FavoriteFolder {
+  id: number;
+  name: string;
+  position: number;
+}
+
+/** A template a player published in the gallery. */
+export interface GalleryEntry {
+  id: number;
+  title: string;
+  description: string;
+  tags: string[];
+  author: { id: number; name: string };
+  /** Placed size and top-left corner, in canvas pixels. */
+  width: number;
+  height: number;
+  gx: number;
+  gy: number;
+  imports: number;
+  imageHash: string;
+  createdAt: string;
+  /** Own entries only: staff took it down. */
+  removed?: boolean;
+}
+
+export type GallerySort = "new" | "popular";
+
+export interface GalleryLimits {
+  maxEntries: number;
+  minAccountAgeHours: number;
+  minPixels: number;
+  titleMin: number;
+  titleMax: number;
+  descriptionMax: number;
+  maxTags: number;
+  tagMin: number;
+  tagMax: number;
+}
+
+export interface GalleryListResponse {
+  entries: GalleryEntry[];
+  /** Next page of "new": pass as `before`; null on the last page and for "popular". */
+  nextBefore: number | null;
+  /** Next page of "popular": pass as `offset`; null on the last page and for "new". */
+  nextOffset: number | null;
+  limits: GalleryLimits;
+}
+
+export interface GalleryPublishRequest {
+  /** Id of the caller's account template. */
+  templateId: number;
+  title: string;
+  description?: string;
+  tags?: string[];
 }
 
 /** Exact GET /me response shape. */
 export interface MeProfile {
+  /** Favourite folders, in order (absent on an older server). */
+  favoriteFolders?: FavoriteFolder[];
+  maxFavoriteFolders?: number;
   maxFavoriteLocations: number;
   experiments: Record<string, { variant?: string; enabled?: boolean }>;
   id: number;
@@ -132,6 +194,14 @@ export interface MeProfile {
   allianceId: number | null;
   /** role INSIDE the alliance */
   allianceRole: AllianceRole;
+  /** Group D: the daily streak and the friends privacy switches (absent on an older server). */
+  streak?: import("./types-social").StreakView;
+  social?: import("./types-social").SocialSettings;
+  /** Group F: account linking (types-link.ts MeLinkFields; absent on an older server). */
+  linked?: boolean;
+  linkMethods?: import("./types-link").LinkMethods;
+  linkForm?: { enabled: boolean; status: import("./types-link").LinkFormStatus };
+  paintRequiresLink?: boolean;
 }
 
 export interface UpdateMeRequest {
@@ -382,6 +452,158 @@ export interface Alliance {
   /** Treasury prices, sent by the server so the UI never hard-codes them. */
   costs: AllianceCosts;
   hqBonus: AllianceHqBonus;
+  /* Alliance social (group A). Optional: an older server does not send them. */
+  /** Prices before the level discount; `costs` are what this alliance pays. */
+  baseCosts?: AllianceCosts;
+  discountPercent?: number;
+  /** 1 to 10, from the lifetime pixels. */
+  level?: number;
+  /** Lifetime pixels where this level starts and where the next one does (null at the last level). */
+  levelStart?: number;
+  nextLevelAt?: number | null;
+  levels?: AllianceLevelStep[];
+  acceptRequests?: boolean;
+  /** Id of the newest chat message, 0 without one. */
+  chatLatestId?: number;
+  /** Open join requests (leaders only). */
+  requests?: number;
+}
+
+/* ---------------- Alliance social (group A) ---------------- */
+
+export interface AllianceLevelStep {
+  level: number;
+  pixels: number;
+  discountPercent: number;
+}
+
+export interface AllianceChatMessage {
+  id: number;
+  userId: number;
+  name: string;
+  picture?: string;
+  /** Plain text as typed. */
+  body: string;
+  createdAt: string;
+}
+
+/** GET /alliance/chat: 50 messages, oldest first. */
+export interface AllianceChatPage {
+  messages: AllianceChatMessage[];
+  hasMore: boolean;
+  /** I may delete any message (leader). */
+  canModerate: boolean;
+}
+
+export type AllianceActivityKind =
+  | "join"
+  | "leave"
+  | "removed"
+  | "restored"
+  | "promoted"
+  | "claim"
+  | "level"
+  | "template-set"
+  | "template-removed"
+  | "request-approved"
+  | "treasury";
+
+export interface AllianceActivityEntry {
+  id: number;
+  /** A kind this client does not know is shown as a plain line. */
+  kind: AllianceActivityKind | (string & {});
+  userId: number | null;
+  name: string | null;
+  /** The leader who acted. */
+  byId?: number;
+  byName?: string;
+  data: Record<string, string | number>;
+  createdAt: string;
+}
+
+/** GET /alliance/activity: 50 entries, newest first. */
+export interface AllianceActivityPage {
+  entries: AllianceActivityEntry[];
+  hasMore: boolean;
+}
+
+export type AllianceContributionSort = "week" | "donated";
+
+export interface AllianceContribution {
+  userId: number;
+  name: string;
+  picture?: string;
+  role: AllianceRole;
+  joinedAt: string | null;
+  /** Pixels of the last seven days. */
+  weekPixels: number;
+  /** Droplets given to the treasury, all time. */
+  donated: number;
+}
+
+/** GET /alliance/contributions: the top 100 members. */
+export interface AllianceContributions {
+  sort: AllianceContributionSort;
+  members: AllianceContribution[];
+}
+
+export interface AllianceInviteInfo {
+  code: string;
+  createdAt: string;
+  expiresAt: string | null;
+  maxUses: number | null;
+  uses: number;
+}
+
+export interface AllianceInviteLimits {
+  expiresInDays: null | 1 | 7;
+  maxUses: null | 1 | 10 | 50;
+}
+
+export interface AllianceJoinRequest {
+  userId: number;
+  name: string;
+  picture?: string;
+  pixelsPainted: number;
+  message: string | null;
+  createdAt: string;
+}
+
+/** GET /alliance/requests (leaders). */
+export interface AllianceJoinRequests {
+  acceptRequests: boolean;
+  requests: AllianceJoinRequest[];
+}
+
+/** GET /alliance/requests/mine: my open requests. */
+export interface MyAllianceJoinRequests {
+  requests: { allianceId: number; name: string; message: string | null; createdAt: string }[];
+  max: number;
+}
+
+/** GET /alliance/template/placement: where the alliance template goes on my map. */
+export interface AllianceTemplatePlacement {
+  template: Omit<AllianceTemplateInfo, "setBy"> | null;
+  /** I hid it on my map. */
+  hidden: boolean;
+}
+
+/** GET /alliances/:id: what everyone may see of an alliance. */
+export interface PublicAlliance {
+  id: number;
+  name: string;
+  description: string;
+  avatarHash: string | null;
+  bannerHash: string | null;
+  level: number;
+  members: number;
+  pixelsPainted: number;
+  rank: number;
+  createdAt: string;
+  /** Only when the alliance shows its headquarters on the map. */
+  hq: { latitude: number; longitude: number } | null;
+  acceptRequests: boolean;
+  topMembers: { id: number; name: string; pixelsPainted: number }[];
 }
 
 export interface AllianceCosts {
@@ -728,6 +950,8 @@ export interface AdminUserDetail {
   alliance_name?: string;
   pixels_painted: number;
   phone_validated: boolean;
+  /** Group F: present (true) for an account an admin linked from its form. */
+  form_linked?: boolean;
   discord: string | null;
 }
 
@@ -1473,6 +1697,11 @@ export class ApiError extends Error {
     return this.status === 428 && this.body?.code === "ticket";
   }
 
+  /** 403 "link_required": this server lets only linked accounts paint (Group F). */
+  get needsLink(): boolean {
+    return this.status === 403 && this.body?.code === "link_required";
+  }
+
   get suspension(): PaintSuspension | null {
     if (this.status !== 451 || !this.body) return null;
     return {
@@ -1576,3 +1805,9 @@ export interface AdminUserSearchResult {
   timeout_until: string | null;
   pixels_painted: number;
 }
+
+/* Group D: profiles, friends, showcase, achievements, streak, wrap-up, report status. */
+export * from "./types-social";
+
+/* Group B: past events, event leaderboards, template polls. */
+export * from "./types-events-extra";

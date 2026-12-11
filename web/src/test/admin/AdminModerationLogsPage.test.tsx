@@ -292,7 +292,7 @@ describe("AdminModerationLogsPage filters", () => {
     openSelect(trigger);
     const options = await screen.findAllByRole("option");
     // Every backend action (Batch 4, BUG-44/F5-12; Batch 7, B-69: the appeal decisions).
-    expect(options).toHaveLength(40);
+    expect(options).toHaveLength(46);
     expect(options[0]).toHaveTextContent("All actions");
     expect(options.slice(1).map((option) => option.textContent)).toEqual([
       "wipe-user",
@@ -317,6 +317,9 @@ describe("AdminModerationLogsPage filters", () => {
       "event-edit",
       "event-end",
       "event-payout",
+      "event-delete",
+      "event-poll",
+      "gallery-remove",
       "appeal-approve",
       "appeal-reject",
       "pfp-delete",
@@ -334,6 +337,9 @@ describe("AdminModerationLogsPage filters", () => {
       "alliance-image-delete",
       "palette-add",
       "palette-edit",
+      "link-approve",
+      "link-decline",
+      "link-remove",
     ]);
     fireEvent.click(screen.getByRole("option", { name: "ban" }));
     await waitFor(() =>

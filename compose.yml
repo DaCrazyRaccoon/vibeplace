@@ -3,26 +3,31 @@
 #   app.env  game server settings (read by the app)
 # Day-to-day commands: ./vibeplace.sh (Linux, macOS) or vibeplace.cmd (Windows).
 #
+# Several instances can run from this one file (docs/instances.md). Each has its own
+# two settings files in instances/<name>/, and its .env names the project, the
+# app.env and the images. Its containers, network and volumes carry the project name.
+#
 #   visitor -> front (Caddy) -> app    the game and its API
 #                            -> share  template share codes (/v1/share, /v1/challenge)
 #                               app -> db
 name: ${COMPOSE_PROJECT_NAME:-vibeplace}
 
 x-app: &app
-  image: vibeplace-app:local
+  image: ${APP_IMAGE:-vibeplace-app:local}
   build:
     context: .
     dockerfile: docker/Dockerfile
     args:
       BRAND_NAME: ${BRAND_NAME:-vibeplace}
       SHARE_SERVICE_ORIGIN: ${SHARE_SERVICE_ORIGIN:-}
-  env_file: ./app.env
+  env_file: ${APP_ENV_FILE:-./app.env}
   environment: &app-env
     NODE_ENV: ${APP_MODE:-production}
     BRAND_NAME: ${BRAND_NAME:-vibeplace}
     BACKEND_PORT: "3000"
     DATABASE_URL: mysql://vibeplace:${DB_PASSWORD}@db:3306/vibeplace
     ARCHIVE_DIR: /archive
+    EVENT_MEDIA_DIR: /event-media
     TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
     TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
   depends_on:
@@ -68,6 +73,7 @@ services:
     restart: unless-stopped
     volumes:
       - archive:/archive
+      - event-media:/event-media
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -76,7 +82,7 @@ services:
 
   # Template share codes (docs/template-sharing.md).
   share:
-    image: vibeplace-share:local
+    image: ${SHARE_IMAGE:-vibeplace-share:local}
     build:
       context: .
       dockerfile: docker/share.Dockerfile
@@ -101,6 +107,7 @@ services:
       HOME: /tmp
     volumes:
       - archive:/archive
+      - event-media:/event-media
       - shares:/shares
     tmpfs: [/tmp]
 
@@ -133,6 +140,7 @@ services:
 volumes:
   db-data:
   archive:
+  event-media:
   shares:
   caddy-data:
   caddy-config:

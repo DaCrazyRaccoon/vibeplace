@@ -168,7 +168,7 @@ describe("AccountMenu unread badge", () => {
     expect(apiMock.getNotificationCount).toHaveBeenCalledTimes(2);
     act(() => useMapUi.getState().setNotificationsOpen(false));
     expect(apiMock.getNotificationCount).toHaveBeenCalledTimes(3);
-    await waitFor(() => expect(trigger()).toHaveAccessibleName("Account menu, 1 unread notifications"));
+    await waitFor(() => expect(trigger()).toHaveAccessibleName("Account menu, 1 unread notification"));
   });
 
   it("does not re-fetch on a /me refresh that keeps the same user id (Batch 4, P17/F3-1)", async () => {
@@ -178,7 +178,7 @@ describe("AccountMenu unread badge", () => {
     act(() => useAuthStore.getState().patchUser({ droplets: 5 }));
     act(() => useAuthStore.getState().patchUser({ pixelsPainted: 251 }));
     expect(apiMock.getNotificationCount).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(trigger()).toHaveAccessibleName("Account menu, 1 unread notifications"));
+    await waitFor(() => expect(trigger()).toHaveAccessibleName("Account menu, 1 unread notification"));
   });
 
 
@@ -254,6 +254,10 @@ describe("AccountMenu items", () => {
       "Favourite locations0",
       "Store",
       "Account & security",
+      // Group D entries (components/social/SocialMenuItems.tsx).
+      "My profile",
+      "Friends",
+      "My reports",
       "Sign out",
     ]);
     expect(within(menu).getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
@@ -275,11 +279,11 @@ describe("AccountMenu items", () => {
   });
 
   it.each([
-    ["moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "Moderation", "Sign out"]],
+    ["moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports","Moderation", "Sign out"]],
     // A role string that is not on the staff list gets no staff entry.
-    ["global_moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "Sign out"]],
-    ["admin", ["Notifications", "Favourite locations0", "Store", "Account & security", "Moderation", "Admin area", "Sign out"]],
-    ["deleted", ["Notifications", "Favourite locations0", "Store", "Account & security", "Sign out"]],
+    ["global_moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports","Sign out"]],
+    ["admin", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports","Moderation", "Admin area", "Sign out"]],
+    ["deleted", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports","Sign out"]],
   ] as const)("shows the staff entries for role %s", async (role, expected) => {
     const user = userEvent.setup();
     apiMock.getNotificationCount.mockResolvedValue({ count: 0 });

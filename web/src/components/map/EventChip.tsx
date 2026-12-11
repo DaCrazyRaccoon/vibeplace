@@ -1,13 +1,14 @@
 /**
- * EventChip: one chip per running event that has rules of its own (every
- * type but classic). The chip shows the event's progress at a glance; a click
- * opens its panel: progress and milestones, the open stop, the clash teams,
- * or the treasure clues.
+ * EventChip: one chip per running event. The chip shows the event's progress
+ * at a glance; a click opens its panel: progress and milestones, the open
+ * stop, the clash teams or the treasure clues (a classic event has none of
+ * these), then the leaderboard and the link to the past events. A vote on
+ * the next mosaic template gets a chip of its own in the same row.
  */
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
-import { Check, Circle, MapPin, Puzzle } from "lucide-react";
+import { Check, Circle, History, MapPin, Puzzle } from "lucide-react";
 import { api } from "@/api";
 import type {
   ActiveGameEvent,
@@ -31,16 +32,23 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { EVENT_TYPE_ICONS } from "./event-icons";
+import { EventLeaderboard } from "@/components/events/EventLeaderboard";
+import { EventPolls } from "@/components/events/EventPolls";
 import { useTemplates } from "@/templates/store";
 
 const REFRESH_MS = 60_000;
 const CHIP =
   "pointer-events-auto flex h-10 max-w-full shrink-0 items-center gap-1.5 rounded-xl border border-border bg-map-control-bg px-2.5 text-sm text-map-control-text shadow-panel";
 
-type TypedEvent = ActiveGameEvent & { type: Exclude<ActiveGameEvent["type"], undefined | "classic"> };
+type TypedEvent = ActiveGameEvent & { type: NonNullable<ActiveGameEvent["type"]> };
 
+/** A classic event has no play state; every other type needs it to show its panel. */
 function isTyped(event: ActiveGameEvent): event is TypedEvent {
-  return !!event.type && event.type !== "classic" && !!event.play;
+  return !!event.type && (event.type === "classic" || !!event.play);
+}
+
+function asTyped(event: ActiveGameEvent): ActiveGameEvent {
+  return event.type ? event : { ...event, type: "classic" };
 }
 
 const colorName = (colorId: number) => getColor(colorId)?.name ?? `#${colorId}`;
@@ -282,9 +290,10 @@ export function EventChips() {
     api
       .getActiveGameEvents()
       .then((result) => {
-        const typed = result.events.filter(isTyped);
+        const typed = result.events.map(asTyped).filter(isTyped);
         setEvents(typed);
-        if (typed.length === 0 || !useAuthStore.getState().user) {
+        // A classic event keeps nothing per player: nothing to ask for.
+        if (!typed.some((event) => event.type !== "classic") || !useAuthStore.getState().user) {
           useClashTeam.getState().setTeam(null);
           return setMine([]);
         }
@@ -324,9 +333,8 @@ export function EventChips() {
     navigate(`/?lat=${lat}&lng=${lng}&zoom=${NATIVE_ZOOM + 1}`);
   };
 
-  if (events.length === 0) return null;
   return (
-    <div className="pointer-events-auto flex max-w-full gap-2 overflow-x-auto pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+    <div className="pointer-events-auto flex max-w-full gap-2 overflow-x-auto pb-1 empty:hidden sm:flex-wrap sm:overflow-visible sm:pb-0">
       {events.map((event) => {
         const Icon = EVENT_TYPE_ICONS[event.type];
         const own = mine.find((entry) => entry.id === event.id);
@@ -338,7 +346,7 @@ export function EventChips() {
         return (
           <Popover key={event.id} open={openId === event.id} onOpenChange={(open) => setOpenId(open ? event.id : null)}>
             <PopoverTrigger asChild>
-              <button type="button" className={CHIP} aria-label={t("event.chip", { title: event.title })}>
+              <button type="button" className={cn(CHIP, "max-sm:min-w-20 max-sm:shrink")} title={event.title} aria-label={t("event.chip", { title: event.title })}>
                 <Icon className="size-4 shrink-0 text-warning" aria-hidden />
                 <span className="min-w-0 truncate font-medium">{event.title}</span>
                 {status ? <span className="shrink-0 text-xs text-text-muted tabular-nums">{status}</span> : null}
@@ -400,10 +408,19 @@ export function EventChips() {
                   ) : null}
                 </div>
               ) : null}
+              <EventLeaderboard eventId={event.id} onNavigate={() => setOpenId(null)} />
+              <Link
+                to="/events"
+                className="flex min-h-9 w-fit items-center gap-1.5 text-sm text-text-muted underline-offset-2 hover:text-text hover:underline max-sm:min-h-11"
+              >
+                <History className="size-3.5" aria-hidden />
+                {t("events.title")}
+              </Link>
             </PopoverContent>
           </Popover>
         );
       })}
+      <EventPolls chipClassName={CHIP} />
     </div>
   );
 }

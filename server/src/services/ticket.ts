@@ -132,6 +132,17 @@ async function oneAtATime<T>(reporterId: number, task: () => Promise<T>): Promis
 	}
 }
 
+/** Reports per page of GET /report-user/mine. */
+export const MY_REPORTS_PAGE = 20;
+
+/** What a reporter sees of a ticket: in review, action taken, or no action. */
+export type ReportStatus = "review" | "action" | "none";
+
+export function reportStatus(resolution: string | null): ReportStatus {
+	if (resolution === null) return "review";
+	return resolution === TicketResolution.Ignore ? "none" : "action";
+}
+
 export class TicketService {
 	private readonly userService: UserService;
 	private readonly notificationService: NotificationService;
@@ -190,6 +201,46 @@ export class TicketService {
 		// Staff dashboards pick the new report up without a reload.
 		void emitToStaff("ticket");
 		return ticket;
+	}
+
+	/**
+	 * The caller's own reports, newest first (GET /report-user/mine). Only
+	 * what the reporter may know: when, about whom, the reason category and
+	 * a status. "action" covers a timeout and a ban alike, as the "Update on
+	 * your report" notification does; the moderator, the notes, the picture
+	 * and the place never leave the server here.
+	 */
+	async listMine(userId: number, page: number): Promise<{ reports: { id: string; createdAt: string; reportedUserId: number; reportedName: string; reason: string; status: ReportStatus }[]; page: number; pageSize: number; total: number }> {
+		const [total, rows] = await Promise.all([
+			this.prisma.ticket.count({ where: { userId } }),
+			this.prisma.ticket.findMany({
+				where: { userId },
+				orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+				skip: (page - 1) * MY_REPORTS_PAGE,
+				take: MY_REPORTS_PAGE,
+				select: {
+					id: true,
+					createdAt: true,
+					reason: true,
+					resolution: true,
+					reportedUserId: true,
+					reportedUser: { select: { name: true, nickname: true } }
+				}
+			})
+		]);
+		return {
+			reports: rows.map(row => ({
+				id: row.id,
+				createdAt: row.createdAt.toISOString(),
+				reportedUserId: row.reportedUserId,
+				reportedName: row.reportedUser.nickname || row.reportedUser.name,
+				reason: row.reason,
+				status: reportStatus(row.resolution)
+			})),
+			page,
+			pageSize: MY_REPORTS_PAGE,
+			total
+		};
 	}
 
 	/**

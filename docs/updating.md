@@ -15,11 +15,23 @@ It does, in order:
 If the build fails, the old version keeps running. If the site does not come back, run
 `./vibeplace.sh logs`.
 
+## Several instances
+
+`update` works on the default instance. With [several instances](instances.md):
+
+```sh
+./vibeplace.sh update creative     # one instance
+./vibeplace.sh update --all        # every instance, one after the other
+```
+
+Each instance gets its own backup and database upgrade. An instance that you did not update
+keeps running the old version.
+
 ## You downloaded a ZIP
 
-Download the new ZIP, unzip it over the old folder (your `.env`, `app.env`, `branding/` and
-`backups/` are not in the ZIP, so they stay), then run the update command. Switching to a Git
-copy makes this one command.
+Download the new ZIP, unzip it over the old folder (your `.env`, `app.env`, `branding/`,
+`backups/` and `instances/` are not in the ZIP, so they stay), then run the update command.
+Switching to a Git copy makes this one command.
 
 ## Going back
 

@@ -168,7 +168,7 @@ describe("ReportDialog submit", () => {
       image: SNAPSHOT_FILE,
     });
     await waitFor(() =>
-      expect(toastMock.success).toHaveBeenCalledWith("Report submitted. Thank you, moderators will review it."),
+      expect(toastMock.success).toHaveBeenCalledWith("Report submitted. Follow it under My reports."),
     );
     expect(useMapUi.getState().reportTarget).toBeNull();
   });

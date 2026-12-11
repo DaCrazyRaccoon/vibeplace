@@ -28,6 +28,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { EmptyState, ErrorState } from "@/components/ui/state";
 import { useT, type TranslationKey } from "@/i18n";
 import { PlayerBadges } from "@/components/PlayerBadges";
+import { PlayerLink } from "@/components/social/PlayerLink";
+import { AllianceLink } from "./AllianceLink";
 import { useMapUi } from "./map-ui-store";
 import { Flag } from "./Flag";
 
@@ -148,6 +150,10 @@ function LeaderboardRows({
                   >
                     <bdi>{name}</bdi>
                   </button>
+                ) : tab === "player" ? (
+                  <PlayerLink id={entry.id} name={name} className="max-sm:py-3" onNavigate={() => setLeaderboardOpen(false)} />
+                ) : tab === "alliance" ? (
+                  <AllianceLink id={entry.id} name={name} className="max-sm:py-3" onNavigate={() => setLeaderboardOpen(false)} />
                 ) : (
                   <bdi>{name}</bdi>
                 )}

@@ -11,6 +11,8 @@ import { prisma } from "../config/database.js";
 import { UserService } from "../services/user.js";
 import { AuthenticatedRequest } from "../types/index.js";
 import { rateLimiter } from "../services/rate-limiter.js";
+import { isLinkedUser, LINK_REQUIRED_CODE, LINK_REQUIRED_MESSAGE, requireLinkedToPaint } from "../services/link.js";
+import { isStaffRole } from "../utils/roles.js";
 import { checkPaintTicket, cleanCommitId, ensureDeviceId, paintTicketRequired, recordPaint, requiresChallenge, turnstileSiteKey } from "../services/antibot.js";
 
 // Minimum 1: "0" keeps meaning the default (audit R-54).
@@ -283,6 +285,14 @@ export default function (app: App) {
 					console.log(`[${date.toISOString()}] [${req.ip}] ${userRow.name}#${userRow.id} attempted to paint ${colors.length} pixels at tile (${tileX}, ${tileY}) while timed out.`);
 					return res.status(451)
 						.json({ err: reason, suspension: "timeout" });
+				}
+
+				// REQUIRE_LINKED_TO_PAINT: only linked accounts and staff paint. The
+				// row holds the email and Discord columns; the form link is one
+				// primary key lookup, and only for an account without both.
+				if (requireLinkedToPaint() && !isStaffRole(userRow.role) && !await isLinkedUser(prisma, userRow)) {
+					return res.status(HTTP_STATUS.FORBIDDEN)
+						.json({ error: LINK_REQUIRED_MESSAGE, code: LINK_REQUIRED_CODE, status: HTTP_STATUS.FORBIDDEN });
 				}
 			}
 

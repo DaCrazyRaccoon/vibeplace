@@ -48,11 +48,14 @@ import { useT } from "@/i18n";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { PalettePanel } from "./PalettePanel";
 import { BrushSizePicker } from "./BrushSizePicker";
+import { ShapeTools } from "./ShapeTools";
 import { setEasyPaint, useEasyPaint } from "@/components/map/easy-paint";
 import { formatCountdown, formatWait, useCharges } from "./use-charges";
 import { HumanCheckDialog } from "./HumanCheckDialog";
 import { useToolHotkeys } from "./use-tool-hotkeys";
 import { getAntibotConfig } from "@/lib/antibot";
+import { LinkRequiredNotice } from "./LinkRequired";
+import { paintNeedsLink, showLinkRequired } from "./link-required";
 
 const CONTROL_BG =
   "rounded-xl border border-border bg-map-control-bg text-map-control-text shadow-panel";
@@ -80,6 +83,7 @@ export function PaintControls() {
   const eraser = usePaintQueue((s) => s.eraser);
   const lineTool = usePaintQueue((s) => s.lineTool);
   const bucketTool = usePaintQueue((s) => s.bucketTool);
+  const shapeTool = usePaintQueue((s) => s.shapeTool);
   const easyPaint = useEasyPaint();
   const selectedColor = usePaintQueue((s) => s.selectedColor);
   const paintMode = useMapUi((s) => s.paintMode);
@@ -138,6 +142,11 @@ export function PaintControls() {
             else void getAntibotConfig().then((config) => setHumanCheck(config.turnstileSiteKey));
             return;
           }
+          // Group F: the server lets only linked accounts paint.
+          if (error.needsLink) {
+            showLinkRequired();
+            return;
+          }
           const key = error.isUnauthorized
             ? "paint.failed.401"
             : error.isForbidden
@@ -168,8 +177,13 @@ export function PaintControls() {
     );
   }
 
+  /* Group F: only linked accounts paint here, and this one is not linked. */
+  if (paintNeedsLink(user)) {
+    return <LinkRequiredNotice className={cn("pointer-events-auto", CONTROL_BG)} />;
+  }
+
   const selected = getColor(selectedColor);
-  const brushActive = paintMode && !eraser && !lineTool && !bucketTool;
+  const brushActive = paintMode && !eraser && !lineTool && !bucketTool && !shapeTool;
   const bucketActive = paintMode && bucketTool;
   const eraserActive = paintMode && eraser;
   const lineActive = paintMode && lineTool;
@@ -453,6 +467,9 @@ export function PaintControls() {
             />
           ) : null}
         </Button>
+
+        {/* Rectangle and ellipse: the line tool's unlock; one button on a phone. */}
+        <ShapeTools level={level} compact={isMobile} />
 
         {/* Paint bucket: holding the press fills the connected area of one colour; level-500 unlock. */}
         <Button

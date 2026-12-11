@@ -138,6 +138,43 @@ const cases: ContractCase[] = [
     },
   },
   {
+    name: "a favourite folder with a blank name answers 400",
+    as: "demo",
+    server: [
+      // src/routes/favorite-folders.ts POST /favorite-folder: favoriteFolderName refuses it.
+      { method: "POST", path: "/favorite-folder", status: 400, body: { error: "Invalid folder name", status: 400 } },
+    ],
+    run: async (api) => {
+      const error = await rejection(api.createFavoriteFolder("   "));
+      expect(error.status).toBe(400);
+      expect(error.message).toBe("Invalid folder name");
+    },
+  },
+  {
+    name: "importing an unknown gallery template answers 404",
+    as: "demo",
+    server: [
+      // src/routes/template-gallery.ts POST /gallery/:id/import: hidden or missing entry.
+      { method: "POST", path: "/gallery/999/import", status: 404, body: { error: "Gallery template not found", status: 404 } },
+    ],
+    run: async (api) => {
+      const error = await rejection(api.importGalleryTemplate(999));
+      expect(error.status).toBe(404);
+      expect(error.message).toBe("Gallery template not found");
+    },
+  },
+  {
+    name: "the author's own gallery import is not counted",
+    as: "demo",
+    server: [
+      // src/services/template-gallery.ts countImport: never the author.
+      { method: "POST", path: "/gallery/3/import", status: 200, body: { imports: 5, counted: false } },
+    ],
+    run: async (api) => {
+      expect(await api.importGalleryTemplate(3)).toEqual({ imports: 5, counted: false });
+    },
+  },
+  {
     name: "a banned player's paint answers 451 with the ban suspension",
     as: "griefer",
     server: [
@@ -441,7 +478,20 @@ const cases: ContractCase[] = [
           hqPublic: false,
           avatarHash: "abc",
           bannerHash: null,
-          costs: { avatar: 5000, banner: 10000, hqShow: 10000, hqMove: 5000 },
+          // Group A: 124,000 pixels are level 3, which pays 10% less.
+          costs: { avatar: 4500, banner: 9000, hqShow: 9000, hqMove: 4500 },
+          baseCosts: { avatar: 5000, banner: 10000, hqShow: 10000, hqMove: 5000 },
+          discountPercent: 10,
+          level: 3,
+          levelStart: 50000,
+          nextLevelAt: 150000,
+          levels: [
+            { level: 1, pixels: 0, discountPercent: 0 },
+            { level: 2, pixels: 10000, discountPercent: 5 },
+            { level: 3, pixels: 50000, discountPercent: 10 },
+          ],
+          acceptRequests: true,
+          chatLatestId: 4,
           hqBonus: { radius: 500, pixelsPerDroplet: 20 },
         },
       },
@@ -452,8 +502,97 @@ const cases: ContractCase[] = [
       expect(typeof alliance.hqPublic).toBe("boolean");
       expect(alliance.bannerHash).toBeNull();
       expect(typeof alliance.avatarHash).toBe("string");
-      expect(alliance.costs).toEqual({ avatar: 5000, banner: 10000, hqShow: 10000, hqMove: 5000 });
+      expect(alliance.costs).toEqual({ avatar: 4500, banner: 9000, hqShow: 9000, hqMove: 4500 });
+      expect(alliance.baseCosts).toEqual({ avatar: 5000, banner: 10000, hqShow: 10000, hqMove: 5000 });
+      expect(alliance).toMatchObject({ level: 3, levelStart: 50000, nextLevelAt: 150000, discountPercent: 10, acceptRequests: true });
+      expect(alliance.levels?.slice(0, 3)).toEqual([
+        { level: 1, pixels: 0, discountPercent: 0 },
+        { level: 2, pixels: 10000, discountPercent: 5 },
+        { level: 3, pixels: 50000, discountPercent: 10 },
+      ]);
+      expect(Number.isInteger(alliance.chatLatestId)).toBe(true);
+      // A member is not told how many players ask to join.
+      expect(alliance.requests).toBeUndefined();
       expect(alliance.hqBonus).toEqual({ radius: 500, pixelsPerDroplet: 20 });
+    },
+  },
+  {
+    name: "the alliance chat, its activity and the public page have the same shape (group A)",
+    as: "demo",
+    server: [
+      // src/routes/alliance-social.ts
+      {
+        method: "GET",
+        path: "/alliance/chat",
+        status: 200,
+        body: {
+          messages: [{ id: 2, userId: 1, name: "Site Admin", body: "Welcome.", createdAt: "2026-09-25T00:00:00.000Z" }],
+          hasMore: false,
+          canModerate: false,
+        },
+      },
+      {
+        method: "GET",
+        path: "/alliance/activity",
+        status: 200,
+        body: {
+          entries: [{ id: 3, kind: "join", userId: 2, name: "Demo Painter", data: {}, createdAt: "2026-09-25T00:00:00.000Z" }],
+          hasMore: false,
+        },
+      },
+      {
+        method: "GET",
+        path: "/alliances/1",
+        status: 200,
+        body: {
+          id: 1,
+          name: "Owls",
+          description: "",
+          avatarHash: "abc",
+          bannerHash: null,
+          level: 3,
+          members: 2,
+          pixelsPainted: 124000,
+          rank: 2,
+          createdAt: "2026-07-08T00:00:00.000Z",
+          hq: null,
+          acceptRequests: true,
+          topMembers: [{ id: 1, name: "Site Admin", pixelsPainted: 90000 }],
+        },
+      },
+    ],
+    run: async (api) => {
+      const chat = await api.getAllianceChat();
+      expect(keysOf(chat)).toEqual(["canModerate", "hasMore", "messages"]);
+      expect(chat.canModerate).toBe(false);
+      expect(chat.messages.length).toBeGreaterThan(0);
+      for (const message of chat.messages) {
+        expect(keysOf(message).filter((key) => key !== "picture")).toEqual(["body", "createdAt", "id", "name", "userId"]);
+      }
+      const activity = await api.getAllianceActivity();
+      expect(keysOf(activity)).toEqual(["entries", "hasMore"]);
+      for (const entry of activity.entries) {
+        expect(keysOf(entry).filter((key) => key !== "byId" && key !== "byName")).toEqual(["createdAt", "data", "id", "kind", "name", "userId"]);
+      }
+      const page = await api.getPublicAlliance(1);
+      expect(keysOf(page)).toEqual([
+        "acceptRequests",
+        "avatarHash",
+        "bannerHash",
+        "createdAt",
+        "description",
+        "hq",
+        "id",
+        "level",
+        "members",
+        "name",
+        "pixelsPainted",
+        "rank",
+        "topMembers",
+      ]);
+      // The Owls do not show their headquarters on the map: the page does not say where it is.
+      expect(page).toMatchObject({ id: 1, name: "Owls", level: 3, hq: null, acceptRequests: true });
+      for (const member of page.topMembers) expect(keysOf(member)).toEqual(["id", "name", "pixelsPainted"]);
     },
   },
   {
@@ -590,6 +729,322 @@ const cases: ContractCase[] = [
     ],
     run: async (api) => {
       expect(await api.deleteAllianceImage(1, "avatar")).toEqual({ success: true });
+    },
+  },
+  /* ---------------- Group D: profiles, friends, streak, wrap-up, report status ---------------- */
+  {
+    name: "a public profile needs no sign-in and carries no private field",
+    server: [
+      // src/routes/users.ts GET /users/:id (services/profile.ts publicProfile).
+      {
+        method: "GET",
+        path: "/users/2",
+        status: 200,
+        body: {
+          id: 2, name: "demo", equippedFlag: 0, level: 12, pixelsPainted: 1500, rank: 4, milestone: 1000, alliance: { id: 1, name: "Owls" },
+          memberSince: "2026-01", streak: { current: 4, best: 4 },
+          achievements: [{ code: "pixels", tiers: [1000, 10000], tier: 1, unlockedAt: "2026-02-01T00:00:00.000Z" }],
+          showcase: [], acceptsFriendRequests: true,
+        },
+      },
+    ],
+    run: async (api) => {
+      const profile = await api.getUserProfile(2);
+      if (profile.suspended) throw new Error("expected a shown profile");
+      expect(profile.id).toBe(2);
+      expect(profile.alliance).toEqual({ id: 1, name: "Owls" });
+      expect(profile.streak).toEqual({ current: expect.any(Number), best: expect.any(Number) });
+      expect(profile.own).toBeUndefined();
+      expect(profile.friend).toBeUndefined();
+      for (const item of profile.achievements) expect(item.progress).toBeUndefined();
+      for (const key of ["email", "role", "country", "discord", "droplets", "banned"]) expect(Object.keys(profile)).not.toContain(key);
+    },
+  },
+  {
+    name: "the profile of a banned account is its name and nothing else",
+    server: [
+      // src/services/profile.ts publicProfile: banned → { id, name, suspended }.
+      { method: "GET", path: "/users/4", status: 200, body: { id: 4, name: "griefer", suspended: true } },
+    ],
+    run: async (api) => {
+      const profile = await api.getUserProfile(4);
+      expect(keysOf(profile)).toEqual(["id", "name", "suspended"]);
+    },
+  },
+  {
+    name: "an unknown profile answers 404",
+    server: [{ method: "GET", path: "/users/99999", status: 404, body: { error: "User not found", status: 404 } }],
+    run: async (api) => {
+      expect((await rejection(api.getUserProfile(99_999))).status).toBe(404);
+    },
+  },
+  {
+    name: "the friends list has friends, both request lists and the limits",
+    as: "demo",
+    server: [
+      // src/routes/users.ts GET /friends (services/friends.ts friendsView).
+      {
+        method: "GET",
+        path: "/friends",
+        status: 200,
+        body: {
+          friends: [{ id: 6, name: "Pixel Pro", equippedFlag: 110, online: true, since: "2026-01-01T00:00:00.000Z" }],
+          incoming: [{ id: 10, name: "Newbie", equippedFlag: 0, createdAt: "2026-01-02T00:00:00.000Z" }],
+          outgoing: [],
+          limits: { friends: 200, outgoing: 50 },
+        },
+      },
+    ],
+    run: async (api) => {
+      const view = await api.getFriends();
+      expect(keysOf(view)).toEqual(["friends", "incoming", "limits", "outgoing"]);
+      expect(view.limits).toEqual({ friends: 200, outgoing: 50 });
+      expect(view.friends.length).toBeGreaterThan(0);
+      // Online friends first.
+      expect(view.friends.map((f) => f.online)).toEqual([...view.friends.map((f) => f.online)].sort((a, b) => Number(b) - Number(a)));
+      expect(view.incoming.map((r) => r.id)).toContain(10);
+    },
+  },
+  {
+    name: "a friend request to oneself answers 400",
+    as: "demo",
+    server: [{ method: "POST", path: "/friends/request", status: 400, body: { error: "You cannot add yourself", status: 400 } }],
+    run: async (api) => {
+      expect((await rejection(api.requestFriend(2))).status).toBe(400);
+    },
+  },
+  {
+    name: "the streak reward needs a pixel painted today",
+    as: "moderator",
+    server: [{ method: "POST", path: "/me/streak/claim", status: 400, body: { error: "Paint a pixel today to claim", status: 400 } }],
+    run: async (api) => {
+      expect((await rejection(api.claimStreak())).status).toBe(400);
+    },
+  },
+  {
+    name: "the wrap-up answers 404 outside its audience",
+    as: "demo",
+    server: [{ method: "GET", path: "/me/wrapped", status: 404, body: { error: "Not Found", status: 404 } }],
+    run: async (api) => {
+      expect((await rejection(api.getWrapped())).status).toBe(404);
+    },
+  },
+  {
+    name: "my reports carry a status and never the moderator",
+    as: "demo",
+    server: [
+      // src/routes/report-user.ts GET /report-user/mine (services/ticket.ts listMine).
+      {
+        method: "GET",
+        path: "/report-user/mine",
+        status: 200,
+        body: { reports: [{ id: "t1", createdAt: "2026-01-01T00:00:00.000Z", reportedUserId: 4, reportedName: "griefer", reason: "griefing", status: "review" }], page: 1, pageSize: 20, total: 1 },
+      },
+    ],
+    run: async (api) => {
+      const list = await api.getMyReports();
+      expect(keysOf(list)).toEqual(["page", "pageSize", "reports", "total"]);
+      expect(list.pageSize).toBe(20);
+      for (const report of list.reports) {
+        expect(keysOf(report)).toEqual(["createdAt", "id", "reason", "reportedName", "reportedUserId", "status"]);
+        expect(["review", "action", "none"]).toContain(report.status);
+      }
+    },
+  },
+  /* Group F: account linking (src/routes/link.ts, services/link.ts). */
+  {
+    name: "the link form shows its questions and the caller's own state",
+    as: "demo",
+    server: [
+      {
+        method: "GET",
+        path: "/me/link-form",
+        status: 200,
+        body: {
+          enabled: true,
+          questions: ["Who are you and how did you find this server?"],
+          maxAnswerLength: 500,
+          linked: false,
+          linkMethods: { email: false, discord: false, form: false },
+          offered: { email: false, discord: false, form: true },
+          paintRequiresLink: false,
+          status: "none",
+          request: null,
+          retryAt: null,
+        },
+      },
+    ],
+    run: async (api) => {
+      const view = await api.getLinkForm();
+      expect(keysOf(view)).toEqual(["enabled", "linkMethods", "linked", "maxAnswerLength", "offered", "paintRequiresLink", "questions", "request", "retryAt", "status"]);
+      expect(view.enabled).toBe(true);
+      expect(view.questions.length).toBeGreaterThan(0);
+      expect(view.maxAnswerLength).toBe(500);
+      expect(view.linked).toBe(false);
+      expect(view.status).toBe("none");
+      expect(view.request).toBeNull();
+    },
+  },
+  {
+    name: "an admin lists the pending link requests with the player's answers",
+    as: "admin",
+    server: [
+      {
+        method: "GET",
+        path: "/admin/link-requests",
+        status: 200,
+        body: {
+          requests: [
+            {
+              id: 3, userId: 10, name: "Newbie", username: "newbie", accountCreatedAt: "2026-01-01T00:00:00.000Z", pixelsPainted: 5, banned: false, formLinked: false,
+              answers: [{ question: "Who are you and how did you find this server?", answer: "A friend" }],
+              status: "pending", staffNote: null, decidedBy: null, decidedByName: null, createdAt: "2026-12-01T00:00:00.000Z", decidedAt: null,
+            },
+          ],
+          page: 1,
+          pageSize: 20,
+          total: 1,
+          pending: 1,
+        },
+      },
+    ],
+    run: async (api) => {
+      const list = await api.getAdminLinkRequests();
+      expect(keysOf(list)).toEqual(["page", "pageSize", "pending", "requests", "total"]);
+      expect(list.pageSize).toBe(20);
+      expect(list.pending).toBe(1);
+      expect(list.requests).toHaveLength(1);
+      for (const request of list.requests) {
+        expect(keysOf(request)).toEqual([
+          "accountCreatedAt", "answers", "banned", "createdAt", "decidedAt", "decidedBy", "decidedByName", "formLinked", "id", "name", "pixelsPainted", "staffNote", "status", "userId", "username",
+        ]);
+        expect(request.status).toBe("pending");
+        expect(keysOf(request.answers[0])).toEqual(["answer", "question"]);
+      }
+    },
+  },
+  {
+    name: "link requests are for admins only",
+    as: "moderator",
+    server: [{ method: "GET", path: "/admin/link-requests", status: 403, body: { error: "Forbidden", status: 403 } }],
+    run: async (api) => {
+      expect((await rejection(api.getAdminLinkRequests())).status).toBe(403);
+    },
+  },
+  {
+    name: "approving an unknown link request answers 404",
+    as: "admin",
+    server: [{ method: "POST", path: "/admin/link-requests/9999/approve", status: 404, body: { error: "Request not found", status: 404 } }],
+    run: async (api) => {
+      expect((await rejection(api.approveLinkRequest(9999))).status).toBe(404);
+    },
+  },
+  /* Group B: past events, event leaderboards, template polls (src/routes/event-extra.ts). */
+  {
+    name: "past events come as a page, newest first, each with its winners",
+    server: [
+      {
+        method: "GET",
+        path: "/event/history",
+        status: 200,
+        body: {
+          events: [
+            {
+              id: 7, title: "Winter mosaic", type: "mosaic", startsAt: "2026-12-01T00:00:00.000Z", endedAt: "2026-12-05T00:00:00.000Z", rewardDroplets: 50000, noRewards: false,
+              totalPixels: 10, participants: 1, winners: [{ rank: 1, userId: 2, name: "demo", pixels: 10, percent: 100, droplets: 5 }], result: { kind: "mosaic", percent: 50, correct: 10, total: 20 },
+              hasImage: true, imageUrl: "/event/history/7/image.png?v=abc", imageWidth: 64, imageHeight: 64, hasTimelapse: false, timelapseUrl: null,
+            },
+          ],
+          nextBefore: null,
+        },
+      },
+    ],
+    run: async (api) => {
+      const page = await api.getEventHistory();
+      expect(keysOf(page)).toEqual(["events", "nextBefore"]);
+      expect(page.events.length).toBeGreaterThan(0);
+      for (const event of page.events) {
+        expect(keysOf(event)).toEqual([
+          "endedAt", "hasImage", "hasTimelapse", "id", "imageHeight", "imageUrl", "imageWidth", "noRewards", "participants",
+          "result", "rewardDroplets", "startsAt", "timelapseUrl", "title", "totalPixels", "type", "winners",
+        ]);
+        expect(event.winners.length).toBeLessThanOrEqual(3);
+        for (const row of event.winners) expect(keysOf(row)).toEqual(["droplets", "name", "percent", "pixels", "rank", "userId"]);
+      }
+      expect(page.events.map((event) => event.endedAt)).toEqual([...page.events.map((event) => event.endedAt)].sort().reverse());
+    },
+  },
+  {
+    name: "an unknown past event answers 404",
+    server: [{ method: "GET", path: "/event/history/424242", status: 404, body: { error: "Event not found", status: 404 } }],
+    run: async (api) => {
+      expect((await rejection(api.getEventHistoryDetail(424242))).status).toBe(404);
+    },
+  },
+  {
+    name: "the leaderboard of an event that is not running answers 404",
+    server: [{ method: "GET", path: "/event/424242/leaderboard", status: 404, body: { error: "This event is not running", status: 404 } }],
+    run: async (api) => {
+      expect((await rejection(api.getEventLeaderboard(424242))).status).toBe(404);
+    },
+  },
+  {
+    name: "a poll hides its counts from a player who has not voted",
+    as: "demo",
+    server: [
+      {
+        method: "GET",
+        path: "/event/polls",
+        status: 200,
+        body: {
+          polls: [
+            {
+              id: 1, title: "Next mosaic", createdAt: "2026-12-08T00:00:00.000Z", closesAt: "2026-12-11T00:00:00.000Z", closedAt: null, open: true, winnerOptionId: null, totalVotes: null, myVote: null,
+              options: [
+                { id: 1, title: "Fox", imageUrl: "/event/polls/1/options/1/image.png?v=a", width: 64, height: 64, votes: null, percent: null },
+                { id: 2, title: "Tree", imageUrl: "/event/polls/1/options/2/image.png?v=b", width: 64, height: 64, votes: null, percent: null },
+              ],
+            },
+          ],
+          voteBlock: null,
+          rules: { minAccountAgeHours: 24, minPixels: 100 },
+        },
+      },
+    ],
+    run: async (api) => {
+      const list = await api.getEventPolls();
+      expect(keysOf(list)).toEqual(["polls", "rules", "voteBlock"]);
+      expect(list.voteBlock).toBeNull();
+      expect(list.rules).toEqual({ minAccountAgeHours: 24, minPixels: 100 });
+      const poll = list.polls[0];
+      expect(keysOf(poll)).toEqual(["closedAt", "closesAt", "createdAt", "id", "myVote", "open", "options", "title", "totalVotes", "winnerOptionId"]);
+      expect(poll.open).toBe(true);
+      expect(poll.myVote).toBeNull();
+      expect(poll.totalVotes).toBeNull();
+      expect(poll.options.length).toBeGreaterThanOrEqual(2);
+      for (const option of poll.options) {
+        expect(keysOf(option)).toEqual(["height", "id", "imageUrl", "percent", "title", "votes", "width"]);
+        expect(option.votes).toBeNull();
+        expect(option.percent).toBeNull();
+      }
+    },
+  },
+  {
+    name: "a suspended account cannot vote in a poll",
+    as: "griefer",
+    server: [{ method: "POST", path: "/event/polls/1/vote", status: 403, body: { error: "Suspended accounts cannot vote", status: 403 } }],
+    run: async (api) => {
+      const error = await rejection(api.voteEventPoll(1, 1));
+      expect(error.status).toBe(403);
+      expect(error.message).toBe("Suspended accounts cannot vote");
+    },
+  },
+  {
+    name: "only an admin lists the polls with their counts",
+    as: "demo",
+    server: [{ method: "GET", path: "/admin/event-polls", status: 403, body: { error: "Forbidden", status: 403 } }],
+    run: async (api) => {
+      expect((await rejection(api.getAdminEventPolls())).status).toBe(403);
     },
   },
 ];

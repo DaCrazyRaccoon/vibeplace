@@ -6,6 +6,10 @@ them with any text editor. Lines are `NAME=value`. After a change run `./vibepla
 
 Both files hold secrets. Never share them or post them in a support request.
 
+With [several instances](instances.md), each extra instance has its own two files in
+`instances/<name>/`, so every setting on this page can differ from one instance to the next.
+Restart that instance after a change: `./vibeplace.sh restart <name>`.
+
 ## `.env`: the stack
 
 | Setting | Default | Purpose |
@@ -21,6 +25,7 @@ Both files hold secrets. Never share them or post them in a support request.
 | `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | empty | Cloudflare Turnstile human check (both or none): at signup, at sign-in, before painting for new or flagged accounts, and before a template share code is made. Use a widget made for this site's domain. |
 | `SHARE_SERVICE_ORIGIN` | empty | Empty = template share codes are stored by this stack. An https address = another share service. A change needs `rebuild` ([template sharing](template-sharing.md)). |
 | `DB_PASSWORD`, `DB_ROOT_PASSWORD` | made by the installer | Database passwords. The database stores them at its first start; changing the file later does not change the database. |
+| `COMPOSE_PROJECT_NAME`, `APP_ENV_FILE`, `APP_IMAGE`, `SHARE_IMAGE` | not set | Only in the `.env` of an extra instance: its Docker project, its `app.env` and its images. The installer writes them. Do not change them. |
 
 ## `app.env`: the game server
 
@@ -67,6 +72,9 @@ A number that is empty, not a number or below its minimum uses the default.
 | `ANTIBOT_VERIFY_MINUTES` | `30` | How long a passed check lasts. |
 | `ANTIBOT_LOG_DAYS` | `30` | Days the paint log is kept. |
 | `ANTIBOT_SIGNUP_48_ATTEMPTS` | `6` | Signups per signup window from one IPv6 /48 (with `ANTIBOT_ENABLED`). |
+| `REQUIRE_LINKED_TO_PAINT` | `false` | `true` = only linked accounts can paint. Needs a way to link: email, Discord or the form below. Without one, nobody can paint. |
+| `LINK_FORM_ENABLED` | `false` | `true` = players can link with a form that an admin reviews. For servers without email or a Discord bot. |
+| `LINK_FORM_QUESTIONS` | empty | The questions of that form: up to 5, separated by `\|`. Example: `LINK_FORM_QUESTIONS="Who invited you?\|What will you paint?"` |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URL` | unset | Discord account linking. |
 | `DISCORD_BOT_TOKEN`, `DISCORD_SERVER_ID`, `DISCORD_ACTIVE_ROLE_IDS`, `DISCORD_BOOSTER_ROLE_IDS` | unset | Discord bot: role cooldowns, reset DMs. |
 | `ALLOW_MULTI_ACCOUNT`, `ALLOW_OFFENSIVE_CONTENT`, `ALLOW_EXPLICIT_CONTENT`, `ALLOW_GRIEFING`, `ALLOW_POLITICAL_GRIEFING`, `ALLOW_VPN`, `ALLOW_BOTS` | `false` | Rules on `/login/rules` (`1` or `true` = allowed). |
@@ -75,7 +83,9 @@ A number that is empty, not a number or below its minimum uses the default.
 | `BRAND_NAME` | from `.env` | Site name in emails and Discord messages. Set in `.env`. |
 
 Set by the stack, do not add them: `NODE_ENV`, `BACKEND_PORT`, `DATABASE_URL`, `ARCHIVE_DIR`,
-`TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` (those two are in `.env`).
+`EVENT_MEDIA_DIR`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` (those two are in `.env`).
+`ARCHIVE_DIR` and `EVENT_MEDIA_DIR` are folders on Docker volumes of the instance, so the
+canvas snapshots and the event media survive a restart and an update.
 
 ## Common changes
 
@@ -84,6 +94,10 @@ Set by the stack, do not add them: `NODE_ENV`, `BACKEND_PORT`, `DATABASE_URL`, `
 
 **Bigger rewards.** `PAINTED_DROPLETS_REWARD` (droplets per pixel), `LEVEL_UP_DROPLETS_REWARD`,
 `LEVEL_UP_MAX_CHARGES_REWARD`.
+
+**Only linked accounts paint.** Set `REQUIRE_LINKED_TO_PAINT=true`. Players then link an
+account with an email, with Discord or with the form (`LINK_FORM_ENABLED=true`) before they
+paint. `./vibeplace.sh setup` asks about all three and warns when no way to link is set up.
 
 **A private site for friends.** Keep the test mode and share it on your home network, or put a
 public site behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/).

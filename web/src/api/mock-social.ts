@@ -1,0 +1,606 @@
+/**
+ * Mock server rules of Group D: public profiles, friends, showcase,
+ * achievements, the daily streak, the yearly wrap-up and the status of a
+ * player's own reports. mock.ts owns the world, sign-in and persistence and
+ * hands this file the parts it needs (SocialWorld).
+ */
+import { ApiError } from "./types";
+import type { OpenplaceApi } from "./interface";
+import type {
+  AchievementView,
+  FriendActionResponse,
+  FriendCard,
+  FriendState,
+  MyReportStatus,
+  PublicProfile,
+  ShowcaseEntry,
+  SocialSettings,
+  StreakView,
+  WrappedYear,
+} from "./types-social";
+import { TILE_SIZE, WORLD_PIXELS, globalPixelToLngLat, lngLatToTilePixel } from "@/game/coords";
+import { levelForPixels } from "@/game/levels";
+import { PALETTE } from "@/game/palette";
+
+const DAY_MS = 86_400_000;
+export const MOCK_MAX_FRIENDS = 200;
+export const MOCK_MAX_OUTGOING = 50;
+const SHOWCASE_SLOTS = 3;
+const SHOWCASE_MIN_SIDE = 16;
+const SHOWCASE_MAX_SIDE = 512;
+const SHOWCASE_TITLE_MAX = 40;
+const MY_REPORTS_PAGE = 20;
+const WRAPPED_FIRST_YEAR = 2025;
+/** Server services/wrapped.ts WRAPPED_AUDIENCE. */
+const WRAPPED_AUDIENCE: "owner" | "everyone" = "owner";
+/** Server services/streak.ts STREAK_REWARDS. */
+const STREAK_REWARDS = [50, 100, 150, 200, 250, 300, 350] as const;
+
+/** Server services/achievements.ts ACHIEVEMENTS. */
+const ACHIEVEMENTS: ReadonlyArray<{ code: string; name: string; tiers: readonly number[] }> = [
+  { code: "pixels", name: "Painter", tiers: [1000, 10_000, 100_000, 1_000_000, 10_000_000] },
+  { code: "streak", name: "Daily streak", tiers: [3, 7, 30, 100, 365] },
+  { code: "days", name: "Days active", tiers: [7, 30, 100, 365] },
+  { code: "regions", name: "Explorer", tiers: [3, 10, 30, 100] },
+  { code: "events", name: "Events joined", tiers: [1, 5, 15, 40] },
+  { code: "event-wins", name: "Event wins", tiers: [1, 5, 15] },
+  { code: "donations", name: "Alliance donor", tiers: [1000, 10_000, 50_000, 250_000] },
+  { code: "friends", name: "Friends", tiers: [1, 5, 15, 50] },
+  { code: "templates", name: "Template maker", tiers: [1, 3, 10] },
+];
+
+interface MockFriendship {
+  requesterId: number;
+  addresseeId: number;
+  status: "pending" | "accepted";
+  createdAt: string;
+  acceptedAt?: string;
+}
+
+/** What the mock world keeps for this group (MockDB.social; absent in older stored worlds). */
+export interface MockSocialState {
+  friendships: MockFriendship[];
+  settings: Record<number, SocialSettings>;
+  showcase: Record<number, ShowcaseEntry[]>;
+  /** UTC days painted before the mock recorded days (seeded streaks). */
+  seedDays: Record<number, string[]>;
+  /** UTC days whose streak reward was claimed. */
+  claims: Record<number, string[]>;
+  /** Droplets paid by streak claims. */
+  claimed: Record<number, number>;
+  /** Players shown as online (the mock has no live stream). */
+  online: number[];
+}
+
+/** The fields of a mock account this file reads or writes. */
+export interface SocialUser {
+  id: number;
+  username: string;
+  nickname: string | null;
+  role: string;
+  banned: boolean;
+  timeoutUntil: string | null;
+  pixelsPainted: number;
+  droplets: number;
+  equippedFlag: number;
+  showLastPixel: boolean;
+  picture: string | null;
+  allianceId: number | null;
+  paintDays?: Record<string, number>;
+  templates?: unknown[];
+  createdAt: string;
+}
+
+export interface SocialWorld {
+  state(): MockSocialState;
+  users(): SocialUser[];
+  /** The signed-in account, or a 401. */
+  me(): SocialUser;
+  /** The signed-in account or null. */
+  viewer(): SocialUser | null;
+  allianceName(id: number): string | null;
+  pixelsByTile(): Record<string, Record<string, { colorId: number; userId: number; paintedAt: string }>>;
+  tickets(): Array<{ id: string; reporterId: number; reportedUserId: number; reason: string; resolution: string | null; createdAt: string }>;
+  badges(user: SocialUser): { milestone?: number; topPainter?: true };
+  notify(userId: number, icon: string, title: string, message: string, senderId: number): void;
+  save(): void;
+  delay(): Promise<void>;
+}
+
+const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+function fail(status: number, message: string): never {
+  throw new ApiError(status, message, { error: message, status });
+}
+
+/** The state of a fresh world. `demo` seeds friends, a streak and one artwork. */
+export function seedSocialState(demo: boolean, now = Date.now()): MockSocialState {
+  const state: MockSocialState = { friendships: [], settings: {}, showcase: {}, seedDays: {}, claims: {}, claimed: {}, online: [] };
+  if (!demo) return state;
+  const at = (daysAgo: number) => new Date(now - daysAgo * DAY_MS).toISOString();
+  state.friendships.push(
+    { requesterId: 2, addresseeId: 6, status: "accepted", createdAt: at(40), acceptedAt: at(39) },
+    { requesterId: 7, addresseeId: 2, status: "accepted", createdAt: at(12), acceptedAt: at(12) },
+    { requesterId: 11, addresseeId: 2, status: "accepted", createdAt: at(5), acceptedAt: at(5) },
+    { requesterId: 10, addresseeId: 2, status: "pending", createdAt: at(1) },
+    { requesterId: 2, addresseeId: 3, status: "pending", createdAt: at(2) },
+  );
+  state.online = [6, 3];
+  // demo: four days in a row up to yesterday (the alliance seed adds today); the owner painted today too.
+  state.seedDays[2] = [1, 2, 3, 4].map((d) => dayKey(now - d * DAY_MS));
+  state.seedDays[11] = [0, 1, 2].map((d) => dayKey(now - d * DAY_MS));
+  // The seeded art in Berlin.
+  const berlin = lngLatToTilePixel(13.405, 52.52);
+  const x = berlin.tileX * TILE_SIZE + berlin.x - 16;
+  const y = berlin.tileY * TILE_SIZE + berlin.y - 16;
+  const centre = globalPixelToLngLat(x + 24, y + 24);
+  state.showcase[2] = [{ slot: 0, title: "Berlin corner", x, y, w: 48, h: 48, latitude: centre.lat, longitude: centre.lng, version: 1 }];
+  return state;
+}
+
+const shown = (user: SocialUser | undefined): user is SocialUser =>
+  user !== undefined && !user.banned && user.role !== "deleted" && user.role !== "disabled";
+
+const nameOf = (user: SocialUser) => user.nickname || user.username;
+
+function card(user: SocialUser): FriendCard {
+  return { id: user.id, name: nameOf(user), ...(user.picture ? { picture: user.picture } : {}), equippedFlag: user.equippedFlag };
+}
+
+function suspended(user: SocialUser): boolean {
+  return user.banned || (!!user.timeoutUntil && new Date(user.timeoutUntil).getTime() > Date.now());
+}
+
+/* ---------------- Streak ---------------- */
+
+function paintedDays(world: SocialWorld, user: SocialUser): string[] {
+  const days = new Set<string>(world.state().seedDays[user.id] ?? []);
+  for (const [day, count] of Object.entries(user.paintDays ?? {})) if (count > 0) days.add(day);
+  return [...days].sort();
+}
+
+function runs(days: string[], today: string): { current: number; best: number } {
+  let best = 0;
+  let run = 0;
+  let last = "";
+  for (const day of days) {
+    run = last && dayKey(new Date(`${day}T00:00:00Z`).getTime() - DAY_MS) === last ? run + 1 : 1;
+    best = Math.max(best, run);
+    last = day;
+  }
+  const yesterday = dayKey(new Date(`${today}T00:00:00Z`).getTime() - DAY_MS);
+  return { current: last === today || last === yesterday ? run : 0, best };
+}
+
+export function mockStreak(world: SocialWorld, user: SocialUser, now = Date.now()): StreakView {
+  const today = dayKey(now);
+  const days = paintedDays(world, user);
+  const { current, best } = runs(days, today);
+  const paintedToday = days.includes(today);
+  const claimedToday = (world.state().claims[user.id] ?? []).includes(today);
+  const step = paintedToday && !claimedToday ? current : current + 1;
+  return {
+    current,
+    best,
+    paintedToday,
+    claimedToday,
+    nextReward: STREAK_REWARDS[Math.min(Math.max(step, 1), STREAK_REWARDS.length) - 1]!,
+    rewards: STREAK_REWARDS,
+    resetsAt: new Date(new Date(`${today}T00:00:00Z`).getTime() + DAY_MS).toISOString(),
+  };
+}
+
+export function mockSocialSettings(world: SocialWorld, userId: number): SocialSettings {
+  const kept = world.state().settings[userId];
+  return { showOnline: kept?.showOnline ?? true, allowFriendRequests: kept?.allowFriendRequests ?? true };
+}
+
+/** The two GET /me fields of this group. */
+export function mockMeSocialFields(world: SocialWorld, user: SocialUser): { streak: StreakView; social: SocialSettings } {
+  return { streak: mockStreak(world, user), social: mockSocialSettings(world, user.id) };
+}
+
+/* ---------------- Friends ---------------- */
+
+function linkOf(world: SocialWorld, a: number, b: number): MockFriendship | undefined {
+  return world.state().friendships.find(
+    (row) => (row.requesterId === a && row.addresseeId === b) || (row.requesterId === b && row.addresseeId === a),
+  );
+}
+
+function friendState(world: SocialWorld, viewerId: number, otherId: number): FriendState {
+  const row = linkOf(world, viewerId, otherId);
+  if (!row) return "none";
+  if (row.status === "accepted") return "friends";
+  return row.requesterId === viewerId ? "outgoing" : "incoming";
+}
+
+function friendCount(world: SocialWorld, userId: number): number {
+  return world.state().friendships.filter((row) => row.status === "accepted" && (row.requesterId === userId || row.addresseeId === userId)).length;
+}
+
+function lastPixelOf(world: SocialWorld, userId: number): { latitude: number; longitude: number } | undefined {
+  let latest = "";
+  let found: { latitude: number; longitude: number } | undefined;
+  for (const [tileKey, pixels] of Object.entries(world.pixelsByTile())) {
+    for (const [pixelKey, pixel] of Object.entries(pixels)) {
+      if (pixel.userId !== userId || pixel.paintedAt <= latest) continue;
+      latest = pixel.paintedAt;
+      const [tileX, tileY] = tileKey.split(",").map(Number) as [number, number];
+      const [x, y] = pixelKey.split(",").map(Number) as [number, number];
+      const at = globalPixelToLngLat(tileX * TILE_SIZE + x + 0.5, tileY * TILE_SIZE + y + 0.5);
+      found = { latitude: at.lat, longitude: at.lng };
+    }
+  }
+  return found;
+}
+
+function targetId(raw: unknown): number {
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw <= 0) fail(400, "userId must be a player id");
+  return raw;
+}
+
+/* ---------------- Achievements ---------------- */
+
+function achievementProgress(world: SocialWorld, user: SocialUser): Record<string, number> {
+  const days = paintedDays(world, user);
+  return {
+    pixels: user.pixelsPainted,
+    streak: runs(days, dayKey(Date.now())).best,
+    days: days.length,
+    // The mock keeps no region stats: a rough figure from the pixel count.
+    regions: Math.min(12, Math.floor(user.pixelsPainted / 2500)),
+    events: 0,
+    "event-wins": 0,
+    donations: 0,
+    friends: friendCount(world, user.id),
+    templates: user.templates?.length ?? 0,
+  };
+}
+
+function achievementsOf(world: SocialWorld, user: SocialUser, own: boolean): AchievementView[] {
+  const progress = achievementProgress(world, user);
+  return ACHIEVEMENTS.map((kind) => {
+    const value = progress[kind.code] ?? 0;
+    const tier = kind.tiers.filter((need) => value >= need).length;
+    return {
+      code: kind.code,
+      tiers: kind.tiers,
+      tier,
+      unlockedAt: tier > 0 ? user.createdAt : null,
+      ...(own ? { progress: value } : {}),
+    };
+  });
+}
+
+/* ---------------- Showcase picture ---------------- */
+
+/** An SVG data URL of the area as the mock canvas is now (the server sends a PNG). */
+function showcasePicture(world: SocialWorld, entry: ShowcaseEntry): string {
+  const rects: string[] = [];
+  const tiles = world.pixelsByTile();
+  for (let tileX = Math.floor(entry.x / TILE_SIZE); tileX <= Math.floor((entry.x + entry.w - 1) / TILE_SIZE); tileX++) {
+    for (let tileY = Math.floor(entry.y / TILE_SIZE); tileY <= Math.floor((entry.y + entry.h - 1) / TILE_SIZE); tileY++) {
+      for (const [pixelKey, pixel] of Object.entries(tiles[`${tileX},${tileY}`] ?? {})) {
+        const [x, y] = pixelKey.split(",").map(Number) as [number, number];
+        const gx = tileX * TILE_SIZE + x - entry.x;
+        const gy = tileY * TILE_SIZE + y - entry.y;
+        if (gx < 0 || gy < 0 || gx >= entry.w || gy >= entry.h || rects.length >= 20_000) continue;
+        const hex = PALETTE[pixel.colorId]?.hex;
+        if (hex) rects.push(`<rect x="${gx}" y="${gy}" width="1" height="1" fill="${hex}"/>`);
+      }
+    }
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${entry.w} ${entry.h}" shape-rendering="crispEdges">${rects.join("")}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/* ---------------- Wrap-up ---------------- */
+
+function wrapped(world: SocialWorld, user: SocialUser, year: number): WrappedYear {
+  const current = new Date().getUTCFullYear();
+  const lastMonth = year === current ? new Date().getUTCMonth() : 11;
+  // The mock keeps no per-year history: the lifetime pixels are spread over the months of the year.
+  const weights = [3, 2, 4, 6, 9, 12, 8, 5, 7, 11, 6, 4].slice(0, lastMonth + 1);
+  const sum = weights.reduce((a, b) => a + b, 0);
+  const months = Array.from({ length: 12 }, (_, i) => (i <= lastMonth ? Math.floor((user.pixelsPainted * weights[i]!) / sum) : 0));
+  const pixels = months.reduce((a, b) => a + b, 0);
+  const busiest = months.indexOf(Math.max(...months));
+  const days = paintedDays(world, user).filter((day) => day.startsWith(String(year)));
+  const ranked = world.users().filter(shown).sort((a, b) => b.pixelsPainted - a.pixelsPainted || a.id - b.id);
+  const alliance = user.allianceId == null ? null : world.allianceName(user.allianceId);
+  const share = (part: number) => Math.floor(pixels * part);
+  return {
+    year,
+    name: nameOf(user),
+    pixels,
+    activeDays: pixels > 0 ? Math.max(days.length, Math.min(200, Math.ceil(pixels / 120))) : 0,
+    bestDay: pixels > 0 ? { date: `${year}-${String(busiest + 1).padStart(2, "0")}-14`, pixels: Math.max(1, Math.floor(months[busiest]! / 6)) } : null,
+    longestStreak: runs(days, dayKey(Date.now())).best,
+    busiestMonth: pixels > 0 ? { month: busiest + 1, pixels: months[busiest]! } : null,
+    months,
+    topRegions: pixels > 0
+      ? [
+          { cityId: 2950159, name: "Berlin", countryCode: "DE", pixels: share(0.5) },
+          { cityId: 2988507, name: "Paris", countryCode: "FR", pixels: share(0.3) },
+          { cityId: 2643743, name: "London", countryCode: "GB", pixels: share(0.2) },
+        ]
+      : [],
+    topCountries: pixels > 0
+      ? [
+          { countryId: 82, name: "Germany", code: "DE", pixels: share(0.5) },
+          { countryId: 75, name: "France", code: "FR", pixels: share(0.3) },
+          { countryId: 234, name: "United Kingdom", code: "GB", pixels: share(0.2) },
+        ]
+      : [],
+    countries: pixels > 0 ? 3 : 0,
+    rank: pixels > 0 ? ranked.findIndex((u) => u.id === user.id) + 1 || null : null,
+    events: { joined: 0, droplets: 0 },
+    alliance: alliance && user.allianceId != null ? { id: user.allianceId, name: alliance } : null,
+    donated: 0,
+    streakDroplets: world.state().claimed[user.id] ?? 0,
+    friendsMade: world.state().friendships.filter(
+      (row) => row.status === "accepted" && (row.requesterId === user.id || row.addresseeId === user.id) && (row.acceptedAt ?? row.createdAt).startsWith(String(year)),
+    ).length,
+  };
+}
+
+/* ---------------- The API methods ---------------- */
+
+type SocialApi = Pick<
+  OpenplaceApi,
+  | "getUserProfile"
+  | "showcaseImageUrl"
+  | "setShowcase"
+  | "removeShowcase"
+  | "getFriends"
+  | "requestFriend"
+  | "acceptFriend"
+  | "declineFriend"
+  | "removeFriend"
+  | "setSocialSettings"
+  | "claimStreak"
+  | "getWrapped"
+  | "getMyReports"
+>;
+
+export function createSocialMock(world: SocialWorld): SocialApi {
+  const byId = (id: number) => world.users().find((u) => u.id === id);
+  const done = (state: FriendState): FriendActionResponse => {
+    world.save();
+    return { success: true, state };
+  };
+  const makeFriends = (row: MockFriendship, a: SocialUser, b: SocialUser) => {
+    if (friendCount(world, a.id) >= MOCK_MAX_FRIENDS) fail(409, `Your friends list is full (${MOCK_MAX_FRIENDS})`);
+    if (friendCount(world, b.id) >= MOCK_MAX_FRIENDS) fail(409, "This player's friends list is full");
+    row.status = "accepted";
+    row.acceptedAt = new Date().toISOString();
+    world.notify(row.requesterId, "friend", "Friend request accepted", `${nameOf(row.requesterId === a.id ? b : a)} is now your friend.`, row.addresseeId);
+  };
+
+  return {
+    getUserProfile: async (userId) => {
+      await world.delay();
+      const user = Number.isInteger(userId) && userId > 0 ? byId(userId) : undefined;
+      if (!user || user.role === "deleted" || user.role === "disabled") fail(404, "User not found");
+      if (user.banned) return { id: user.id, name: nameOf(user), suspended: true };
+      const viewer = world.viewer();
+      const own = viewer?.id === user.id;
+      const ranked = world.users().filter((u) => shown(u) && u.pixelsPainted > 0).sort((a, b) => b.pixelsPainted - a.pixelsPainted || a.id - b.id);
+      const rank = ranked.findIndex((u) => u.id === user.id);
+      const alliance = user.allianceId == null ? null : world.allianceName(user.allianceId);
+      const streak = mockStreak(world, user);
+      const lastPixel = user.showLastPixel ? lastPixelOf(world, user.id) : undefined;
+      const profile: PublicProfile = {
+        ...card(user),
+        level: Math.floor(levelForPixels(user.pixelsPainted)),
+        pixelsPainted: Math.max(0, user.pixelsPainted),
+        rank: rank >= 0 ? rank + 1 : null,
+        ...world.badges(user),
+        alliance: alliance && user.allianceId != null ? { id: user.allianceId, name: alliance } : null,
+        memberSince: user.createdAt.slice(0, 7),
+        streak: { current: streak.current, best: streak.best },
+        achievements: achievementsOf(world, user, own),
+        showcase: [...(world.state().showcase[user.id] ?? [])].sort((a, b) => a.slot - b.slot),
+        ...(lastPixel ? { lastPixel } : {}),
+        acceptsFriendRequests: mockSocialSettings(world, user.id).allowFriendRequests,
+        ...(own ? { own: true as const } : {}),
+        ...(viewer && !own ? { friend: friendState(world, viewer.id, user.id) } : {}),
+      };
+      return profile;
+    },
+
+    showcaseImageUrl: (userId, slot) => {
+      const entry = world.state().showcase[userId]?.find((e) => e.slot === slot);
+      return entry ? showcasePicture(world, entry) : "";
+    },
+
+    setShowcase: async (slot, req) => {
+      await world.delay();
+      const user = world.me();
+      if (suspended(user)) fail(403, "Suspended accounts cannot change their profile");
+      if (!Number.isInteger(slot) || slot < 0 || slot >= SHOWCASE_SLOTS) fail(400, `The slot must be 0 to ${SHOWCASE_SLOTS - 1}`);
+      const title = typeof req.title === "string" ? req.title.trim() : "";
+      if (title.length < 1 || title.length > SHOWCASE_TITLE_MAX) fail(400, `The title must have 1 to ${SHOWCASE_TITLE_MAX} characters`);
+      const { x, y, w, h } = req;
+      if (![x, y, w, h].every((n) => Number.isInteger(n))) fail(400, "x, y, w and h must be whole numbers");
+      if (w < SHOWCASE_MIN_SIDE || h < SHOWCASE_MIN_SIDE || w > SHOWCASE_MAX_SIDE || h > SHOWCASE_MAX_SIDE) {
+        fail(400, `Each side must be ${SHOWCASE_MIN_SIDE} to ${SHOWCASE_MAX_SIDE} pixels`);
+      }
+      if (x < 0 || y < 0 || x + w > WORLD_PIXELS || y + h > WORLD_PIXELS) fail(400, "The area is outside the canvas");
+      const centre = globalPixelToLngLat(x + w / 2, y + h / 2);
+      const entry: ShowcaseEntry = { slot, title, x, y, w, h, latitude: centre.lat, longitude: centre.lng, version: Date.now() };
+      const state = world.state();
+      state.showcase[user.id] = [...(state.showcase[user.id] ?? []).filter((e) => e.slot !== slot), entry];
+      world.save();
+      return { success: true, entry };
+    },
+
+    removeShowcase: async (slot) => {
+      await world.delay();
+      const user = world.me();
+      const state = world.state();
+      state.showcase[user.id] = (state.showcase[user.id] ?? []).filter((e) => e.slot !== slot);
+      world.save();
+      return { success: true };
+    },
+
+    getFriends: async () => {
+      await world.delay();
+      const me = world.me();
+      const state = world.state();
+      const mine = state.friendships.filter((row) => row.requesterId === me.id || row.addresseeId === me.id);
+      const other = (row: MockFriendship) => byId(row.requesterId === me.id ? row.addresseeId : row.requesterId);
+      const friends = mine
+        .filter((row) => row.status === "accepted" && shown(other(row)))
+        .map((row) => {
+          const user = other(row)!;
+          const lastPixel = user.showLastPixel ? lastPixelOf(world, user.id) : undefined;
+          return {
+            ...card(user),
+            online: state.online.includes(user.id) && mockSocialSettings(world, user.id).showOnline,
+            since: row.acceptedAt ?? row.createdAt,
+            ...(lastPixel ? { lastPixel } : {}),
+          };
+        })
+        .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name) || a.id - b.id);
+      const pending = (incoming: boolean) =>
+        mine
+          .filter((row) => row.status === "pending" && (row.addresseeId === me.id) === incoming && shown(other(row)))
+          .map((row) => ({ ...card(other(row)!), createdAt: row.createdAt }));
+      return { friends, incoming: pending(true), outgoing: pending(false), limits: { friends: MOCK_MAX_FRIENDS, outgoing: MOCK_MAX_OUTGOING } };
+    },
+
+    requestFriend: async (raw) => {
+      await world.delay();
+      const me = world.me();
+      if (suspended(me)) fail(403, "Suspended accounts cannot send friend requests");
+      const otherId = targetId(raw);
+      if (otherId === me.id) fail(400, "You cannot add yourself");
+      const other = byId(otherId);
+      if (!other || other.role === "deleted" || other.role === "disabled") fail(404, "User not found");
+      if (other.banned) fail(403, "This player cannot be added");
+      const row = linkOf(world, me.id, otherId);
+      if (row?.status === "accepted") fail(409, "You are friends already");
+      if (row && row.requesterId === me.id) fail(409, "Request already sent");
+      if (row) {
+        makeFriends(row, me, other);
+        return done("friends");
+      }
+      if (!mockSocialSettings(world, otherId).allowFriendRequests) fail(403, "This player does not take friend requests");
+      if (friendCount(world, me.id) >= MOCK_MAX_FRIENDS) fail(409, `Your friends list is full (${MOCK_MAX_FRIENDS})`);
+      const state = world.state();
+      if (state.friendships.filter((r) => r.status === "pending" && r.requesterId === me.id).length >= MOCK_MAX_OUTGOING) {
+        fail(409, `You have ${MOCK_MAX_OUTGOING} open requests. Cancel one first.`);
+      }
+      state.friendships.push({ requesterId: me.id, addresseeId: otherId, status: "pending", createdAt: new Date().toISOString() });
+      world.notify(otherId, "friend", "Friend request", `${nameOf(me)} wants to be your friend.`, me.id);
+      return done("outgoing");
+    },
+
+    acceptFriend: async (raw) => {
+      await world.delay();
+      const me = world.me();
+      if (suspended(me)) fail(403, "Suspended accounts cannot accept friend requests");
+      const otherId = targetId(raw);
+      const row = linkOf(world, me.id, otherId);
+      const other = byId(otherId);
+      if (!row || row.status !== "pending" || row.addresseeId !== me.id) fail(404, "No request from this player");
+      if (!shown(other)) fail(403, "This player cannot be added");
+      makeFriends(row, me, other);
+      return done("friends");
+    },
+
+    declineFriend: async (raw) => {
+      await world.delay();
+      const me = world.me();
+      const otherId = targetId(raw);
+      const state = world.state();
+      const row = linkOf(world, me.id, otherId);
+      if (!row || row.status !== "pending" || row.addresseeId !== me.id) fail(404, "No request from this player");
+      state.friendships = state.friendships.filter((r) => r !== row);
+      return done("none");
+    },
+
+    removeFriend: async (raw) => {
+      await world.delay();
+      const me = world.me();
+      const otherId = targetId(raw);
+      const state = world.state();
+      const row = linkOf(world, me.id, otherId);
+      if (!row || (row.status === "pending" && row.requesterId !== me.id)) fail(404, "Not in your friends list");
+      state.friendships = state.friendships.filter((r) => r !== row);
+      return done("none");
+    },
+
+    setSocialSettings: async (patch) => {
+      await world.delay();
+      const me = world.me();
+      const next: Partial<SocialSettings> = {};
+      for (const field of ["showOnline", "allowFriendRequests"] as const) {
+        const value: unknown = patch?.[field];
+        if (value === undefined) continue;
+        if (typeof value !== "boolean") fail(400, `${field} must be true or false`);
+        next[field] = value;
+      }
+      if (Object.keys(next).length === 0) fail(400, "Nothing to change");
+      const social = { ...mockSocialSettings(world, me.id), ...next };
+      world.state().settings[me.id] = social;
+      world.save();
+      return { success: true, social };
+    },
+
+    claimStreak: async () => {
+      await world.delay();
+      const me = world.me();
+      if (suspended(me)) fail(403, "Suspended accounts cannot claim rewards");
+      const before = mockStreak(world, me);
+      if (!before.paintedToday) fail(400, "Paint a pixel today to claim");
+      if (before.claimedToday) fail(409, "Already claimed today");
+      const reward = before.nextReward;
+      const state = world.state();
+      (state.claims[me.id] ??= []).push(dayKey(Date.now()));
+      state.claimed[me.id] = (state.claimed[me.id] ?? 0) + reward;
+      me.droplets += reward;
+      world.save();
+      return { success: true, reward, droplets: me.droplets, streak: mockStreak(world, me) };
+    },
+
+    getWrapped: async (year) => {
+      await world.delay();
+      const me = world.me();
+      if ((WRAPPED_AUDIENCE as string) !== "everyone" && me.role !== "owner") fail(404, "Not Found");
+      const current = new Date().getUTCFullYear();
+      const picked = year ?? current;
+      if (!Number.isInteger(picked) || picked < WRAPPED_FIRST_YEAR || picked > current) fail(400, "Bad Request");
+      return wrapped(world, me, picked);
+    },
+
+    getMyReports: async (page = 1) => {
+      await world.delay();
+      const me = world.me();
+      if (!Number.isInteger(page) || page < 1) fail(400, "Bad Request");
+      const mine = world
+        .tickets()
+        .filter((ticket) => ticket.reporterId === me.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+      const status = (resolution: string | null): MyReportStatus => (resolution === null ? "review" : resolution === "ignore" ? "none" : "action");
+      return {
+        reports: mine.slice((page - 1) * MY_REPORTS_PAGE, page * MY_REPORTS_PAGE).map((ticket) => {
+          const reported = byId(ticket.reportedUserId);
+          return {
+            id: ticket.id,
+            createdAt: ticket.createdAt,
+            reportedUserId: ticket.reportedUserId,
+            reportedName: reported ? nameOf(reported) : `#${ticket.reportedUserId}`,
+            reason: ticket.reason,
+            status: status(ticket.resolution),
+          };
+        }),
+        page,
+        pageSize: MY_REPORTS_PAGE,
+        total: mine.length,
+      };
+    },
+  };
+}

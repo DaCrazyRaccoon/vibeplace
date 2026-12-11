@@ -5,6 +5,7 @@
  *   <p>Build it together.</p>                                    text
  *   <p><strong>Milestones</strong> Paid to all who helped.</p>   field
  *   <ul><li>20%: 10,000 droplets</li></ul>                       the field's rows
+ *   <p><strong>Event page</strong> /events/12</p>                link (a button)
  */
 import { localEndTime, localTimes } from "./notice-time";
 
@@ -17,7 +18,14 @@ export interface NoticeField {
 export type NoticePart =
   | { kind: "text"; text: string }
   | { kind: "list"; rows: string[] }
-  | { kind: "fields"; fields: NoticeField[] };
+  | { kind: "fields"; fields: NoticeField[] }
+  /** A page of this site to open. Only the paths listed in LINKS pass. */
+  | { kind: "link"; to: "event"; path: string };
+
+/** Label of a link line, and the only shape its value may have. */
+const LINKS: Record<string, { to: "event"; path: RegExp }> = {
+  "Event page": { to: "event", path: /^\/events\/\d{1,10}$/ },
+};
 
 const BLOCKS = new Set(["P", "UL", "OL", "DIV", "BLOCKQUOTE", "PRE", "H1", "H2", "H3", "H4", "H5", "H6", "TABLE", "HR"]);
 
@@ -61,6 +69,11 @@ export function parseNotificationBody(html: string): NoticePart[] {
     const label = first instanceof Element && first.tagName === "STRONG" ? clean(first.textContent) : "";
     if (node.tagName === "P" && label) {
       const value = squash(squash(node.textContent).slice(label.length));
+      const link = Object.hasOwn(LINKS, label) ? LINKS[label] : undefined;
+      if (link?.path.test(value)) {
+        parts.push({ kind: "link", to: link.to, path: value });
+        continue;
+      }
       const field: NoticeField = { label, value: label === "Ends" ? localEndTime(value) : localTimes(value), rows: [] };
       const before = last();
       if (before?.kind === "fields") before.fields.push(field);

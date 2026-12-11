@@ -91,3 +91,40 @@ describe("NotificationBody", () => {
     expect(localTimes("It ends 12/19/2026 maybe")).toBe("It ends 12/19/2026 maybe");
   });
 });
+
+describe("the event page line of a recap", () => {
+  const RECAP =
+    "<p>The event is over. You earned 750 droplets in this event.</p>" +
+    "<p><strong>Rank</strong> 1 of 2</p>" +
+    "<p><strong>Pixels</strong> 3</p>" +
+    "<p><strong>Event page</strong> /events/12</p>";
+
+  it("becomes a link part, and the stats stay labelled lines", () => {
+    expect(parseNotificationBody(RECAP)).toEqual([
+      { kind: "text", text: "The event is over. You earned 750 droplets in this event." },
+      {
+        kind: "fields",
+        fields: [
+          { label: "Rank", value: "1 of 2", rows: [] },
+          { label: "Pixels", value: "3", rows: [] },
+        ],
+      },
+      { kind: "link", to: "event", path: "/events/12" },
+    ]);
+  });
+
+  it.each(["https://evil.test/events/1", "/events/1/../../admin", "//evil.test", "/events/abc", "javascript:alert(1)", "/admin"])(
+    "leaves %s as plain text: only a path of this site's event pages is a link",
+    (value) => {
+      const parts = parseNotificationBody(`<p><strong>Event page</strong> ${value}</p>`);
+      expect(parts).toEqual([{ kind: "fields", fields: [{ label: "Event page", value, rows: [] }] }]);
+    },
+  );
+
+  it("renders as one button to the page, also outside a router", () => {
+    render(<NotificationBody html={RECAP} />);
+    const link = screen.getByRole("link", { name: "Open event page" });
+    expect(link).toHaveAttribute("href", "/events/12");
+    expect(screen.queryByText("/events/12")).toBeNull();
+  });
+});

@@ -98,7 +98,7 @@ beforeEach(() => {
   readImage.fn.mockReset();
   refresh = signIn(makeUser({ id: 2, droplets: 900 }));
   apiMock.getAllianceLeaderboard.mockResolvedValue([]);
-  apiMock.getAllianceInvites.mockResolvedValue(["code-1"]);
+  apiMock.getAllianceInvite.mockResolvedValue({ code: "code-1", createdAt: "2026-01-01T00:00:00.000Z", expiresAt: null, maxUses: null, uses: 0 });
   apiMock.getMyAlliance.mockResolvedValue(ALLIANCE);
   apiMock.getAllianceTreasury.mockResolvedValue(TREASURY);
   apiMock.getAllianceProgress.mockResolvedValue(progress());

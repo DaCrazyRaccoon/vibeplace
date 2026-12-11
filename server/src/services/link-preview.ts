@@ -25,6 +25,7 @@ import { resetTemplateProgress, type TemplateProgress, templateProgress } from "
  *   /?lat&lng&zoom                 the place and a live picture of its pixels
  *   /?lat&lng&zoom&template=CODE   the same, as a template to open, with how much of it is painted
  *   /join?invite=ID                the alliance behind the invite
+ *   /alliance/ID                   the public page of an alliance
  *   anything else                  the site, a running event (else the busiest place), the totals
  *
  * Browsers never get this: they load the static index.html as before.
@@ -373,6 +374,37 @@ function mapUrl(origin: string, lat: number, lng: number, zoom: number, template
  */
 export async function buildLinkPreview(prisma: PrismaClient, origin: string, path: string, query: URLSearchParams): Promise<LinkPreview> {
 	const brand = brandName();
+
+	// A profile link ("/u/12"): services/profile.ts. Loaded here: it imports this file's types.
+	if (path.startsWith("/u/")) {
+		const profile = await (await import("./profile.js")).profileLinkPreview(prisma, origin, path);
+		if (profile) return profile;
+	}
+
+	// The public alliance page (group A, services/alliance-social.ts): public fields only.
+	const alliancePage = /^\/alliance\/(\d{1,10})\/?$/.exec(path);
+	if (alliancePage) {
+		const alliance = await prisma.alliance.findUnique({
+			where: { id: Number(alliancePage[1]) },
+			select: { id: true, name: true, pixelsPainted: true, hqLatitude: true, hqLongitude: true, _count: { select: { members: true } } }
+		});
+		if (alliance) {
+			const members = alliance._count.members;
+			const shown = (await prisma.allianceExtra.findUnique({ where: { allianceId: alliance.id }, select: { hqPublic: true } }))?.hqPublic === true
+				&& alliance.hqLatitude !== null && alliance.hqLongitude !== null;
+			const url = `${origin}/alliance/${alliance.id}`;
+			return {
+				title: alliance.name,
+				description: `Alliance · ${members.toLocaleString("en-US")} ${members === 1 ? "member" : "members"} · ${compactNumber(Math.max(0, alliance.pixelsPainted))} pixels`,
+				image: shown ? spotImageUrl(origin, alliance.hqLatitude!, alliance.hqLongitude!, HOME_ZOOM) : null,
+				url,
+				buttons: [{ label: "Open", url }],
+				footnote: null,
+				event: null,
+				progress: null
+			};
+		}
+	}
 
 	if (path === "/join") {
 		const invite = query.get("invite") ?? query.get("code") ?? "";

@@ -601,9 +601,9 @@ describe("StorePage", () => {
       renderAt(<StorePage />, "/store?tab=tools");
       const panel = screen.getByRole("tabpanel");
       expect(within(panel).getByText(/You are level 306\./)).toBeInTheDocument();
-      const names = within(panel).getAllByText(/Line tool|3×3 brush|5×5 brush|Paint bucket/).map((el) => el.textContent);
-      expect(names).toEqual(["Line tool", "3×3 brush", "5×5 brush", "Paint bucket"]);
-      expect(within(panel).getAllByText("Unlocked")).toHaveLength(3);
+      const names = within(panel).getAllByText(/Line tool|Rectangle and circle|3×3 brush|5×5 brush|Paint bucket/).map((el) => el.textContent);
+      expect(names).toEqual(["Line tool", "Rectangle and circle", "3×3 brush", "5×5 brush", "Paint bucket"]);
+      expect(within(panel).getAllByText("Unlocked")).toHaveLength(4);
       expect(within(panel).getByText("Level 500")).toBeInTheDocument();
       expect(within(panel).getByText("224,664 px to go")).toBeInTheDocument();
     });

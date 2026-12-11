@@ -17,6 +17,7 @@ import type {
   AllianceTreasuryKind,
 } from "./types";
 import { TILE_SIZE, lngLatToTilePixel } from "@/game/coords";
+import { allianceLevel, discountedCost, levelDiscount } from "@/game/alliance";
 
 export const ALLIANCE_COSTS: AllianceCosts = { avatar: 5000, banner: 10000, hqShow: 10000, hqMove: 5000 };
 export const ALLIANCE_HQ_BONUS: AllianceHqBonus = { radius: 500, pixelsPerDroplet: 20 };
@@ -132,13 +133,25 @@ function log(alliance: PerksAlliance, user: PerksUser, kind: AllianceTreasuryKin
 }
 
 /** What GET /alliance adds for these features. */
+/** What this alliance pays: the base price less the discount of its level. */
+export function allianceCost(alliance: PerksAlliance, kind: keyof AllianceCosts): number {
+  return discountedCost(ALLIANCE_COSTS[kind], allianceLevel(alliance.pixelsPainted));
+}
+
 export function allianceExtras(alliance: PerksAlliance) {
   return {
     treasury: alliance.treasury ?? 0,
     hqPublic: alliance.hqPublic === true,
     avatarHash: alliance.avatar?.hash ?? null,
     bannerHash: alliance.banner?.hash ?? null,
-    costs: { ...ALLIANCE_COSTS },
+    costs: {
+      avatar: allianceCost(alliance, "avatar"),
+      banner: allianceCost(alliance, "banner"),
+      hqShow: allianceCost(alliance, "hqShow"),
+      hqMove: allianceCost(alliance, "hqMove"),
+    },
+    baseCosts: { ...ALLIANCE_COSTS },
+    discountPercent: levelDiscount(allianceLevel(alliance.pixelsPainted)),
     hqBonus: { ...ALLIANCE_HQ_BONUS },
   };
 }
@@ -257,7 +270,7 @@ export function setAllianceImage(user: PerksUser, alliance: PerksAlliance, kind:
   if (size && (size.w < 1 || size.h < 1 || size.w > max.w || size.h > max.h)) {
     fail(400, `The image is larger than ${max.w} x ${max.h} pixels`);
   }
-  const cost = ALLIANCE_COSTS[kind];
+  const cost = allianceCost(alliance, kind);
   spend(alliance, user, kind, cost, `The treasury needs ${cost} droplets to change the ${kind}`);
   const hash = hashOf(image);
   alliance[kind] = { hash, image };
@@ -283,7 +296,7 @@ export function allianceImageByHash(alliances: PerksAlliance[], hash: string): s
 export function payHeadquartersMove(user: PerksUser, alliance: PerksAlliance) {
   requireLeader(user);
   if (alliance.hqLatitude == null || alliance.hqLongitude == null) return;
-  const cost = ALLIANCE_COSTS.hqMove;
+  const cost = allianceCost(alliance, "hqMove");
   spend(alliance, user, "hq-move", cost, `The treasury needs ${cost} droplets to move the headquarters`);
 }
 
@@ -291,7 +304,7 @@ export function showHeadquarters(user: PerksUser, alliance: PerksAlliance) {
   requireLeader(user);
   if (alliance.hqLatitude == null || alliance.hqLongitude == null) fail(400, "Set a headquarters first");
   if (alliance.hqPublic) fail(409, "The headquarters is already on the map");
-  const cost = ALLIANCE_COSTS.hqShow;
+  const cost = allianceCost(alliance, "hqShow");
   spend(alliance, user, "hq-show", cost, `The treasury needs ${cost} droplets to show the headquarters`);
   alliance.hqPublic = true;
   return { success: true as const, treasury: alliance.treasury ?? 0 };

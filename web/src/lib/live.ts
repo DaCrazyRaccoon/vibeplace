@@ -18,9 +18,9 @@ import { API_MODE } from "@/api";
 import { API_BASE } from "@/api/base";
 import { useAuthStore } from "@/stores/auth";
 
-export type LiveEvent = "notification" | "ticket" | "appeal" | "suspension" | "botflag";
+export type LiveEvent = "notification" | "ticket" | "appeal" | "suspension" | "botflag" | "friends" | "alliance-chat" | "alliance-template" | "link" | "link-request";
 
-const LIVE_EVENTS: LiveEvent[] = ["notification", "ticket", "appeal", "suspension", "botflag"];
+const LIVE_EVENTS: LiveEvent[] = ["notification", "ticket", "appeal", "suspension", "botflag", "friends", "alliance-chat", "alliance-template", "link", "link-request"];
 const RECONNECT_BASE_MS = 1000;
 const RECONNECT_MAX_MS = 30_000;
 /** Closed streams in a row before the session is re-checked (audit B-66). */

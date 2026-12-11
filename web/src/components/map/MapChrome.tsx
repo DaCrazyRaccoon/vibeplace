@@ -46,6 +46,7 @@ import { PaintInputLayer } from "@/components/paint/PaintInputLayer";
 import { BrushOutline } from "@/components/paint/BrushOutline";
 import { ColorPickerLayer } from "@/components/paint/ColorPickerLayer";
 import { MapModeToggle } from "@/map/MapModeToggle";
+import { MapStylePicker } from "@/map/MapStylePicker";
 import { shouldHandleShortcut } from "@/map/hotkeys";
 import { HeatmapLayer } from "@/map/HeatmapLayer";
 import { useHeatmap } from "@/map/heatmap";
@@ -72,6 +73,7 @@ import { ReportDialog } from "./ReportDialog";
 import { FavoritesPanel } from "./FavoritesPanel";
 import { FavoritesMarkers } from "./FavoritesMarkers";
 import { AllianceHqMarkers } from "./AllianceHqMarkers";
+import { AllianceTemplateSync } from "./AllianceTemplateSync";
 import { NotificationsPanel } from "./NotificationsPanel";
 import { LeaderboardDialog } from "./LeaderboardDialog";
 import { AllianceDialog } from "./AllianceDialog";
@@ -221,6 +223,7 @@ export default function MapChrome() {
   const mapToggles = (
     <>
       <MapModeToggle />
+      <MapStylePicker />
       <RegionModeToggle />
       <PixelDimToggle />
       <HeatmapToggle />
@@ -228,7 +231,7 @@ export default function MapChrome() {
   );
 
   // One button for the four map toggles: they cover less of the map. On a
-  // phone it sits under the account button and opens to the left.
+  // phone it sits under the account button and opens downwards.
   const mapOptions = (phone: boolean) => (
     <Popover>
       <PopoverTrigger asChild>
@@ -245,7 +248,8 @@ export default function MapChrome() {
           <Layers className="size-5" aria-hidden />
         </button>
       </PopoverTrigger>
-      <PopoverContent side={phone ? "left" : "bottom"} align={phone ? "start" : "end"} sideOffset={6} className="flex w-auto gap-1.5 border-0 bg-transparent p-0 shadow-none">
+      {/* On a phone the toggles go down the right edge: a row would cover the region chip. */}
+      <PopoverContent side="bottom" align="end" sideOffset={6} className={cn("flex w-auto gap-1.5 border-0 bg-transparent p-0 shadow-none", phone && "flex-col")}>
         {mapToggles}
       </PopoverContent>
     </Popover>
@@ -280,6 +284,7 @@ export default function MapChrome() {
       />
       <FavoritesMarkers />
       <AllianceHqMarkers />
+      <AllianceTemplateSync />
 
       {/* Chrome corners */}
       <div

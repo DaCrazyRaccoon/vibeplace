@@ -50,8 +50,8 @@ FROM node:22-alpine
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=server --chown=root:root /app /app
-# The canvas archive is the only folder the server writes to.
-RUN mkdir /archive && chown node:node /archive
+# The canvas archive and the event media are the only folders the server writes to.
+RUN mkdir /archive /event-media && chown node:node /archive /event-media
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --retries=10 --start-period=30s \

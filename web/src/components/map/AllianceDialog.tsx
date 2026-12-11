@@ -5,6 +5,8 @@
  * invite, leave. A leader also gets the description, the member list (make
  * leader, remove), the list of removed players (allow back) and a Manage tab:
  * avatar and banner, headquarters, invite link.
+ * Group A (AllianceSocial.tsx): chat, activity feed, contribution table,
+ * level, join requests, invite limits and the link to the public page.
  *
  * Only what the server routes do (src/routes/alliance.ts): there is no
  * rename for players, a removed player is on the alliance ban list until a
@@ -41,7 +43,6 @@ import { useMap } from "@/map";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { CopyValue } from "@/components/ui/copy-value";
 import {
   Dialog,
   DialogContent,
@@ -62,6 +63,18 @@ import { PlayerBadges } from "@/components/PlayerBadges";
 import { parseInvite, unescapeDescription } from "@/game/alliance";
 import { useMapUi } from "./map-ui-store";
 import { AllianceTemplateSection } from "./AllianceTemplate";
+import {
+  AllianceActivity,
+  AllianceChat,
+  AllianceContributionTable,
+  AllianceInviteControls,
+  AllianceLevelBadge,
+  AllianceLevelCard,
+  AlliancePageLink,
+  AllianceRequests,
+} from "./AllianceSocial";
+import { alliancePagePath } from "@/game/alliance";
+import { onLive } from "@/lib/live";
 import { Flag } from "./Flag";
 
 /** Server limits (AllianceService): name 1-16 characters, description 500. */
@@ -85,6 +98,8 @@ const ERROR_KEYS: Record<string, TranslationKey> = {
   "Already Reported": "alliance.error.already",
   "Invalid invite": "alliance.error.invite",
   "Not Found": "alliance.error.invite",
+  "This invite link has expired": "join.error.expired",
+  "This invite link has no uses left": "join.error.used",
 };
 
 function errorKey(error: unknown, fallback: TranslationKey): TranslationKey {
@@ -185,6 +200,33 @@ function NoAlliance({ onJoined }: { onJoined: () => void }) {
 /* ------------------------------------------------------------------ */
 /* Ranking (every member)                                              */
 /* ------------------------------------------------------------------ */
+
+/** The ranking tab: the pixel ranking by period, or what each member gave. */
+function RankingTab({ myId, onFly }: { myId: number; onFly: (lat: number, lng: number) => void }) {
+  const t = useT();
+  const [view, setView] = useState<"pixels" | "contrib">("pixels");
+  return (
+    <div className="space-y-3">
+      <ToggleGroup
+        type="single"
+        value={view}
+        onValueChange={(value) => value && setView(value as "pixels" | "contrib")}
+        aria-label={t("alliance.ranking.view")}
+        variant="outline"
+        size="sm"
+        className="grid w-full grid-cols-2"
+      >
+        <ToggleGroupItem value="pixels" className="text-xs max-sm:h-11 sm:text-sm">
+          {t("alliance.ranking.view.pixels")}
+        </ToggleGroupItem>
+        <ToggleGroupItem value="contrib" className="text-xs max-sm:h-11 sm:text-sm">
+          {t("alliance.ranking.view.contrib")}
+        </ToggleGroupItem>
+      </ToggleGroup>
+      {view === "pixels" ? <Ranking onFly={onFly} /> : <AllianceContributionTable myId={myId} />}
+    </div>
+  );
+}
 
 function Ranking({ onFly }: { onFly: (lat: number, lng: number) => void }) {
   const t = useT();
@@ -467,13 +509,26 @@ function Removed() {
 /* My alliance                                                         */
 /* ------------------------------------------------------------------ */
 
-const MEMBER_TABS = ["ranking", "goals", "treasury", "template"] as const;
-const LEADER_TABS = [...MEMBER_TABS, "members", "removed", "manage"] as const;
+const MEMBER_TABS = ["ranking", "chat", "goals", "treasury", "template", "activity"] as const;
+const LEADER_TABS = [...MEMBER_TABS, "members", "requests", "removed", "manage"] as const;
+
+/** The newest chat message this browser showed, by alliance. */
+const chatSeenKey = (allianceId: number) => `alliance-chat-seen:${allianceId}`;
+function readChatSeen(allianceId: number): number {
+  try {
+    return Number(window.localStorage.getItem(chatSeenKey(allianceId))) || 0;
+  } catch {
+    return 0;
+  }
+}
 const TAB_KEYS: Record<(typeof LEADER_TABS)[number], TranslationKey> = {
   ranking: "alliance.tab.ranking",
   goals: "alliance.tab.goals",
   treasury: "alliance.tab.treasury",
   template: "alliance.tab.template",
+  chat: "alliance.tab.chat",
+  activity: "alliance.tab.activity",
+  requests: "alliance.tab.requests",
   members: "alliance.members",
   removed: "alliance.tab.removed",
   manage: "alliance.tab.manage",
@@ -584,48 +639,6 @@ function DescriptionEditor({
   );
 }
 
-function InviteLink() {
-  const t = useT();
-  const [code, setCode] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    let stale = false;
-    api
-      .getAllianceInvites()
-      .then((codes) => {
-        if (stale) return;
-        setCode(codes[0] ?? null);
-        setFailed(codes.length === 0);
-      })
-      .catch(() => {
-        if (!stale) setFailed(true);
-      });
-    return () => {
-      stale = true;
-    };
-  }, []);
-
-  // The block has its final height while the code loads (two lines of link
-  // on a phone, one on desktop): nothing under it moves when it arrives.
-  if (failed) return null;
-  return (
-    <section className="space-y-1.5" aria-label={t("alliance.invite")}>
-      <h3 className={SECTION_HEADING}>{t("alliance.invite")}</h3>
-      {code ? (
-        <CopyValue
-          value={`${window.location.origin}/join?invite=${encodeURIComponent(code)}`}
-          label={t("alliance.invite.copy")}
-          copiedMessage={t("alliance.invite.copied")}
-          className="min-h-[46px] w-full text-xs sm:min-h-9"
-        />
-      ) : (
-        <Skeleton className="h-[46px] w-full sm:h-9" />
-      )}
-    </section>
-  );
-}
-
 function MyAlliance({
   alliance,
   myId,
@@ -652,6 +665,29 @@ function MyAlliance({
   const goals = useAllianceGoals();
   const toClaim = claimableCount(goals.progress);
   const [tab, setTab] = useState<string>("ranking");
+  // Chat: a dot on the tab while a message newer than the last one shown here waits.
+  const [chatSeen, setChatSeen] = useState(() => readChatSeen(alliance.id));
+  const markChatSeen = useCallback(
+    (latestId: number) => {
+      setChatSeen((current) => {
+        if (latestId <= current) return current;
+        try {
+          window.localStorage.setItem(chatSeenKey(alliance.id), String(latestId));
+        } catch {
+          // Private mode: the dot comes back after a reload.
+        }
+        return latestId;
+      });
+    },
+    [alliance.id],
+  );
+  const chatUnread = tab !== "chat" && (alliance.chatLatestId ?? 0) > chatSeen;
+  const openRequests = leader ? (alliance.requests ?? 0) : 0;
+  // A message while another tab is open: the alliance view has the newest id.
+  useEffect(() => {
+    if (tab === "chat") return;
+    return onLive("alliance-chat", reload);
+  }, [tab, reload]);
   const scroller = useRef<HTMLDivElement>(null);
   const tabsBlock = useRef<HTMLDivElement>(null);
 
@@ -661,7 +697,8 @@ function MyAlliance({
     setTab(next);
     const area = scroller.current;
     const block = tabsBlock.current;
-    if (area && block && area.scrollTop > block.offsetTop) area.scrollTop = block.offsetTop;
+    // The chat goes to the top too: its message box sits under the list and must be in view.
+    if (area && block && (next === "chat" || area.scrollTop > block.offsetTop)) area.scrollTop = block.offsetTop;
   };
 
   const fly = (lat: number, lng: number) => {
@@ -709,7 +746,17 @@ function MyAlliance({
       <AllianceBanner hash={alliance.bannerHash} />
       <div className="flex items-center gap-3">
         <AllianceAvatar name={alliance.name} hash={alliance.avatarHash} />
-        <h2 dir="auto" className="min-w-0 flex-1 text-lg font-semibold [overflow-wrap:anywhere]">{alliance.name}</h2>
+        <h2 dir="auto" className="min-w-0 flex-1 text-lg font-semibold [overflow-wrap:anywhere]">
+          <Link
+            to={alliancePagePath(alliance.id)}
+            onClick={close}
+            title={t("alliance.page.open", { name: alliance.name })}
+            className="rounded-sm underline-offset-4 outline-none focus-visible:underline active:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center [@media(hover:hover)_and_(pointer:fine)]:hover:underline"
+          >
+            {alliance.name}
+          </Link>
+        </h2>
+        <AllianceLevelBadge level={alliance.level} className="self-start" />
         <Badge variant="secondary" className="self-start">{t(leader ? "alliance.role.leader" : "alliance.role.member")}</Badge>
       </div>
       <dl className={STATS}>
@@ -770,8 +817,8 @@ function MyAlliance({
         <Tabs value={tab} onValueChange={changeTab} className="flex-1 gap-3">
           {/* Stays in view while the tab scrolls. The solid strip hides the rows passing under it. */}
           <div className="sticky top-0 z-10 -mx-1 bg-background px-1 pb-1">
-            {/* A leader has seven tabs: two rows, so no label is cut on a phone. */}
-            <TabsList className="grid h-auto w-full grid-cols-4">
+            {/* Six tabs for a member, ten for a leader: rows of three or five, so no label is cut on a phone. */}
+            <TabsList className={cn("grid h-auto w-full", leader ? "grid-cols-5 max-sm:grid-cols-4" : "grid-cols-3")}>
               {(leader ? LEADER_TABS : MEMBER_TABS).map((tab) => (
                 <TabsTrigger
                   key={tab}
@@ -780,7 +827,11 @@ function MyAlliance({
                   aria-label={
                     tab === "goals" && toClaim > 0
                       ? t("alliance.goals.tab.ready", { label: t(TAB_KEYS[tab]), count: toClaim.toLocaleString() })
-                      : undefined
+                      : tab === "chat" && chatUnread
+                        ? t("alliance.tab.unread", { label: t(TAB_KEYS[tab]) })
+                        : tab === "requests" && openRequests > 0
+                          ? t("alliance.tab.count", { label: t(TAB_KEYS[tab]), count: openRequests.toLocaleString() })
+                          : undefined
                   }
                 >
                   {t(TAB_KEYS[tab])}
@@ -793,14 +844,31 @@ function MyAlliance({
                       {toClaim.toLocaleString()}
                     </span>
                   ) : null}
+                  {tab === "chat" && chatUnread ? <span aria-hidden data-testid="chat-unread" className="size-2 shrink-0 rounded-full bg-primary" /> : null}
+                  {tab === "requests" && openRequests > 0 ? (
+                    <span
+                      aria-hidden
+                      data-testid="requests-open"
+                      className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground"
+                    >
+                      {openRequests.toLocaleString()}
+                    </span>
+                  ) : null}
                 </TabsTrigger>
               ))}
             </TabsList>
           </div>
           <TabsContent value="ranking" className="mt-0">
-            <Ranking onFly={fly} />
+            <RankingTab myId={myId} onFly={fly} />
           </TabsContent>
-          <TabsContent value="goals" className="mt-0">
+          <TabsContent value="chat" className="mt-0">
+            <AllianceChat myId={myId} onSeen={markChatSeen} />
+          </TabsContent>
+          <TabsContent value="activity" className="mt-0">
+            <AllianceActivity />
+          </TabsContent>
+          <TabsContent value="goals" className="mt-0 space-y-3">
+            <AllianceLevelCard alliance={alliance} />
             <AllianceGoalsTab goals={goals} onChanged={paid} />
           </TabsContent>
           <TabsContent value="treasury" className="mt-0">
@@ -814,6 +882,9 @@ function MyAlliance({
               <TabsContent value="members" className="mt-0">
                 <Members myId={myId} onChanged={reload} />
               </TabsContent>
+              <TabsContent value="requests" className="mt-0">
+                <AllianceRequests onChanged={reload} />
+              </TabsContent>
               <TabsContent value="removed" className="mt-0">
                 <Removed />
               </TabsContent>
@@ -826,7 +897,8 @@ function MyAlliance({
                   <h3 className={SECTION_HEADING}>{t("alliance.manage.hq")}</h3>
                   <AllianceHqControls alliance={alliance} onChanged={paid} />
                 </section>
-                <InviteLink />
+                <AllianceInviteControls />
+                <AlliancePageLink allianceId={alliance.id} />
               </TabsContent>
             </>
           ) : null}

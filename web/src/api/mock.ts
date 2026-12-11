@@ -63,6 +63,8 @@ import type { TemplateRestorePreview } from "./types";
 import type { PaletteColorPatch, PaletteEntry } from "./types";
 import type { ActivityHeatmap, HeatmapWindow } from "./types";
 import type { OpenplaceApi } from "./interface";
+import { createSocialMock, mockMeSocialFields, seedSocialState, type MockSocialState, type SocialWorld } from "./mock-social";
+import { createLinkFormMock, mockFormLinked, mockLinkRequiredError, mockMeLinkFields, seedLinkState, type LinkWorld, type MockLinkState } from "./mock-link-form";
 import {
   advanceMockEvents,
   initialMockState,
@@ -110,6 +112,9 @@ import {
   type PerksAlliance,
   type PerksUser,
 } from "./mock-alliance";
+import { allianceSocialExtras, createAllianceSocialMock, socialDissolved, socialJoined, socialLog, consumeMockInvite, type AllianceSocialState } from "./mock-alliance-social";
+import { createGalleryMock, favoriteFolderFields } from "./mock-gallery";
+import { createEventsExtraMock, type EventsExtraWorld, type MockEventsExtraState } from "./mock-events-extra";
 import { COUNTRIES } from "@/game/countries";
 import { cleanName } from "@/templates/model";
 import { NAME_PATTERN } from "@/lib/names";
@@ -598,6 +603,14 @@ interface MockDB {
   palette?: PaletteEntry[];
   /** Alliance rewards paid to players (absent in older persisted DBs). */
   allianceClaims?: AllianceClaim[];
+  /** Alliance chat, activity, join requests, invite limits (mock-alliance-social.ts; absent in older persisted DBs). */
+  allianceSocial?: AllianceSocialState;
+  /** Group D: friends, showcase, streak claims (absent in older persisted DBs; mock-social.ts). */
+  social?: MockSocialState;
+  /** Group F: link form requests and form links (absent in older persisted DBs; mock-link-form.ts). */
+  linkForm?: MockLinkState;
+  /** Group B: template polls, deleted past events (absent in older persisted DBs; mock-events-extra.ts). */
+  eventsExtra?: MockEventsExtraState;
   nextIds: { appeal: number; audit: number; banWave: number; user: number; favorite: number; picture: number; note: number; notification: number };
 }
 
@@ -1387,7 +1400,7 @@ function eventWorld(): MockEventWorld {
         type: "report_feedback",
         icon: "event",
         title,
-        message: `<p>${html}</p>`,
+        message: html.split("\n\n").map((block) => `<p>${block}</p>`).join(""),
         sendingUser: userId === -1 ? { id: -1, name: "System" } : { id: 0, name: "Admin team" },
         isSystem: userId === -1,
         ...(attach?.location ? { location: attach.location } : {}),
@@ -1407,6 +1420,102 @@ function eventWorld(): MockEventWorld {
     clearNotices: (eventId) => {
       db.notifications = db.notifications.filter((n) => n.eventId !== eventId);
     },
+  };
+}
+
+/** The mock world as the Group B rules see it (mock-events-extra.ts). */
+function eventsExtraWorld(): EventsExtraWorld {
+  const asUser = (u: MockUser) => ({ id: u.id, createdAt: u.createdAt, pixelsPainted: u.pixelsPainted, suspended: u.banned || isTimedOut(u) });
+  return {
+    delay,
+    save: saveDB,
+    state: (init) => (db.eventsExtra ??= init()),
+    seeded: DATASET !== "empty",
+    events: () => db.gameEvents ?? [],
+    removeEvent: (id) => {
+      db.gameEvents = (db.gameEvents ?? []).filter((e) => e.id !== id);
+      db.notifications = db.notifications.filter((n) => n.eventId !== id);
+    },
+    pixelsByTile: () => db.pixelsByTile,
+    viewer: () => {
+      const user = db.users.find((u) => u.id === db.currentUserId && u.role !== "deleted");
+      return user ? asUser(user) : null;
+    },
+    requireAdmin: () => void requireAdmin(),
+    requireUser: () => asUser(currentUser()),
+    nameOf,
+    notify: (userId, title, html) => {
+      db.notifications.push({
+        id: db.nextIds.notification++,
+        userId,
+        read: false,
+        createdAt: new Date().toISOString(),
+        type: "report_feedback",
+        icon: "event",
+        title,
+        message: html,
+        sendingUser: userId === -1 ? { id: -1, name: "System" } : { id: 0, name: "Admin team" },
+        isSystem: userId === -1,
+      });
+    },
+    audit: (action, id, notes) => addAudit(currentUser(), action, "system", id, notes),
+  };
+}
+
+/** The mock world as the Group D rules see it (mock-social.ts). */
+function socialWorld(): SocialWorld {
+  return {
+    state: () => (db.social ??= seedSocialState(DATASET === "demo")),
+    users: () => db.users,
+    me: () => currentUser(),
+    viewer: () => db.users.find((u) => u.id === db.currentUserId && u.role !== "deleted") ?? null,
+    allianceName: (id) => db.alliances.find((a) => a.id === id)?.name ?? null,
+    pixelsByTile: () => db.pixelsByTile,
+    tickets: () => db.tickets,
+    badges: (user) => mockBadges(db, user),
+    notify: (userId, icon, title, message, senderId) => {
+      db.notifications.push({
+        id: db.nextIds.notification++,
+        userId,
+        read: false,
+        createdAt: new Date().toISOString(),
+        type: "report_feedback",
+        icon,
+        title,
+        message: `<p>${escapeHtml(message)}</p>`,
+        sendingUser: { id: senderId, name: nameOf(senderId) ?? `#${senderId}` },
+        isSystem: false,
+      });
+    },
+    save: () => saveDB(),
+    delay: () => delay(),
+  };
+}
+
+/** The mock world as the Group F rules see it (mock-link-form.ts). */
+function linkWorld(): LinkWorld {
+  return {
+    state: () => (db.linkForm ??= seedLinkState(DATASET === "demo")),
+    users: () => db.users,
+    me: () => currentUser(),
+    admin: () => requireAdmin(),
+    notify: (userId, title, message) => {
+      db.notifications.push({
+        id: db.nextIds.notification++,
+        userId,
+        read: false,
+        createdAt: new Date().toISOString(),
+        type: "report_feedback",
+        icon: "info",
+        title,
+        message: `<p>${escapeHtml(message)}</p>`,
+        sendingUser: { id: 0, name: "Admin team" },
+        isSystem: false,
+      });
+    },
+    audit: (action, userId, notes) => addAudit(currentUser(), action, "user", userId, notes),
+    save: () => saveDB(),
+    delay: () => delay(),
   };
 }
 
@@ -1550,7 +1659,8 @@ function recharge(user: MockUser) {
 function toMeProfile(user: MockUser): MeProfile {
   recharge(user);
   return {
-    maxFavoriteLocations: 10 + Math.floor(Math.floor(levelForPixels(user.pixelsPainted)) / 10),
+    ...favoriteFolderFields(user),
+    maxFavoriteLocations: 10 +Math.floor(Math.floor(levelForPixels(user.pixelsPainted)) / 10),
     experiments: {
       "2025-09_pawtect": { variant: "disabled" },
       "2025-09_discord_linking": { enabled: false },
@@ -1599,6 +1709,8 @@ function toMeProfile(user: MockUser): MeProfile {
     railButtons: user.railButtons ?? null,
     allianceId: user.allianceId,
     allianceRole: user.allianceRole,
+    ...mockMeSocialFields(socialWorld(), user),
+    ...mockMeLinkFields(linkWorld(), user),
   };
 }
 
@@ -2158,6 +2270,9 @@ export function createMockClient(): OpenplaceApi {
       // painter gets 451 { err: <reason>, suspension: "ban" | "timeout" }.
       const suspension = suspensionError(user);
       if (suspension) throw suspension;
+      // REQUIRE_LINKED_TO_PAINT (mock-link-form.ts): 403 with the code "link_required".
+      const linkRequired = mockLinkRequiredError(linkWorld(), user);
+      if (linkRequired) throw linkRequired;
 
       // Colour clash (server pixel.ts): inside its area a player paints only
       // their team colour, owned or not. Admins are not bound.
@@ -2388,6 +2503,7 @@ export function createMockClient(): OpenplaceApi {
         createdAt: alliance.createdAt,
         updatedAt: alliance.updatedAt,
         ...allianceExtras(alliance),
+        ...allianceSocialExtras(db, user, alliance),
         ...(template ? { template: { name: template.name, imageHash: template.imageHash, setAt: template.setAt } } : {}),
       } satisfies Alliance;
     },
@@ -2426,6 +2542,7 @@ export function createMockClient(): OpenplaceApi {
       if (!source) throw new ApiError(404, "Template not found", { error: "Template not found", status: 404 });
       const { name, image, imageHash, imageMime, naturalW, naturalH, gx, gy, w, h } = source;
       alliance.template = { name, image, imageHash, imageMime, naturalW, naturalH, gx, gy, w, h, setByUserId: user.id, setAt: new Date().toISOString() };
+      socialLog(db, alliance.id, "template-set", user.id, undefined, { name });
       saveDB();
       return { success: true };
     },
@@ -2436,6 +2553,7 @@ export function createMockClient(): OpenplaceApi {
       const alliance = db.alliances.find((a) => a.id === user.allianceId);
       if (!alliance || user.allianceRole !== "admin") throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
       alliance.template = null;
+      socialLog(db, alliance.id, "template-removed", user.id);
       saveDB();
       return { success: true };
     },
@@ -2492,6 +2610,9 @@ export function createMockClient(): OpenplaceApi {
       saveDB();
       return result;
     },
+
+    // Alliance social (group A): chat, activity, requests, invite limits, public page.
+    ...createAllianceSocialMock({ db: () => db, currentUser, delay, save: saveDB, uuid, templateOf: (alliance) => allianceTemplateOf(alliance as MockAlliance) }),
 
     getAllianceHqs: async () => {
       await delay();
@@ -2564,6 +2685,8 @@ export function createMockClient(): OpenplaceApi {
         throw new ApiError(400, "Already Reported", { error: "Already Reported", status: 400 });
       }
       if (alliance.bannedUserIds.includes(user.id)) throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
+      consumeMockInvite(db, invite);
+      socialJoined(db, alliance.id, user.id);
       user.allianceId = alliance.id;
       user.allianceRole = "member";
       user.allianceJoinedAt = new Date().toISOString();
@@ -2623,6 +2746,7 @@ export function createMockClient(): OpenplaceApi {
         const members = db.users.filter((u) => u.allianceId === alliance.id);
         if (members.length === 0) {
           db.alliances = db.alliances.filter((a) => a.id !== alliance.id);
+          socialDissolved(db, alliance.id);
         } else if (!members.some((m) => m.allianceRole === "admin")) {
           members[0].allianceRole = "admin"; // promote a random member
         }
@@ -2639,6 +2763,7 @@ export function createMockClient(): OpenplaceApi {
         throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
       }
       target.allianceRole = "admin";
+      socialLog(db, user.allianceId, "promoted", target.id, user.id);
       saveDB();
       return {};
     },
@@ -2655,6 +2780,7 @@ export function createMockClient(): OpenplaceApi {
       target.allianceRole = "member";
       target.allianceJoinedAt = null;
       alliance.bannedUserIds.push(bannedUserId);
+      socialLog(db, alliance.id, "removed", bannedUserId, user.id);
       alliance.bannedAt = { ...alliance.bannedAt, [bannedUserId]: new Date().toISOString() };
       saveDB();
       return { success: true };
@@ -2666,6 +2792,7 @@ export function createMockClient(): OpenplaceApi {
       const alliance = db.alliances.find((a) => a.id === user.allianceId);
       if (!alliance || user.allianceRole !== "admin") throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
       alliance.bannedUserIds = alliance.bannedUserIds.filter((id) => id !== unbannedUserId);
+      socialLog(db, alliance.id, "restored", unbannedUserId, user.id);
       saveDB();
       return { success: true };
     },
@@ -2806,6 +2933,16 @@ export function createMockClient(): OpenplaceApi {
       saveDB();
       return { success: true };
     },
+
+    /* ---------------- Template gallery and favourite folders (mock-gallery.ts) ---------------- */
+    ...createGalleryMock({
+      me: currentUser,
+      users: () => db.users,
+      templates: (user) => templatesOf(user as MockUser),
+      store: () => db,
+      save: saveDB,
+      delay,
+    }),
 
     /* ---------------- Leaderboards ---------------- */
     getRegionLeaderboard: async (_mode, _country = 0, limit = 50) => {
@@ -4862,11 +4999,20 @@ export function createMockClient(): OpenplaceApi {
       bumpPixelsVersion();
       return result;
     },
+
+    /* Group D: profiles, friends, showcase, streak, wrap-up, report status (mock-social.ts). */
+    ...createSocialMock(socialWorld()),
+
+    /* Group B: past events, event leaderboards, template polls (mock-events-extra.ts). */
+    ...createEventsExtraMock(eventsExtraWorld()),
+
+    /* Group F: link form, link requests of the admin area (mock-link-form.ts). */
+    ...createLinkFormMock(linkWorld()),
   };
 }
 
 /* ------------------------------------------------------------------ */
-/* Remaining helpers                                                  */
+/* Remaining helpers                                                 */
 /* ------------------------------------------------------------------ */
 
 function appealEligibility(user: MockUser) {
@@ -5110,6 +5256,7 @@ function toAdminUserDetail(user: MockUser): AdminUserDetail {
     alliance_name: alliance?.name,
     pixels_painted: user.pixelsPainted,
     phone_validated: false,
+    ...(mockFormLinked(linkWorld(), user.id) ? { form_linked: true } : {}),
     discord: user.discord,
   };
 }

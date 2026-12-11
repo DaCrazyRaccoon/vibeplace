@@ -19,6 +19,7 @@ export {
   toggleEraserTool,
   toggleLineTool,
   toggleBucketTool,
+  toggleShapeTool,
   type QueuedPixel,
   type CommitResult,
 } from "./paint-queue";

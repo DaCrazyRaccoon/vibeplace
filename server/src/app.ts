@@ -10,6 +10,7 @@ import antibot from "./routes/antibot.js";
 import appeal from "./routes/appeal.js";
 import archive from "./routes/archive.js";
 import gameEvent from "./routes/game-event.js";
+import eventExtra from "./routes/event-extra.js";
 import live from "./routes/live.js";
 import auth from "./routes/auth.js";
 import autocomplete from "./routes/autocomplete.js";
@@ -34,6 +35,8 @@ import pixel from "./routes/pixel.js";
 import reportUser from "./routes/report-user.js";
 import store from "./routes/store.js";
 import userTemplates from "./routes/user-templates.js";
+import users from "./routes/users.js";
+import link from "./routes/link.js";
 import templateRestore from "./routes/template-restore.js";
 import { TEMPLATE_BODY_LIMIT } from "./services/user-templates.js";
 import { isCrossSiteWrite } from "./utils/cross-site.js";
@@ -308,6 +311,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	appeal(app);
 	archive(app);
 	gameEvent(app);
+	eventExtra(app);
 	live(app);
 	auth(app);
 	autocomplete(app);
@@ -330,6 +334,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	reportUser(app);
 	store(app);
 	userTemplates(app);
+	users(app);
+	link(app);
 	templateRestore(app);
 	
 	// Static SPA frontend (React build in ./frontend), for GET and HEAD only.

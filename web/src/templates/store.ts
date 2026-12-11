@@ -25,6 +25,7 @@ import {
 } from "./model";
 import type { ColorProgress } from "./progress";
 import { LEGACY_IMPORTED_KEY, memoryStorage, openTemplateStorage, readLegacy, type TemplateStorage } from "./storage";
+import { withAllianceTemplate } from "./alliance-sync";
 
 /** What the list shows of a template's progress (the per-pixel mask stays in analysis.ts). */
 export interface ProgressSummary {
@@ -152,7 +153,8 @@ const backToPanel = (id: string | null) =>
 
 const visibleTo = (t: Template, user: number | null) => t.owner == null || t.owner === user;
 const byOrder = (a: Template, b: Template) => a.sortOrder - b.sortOrder || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const shown = () => all.filter((t) => visibleTo(t, userId)).sort(byOrder);
+// Group A hook: the alliance template is shown after the player's own, and is not in `all` (never saved or synced).
+const shown = () => withAllianceTemplate(all.filter((t) => visibleTo(t, userId)).sort(byOrder));
 const nextOrder = () => all.reduce((max, t) => Math.max(max, t.sortOrder), -1) + 1;
 
 export const useTemplates = create<TemplatesState>((set, get) => ({
