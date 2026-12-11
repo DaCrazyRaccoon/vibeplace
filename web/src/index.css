@@ -281,3 +281,27 @@
   outline-offset: 2px;
   border-radius: 0.5rem;
 }
+
+/* Yearly wrap-up (/wrapped): story slides. Transform and opacity only; the
+   reduced-motion rule above ends every one of these on its last frame. */
+@keyframes wrapped-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes wrapped-rise { from { opacity: 0; transform: translateY(1.25rem); } }
+@keyframes wrapped-pop { from { opacity: 0; transform: scale(0.9); } }
+@keyframes wrapped-stamp { from { opacity: 0; transform: scale(1.6) rotate(-14deg); } to { transform: rotate(-4deg); } }
+@keyframes wrapped-grow { from { transform: scaleY(0); } }
+@keyframes wrapped-widen { from { transform: scaleX(0); } }
+@keyframes wrapped-drift { to { transform: translate3d(var(--wx, 0), var(--wy, -1.5rem), 0); } }
+@keyframes wrapped-blink { 50% { opacity: 0.08; } }
+@keyframes wrapped-spin { to { transform: rotate(360deg); } }
+@keyframes wrapped-ring { from { stroke-dashoffset: var(--ring-full); } }
+.wr-rise { animation: wrapped-rise 600ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
+.wr-pop { animation: wrapped-pop 450ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
+.wr-stamp { animation: wrapped-stamp 500ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
+.wr-grow { transform-origin: bottom; animation: wrapped-grow 700ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
+.wr-widen { transform-origin: left; animation: wrapped-widen 800ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
+.wr-drift { animation: wrapped-drift var(--wt, 6s) steps(8) var(--wd, 0ms) infinite alternate; }
+.wr-blink { animation: wrapped-blink var(--wt, 3s) steps(2) var(--wd, 0ms) infinite; }
+.wr-spin { animation: wrapped-spin 48s linear infinite; }
+.wr-ring { animation: wrapped-ring 1400ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
+.wr-progress { transform-origin: left; animation: wrapped-progress var(--wt, 6500ms) linear both; }
+.wr-paused, .wr-paused * { animation-play-state: paused !important; }

@@ -100,6 +100,22 @@ describe("WrappedPage", () => {
     await waitFor(() => expect(toastMock.error).toHaveBeenCalledWith("Couldn't save the picture."));
   });
 
+  it("shows the share of the year on the days slide, and Replay goes back to the start", async () => {
+    apiMock.getWrapped.mockResolvedValue(makeWrapped());
+    open();
+    await screen.findByText(/your year on/);
+    const next = screen.getByRole("button", { name: "Next" });
+    await userEvent.click(next);
+    await userEvent.click(next);
+    expect(screen.getByText("of 365")).toBeInTheDocument();
+    // Without motion nothing plays on its own, so there is nothing to pause.
+    expect(screen.queryByRole("button", { name: "Pause" })).not.toBeInTheDocument();
+    while (!next.hasAttribute("disabled")) await userEvent.click(next);
+    await userEvent.click(screen.getByRole("button", { name: "Replay" }));
+    expect(screen.getByText(/your year on/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
+  });
+
   it("a year without a pixel shows the empty state", async () => {
     apiMock.getWrapped.mockResolvedValue(makeWrapped({ pixels: 0 }));
     open();

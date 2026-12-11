@@ -16,6 +16,21 @@ export interface WrappedSummary {
 
 export const WRAPPED_IMAGE = { width: 1080, height: 1350 } as const;
 
+const INK_BG = "#1e1b4b";
+const ACCENT_1 = "#f472b6";
+const ACCENT_2 = "#fde047";
+/** x, y, size, second accent, opacity. */
+const PIXELS: readonly (readonly [number, number, number, boolean, number])[] = [
+  [900, 60, 84, false, 0.9],
+  [984, 144, 42, true, 0.9],
+  [816, 102, 42, true, 0.7],
+  [942, 228, 42, false, 0.5],
+  [1026, 30, 28, false, 0.6],
+  [858, 186, 28, true, 0.45],
+  [774, 46, 28, false, 0.4],
+  [1012, 300, 28, true, 0.35],
+];
+
 /** The 2D calls the drawing needs (a canvas context, or a recorder in tests). */
 export type SummaryContext = Pick<
   CanvasRenderingContext2D,
@@ -32,19 +47,25 @@ function fit(ctx: SummaryContext, text: string, maxWidth: number): string {
 
 export function drawWrappedSummary(ctx: SummaryContext, summary: WrappedSummary): void {
   const { width, height } = WRAPPED_IMAGE;
-  const gradient = ctx.createLinearGradient(0, 0, width, height);
-  gradient.addColorStop(0, "#1d4ed8");
-  gradient.addColorStop(1, "#7c3aed");
-  ctx.fillStyle = gradient;
+  // The colours of the story's first slide (components/wrapped/motion.ts).
+  ctx.fillStyle = INK_BG;
   ctx.fillRect(0, 0, width, height);
+  // Loose pixels in the top right corner, the same every time.
+  PIXELS.forEach(([x, y, size, second, alpha]) => {
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = second ? ACCENT_2 : ACCENT_1;
+    ctx.fillRect(x, y, size, size);
+  });
+  ctx.globalAlpha = 1;
 
   const margin = 80;
   const inner = width - margin * 2;
-  ctx.fillStyle = "#ffffff";
+  ctx.fillStyle = ACCENT_2;
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
-  ctx.font = "bold 96px system-ui, sans-serif";
-  ctx.fillText(fit(ctx, summary.title, inner), margin, 190);
+  ctx.font = "900 96px system-ui, sans-serif";
+  ctx.fillText(fit(ctx, summary.title, inner - 200), margin, 190);
+  ctx.fillStyle = "#ffffff";
   ctx.globalAlpha = 0.85;
   ctx.font = "44px system-ui, sans-serif";
   ctx.fillText(fit(ctx, summary.subtitle, inner), margin, 260);
@@ -54,8 +75,13 @@ export function drawWrappedSummary(ctx: SummaryContext, summary: WrappedSummary)
   const rowHeight = Math.min(130, (height - top - 140) / Math.max(1, summary.lines.length));
   summary.lines.forEach((line, i) => {
     const y = top + i * rowHeight;
-    ctx.globalAlpha = 0.14;
+    ctx.fillStyle = "#ffffff";
+    ctx.globalAlpha = 0.12;
     ctx.fillRect(margin, y, inner, rowHeight - 18);
+    ctx.fillStyle = ACCENT_1;
+    ctx.globalAlpha = 1;
+    ctx.fillRect(margin, y, 10, rowHeight - 18);
+    ctx.fillStyle = "#ffffff";
     ctx.globalAlpha = 0.85;
     ctx.font = "36px system-ui, sans-serif";
     ctx.textAlign = "left";
@@ -64,12 +90,14 @@ export function drawWrappedSummary(ctx: SummaryContext, summary: WrappedSummary)
     const valueWidth = inner - 56 - ctx.measureText(label).width - 40;
     ctx.fillText(label, margin + 28, y + (rowHeight - 18) / 2 + 13);
     ctx.globalAlpha = 1;
-    ctx.font = "bold 52px system-ui, sans-serif";
+    ctx.font = "900 52px system-ui, sans-serif";
     ctx.textAlign = "right";
+    ctx.fillStyle = ACCENT_2;
     ctx.fillText(fit(ctx, line.value, Math.max(inner * 0.4, valueWidth)), width - margin - 28, y + (rowHeight - 18) / 2 + 18);
   });
 
   ctx.textAlign = "left";
+  ctx.fillStyle = "#ffffff";
   ctx.globalAlpha = 0.85;
   ctx.font = "36px system-ui, sans-serif";
   ctx.fillText(fit(ctx, summary.footer, inner), margin, height - 70);
