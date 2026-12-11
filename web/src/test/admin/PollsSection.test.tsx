@@ -57,7 +57,32 @@ beforeEach(() => {
   mockApi.getAdminEventPolls.mockResolvedValue({ polls: [] });
 });
 
+/** Renders the section, waits for the empty list and opens the form behind "New poll". */
+async function renderWithForm() {
+  render(<PollsSection />);
+  await screen.findByText("No polls yet.");
+  fireEvent.click(screen.getByRole("button", { name: "New poll" }));
+}
+
 describe("PollsSection", () => {
+  it("keeps the form behind New poll, and what was typed when it is closed", async () => {
+    render(<PollsSection />);
+    await screen.findByText("No polls yet.");
+    const button = screen.getByRole("button", { name: "New poll" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Question")).toBeNull();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(button.getAttribute("aria-controls") ?? "")).toHaveFocus();
+    fireEvent.change(screen.getByLabelText("Question"), { target: { value: "Half done" } });
+    fireEvent.click(button);
+    expect(screen.getByLabelText("Question")).not.toBeVisible();
+    expect(screen.getByText("Draft kept")).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(screen.getByLabelText("Question")).toHaveValue("Half done");
+    expect(screen.queryByText("Draft kept")).toBeNull();
+  });
+
   it("holds its place while the polls load, then says when there are none", async () => {
     mockApi.getAdminEventPolls.mockReturnValue(pending());
     const first = render(<PollsSection />);
@@ -69,8 +94,7 @@ describe("PollsSection", () => {
   });
 
   it("keeps between two and six options", async () => {
-    render(<PollsSection />);
-    await screen.findByText("No polls yet.");
+    await renderWithForm();
     expect(screen.getByRole("button", { name: "Remove option 1" })).toBeDisabled();
     const add = screen.getByRole("button", { name: "Add option" });
     for (let count = 2; count < 6; count++) fireEvent.click(add);
@@ -81,8 +105,7 @@ describe("PollsSection", () => {
   });
 
   it("checks the form before anything is sent", async () => {
-    render(<PollsSection />);
-    await screen.findByText("No polls yet.");
+    await renderWithForm();
     const start = screen.getByRole("button", { name: "Start poll" });
     fireEvent.click(start);
     expect(screen.getByRole("alert")).toHaveTextContent("Enter a question.");
@@ -108,8 +131,7 @@ describe("PollsSection", () => {
   it("uploads each picture, starts the poll and reloads the list", async () => {
     mockApi.uploadEventPollImage.mockResolvedValueOnce({ success: true, imageId: 21, width: 8, height: 8 }).mockResolvedValueOnce({ success: true, imageId: 22, width: 8, height: 8 });
     mockApi.createEventPoll.mockResolvedValue({ success: true, id: 9 });
-    render(<PollsSection />);
-    await screen.findByText("No polls yet.");
+    await renderWithForm();
     const fox = png("fox.png");
     const tree = png("tree.png");
     const closes = future();
@@ -126,12 +148,14 @@ describe("PollsSection", () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Poll started."));
     expect(await screen.findByText("Next mosaic")).toBeInTheDocument();
     expect(screen.getByLabelText("Question")).toHaveValue("");
+    // The emptied form closes behind its button.
+    expect(screen.getByRole("button", { name: "New poll" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Draft kept")).toBeNull();
   });
 
   it("shows the server's refusal and keeps the form", async () => {
     mockApi.uploadEventPollImage.mockRejectedValue(new ApiError(400, "The picture must be a PNG", { error: "The picture must be a PNG" }));
-    render(<PollsSection />);
-    await screen.findByText("No polls yet.");
+    await renderWithForm();
     fill([{ title: "Fox", file: png("fox.png") }, { title: "Tree", file: png("tree.png") }]);
     fireEvent.click(screen.getByRole("button", { name: "Start poll" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("The picture must be a PNG");

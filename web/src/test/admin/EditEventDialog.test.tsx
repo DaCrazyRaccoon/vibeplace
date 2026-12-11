@@ -13,7 +13,7 @@ const toastError = vi.fn();
 const toastInfo = vi.fn();
 vi.mock("sonner", () => ({ toast: { error: (m: string) => toastError(m), info: (m: string) => toastInfo(m), success: vi.fn() } }));
 
-import { buildEdit, draftOf, EditEventDialog, toLocalInput } from "@/pages/admin/events/EditEventDialog";
+import { buildEdit, draftOf, EditEventForm, toLocalInput } from "@/pages/admin/events/EditEventDialog";
 
 const ends = new Date(Date.now() + 86_400_000).toISOString();
 const event = (over: Partial<AdminGameEvent> = {}): AdminGameEvent => ({
@@ -104,7 +104,7 @@ describe("buildEdit", () => {
   });
 });
 
-describe("EditEventDialog", () => {
+describe("EditEventForm", () => {
   it("shows the event as it is, with paid tour stops locked, and saves the change", async () => {
     const tour = event({
       type: "tour",
@@ -113,19 +113,24 @@ describe("EditEventDialog", () => {
     });
     const onSaved = vi.fn();
     const onClose = vi.fn();
-    render(<EditEventDialog event={tour} onClose={onClose} onSaved={onSaved} />);
+    const onDirtyChange = vi.fn();
+    render(<EditEventForm event={tour} onClose={onClose} onSaved={onSaved} onDirtyChange={onDirtyChange} />);
     expect(screen.getByLabelText("Title")).toHaveValue("Herobrine");
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
     expect(screen.getByLabelText("Stop 1 (paid)")).toBeDisabled();
     const second = screen.getByLabelText("Stop 2");
     await userEvent.clear(second);
     await userEvent.type(second, "900");
+    // The page asks before it drops this.
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(editGameEvent).toHaveBeenCalledWith(7, { stopRewards: [100, 900] }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
-    expect(onClose).toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
   it("says so when nothing changed and sends nothing", async () => {
-    render(<EditEventDialog event={event()} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<EditEventForm event={event()} onClose={vi.fn()} onSaved={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
     expect(toastInfo).toHaveBeenCalledWith("Nothing was changed.");
     expect(toastError).not.toHaveBeenCalled();
@@ -144,7 +149,7 @@ describe("EditEventDialog", () => {
       },
       state: { scores: [0, 0], sizes: [0, 0] },
     });
-    render(<EditEventDialog event={clash} onClose={vi.fn()} onSaved={vi.fn()} />);
+    render(<EditEventForm event={clash} onClose={vi.fn()} onSaved={vi.fn()} />);
     const list = screen.getByText("Teams").parentElement!;
     const rows = within(list).getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual(["Red", "Dark Green"]);

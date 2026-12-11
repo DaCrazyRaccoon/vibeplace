@@ -7,13 +7,14 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import type * as maplibregl from "maplibre-gl";
-import { Download, LayoutTemplate, Loader2, Trash2, X } from "lucide-react";
+import { ChevronDown, Download, ImagePlus, LayoutTemplate, Loader2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, SEASON, type AreaPainter } from "@/api";
 import { useMap } from "@/map";
 import { removeStyleLayers, useStyleLayers } from "@/map/style-layers";
 import { useAuthStore } from "@/stores/auth";
 import { roleSatisfies } from "@/lib/roles";
+import { fitsShowcase } from "@/lib/showcase";
 import {
   TILE_SIZE,
   WORLD_PIXELS,
@@ -23,6 +24,7 @@ import {
 } from "@/game/coords";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AreaRollback } from "./AreaRollback";
 import { ShowcaseFromArea } from "./ShowcaseFromArea";
 import { useT } from "@/i18n";
@@ -104,6 +106,9 @@ const PANEL =
   "[@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_select]:min-h-11 " +
   "[@media(pointer:coarse)]:[&_input:not([type=checkbox])]:min-h-11 [@media(pointer:coarse)]:[&_li>label]:min-h-11";
 
+/** A row of the "Use area" menu: thumb-sized on a phone and on any touch screen. */
+const MENU_ROW = "max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11";
+
 export function MeasureTool() {
   const t = useT();
   const { map, refreshPixelTiles } = useMap();
@@ -119,6 +124,9 @@ export function MeasureTool() {
   const [making, setMaking] = useState(false);
   /** "Download PNG" is reading the canvas. */
   const [saving, setSaving] = useState(false);
+  /** The "Add to profile" dialog, opened from the "Use area" menu. */
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const useAreaButton = useRef<HTMLButtonElement>(null);
   const isStaff = !!user && roleSatisfies(user.role, "moderator");
   const isAdmin = !!user && roleSatisfies(user.role, "admin");
   /** Staff: painters inside the rectangle + which of them to delete. The
@@ -165,6 +173,9 @@ export function MeasureTool() {
     const tilesY = Math.floor((y0 + height - 1) / TILE_SIZE) - Math.floor(y0 / TILE_SIZE) + 1;
     return { width, height, tilesX, tilesY, areaKm2, areaMi2: areaKm2 * 0.386102 };
   }, [cornerA, cornerB]);
+  const area = useMemo(() => (cornerA && cornerB ? measureRect(cornerA, cornerB) : null), [cornerA, cornerB]);
+  /** "Add to profile" is offered to a signed-in player when every side has 16 to 512 pixels. */
+  const showcaseOffered = !!user && area !== null && fitsShowcase(area);
 
   // Click → place corners (crosshair cursor while active).
   useEffect(() => {
@@ -274,6 +285,9 @@ export function MeasureTool() {
       .finally(() => setSaving(false));
   };
 
+  /** "Make template" or "Download PNG" is reading the canvas: the menu button shows it. */
+  const working = making || saving;
+
   const allSelected = painters !== null && selected.size === painters.length;
   /** Live pixels the current selection would delete. */
   const selectedCount = painters?.reduce((sum, p) => sum + (selected.has(p.userId) ? p.count : 0), 0) ?? 0;
@@ -342,9 +356,12 @@ export function MeasureTool() {
             <span className="text-text-muted">
               {t("measure.tiles", { tilesX: stats.tilesX, tilesY: stats.tilesY })}
             </span>
-            <span>{t("measure.area.metric", { value: stats.areaKm2.toLocaleString(undefined, { maximumFractionDigits: 2 }) })}</span>
-            <span className="text-text-muted">
-              {t("measure.area.imperial", { value: stats.areaMi2.toLocaleString(undefined, { maximumFractionDigits: 2 }) })}
+            <span className="col-span-2">
+              {t("measure.area.metric", { value: stats.areaKm2.toLocaleString(undefined, { maximumFractionDigits: 2 }) })}
+              <span className="text-text-muted">
+                {" · "}
+                {t("measure.area.imperial", { value: stats.areaMi2.toLocaleString(undefined, { maximumFractionDigits: 2 }) })}
+              </span>
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -355,25 +372,42 @@ export function MeasureTool() {
                 <span className="[@media(pointer:coarse)]:hidden">{t("measure.clear.key")}</span>
               </span>
             </Button>
-            {/* Second in the row: on a phone it shares the first line, so the panel has no line more. */}
-            <Button
-              variant="outline"
-              size="icon-sm"
-              className="max-sm:size-11"
-              disabled={saving}
-              aria-busy={saving}
-              onClick={downloadPng}
-              aria-label={t("measure.download")}
-              title={t("measure.download")}
-            >
-              {saving ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Download className="size-4" aria-hidden />}
-            </Button>
-            <Button variant="outline" size="sm" className="max-sm:h-11" disabled={making} onClick={makeTemplate}>
-              {making ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <LayoutTemplate className="size-4" aria-hidden />}
-              {t("measure.template")}
-            </Button>
-            <ShowcaseFromArea rect={measureRect(cornerA, cornerB)} />
-            <p className="w-full text-xs text-text-muted">{t("measure.repick")}</p>
+            {/* One menu for what the area can become, on the line of Clear: the panel is a line shorter. */}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button ref={useAreaButton} variant="outline" size="sm" className="touch-manipulation select-none max-sm:h-11" aria-busy={working}>
+                  {t("measure.use")}
+                  {working ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent side="top" align="start" className="min-w-44">
+                <DropdownMenuItem className={MENU_ROW} disabled={making} onSelect={makeTemplate}>
+                  <LayoutTemplate aria-hidden />
+                  {t("measure.template")}
+                </DropdownMenuItem>
+                <DropdownMenuItem className={MENU_ROW} disabled={saving} onSelect={downloadPng}>
+                  <Download aria-hidden />
+                  {t("measure.download")}
+                </DropdownMenuItem>
+                {showcaseOffered ? (
+                  <DropdownMenuItem className={MENU_ROW} onSelect={() => setShowcaseOpen(true)}>
+                    <ImagePlus aria-hidden />
+                    {t("showcase.add")}
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {area ? (
+              <ShowcaseFromArea
+                rect={area}
+                open={showcaseOpen}
+                onOpenChange={setShowcaseOpen}
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  useAreaButton.current?.focus();
+                }}
+              />
+            ) : null}
           </div>
 
           {/* Staff: who painted here + selective deletion (recycle bin). */}

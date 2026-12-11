@@ -127,7 +127,9 @@ describe("MeasureTool corner placement", () => {
     expect(panel()).toHaveTextContent("Spans 2 × 2 tiles");
     expect(panel()).toHaveTextContent(`≈ ${stats.km2} km²`);
     expect(panel()).toHaveTextContent(`≈ ${stats.mi2} mi²`);
-    expect(panel()).toHaveTextContent("Click the map to start a new measurement.");
+    // Both areas share one line, and nothing repeats how to start over.
+    expect(screen.getByText(`≈ ${stats.km2} km²`, { exact: false })).toContainElement(screen.getByText(`≈ ${stats.mi2} mi²`, { exact: false }));
+    expect(panel()).not.toHaveTextContent("Click the map");
   });
 
   it("handles corners given in reverse order and inside one tile", () => {
@@ -164,7 +166,7 @@ describe("MeasureTool corner placement", () => {
         ],
       },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Clear measurement (Esc)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear (Esc)" }));
     expect(useMapUi.getState().measureA).toBeNull();
     expect(useMapUi.getState().measureActive).toBe(true);
     expect(source.setData).toHaveBeenLastCalledWith({ type: "FeatureCollection", features: [] });

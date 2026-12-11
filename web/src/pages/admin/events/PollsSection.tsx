@@ -3,8 +3,9 @@
  * (2 to 6 options, each a title and a PNG), watch the counts, close it early
  * or delete it. A closed poll offers its winning picture as a download: the
  * admin makes the next event from it by hand, nothing starts on its own.
+ * The form sits closed behind "New poll"; closing it keeps what was typed.
  */
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Download, Plus, Trash2, Vote, X } from "lucide-react";
 import { api, ApiError } from "@/api";
@@ -17,13 +18,14 @@ import {
 import { downloadUrl } from "@/api/events-extra-urls";
 import { PollOptionPicture, PollResult } from "@/components/events/EventPolls";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useLatestRequest } from "@/lib/use-latest-request";
+import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
 
 interface DraftOption {
@@ -38,7 +40,7 @@ const emptyOption = (): DraftOption => ({ key: nextKey++, title: "", file: null 
 const localTime = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 const errorText = (error: unknown, fallback: string) => (error instanceof ApiError && error.message ? error.message : fallback);
 
-function CreatePoll({ onCreated }: { onCreated: () => void }) {
+function CreatePoll({ onCreated, onTouched }: { onCreated: () => void; onTouched: (touched: boolean) => void }) {
   const t = useT();
   const formId = useId();
   const [title, setTitle] = useState("");
@@ -46,6 +48,11 @@ function CreatePoll({ onCreated }: { onCreated: () => void }) {
   const [options, setOptions] = useState<DraftOption[]>(() => [emptyOption(), emptyOption()]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+
+  const touched = title !== "" || closesAt !== "" || options.length !== EVENT_POLL_MIN_OPTIONS || options.some((o) => o.title !== "" || o.file !== null);
+  useEffect(() => {
+    onTouched(touched);
+  }, [touched, onTouched]);
 
   const patch = (key: number, change: Partial<DraftOption>) =>
     setOptions((current) => current.map((option) => (option.key === key ? { ...option, ...change } : option)));
@@ -224,6 +231,18 @@ export function PollsSection() {
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<{ poll: EventPoll; action: "close" | "delete" } | null>(null);
+  /** The new-poll form is open. It stays mounted once opened, so closing it loses nothing. */
+  const [formOpen, setFormOpen] = useState(false);
+  const [formMounted, setFormMounted] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const formPanel = useRef<HTMLElement>(null);
+  const formId = useId();
+
+  useEffect(() => {
+    if (!formOpen) return;
+    formPanel.current?.focus({ preventScroll: true });
+    formPanel.current?.scrollIntoView?.({ block: "nearest" });
+  }, [formOpen]);
 
   const load = useCallback(() => {
     latest.run(
@@ -262,14 +281,54 @@ export function PollsSection() {
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="items-center">
         <CardTitle className="flex items-center gap-2 text-base">
           <Vote className="size-4 text-primary" aria-hidden />
           {t("admin.polls.title")}
         </CardTitle>
+        <CardAction className="row-span-1 flex items-center gap-3 self-center">
+          {touched && !formOpen ? <span className="text-xs text-text-muted">{t("admin.events.draftKept")}</span> : null}
+          <Button
+            size="sm"
+            variant={formOpen ? "outline" : "default"}
+            className="touch-manipulation select-none max-sm:h-11"
+            aria-expanded={formOpen}
+            aria-controls={formId}
+            onClick={() => {
+              setFormMounted(true);
+              setFormOpen((open) => !open);
+            }}
+          >
+            <Plus className={cn("size-4 transition-transform duration-150 ease-out", formOpen && "rotate-45")} aria-hidden />
+            {t("admin.polls.new")}
+          </Button>
+        </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        <CreatePoll onCreated={load} />
+        <section
+          id={formId}
+          ref={formPanel}
+          tabIndex={-1}
+          aria-labelledby={`${formId}-heading`}
+          hidden={!formOpen}
+          className={cn(
+            "scroll-mt-20 flex-col gap-4 rounded-lg border border-border p-3 focus-visible:outline-none sm:p-4",
+            formOpen ? "flex" : "hidden",
+          )}
+        >
+          <h3 id={`${formId}-heading`} className="text-sm font-semibold">
+            {t("admin.polls.new")}
+          </h3>
+          {formMounted ? (
+            <CreatePoll
+              onCreated={() => {
+                setFormOpen(false);
+                load();
+              }}
+              onTouched={setTouched}
+            />
+          ) : null}
+        </section>
         {failed ? (
           <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-text-muted">
             <span>{t("admin.polls.loadError")}</span>

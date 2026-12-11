@@ -5,7 +5,7 @@
  */
 import { act, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { AllianceDialog } from "@/components/map/AllianceDialog";
@@ -387,17 +387,40 @@ describe("contribution table", () => {
 describe("level card", () => {
   it("shows the level, the way to the next one and what every level gives", () => {
     render(<AllianceLevelCard alliance={ALLIANCE} />);
-    expect(screen.getByRole("heading", { name: "Level 2" })).toBeInTheDocument();
-    expect(screen.getByText("30,000 of 50,000 pixels")).toBeInTheDocument();
+    // One row: the level, the progress and what the next level gives. The table waits behind it.
+    const row = screen.getByRole("button", { name: "Level 2, 30,000 of 50,000 pixels, Next: 10% off treasury prices" });
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(row).toHaveTextContent("Level 230,000 of 50,000 pixelsNext: 10% off treasury prices");
+    expect(row.closest("h3")).not.toBeNull();
     expect(screen.getByRole("progressbar", { name: "Progress to level 3" })).toHaveAttribute("aria-valuenow", "50");
+    expect(screen.queryByRole("listitem")).toBeNull();
+    expect(screen.queryByText("Level perks")).toBeNull();
+
+    fireEvent.click(row);
+    expect(row).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(row.getAttribute("aria-controls")!)).toContainElement(screen.getByText("Level perks"));
     const rows = screen.getAllByRole("listitem");
     expect(rows.map((row) => row.textContent)).toEqual(["Level 1No discount0 pixels", "Level 25% off treasury pricesCurrent", "Level 310% off treasury prices50,000 pixels"]);
     expect(rows[1]).toHaveAttribute("aria-current", "true");
+
+    fireEvent.click(row);
+    expect(row).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("listitem")).toBeNull();
+  });
+
+  it("writes large numbers short in the row, with the exact ones as its title", () => {
+    render(<AllianceLevelCard alliance={{ ...ALLIANCE, pixelsPainted: 1_234_567, levelStart: 1_000_000, nextLevelAt: 2_000_000 }} />);
+    const compact = (value: number) => new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
+    expect(screen.getByText(`${compact(1_234_567)} of ${compact(2_000_000)} pixels`)).toHaveAttribute(
+      "title",
+      `${(1_234_567).toLocaleString()} of ${(2_000_000).toLocaleString()} pixels`,
+    );
   });
 
   it("has no bar at the last level and nothing at all for an older server", () => {
     const { rerender, container } = render(<AllianceLevelCard alliance={{ ...ALLIANCE, level: 3, levelStart: 50_000, nextLevelAt: null, pixelsPainted: 80_000 }} />);
     expect(screen.getByText("Highest level")).toBeInTheDocument();
+    expect(screen.queryByText(/^Next:/)).toBeNull();
     expect(screen.queryByRole("progressbar")).toBeNull();
     rerender(<AllianceLevelCard alliance={{ ...ALLIANCE, level: undefined }} />);
     expect(container).toBeEmptyDOMElement();
@@ -446,9 +469,14 @@ describe("join requests of a leader", () => {
     apiMock.getAllianceJoinRequests.mockResolvedValue({ acceptRequests: true, requests: [] });
     apiMock.setAllianceAcceptRequests.mockImplementation((acceptRequests: boolean) => Promise.resolve({ success: true, acceptRequests }));
     const user = userEvent.setup();
-    inRouter(<AllianceRequests onChanged={() => {}} />);
+    inRouter(<AllianceRequests openCount={2} onChanged={() => {}} />);
     const toggle = await screen.findByRole("switch", { name: "Accept join requests" });
     expect(toggle).toBeChecked();
+    // In the heading row, beside the heading and its count; the visible word is short.
+    const heading = screen.getByRole("heading", { name: "Join requests" });
+    expect(heading).toHaveTextContent("Join requests2");
+    expect(heading.parentElement).toContainElement(toggle);
+    expect(toggle.closest("label")).toHaveTextContent(/^Accept$/);
     await user.click(toggle);
     await waitFor(() => expect(apiMock.setAllianceAcceptRequests).toHaveBeenCalledWith(false));
     await waitFor(() => expect(toggle).not.toBeChecked());
@@ -465,8 +493,9 @@ describe("invite link controls", () => {
       Promise.resolve({ ...INVITE, maxUses: limits.maxUses, expiresAt: "2999-01-01T00:00:00.000Z" }),
     );
     const user = userEvent.setup();
-    render(<AllianceInviteControls />);
+    render(<AllianceInviteControls allianceId={4} />);
     expect(await screen.findByRole("button", { name: /^Copy invite link: / })).toHaveTextContent(`${window.location.origin}/join?invite=inv-1`);
+    expect(screen.getByRole("button", { name: /^Copy public page link: / })).toHaveTextContent(`${window.location.origin}/alliance/4`);
     expect(screen.getByText("Used 3 of 10 times")).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "Never" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "10" })).toBeChecked();
@@ -483,7 +512,7 @@ describe("invite link controls", () => {
     apiMock.getAllianceInvite.mockResolvedValue(INVITE);
     apiMock.regenerateAllianceInvite.mockResolvedValue({ ...INVITE, code: "inv-2", uses: 0 });
     const user = userEvent.setup();
-    render(<AllianceInviteControls />);
+    render(<AllianceInviteControls allianceId={4} />);
     await user.click(await screen.findByRole("button", { name: "New link" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("The old link stops working.");
@@ -496,7 +525,7 @@ describe("invite link controls", () => {
 
   it("marks a link whose date has passed", async () => {
     apiMock.getAllianceInvite.mockResolvedValue({ ...INVITE, maxUses: null, expiresAt: "2020-01-01T00:00:00.000Z" });
-    render(<AllianceInviteControls />);
+    render(<AllianceInviteControls allianceId={4} />);
     expect(await screen.findByText("Expired")).toBeInTheDocument();
     expect(screen.getByText("Used 3 times")).toBeInTheDocument();
   });

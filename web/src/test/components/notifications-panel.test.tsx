@@ -129,8 +129,8 @@ describe("NotificationsPanel loading states", () => {
       ),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Mark all as read" }),
-    ).toBeNull();
+      screen.getByRole("button", { name: "Mark all as read" }),
+    ).toBeDisabled();
   });
 
   it("keeps the previous items visible while re-fetching on re-open (stale-while-revalidate)", async () => {
@@ -191,7 +191,9 @@ describe("NotificationsPanel list rows", () => {
     const items = within(list()).getAllByRole("listitem");
     expect(items).toHaveLength(5);
 
-    expect(items[0]).toHaveTextContent("From Mod Bob · Unread");
+    // A person as sender is named on the row; "Unread" is for screen readers.
+    expect(items[0]).toHaveTextContent("From Mod Bob");
+    expect(within(items[0]).getByText("Unread")).toHaveClass("sr-only");
     expect(within(items[0]).getByText("Unread one")).toHaveClass(
       "font-semibold",
     );
@@ -205,16 +207,20 @@ describe("NotificationsPanel list rows", () => {
       "font-semibold",
     );
 
-    expect(items[2]).toHaveTextContent("System message · Unread");
+    // The system as sender says nothing on a row: the line is left out.
+    expect(items[2]).not.toHaveTextContent("System message");
+    expect(items[2]).not.toHaveTextContent("From");
+    expect(within(items[2]).getByText("Unread")).toHaveClass("sr-only");
     expect(items[2].querySelector("svg.lucide-wrench")).not.toBeNull();
 
     // Sticky events are gone (audit R-71): a game-event broadcast is a
     // normal system row — no "pinned" meta line, and it can be deleted.
-    expect(items[3]).toHaveTextContent("System message · Unread");
+    expect(items[3]).not.toHaveTextContent("System message");
     expect(items[3]).not.toHaveTextContent("pinned");
     expect(items[3].querySelector("svg.lucide-party-popper")).not.toBeNull();
 
-    expect(items[4]).toHaveTextContent("System message");
+    expect(items[4]).not.toHaveTextContent("System message");
+    expect(items[4]).not.toHaveTextContent("Unread");
     for (const index of [0, 1, 2, 3, 4]) {
       expect(
         within(items[index]).getByRole("button", {
@@ -326,7 +332,29 @@ describe("NotificationsPanel list rows", () => {
 });
 
 describe("NotificationsPanel mark as read", () => {
-  it("shows the mark-all button only while something is unread and marks everything optimistically", async () => {
+  it("leaves the sender off a row sent by the staff team and keeps it in the detail view", async () => {
+    const user = userEvent.setup();
+    apiMock.getNotificationPage.mockResolvedValueOnce(
+      page(
+        makeNotification({
+          id: 21,
+          title: "Team note",
+          read: true,
+          sendingUser: { id: 0, name: "Admin team" },
+        }),
+      ),
+    );
+    open();
+    renderPanel();
+    await screen.findByText("Team note");
+    expect(within(list()).getByRole("listitem")).not.toHaveTextContent(
+      "Admin team",
+    );
+    await user.click(rowButton("Team note"));
+    expect(screen.getByRole("article")).toHaveTextContent("From Admin team");
+  });
+
+  it("keeps the mark-all icon button in the header, disabled while nothing is unread, and marks everything optimistically", async () => {
     const user = userEvent.setup();
     const pending = deferred<SuccessResponse>();
     apiMock.getNotificationPage.mockResolvedValueOnce(
@@ -340,19 +368,24 @@ describe("NotificationsPanel mark as read", () => {
     renderPanel();
     await screen.findByText("A");
     const markAll = screen.getByRole("button", { name: "Mark all as read" });
+    expect(markAll).toHaveAttribute("title", "Mark all as read");
+    expect(markAll).toBeEnabled();
+    // In the header, where the filter button is: no row of its own.
+    expect(screen.getByRole("heading").parentElement).toContainElement(
+      markAll,
+    );
     await user.click(markAll);
     expect(apiMock.markAllNotificationsRead).toHaveBeenCalledTimes(1);
     expect(screen.queryByText(/Unread/)).toBeNull();
-    // The button unmounts as soon as nothing is unread (optimistic update).
-    expect(
-      screen.queryByRole("button", { name: "Mark all as read" }),
-    ).toBeNull();
+    // It stays in place, disabled, once nothing is unread (optimistic update).
+    expect(markAll).toBeDisabled();
     pending.resolve({ success: true });
     await waitFor(() =>
       expect(toastMock.success).toHaveBeenCalledWith(
         "All notifications marked as read.",
       ),
     );
+    expect(markAll).toBeDisabled();
     expect(apiMock.getNotificationPage).toHaveBeenCalledTimes(1);
   });
 

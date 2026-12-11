@@ -1,11 +1,10 @@
 /**
  * Measure tool: "Add to profile" puts the measured area in one of the three
- * showcase slots of the player's profile. Shown to signed-in players when
+ * showcase slots of the player's profile. Offered to signed-in players when
  * every side has 16 to 512 pixels.
  */
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { ImagePlus } from "lucide-react";
 import { api, ApiError, type ShowcaseEntry } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -113,22 +112,26 @@ function ShowcaseForm({ rect, userId, onDone }: { rect: MeasuredRect; userId: nu
   );
 }
 
-export function ShowcaseFromArea({ rect }: { rect: MeasuredRect }) {
-  const t = useT();
+/** The "Add to profile" dialog; the "Use area" menu of the measure panel opens it. */
+export function ShowcaseFromArea({
+  rect,
+  open,
+  onOpenChange,
+  onCloseAutoFocus,
+}: {
+  rect: MeasuredRect;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Where the focus goes when the dialog closes: the menu item that opened it is gone by then. */
+  onCloseAutoFocus?: (event: Event) => void;
+}) {
   const userId = useAuthStore((s) => s.user?.id ?? null);
-  const [open, setOpen] = useState(false);
   if (userId === null || !fitsShowcase(rect)) return null;
   return (
-    <>
-      <Button variant="outline" size="sm" className="touch-manipulation select-none max-sm:h-11" onClick={() => setOpen(true)}>
-        <ImagePlus className="size-4" aria-hidden />
-        <span className="ml-1.5">{t("showcase.add")}</span>
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto">
-          <ShowcaseForm rect={rect} userId={userId} onDone={() => setOpen(false)} />
-        </DialogContent>
-      </Dialog>
-    </>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[85dvh] max-w-md overflow-y-auto" onCloseAutoFocus={onCloseAutoFocus}>
+        <ShowcaseForm rect={rect} userId={userId} onDone={() => onOpenChange(false)} />
+      </DialogContent>
+    </Dialog>
   );
 }

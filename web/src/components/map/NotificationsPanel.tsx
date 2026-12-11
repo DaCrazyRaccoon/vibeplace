@@ -108,6 +108,15 @@ function announcesRunningEvent(
   );
 }
 
+/**
+ * A list row names its sender only when that is a person. The server sends
+ * every staff notice as "Admin team" (id 0) and broadcasts as the system, which
+ * says nothing on a row; the detail view still shows it.
+ */
+function hasNamedSender(item: NotificationItem): boolean {
+  return !item.isSystem && item.sendingUser.id > 0;
+}
+
 /** Icon-preset rendering (matches the admin composer's preset names). */
 function NotificationIcon({
   icon,
@@ -202,7 +211,7 @@ function CategoryFilter({ userId, hidden }: { userId: number; hidden: HiddenCate
           title={t("notif.filter")}
           className={cn(
             // 28 px to look at, 44 px to press.
-            "relative mr-10 flex size-7 shrink-0 touch-manipulation items-center justify-center rounded-md outline-none transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-surface-sunken focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-surface-sunken",
+            "relative flex size-7 shrink-0 touch-manipulation items-center justify-center rounded-md outline-none transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-surface-sunken focus-visible:ring-[3px] focus-visible:ring-ring/50 data-[state=open]:bg-surface-sunken",
             count > 0 ? "text-primary" : "text-text-muted",
           )}
         >
@@ -401,26 +410,28 @@ export function NotificationsPanel() {
           <SheetDescription className="sr-only">
             {t("notif.title")}
           </SheetDescription>
-          {!selected && userId ? <CategoryFilter userId={userId} hidden={hidden} /> : null}
+          {!selected ? (
+            // The right margin clears the sheet's close button; the gap keeps
+            // the two 44 px press areas from overlapping.
+            <div className="mr-10 flex shrink-0 items-center gap-4">
+              <button
+                type="button"
+                onClick={markAll}
+                disabled={busy || unreadCount === 0}
+                aria-label={t("notif.markAll")}
+                title={t("notif.markAll")}
+                className="relative flex size-7 shrink-0 touch-manipulation items-center justify-center rounded-md text-text-muted outline-none transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-surface-sunken focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40 disabled:hover:bg-transparent"
+              >
+                {busy ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : (
+                  <CheckCheck className="size-4" aria-hidden />
+                )}
+              </button>
+              {userId ? <CategoryFilter userId={userId} hidden={hidden} /> : null}
+            </div>
+          ) : null}
         </SheetHeader>
-
-        {!selected && unreadCount > 0 ? (
-          <div className="flex justify-end px-4 pb-1">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={markAll}
-              disabled={busy}
-            >
-              {busy ? (
-                <Loader2 className="size-4 animate-spin" aria-hidden />
-              ) : (
-                <CheckCheck className="size-4" aria-hidden />
-              )}
-              <span className="ml-1.5">{t("notif.markAll")}</span>
-            </Button>
-          </div>
-        ) : null}
 
         <div className="flex-1 overflow-y-auto px-4 pb-4">
           {error ? (
@@ -430,10 +441,10 @@ export function NotificationsPanel() {
               retryLabel={t("common.retry")}
             />
           ) : items == null ? (
-            <div className="space-y-2 py-2" aria-label={t("common.loading")}>
-              <Skeleton className="h-16 w-full" />
-              <Skeleton className="h-16 w-full" />
-              <Skeleton className="h-16 w-full" />
+            <div className="space-y-1.5 py-2" aria-label={t("common.loading")}>
+              <Skeleton className="h-20 w-full rounded-lg" />
+              <Skeleton className="h-20 w-full rounded-lg" />
+              <Skeleton className="h-20 w-full rounded-lg" />
             </div>
           ) : selected ? (
             /* ---------------- Detail view ---------------- */
@@ -567,6 +578,9 @@ export function NotificationsPanel() {
                           >
                             {item.title}
                           </span>
+                          {!item.read ? (
+                            <span className="sr-only">{t("notif.unread")}</span>
+                          ) : null}
                         </span>
                         <RelativeTime
                           iso={item.createdAt}
@@ -576,12 +590,11 @@ export function NotificationsPanel() {
                       <span className="mt-0.5 line-clamp-2 text-xs text-text-muted [overflow-wrap:anywhere]">
                         {localTimes(htmlToText(item.message))}
                       </span>
-                      <span className="mt-1 block text-xs text-text-muted">
-                        {item.isSystem
-                          ? t("notif.system")
-                          : t("notif.from", { name: item.sendingUser.name })}
-                        {!item.read ? ` · ${t("notif.unread")}` : ""}
-                      </span>
+                      {hasNamedSender(item) ? (
+                        <span className="mt-1 block truncate text-xs text-text-muted">
+                          {t("notif.from", { name: item.sendingUser.name })}
+                        </span>
+                      ) : null}
                     </span>
                   </button>
                   {/* Sibling (not nested) so the row button stays valid HTML. */}

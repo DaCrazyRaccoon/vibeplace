@@ -181,8 +181,11 @@ describe("AllianceDialog as a member", () => {
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Overview", "Chat", "Members", "More"]);
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Owls & friends")).toBeInTheDocument();
-    expect(screen.getByText("3")).toBeInTheDocument();
-    expect(screen.getByText((12345).toLocaleString())).toBeInTheDocument();
+    // One line under the name, in place of three cards.
+    const stats = screen.getByTestId("alliance-stats");
+    expect(stats).toHaveTextContent(`3 members${(12345).toLocaleString()} px${(12000).toLocaleString()} droplets`);
+    expect(within(stats).getByText(`${(12000).toLocaleString()} droplets`)).toHaveAttribute("title", `Treasury: ${(12000).toLocaleString()} droplets`);
+    expect(screen.queryByRole("definition")).toBeNull();
     expect(screen.queryByRole("button", { name: "Edit description" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Leave alliance" })).toBeNull();
 
@@ -203,6 +206,20 @@ describe("AllianceDialog as a member", () => {
     expect(screen.queryByRole("tab", { name: "Manage" })).toBeNull();
     expect(apiMock.getAllianceInvite).not.toHaveBeenCalled();
     expect(apiMock.getAllianceMembers).not.toHaveBeenCalled();
+  });
+
+  it("writes the numbers with the right plural, and a large one short with the exact one beside it", async () => {
+    apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, members: 1, treasury: 1, pixelsPainted: 2_147_483_647 });
+    openDialog();
+    const stats = await screen.findByTestId("alliance-stats");
+    expect(within(stats).getByText("1 member")).toBeInTheDocument();
+    expect(within(stats).getByText("1 droplet")).toBeInTheDocument();
+    const short = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(2_147_483_647);
+    const exact = `${(2_147_483_647).toLocaleString()} px`;
+    // Short for the eye, exact for a screen reader and in the title.
+    expect(within(stats).getByText(`${short} px`)).toHaveAttribute("aria-hidden", "true");
+    expect(within(stats).getByText(exact)).toHaveClass("sr-only");
+    expect(within(stats).getByText(exact).parentElement).toHaveAttribute("title", exact);
   });
 
   it("has no management control at all: the only buttons are fly, headquarters and leave", async () => {
@@ -306,7 +323,7 @@ describe("AllianceDialog as a leader", () => {
     // Every member's part stays under the description.
     expect(screen.getByRole("button", { name: "Go to headquarters" })).toBeInTheDocument();
     expect(screen.getByText("You earn 1 droplet per 20 pixels painted within 500 pixels of the headquarters.")).toBeInTheDocument();
-    for (const name of ["Change avatar", "Change banner", /^Move headquarters here/, /^Make public/]) {
+    for (const name of [/^Change avatar/, /^Change banner/, /^Move headquarters here/, /^Make public/]) {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     expect(screen.queryByText("Invite link")).toBeNull();
@@ -315,11 +332,23 @@ describe("AllianceDialog as a leader", () => {
     await user.click(screen.getByRole("tab", { name: "Manage" }));
     expect(screen.getAllByRole("radio").map((item) => item.textContent)).toEqual(["Treasury", "Template", "Settings"]);
     await user.click(screen.getByRole("radio", { name: "Settings" }));
-    expect(screen.getByRole("button", { name: "Change avatar" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Change banner" })).toBeInTheDocument();
+    // One row each, the price on the button: "Change", then the droplets.
+    const settings = screen.getByRole("group", { name: "Settings" });
+    expect(Array.from(settings.children).map((row) => row.textContent)).toEqual([
+      `AvatarChange${(5000).toLocaleString()}`,
+      `BannerChange${(10000).toLocaleString()}`,
+      `HeadquartersMove${(5000).toLocaleString()}Make public${(10000).toLocaleString()}`,
+    ]);
+    expect(screen.getByRole("button", { name: "Change avatar, 5,000 droplets" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Change banner, 10,000 droplets" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Move headquarters here, 5,000 droplets" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Make public, 10,000 droplets" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: /^Copy invite link: / })).toBeInTheDocument();
+    // The two links to copy, one under the other.
+    const links = screen.getByRole("region", { name: "Links" });
+    const invite = await within(links).findByRole("button", { name: /^Copy invite link: / });
+    const page = within(links).getByRole("button", { name: /^Copy public page link: / });
+    expect(page).toHaveTextContent(`${window.location.origin}/alliance/4`);
+    expect(invite.nextElementSibling).toBe(page);
   });
 
   it("keeps the tab list in view (sticky) and gives the dialog one height on every tab", async () => {

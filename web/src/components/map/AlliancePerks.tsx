@@ -8,7 +8,7 @@
  * (GET /alliance): nothing is hard-coded here. The server's own message is
  * shown when it refuses a payment or a claim.
  */
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentProps, type FormEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Check, ImagePlus, MapPin, Shield } from "lucide-react";
 import {
@@ -295,19 +295,70 @@ function ImageDialog({
   );
 }
 
-/** Leader: the two buttons that open the avatar and banner dialogs. */
+/** One line of the settings: what it is, then its action with the price on the button. */
+const SETTING_ROW = "flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 max-sm:py-1.5";
+const SETTING_NAME = "flex-[1_0_auto] text-left text-sm font-medium";
+
+/** The settings rows as one bordered list. */
+export function AllianceSettingsList({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div role="group" aria-label={label} className="divide-y divide-border rounded-lg border border-border bg-surface-sunken">
+      {children}
+    </div>
+  );
+}
+
+/**
+ * A paid action: a short word and the price ("Change", droplet, "500"). Read
+ * aloud in full ("Change avatar, 500 droplets"). A price the treasury cannot
+ * pay is red; the button still answers and says what is missing.
+ */
+function PriceButton({
+  text,
+  name,
+  cost,
+  treasury,
+  ...props
+}: { text: string; name: string; cost: number; treasury: number } & Omit<ComponentProps<typeof Button>, "children">) {
+  const t = useT();
+  const droplets = useDroplets();
+  const short = treasury < cost;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="max-sm:h-11 max-sm:px-2.5"
+      aria-label={cost > 0 ? t("alliance.hq.withCost", { label: name, cost: droplets(cost) }) : name}
+      title={short ? t("alliance.image.low", { count: count(cost - treasury) }) : name}
+      data-short={short || undefined}
+      {...props}
+    >
+      {text}
+      {cost > 0 ? <DropletCost amount={cost} className={short ? "text-danger" : undefined} /> : null}
+    </Button>
+  );
+}
+
+/** Leader: a row for the avatar and one for the banner. Each opens its dialog. */
 export function AllianceImageControls({ alliance, onChanged }: { alliance: Alliance; onChanged: () => void }) {
   const t = useT();
   const [open, setOpen] = useState<AllianceImageKind | null>(null);
   return (
-    <div className="flex flex-wrap gap-2">
+    <>
       {IMAGE_KINDS.map((kind) => (
-        <Button key={kind} variant="outline" size="sm" className="max-sm:h-11" onClick={() => setOpen(kind)}>
-          {t(`alliance.image.${kind}`)}
-        </Button>
+        <div key={kind} className={SETTING_ROW}>
+          <span className={SETTING_NAME}>{t(`alliance.manage.${kind}`)}</span>
+          <PriceButton
+            text={t("alliance.image.change")}
+            name={t(`alliance.image.${kind}`)}
+            cost={alliance.costs[kind]}
+            treasury={alliance.treasury}
+            onClick={() => setOpen(kind)}
+          />
+        </div>
       ))}
       {open ? <ImageDialog kind={open} alliance={alliance} onClose={() => setOpen(null)} onChanged={onChanged} /> : null}
-    </div>
+    </>
   );
 }
 
@@ -394,22 +445,6 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
     setConfirm(step);
   };
 
-  const droplets = useDroplets();
-  /** The label, then the price with the droplet icon. Read aloud as "Move headquarters here, 5,000 droplets". */
-  const withCost = (label: string, cost: number): { label: string | undefined; content: ReactNode } =>
-    cost > 0
-      ? {
-          label: t("alliance.hq.withCost", { label, cost: droplets(cost) }),
-          content: (
-            <>
-              {label}
-              <DropletCost amount={cost} />
-            </>
-          ),
-        }
-      : { label: undefined, content: label };
-  const move = hq ? withCost(t("alliance.hq.move"), costs.hqMove) : { label: undefined, content: t("alliance.hq.set") };
-  const makePublic = withCost(t("alliance.hq.show"), costs.hqShow);
   const country = region ? countryById(region.countryId) : undefined;
   const regionName = region ? `${region.name}${country ? ` · ${country.name}` : ""}` : null;
   const balance = t("alliance.hq.balance", { treasury: count(treasury) });
@@ -420,29 +455,41 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
     : "";
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button
-        variant="outline"
-        size="sm"
-        className="max-sm:h-11"
-        aria-label={move.label}
-        // The first headquarters is free; a move is paid and asks first.
-        onClick={hq ? () => ask("move") : () => setHeadquarters(map?.getCenter())}
-        disabled={busy || !map}
-      >
-        {move.content}
-      </Button>
-      {hq && alliance.hqPublic ? (
-        // As tall as the button it replaces: nothing moves after the payment.
-        <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface-sunken px-3 text-sm font-medium text-text-muted max-sm:h-11">
-          <Check className="size-4" aria-hidden />
-          {t("alliance.hq.public")}
-        </span>
-      ) : hq ? (
-        <Button variant="outline" size="sm" className="max-sm:h-11" aria-label={makePublic.label} onClick={() => ask("show")} disabled={busy}>
-          {makePublic.content}
-        </Button>
-      ) : null}
+    <div className={SETTING_ROW}>
+      <span className={SETTING_NAME}>{t("alliance.manage.hq")}</span>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        {hq ? (
+          <PriceButton
+            text={t("alliance.hq.move.short")}
+            name={t("alliance.hq.move")}
+            cost={costs.hqMove}
+            treasury={treasury}
+            onClick={() => ask("move")}
+            disabled={busy || !map}
+          />
+        ) : (
+          // The first headquarters is free; a move is paid and asks first.
+          <Button
+            variant="outline"
+            size="sm"
+            className="max-sm:h-11"
+            aria-label={t("alliance.hq.set")}
+            onClick={() => setHeadquarters(map?.getCenter())}
+            disabled={busy || !map}
+          >
+            {t("alliance.hq.set.short")}
+          </Button>
+        )}
+        {hq && alliance.hqPublic ? (
+          // As tall as the button it replaces: nothing moves after the payment.
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface-sunken px-3 text-sm font-medium text-text-muted max-sm:h-11">
+            <Check className="size-4" aria-hidden />
+            {t("alliance.hq.public")}
+          </span>
+        ) : hq ? (
+          <PriceButton text={t("alliance.hq.show")} name={t("alliance.hq.show")} cost={costs.hqShow} treasury={treasury} onClick={() => ask("show")} disabled={busy} />
+        ) : null}
+      </div>
       <ConfirmDialog
         open={confirm === "move"}
         onOpenChange={(open) => !open && setConfirm(null)}

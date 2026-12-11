@@ -11,6 +11,7 @@ import { Link } from "react-router";
 import { toast } from "sonner";
 import {
   ArrowUpCircle,
+  ChevronDown,
   Coins,
   DoorOpen,
   EllipsisVertical,
@@ -59,6 +60,9 @@ import { useMapUi } from "./map-ui-store";
 
 const ROW = "flex items-center gap-2.5 rounded-lg border border-border bg-surface-sunken px-3 py-2";
 const SECTION_HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
+/** The small round count beside a label (requests that wait, rewards to claim). */
+export const COUNT_BADGE =
+  "flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground";
 const NAME_LINK =
   "relative min-w-0 font-medium text-text underline-offset-2 outline-none [overflow-wrap:anywhere] focus-visible:underline active:underline max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3 max-sm:after:content-[''] [@media(hover:hover)_and_(pointer:fine)]:hover:underline";
 const ICON_BUTTON =
@@ -66,6 +70,11 @@ const ICON_BUTTON =
 
 /** The chat asks again this often while it is open (the live signal is the fast path). */
 export const ALLIANCE_CHAT_POLL_MS = 30_000;
+
+/** "2.1B", "124K" from this number on: where the digits have no room. The exact number goes in a title. */
+const COMPACT_FROM = 100_000;
+export const compactNumber = (value: number) =>
+  value < COMPACT_FROM ? value.toLocaleString() : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
 
 const dateText = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 
@@ -104,58 +113,92 @@ export function AllianceLevelBadge({ level, className }: { level: number | undef
   );
 }
 
-/** Goals tab: the level, how far the next one is, and what each level gives. */
+/**
+ * Overview: the level in one row (level, how far the next one is, what it
+ * gives). The row opens the table of what every level gives.
+ */
 export function AllianceLevelCard({ alliance }: { alliance: Alliance }) {
   const t = useT();
+  const [open, setOpen] = useState(false);
   const { level, levelStart, nextLevelAt, levels } = alliance;
   if (level == null || levelStart == null || !levels) return null;
   const next = nextLevelAt ?? null;
   const percent = Math.floor(levelProgress(alliance.pixelsPainted, levelStart, next) * 100);
+  const perkOf = (step: { discountPercent: number }) =>
+    step.discountPercent > 0 ? t("alliance.level.perk", { percent: step.discountPercent }) : t("alliance.level.perk.none");
+  const nextStep = next == null ? undefined : levels.find((step) => step.level === level + 1);
+  const progress = next == null ? t("alliance.level.max") : t("alliance.level.progress", { pixels: alliance.pixelsPainted.toLocaleString(), next: next.toLocaleString() });
+  const nextPerk = nextStep ? t("alliance.level.next", { perk: perkOf(nextStep) }) : null;
   return (
-    <section aria-label={t("alliance.level.badge", { level })} className="space-y-3 rounded-lg border border-border bg-surface-sunken p-3">
-      <div className="flex items-baseline justify-between gap-2">
-        <h3 className="text-sm font-semibold">{t("alliance.level.badge", { level })}</h3>
-        <span className="min-w-0 text-right text-xs tabular-nums text-text-muted [overflow-wrap:anywhere]">
-          {next == null
-            ? t("alliance.level.max")
-            : t("alliance.level.progress", { pixels: alliance.pixelsPainted.toLocaleString(), next: next.toLocaleString() })}
-        </span>
-      </div>
-      {next == null ? null : (
-        <div
-          role="progressbar"
-          aria-label={t("alliance.level.progress.label", { level: level + 1 })}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          className="h-2 overflow-hidden rounded-full bg-text-muted/30"
-        >
-          <div className="h-full origin-left rounded-full bg-primary transition-transform duration-300 ease-out" style={{ transform: `scaleX(${percent / 100})` }} />
-        </div>
-      )}
-      <div className="space-y-1">
-        <h4 className={SECTION_HEADING}>{t("alliance.level.perks")}</h4>
-        <ol className="space-y-0.5">
-          {levels.map((step) => (
-            <li
-              key={step.level}
-              aria-current={step.level === level ? "true" : undefined}
+    <section aria-label={t("alliance.level.badge", { level })} className="rounded-lg border border-border bg-surface-sunken">
+      {/* The whole row is the button (its ::after covers the bar too). */}
+      <div className="relative space-y-2 p-3">
+        <h3 className="text-sm">
+          <button
+            type="button"
+            onClick={() => setOpen(!open)}
+            aria-expanded={open}
+            aria-controls="alliance-level-perks"
+            // Read with the exact numbers, and with pauses between the three parts.
+            aria-label={[t("alliance.level.badge", { level }), progress, nextPerk].filter(Boolean).join(", ")}
+            title={t("alliance.level.perks")}
+            className="group flex w-full items-start gap-2 text-left outline-none touch-manipulation select-none after:absolute after:inset-0 after:rounded-lg after:content-[''] focus-visible:after:ring-[3px] focus-visible:after:ring-ring/50"
+          >
+            <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+              <span className="font-semibold">{t("alliance.level.badge", { level })}</span>
+              <span
+                className="text-xs tabular-nums text-text-muted"
+                title={next == null ? undefined : progress}
+              >
+                {next == null ? progress : t("alliance.level.progress", { pixels: compactNumber(alliance.pixelsPainted), next: compactNumber(next) })}
+              </span>
+              {nextPerk ? <span className="text-xs text-text-muted">{nextPerk}</span> : null}
+            </span>
+            <ChevronDown
               className={cn(
-                "flex items-center gap-2 rounded-md px-2 py-1 text-xs tabular-nums max-[359px]:flex-wrap",
-                step.level === level ? "bg-primary/10 font-semibold text-text" : step.level < level ? "text-text" : "text-text-muted",
+                "mt-0.5 size-4 shrink-0 text-text-muted transition-[transform,color] duration-150 ease-out group-active:text-text motion-reduce:transition-none [@media(hover:hover)_and_(pointer:fine)]:group-hover:text-text",
+                open && "rotate-180",
               )}
-            >
-              <span className="w-14 shrink-0">{t("alliance.level.badge", { level: step.level })}</span>
-              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                {step.discountPercent > 0 ? t("alliance.level.perk", { percent: step.discountPercent }) : t("alliance.level.perk.none")}
-              </span>
-              <span className="shrink-0 text-right max-[359px]:basis-full">
-                {step.level === level ? t("alliance.level.current") : t("alliance.level.needs", { pixels: step.pixels.toLocaleString() })}
-              </span>
-            </li>
-          ))}
-        </ol>
+              aria-hidden
+            />
+          </button>
+        </h3>
+        {next == null ? null : (
+          <div
+            role="progressbar"
+            aria-label={t("alliance.level.progress.label", { level: level + 1 })}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+            className="h-2 overflow-hidden rounded-full bg-text-muted/30"
+          >
+            <div className="h-full origin-left rounded-full bg-primary transition-transform duration-300 ease-out" style={{ transform: `scaleX(${percent / 100})` }} />
+          </div>
+        )}
       </div>
+      {open ? (
+        <div id="alliance-level-perks" className="space-y-1 px-3 pb-3">
+          <h4 className={SECTION_HEADING}>{t("alliance.level.perks")}</h4>
+          <ol className="space-y-0.5">
+            {levels.map((step) => (
+              <li
+                key={step.level}
+                aria-current={step.level === level ? "true" : undefined}
+                className={cn(
+                  "flex items-center gap-2 rounded-md px-2 py-1 text-xs tabular-nums max-[359px]:flex-wrap",
+                  step.level === level ? "bg-primary/10 font-semibold text-text" : step.level < level ? "text-text" : "text-text-muted",
+                )}
+              >
+                <span className="w-14 shrink-0">{t("alliance.level.badge", { level: step.level })}</span>
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{perkOf(step)}</span>
+                <span className="shrink-0 text-right max-[359px]:basis-full">
+                  {step.level === level ? t("alliance.level.current") : t("alliance.level.needs", { pixels: step.pixels.toLocaleString() })}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
     </section>
   );
 }
@@ -720,7 +763,8 @@ export function AllianceContributionTable({ myId }: { myId: number }) {
 /* Join requests (leaders)                                             */
 /* ------------------------------------------------------------------ */
 
-export function AllianceRequests({ onChanged }: { onChanged: () => void }) {
+/** The list under its heading row: the heading, how many wait, and the switch that takes requests or not. */
+export function AllianceRequests({ openCount = 0, onChanged }: { openCount?: number; onChanged: () => void }) {
   const t = useT();
   const [view, setView] = useState<AllianceJoinRequests | null>(null);
   const [failed, setFailed] = useState(false);
@@ -773,25 +817,46 @@ export function AllianceRequests({ onChanged }: { onChanged: () => void }) {
       .finally(() => setSettingBusy(false));
   };
 
+  /** As tall with the switch as without: nothing under it moves when the answer arrives. */
+  const heading = (control: ReactNode) => (
+    <div className="flex min-h-6 items-center justify-between gap-3 max-sm:min-h-11">
+      <h3 className={cn(SECTION_HEADING, "flex min-w-0 items-center gap-1.5")}>
+        {t("alliance.roster.requests")}
+        {openCount > 0 ? (
+          <span aria-hidden className={COUNT_BADGE}>
+            {openCount.toLocaleString()}
+          </span>
+        ) : null}
+      </h3>
+      {control}
+    </div>
+  );
+
   if (failed && view == null) {
-    return <ErrorState description={t("alliance.requests.error")} onRetry={() => setAttempt((n) => n + 1)} retryLabel={t("common.retry")} />;
+    return (
+      <div className="space-y-1.5">
+        {heading(null)}
+        <ErrorState description={t("alliance.requests.error")} onRetry={() => setAttempt((n) => n + 1)} retryLabel={t("common.retry")} />
+      </div>
+    );
   }
   if (view == null) {
     return (
-      <div className="space-y-3">
-        <Skeleton className="h-11 w-full" />
+      <div className="space-y-1.5">
+        {heading(<Skeleton className="h-6 w-24 shrink-0" />)}
         <Rows count={3} className="h-[4.5rem] w-full" />
       </div>
     );
   }
   return (
-    <div className="space-y-3">
-      <div className={cn(ROW, "min-h-11 justify-between")}>
-        <label htmlFor="alliance-accept-requests" className="min-w-0 flex-1 text-left text-sm font-medium">
-          {t("alliance.requests.accept")}
-        </label>
-        <Switch id="alliance-accept-requests" checked={view.acceptRequests} onCheckedChange={setAccept} disabled={settingBusy} />
-      </div>
+    <div className="space-y-1.5">
+      {heading(
+        // The short word is what is seen; the switch is named in full.
+        <label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs font-medium text-text-muted touch-manipulation select-none max-sm:min-h-11">
+          {t("alliance.requests.accept.short")}
+          <Switch id="alliance-accept-requests" label={t("alliance.requests.accept")} checked={view.acceptRequests} onCheckedChange={setAccept} disabled={settingBusy} />
+        </label>,
+      )}
       {view.requests.length === 0 ? (
         <EmptyState title={t("alliance.requests.empty")} />
       ) : (
@@ -851,7 +916,11 @@ const EXPIRY_CHOICES: AllianceInviteLimits["expiresInDays"][] = [null, 1, 7];
 const USES_CHOICES: AllianceInviteLimits["maxUses"][] = [null, 1, 10, 50];
 const choiceValue = (value: number | null) => (value == null ? "none" : String(value));
 
-export function AllianceInviteControls() {
+const COPY_ROW = "min-h-[46px] w-full text-xs sm:min-h-9";
+const COPY_TAG = "w-10 shrink-0 text-text-muted";
+
+/** Settings: the two links to copy (invite, public page), then the limits of the invite. */
+export function AllianceInviteControls({ allianceId }: { allianceId: number }) {
   const t = useT();
   const [invite, setInviteState] = useState<AllianceInviteInfo | null>(null);
   /** The expiry choice made here; the server keeps the date only. */
@@ -915,26 +984,41 @@ export function AllianceInviteControls() {
       .finally(() => setBusy(false));
   };
 
+  const pageLink = (
+    <CopyValue
+      value={`${window.location.origin}${alliancePagePath(allianceId)}`}
+      label={t("alliance.page.copy")}
+      copiedMessage={t("alliance.page.copied")}
+      icon={<span className={COPY_TAG}>{t("alliance.links.page")}</span>}
+      className={COPY_ROW}
+    />
+  );
+
   if (failed && invite == null) {
     return (
-      <section className="space-y-1.5" aria-label={t("alliance.invite")}>
-        <h3 className={SECTION_HEADING}>{t("alliance.invite")}</h3>
+      <section className="space-y-1.5" aria-label={t("alliance.links")}>
+        <h3 className={SECTION_HEADING}>{t("alliance.links")}</h3>
         <ErrorState description={t("alliance.invite.error")} onRetry={() => setAttempt((n) => n + 1)} retryLabel={t("common.retry")} className="min-h-0 p-3" />
+        {pageLink}
       </section>
     );
   }
 
   return (
-    <section className="space-y-2" aria-label={t("alliance.invite")}>
-      <h3 className={SECTION_HEADING}>{t("alliance.invite")}</h3>
+    <section className="space-y-2" aria-label={t("alliance.links")}>
+      <h3 className={SECTION_HEADING}>{t("alliance.links")}</h3>
       {invite ? (
         <>
-          <CopyValue
-            value={`${window.location.origin}/join?invite=${encodeURIComponent(invite.code)}`}
-            label={t("alliance.invite.copy")}
-            copiedMessage={t("alliance.invite.copied")}
-            className="min-h-[46px] w-full text-xs sm:min-h-9"
-          />
+          <div className="space-y-1">
+            <CopyValue
+              value={`${window.location.origin}/join?invite=${encodeURIComponent(invite.code)}`}
+              label={t("alliance.invite.copy")}
+              copiedMessage={t("alliance.invite.copied")}
+              icon={<span className={COPY_TAG}>{t("alliance.links.invite")}</span>}
+              className={COPY_ROW}
+            />
+            {pageLink}
+          </div>
           <p className="flex flex-wrap gap-x-3 text-xs tabular-nums text-text-muted">
             <span>
               {invite.maxUses == null
@@ -1005,7 +1089,11 @@ export function AllianceInviteControls() {
         </>
       ) : (
         <>
-          <Skeleton className="h-[46px] w-full sm:h-9" />
+          <div className="space-y-1">
+            {/* The invite link with its tag in front: two lines, three on a phone. */}
+            <Skeleton className="h-[58px] w-full sm:h-[46px]" />
+            {pageLink}
+          </div>
           <Skeleton className="h-4 w-40" />
           <Skeleton className="h-[3.25rem] w-full max-sm:h-[4.125rem]" />
           <Skeleton className="h-[3.25rem] w-full max-sm:h-[4.125rem]" />
@@ -1031,20 +1119,4 @@ function keepDays(invite: AllianceInviteInfo): AllianceInviteLimits["expiresInDa
   if (invite.expiresAt == null) return null;
   const left = Date.parse(invite.expiresAt) - Date.now();
   return left > 86_400_000 ? 7 : 1;
-}
-
-/** Manage tab: the public page of the alliance as a link to copy. */
-export function AlliancePageLink({ allianceId }: { allianceId: number }) {
-  const t = useT();
-  return (
-    <section className="space-y-1.5" aria-label={t("alliance.page.link")}>
-      <h3 className={SECTION_HEADING}>{t("alliance.page.link")}</h3>
-      <CopyValue
-        value={`${window.location.origin}${alliancePagePath(allianceId)}`}
-        label={t("alliance.page.copy")}
-        copiedMessage={t("alliance.page.copied")}
-        className="min-h-[46px] w-full text-xs sm:min-h-9"
-      />
-    </section>
-  );
 }

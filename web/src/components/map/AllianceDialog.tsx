@@ -24,6 +24,7 @@ import {
   AllianceHeadquarters,
   AllianceHqControls,
   AllianceImageControls,
+  AllianceSettingsList,
   AllianceTreasuryTab,
   claimableCount,
   useAllianceGoals,
@@ -71,8 +72,9 @@ import {
   AllianceInviteControls,
   AllianceLevelBadge,
   AllianceLevelCard,
-  AlliancePageLink,
   AllianceRequests,
+  COUNT_BADGE,
+  compactNumber,
 } from "./AllianceSocial";
 import { alliancePagePath } from "@/game/alliance";
 import { onLive } from "@/lib/live";
@@ -495,19 +497,11 @@ type MembersView = "ranking" | "contrib" | "activity" | "roster";
 type ManageView = "treasury" | "template" | "settings";
 
 const SECTION_HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
-const COUNT_BADGE =
-  "flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground";
 
 /** On a phone a count or the unread dot sits in the tab's corner: beside the label it cut "Overview" short. */
 const TAB_MARK = "max-sm:absolute max-sm:right-0.5 max-sm:top-0.5";
 
-const STATS = "grid shrink-0 grid-cols-3 gap-2";
 const STAT = "flex min-w-0 flex-col justify-between rounded-lg border border-border bg-surface-sunken px-3 py-2 max-sm:px-2";
-
-/** "2.1B", "124K": for a phone, where a third of the dialog is too narrow for the digits. */
-const COMPACT_FROM = 100_000;
-const compactNumber = (value: number) =>
-  value < COMPACT_FROM ? value.toLocaleString() : new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(value);
 
 /**
  * One number of the alliance. A number is never broken over two lines: a
@@ -536,6 +530,53 @@ export function AllianceStat({ label, value }: { label: string; value: number })
   );
 }
 
+/**
+ * The numbers of the alliance in one line under its name: "2 members · 124K px
+ * · 12,500 droplets". A large number is short, with the exact one as its title
+ * and for a screen reader. A dot never starts a line: each sits in the left
+ * padding of its item, and the padding of a line's first item is cut off.
+ */
+function AllianceStatLine({ alliance }: { alliance: Alliance }) {
+  const t = useT();
+  const items: Array<{ key: string; value: number; text: (count: string) => string; title?: string }> = [
+    { key: "members", value: alliance.members, text: (count) => (alliance.members === 1 ? t("alliance.stat.members.one") : t("alliance.stat.members", { count })) },
+    { key: "pixels", value: alliance.pixelsPainted, text: (count) => t("common.pixelCount", { count }) },
+    {
+      key: "treasury",
+      value: alliance.treasury,
+      text: (count) => (alliance.treasury === 1 ? t("alliance.droplets.one") : t("alliance.droplets", { count })),
+      title: t("alliance.treasury"),
+    },
+  ];
+  return (
+    <p data-testid="alliance-stats" className="overflow-hidden text-xs tabular-nums text-text-muted">
+      <span className="-ml-3.5 flex flex-wrap">
+        {items.map(({ key, value, text, title }) => {
+          const full = text(value.toLocaleString());
+          const short = text(compactNumber(value));
+          return (
+            <span
+              key={key}
+              data-stat={key}
+              title={title ? `${title}: ${full}` : full}
+              className="relative whitespace-nowrap pl-3.5 before:absolute before:left-0 before:w-3.5 before:text-center before:content-['·']"
+            >
+              {short === full ? (
+                full
+              ) : (
+                <>
+                  <span aria-hidden>{short}</span>
+                  <span className="sr-only">{full}</span>
+                </>
+              )}
+            </span>
+          );
+        })}
+      </span>
+    </p>
+  );
+}
+
 /** The dialog while GET /alliance is on its way, for a player the profile says is in an alliance: the shape of what comes. */
 function MyAllianceSkeleton() {
   const t = useT();
@@ -543,17 +584,22 @@ function MyAllianceSkeleton() {
     <div data-alliance-mine className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden" aria-label={t("common.loading")}>
       <div className="flex shrink-0 items-center gap-3">
         <Skeleton className="size-12 shrink-0 rounded-lg" />
-        <Skeleton className="h-7 w-40" />
+        {/* The name, then the line of numbers under it. */}
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex h-7 items-center max-sm:h-12">
+            <Skeleton className="h-6 w-40" />
+          </div>
+          {/* Two lines on the narrowest phones. */}
+          <div className="flex h-4 items-center max-[359px]:h-8">
+            <Skeleton className="h-3 w-48 max-w-full max-[359px]:h-7" />
+          </div>
+        </div>
       </div>
       {/* The four sections: one row at every width. The margin is the padding under the stuck tab list. */}
       <Skeleton className="mb-1 h-[2.375rem] w-full shrink-0 rounded-lg max-sm:h-[3.125rem]" />
-      <div className={STATS}>
-        {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-[3.625rem] rounded-lg" />
-        ))}
-      </div>
       <Skeleton className="h-5 w-3/4 shrink-0" />
-      <Skeleton className="h-28 w-full shrink-0 rounded-lg" />
+      {/* The level row, folded. */}
+      <Skeleton className="h-[3.875rem] w-full shrink-0 rounded-lg max-sm:h-20" />
       <RowSkeleton />
     </div>
   );
@@ -728,16 +774,9 @@ function Roster({ myId, openRequests, onChanged }: { myId: number; openRequests:
   const [removedOpen, setRemovedOpen] = useState(false);
   return (
     <div className="space-y-4">
-      <section className="space-y-1.5" aria-label={t("alliance.roster.requests")}>
-        <h3 className={cn(SECTION_HEADING, "flex items-center gap-1.5")}>
-          {t("alliance.roster.requests")}
-          {openRequests > 0 ? (
-            <span aria-hidden className={COUNT_BADGE}>
-              {openRequests.toLocaleString()}
-            </span>
-          ) : null}
-        </h3>
-        <AllianceRequests onChanged={onChanged} />
+      <section aria-label={t("alliance.roster.requests")}>
+        {/* The heading row is inside: it holds the switch too. */}
+        <AllianceRequests openCount={openRequests} onChanged={onChanged} />
       </section>
       <section className="space-y-1.5" aria-label={t("alliance.members")}>
         <h3 className={SECTION_HEADING}>{t("alliance.members")}</h3>
@@ -871,20 +910,25 @@ function MyAlliance({
       <AllianceBanner hash={alliance.bannerHash} />
       <div className="flex items-center gap-3">
         <AllianceAvatar name={alliance.name} hash={alliance.avatarHash} />
-        <h2 dir="auto" className="min-w-0 flex-1 text-lg font-semibold [overflow-wrap:anywhere]">
-          <Link
-            to={alliancePagePath(alliance.id)}
-            onClick={close}
-            title={t("alliance.page.open", { name: alliance.name })}
-            className="rounded-sm underline-offset-4 outline-none focus-visible:underline active:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center [@media(hover:hover)_and_(pointer:fine)]:hover:underline"
-          >
-            {alliance.name}
-          </Link>
-        </h2>
-        {/* One over the other on a phone: side by side they left a long name four short lines. */}
-        <div className="flex shrink-0 gap-2 self-start max-sm:flex-col max-sm:items-end max-sm:gap-1">
-          <AllianceLevelBadge level={alliance.level} />
-          <Badge variant="secondary">{t(leader ? "alliance.role.leader" : "alliance.role.member")}</Badge>
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <div className="flex items-center gap-3">
+            <h2 dir="auto" className="min-w-0 flex-1 text-lg font-semibold [overflow-wrap:anywhere]">
+              <Link
+                to={alliancePagePath(alliance.id)}
+                onClick={close}
+                title={t("alliance.page.open", { name: alliance.name })}
+                className="rounded-sm underline-offset-4 outline-none focus-visible:underline active:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center [@media(hover:hover)_and_(pointer:fine)]:hover:underline"
+              >
+                {alliance.name}
+              </Link>
+            </h2>
+            {/* One over the other on a phone: side by side they left a long name four short lines. */}
+            <div className="flex shrink-0 gap-2 self-start max-sm:flex-col max-sm:items-end max-sm:gap-1">
+              <AllianceLevelBadge level={alliance.level} />
+              <Badge variant="secondary">{t(leader ? "alliance.role.leader" : "alliance.role.member")}</Badge>
+            </div>
+          </div>
+          <AllianceStatLine alliance={alliance} />
         </div>
       </div>
 
@@ -910,11 +954,6 @@ function MyAlliance({
           </div>
 
           <TabsContent value="overview" className="mt-0 space-y-3">
-            <dl className={STATS}>
-              <AllianceStat label={t("alliance.treasury")} value={alliance.treasury} />
-              <AllianceStat label={t("alliance.members")} value={alliance.members} />
-              <AllianceStat label={t("alliance.pixels")} value={alliance.pixelsPainted} />
-            </dl>
             <Description alliance={alliance} leader={leader} reload={reload} />
             <AllianceHeadquarters alliance={alliance} onFly={fly} />
             <AllianceLevelCard alliance={alliance} />
@@ -971,16 +1010,11 @@ function MyAlliance({
               <AllianceTemplateSection summary={alliance.template} leader={leader} myId={myId} close={close} onChanged={reload} onViewChanged={viewChanged} />
             ) : manageView === "settings" && leader ? (
               <div className="space-y-4">
-                <section className="space-y-1.5" aria-label={t("alliance.manage.images")}>
-                  <h3 className={SECTION_HEADING}>{t("alliance.manage.images")}</h3>
+                <AllianceSettingsList label={t("alliance.manage.settings")}>
                   <AllianceImageControls alliance={alliance} onChanged={paid} />
-                </section>
-                <section className="space-y-1.5" aria-label={t("alliance.manage.hq")}>
-                  <h3 className={SECTION_HEADING}>{t("alliance.manage.hq")}</h3>
                   <AllianceHqControls alliance={alliance} onChanged={paid} />
-                </section>
-                <AllianceInviteControls />
-                <AlliancePageLink allianceId={alliance.id} />
+                </AllianceSettingsList>
+                <AllianceInviteControls allianceId={alliance.id} />
               </div>
             ) : (
               <>

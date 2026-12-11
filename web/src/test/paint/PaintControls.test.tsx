@@ -307,6 +307,77 @@ describe("tool buttons", () => {
       act(() => useTemplates.getState().update(template.id, { visible: false }));
       expect(wand()).toHaveAttribute("aria-pressed", "false");
     });
+
+    describe("on a phone", () => {
+      const palette = () => screen.getByRole("button", { name: "Colour palette" });
+      const easySwitch = () => screen.getByRole("switch", { name: "Easy paint" });
+
+      it("the row has no wand button: the palette sheet has a switch", () => {
+        isMobile.mockReturnValue(true);
+        signIn();
+        addTemplate();
+        renderControls();
+        expect(screen.queryByRole("button", { name: "Easy paint (T)" })).toBeNull();
+        expect(screen.queryByRole("switch", { name: "Easy paint" })).toBeNull();
+        fireEvent.click(palette());
+        expect(easySwitch()).toHaveAttribute("aria-checked", "false");
+
+        fireEvent.click(easySwitch());
+        expect(useTemplates.getState().templates.every((t) => t.easyPaint)).toBe(true);
+        expect(easySwitch()).toHaveAttribute("aria-checked", "true");
+        // The sheet stays open: only a colour pick closes it.
+        expect(useMapUi.getState().paletteOpen).toBe(true);
+        expect(toastMock.info).not.toHaveBeenCalled();
+
+        fireEvent.click(screen.getByText("Easy paint"));
+        expect(useTemplates.getState().templates.every((t) => !t.easyPaint)).toBe(true);
+        expect(easySwitch()).toHaveAttribute("aria-checked", "false");
+      });
+
+      it("without a shown template the switch stays off and says to add one first", () => {
+        isMobile.mockReturnValue(true);
+        signIn();
+        addTemplate({ visible: false });
+        renderControls();
+        fireEvent.click(palette());
+        fireEvent.click(easySwitch());
+        expect(toastMock.info).toHaveBeenCalledWith("Add a template first.", { id: "easy-paint" });
+        expect(easySwitch()).toHaveAttribute("aria-checked", "false");
+      });
+
+      it("the palette button carries a mark while Easy paint is on", () => {
+        isMobile.mockReturnValue(true);
+        signIn();
+        const template = addTemplate();
+        renderControls();
+        expect(screen.queryByTestId("easy-mark")).toBeNull();
+        expect(palette()).not.toHaveAttribute("aria-description");
+        act(() => useTemplates.getState().update(template.id, { easyPaint: true }));
+        expect(within(palette()).getByTestId("easy-mark")).toBeInTheDocument();
+        expect(palette()).toHaveAttribute("aria-description", "Easy paint on");
+      });
+
+      it("the T key still turns it on and off with the sheet closed", () => {
+        isMobile.mockReturnValue(true);
+        signIn();
+        addTemplate();
+        renderControls();
+        fireEvent.keyDown(window, { key: "t" });
+        expect(useTemplates.getState().templates[0].easyPaint).toBe(true);
+        expect(screen.getByTestId("easy-mark")).toBeInTheDocument();
+        fireEvent.keyDown(window, { key: "t" });
+        expect(useTemplates.getState().templates[0].easyPaint).toBe(false);
+      });
+    });
+
+    it("desktop keeps the wand button and has no mark on the palette button", () => {
+      signIn();
+      addTemplate({ easyPaint: true });
+      renderControls();
+      expect(wand()).toHaveAttribute("aria-pressed", "true");
+      expect(screen.queryByTestId("easy-mark")).toBeNull();
+      expect(screen.queryByRole("switch", { name: "Easy paint" })).toBeNull();
+    });
   });
 
   it("eraser toggle turns the eraser on with paint mode", () => {

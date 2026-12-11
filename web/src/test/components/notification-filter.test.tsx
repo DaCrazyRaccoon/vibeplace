@@ -197,7 +197,7 @@ describe("NotificationsPanel category filter", () => {
     apiMock.getNotificationPage.mockResolvedValue({ notifications: [friend()] });
     renderPanel();
     expect(await screen.findByText("Hidden by your filter")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Mark all as read" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Mark all as read" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "Show all" }));
     expect(within(list()).getByText("Friend request")).toBeInTheDocument();
     expect(window.localStorage.getItem("openplace:notif-hidden:7")).toBeNull();
@@ -209,7 +209,9 @@ describe("NotificationsPanel category filter", () => {
     apiMock.getNotificationPage.mockResolvedValue({ notifications: [friend(), eventStart(), staff()] });
     apiMock.markNotificationsRead.mockResolvedValue({ success: true });
     renderPanel();
-    await user.click(await screen.findByRole("button", { name: "Mark all as read" }));
+    const markAll = await screen.findByRole("button", { name: "Mark all as read" });
+    await waitFor(() => expect(markAll).toBeEnabled());
+    await user.click(markAll);
     expect(apiMock.markNotificationsRead).toHaveBeenCalledWith([-5, -6]);
     expect(apiMock.markAllNotificationsRead).not.toHaveBeenCalled();
   });

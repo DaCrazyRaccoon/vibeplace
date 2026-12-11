@@ -2,6 +2,7 @@
  * PaintControls — the persistent bottom-left paint cluster:
  * charges count/max + time until the charges are full, droplets, paint-mode toggle, palette
  * (popover on desktop, bottom sheet on mobile), eraser, queued-pixel count,
+ * Easy paint (a button on desktop, a switch in the palette sheet on a phone),
  * brush size, undo, discard and submit. Brush size and undo sit in the action
  * row on desktop; on a phone that row is full, so they sit beside the counters. Submit maps API failures to actionable toasts and the
  * 451 suspension state to a dedicated dialog; the queue is never lost on
@@ -43,6 +44,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
 import { useMapUi } from "@/components/map/map-ui-store";
@@ -182,6 +184,18 @@ export function PaintControls() {
     return <LinkRequiredNotice className={cn("pointer-events-auto", CONTROL_BG)} />;
   }
 
+  /** Easy paint on or off: the desktop button, the phone switch and the T key. */
+  const toggleEasyPaint = () => {
+    if (!setEasyPaint(!easyPaint)) {
+      toast.info(t("paint.easy.noTemplate"), { id: "easy-paint" });
+      return;
+    }
+    // The control shows the state.
+    toast.dismiss("easy-paint");
+  };
+  // A phone has the Easy paint switch inside the palette sheet: the palette button carries its mark.
+  const easyMark = isMobile && easyPaint;
+
   const selected = getColor(selectedColor);
   const brushActive = paintMode && !eraser && !lineTool && !bucketTool && !shapeTool;
   const bucketActive = paintMode && bucketTool;
@@ -208,9 +222,10 @@ export function PaintControls() {
       type="button"
       data-hotkey="palette"
       aria-label={t("paint.palette")}
+      aria-description={easyMark ? t("paint.easy.title.on") : undefined}
       title={t("paint.palette.key")}
       className={cn(
-        "flex h-10 shrink-0 items-center rounded-lg border border-border bg-surface-raised text-sm transition-colors hover:bg-surface-sunken",
+        "relative flex h-10 shrink-0 items-center rounded-lg border border-border bg-surface-raised text-sm transition-colors hover:bg-surface-sunken",
         // A phone has its tools on one line beside the map buttons: a tighter swatch button.
         isMobile ? "gap-1 px-1.5" : "gap-2 px-2.5",
       )}
@@ -229,6 +244,13 @@ export function PaintControls() {
       />
       <Palette className="size-4" aria-hidden />
       <span className="sr-only">{selected?.name}</span>
+      {easyMark ? (
+        <WandSparkles
+          data-testid="easy-mark"
+          className="absolute -right-1 -top-1 size-3.5 rounded-full bg-primary p-0.5 text-primary-foreground"
+          aria-hidden
+        />
+      ) : null}
     </button>
   );
 
@@ -386,7 +408,16 @@ export function PaintControls() {
                   <SheetTitle>{t("paint.palette")}</SheetTitle>
                   <SheetDescription className="sr-only">{t("paint.palette")}</SheetDescription>
                 </SheetHeader>
-                <div className="flex min-h-0 flex-1 flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+                  {/* Easy paint: strokes select only template pixels of the selected colour. */}
+                  <label
+                    htmlFor="easy-paint-switch"
+                    className="flex h-11 shrink-0 cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-surface-sunken px-3 text-sm font-medium text-text"
+                  >
+                    <WandSparkles className="size-4 text-primary" aria-hidden />
+                    <span className="min-w-0 flex-1 truncate">{t("paint.easy.name")}</span>
+                    <Switch id="easy-paint-switch" checked={easyPaint} onCheckedChange={toggleEasyPaint} />
+                  </label>
                   <PalettePanel onPicked={closePalette} />
                 </div>
               </SheetContent>
@@ -463,26 +494,25 @@ export function PaintControls() {
           ) : null}
         </Button>
 
-        {/* Easy paint: strokes select only template pixels of the selected colour. */}
-        <Button
-          variant={easyPaint ? "default" : "outline"}
-          size="icon"
-          onClick={() => {
-            const next = !easyPaint;
-            if (!setEasyPaint(next)) {
-              toast.info(t("paint.easy.noTemplate"), { id: "easy-paint" });
-              return;
-            }
-            // The button shows the state.
-            toast.dismiss("easy-paint");
-          }}
-          data-hotkey="easy"
-          aria-pressed={easyPaint}
-          aria-label={t("paint.easy")}
-          title={t(easyPaint ? "paint.easy.title.on" : "paint.easy")}
-        >
-          <WandSparkles className="size-4" aria-hidden />
-        </Button>
+        {isMobile ? (
+          // The switch is in the palette sheet, which exists only while open: the T key presses this.
+          <span hidden>
+            <button type="button" tabIndex={-1} data-hotkey="easy" onClick={toggleEasyPaint} />
+          </span>
+        ) : (
+          // Easy paint: strokes select only template pixels of the selected colour.
+          <Button
+            variant={easyPaint ? "default" : "outline"}
+            size="icon"
+            onClick={toggleEasyPaint}
+            data-hotkey="easy"
+            aria-pressed={easyPaint}
+            aria-label={t("paint.easy")}
+            title={t(easyPaint ? "paint.easy.title.on" : "paint.easy")}
+          >
+            <WandSparkles className="size-4" aria-hidden />
+          </Button>
+        )}
 
         {isMobile ? null : undoButton}
 

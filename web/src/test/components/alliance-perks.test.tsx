@@ -111,11 +111,11 @@ describe("alliance header", () => {
   it("shows the treasury to a member, a shield without an avatar, and no image control", async () => {
     openDialog();
     await screen.findByRole("heading", { name: "Night Owls" });
-    expect(screen.getByText("Treasury", { selector: "dt" }).nextElementSibling).toHaveTextContent((12000).toLocaleString());
+    expect(within(screen.getByTestId("alliance-stats")).getByTitle(`Treasury: ${(12000).toLocaleString()} droplets`)).toBeInTheDocument();
     expect(screen.queryByRole("img", { name: "Night Owls avatar" })).toBeNull();
     expect(screen.queryByTestId("alliance-banner")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Change avatar" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Change banner" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Change avatar/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Change banner/ })).toBeNull();
   });
 
   it("an avatar that does not load shows the shield, and a banner that does not load keeps its place", async () => {
@@ -142,7 +142,7 @@ describe("alliance header", () => {
     const user = userEvent.setup();
     openDialog();
     await goTo(user, "settings");
-    await user.click(await screen.findByRole("button", { name: "Change avatar" }));
+    await user.click(await screen.findByRole("button", { name: "Change avatar, 5,000 droplets" }));
     const dialog = await screen.findByRole("dialog", { name: "Change avatar" });
     expect(within(dialog).getByText("Cost").nextElementSibling).toHaveTextContent("5,000 droplets");
     expect(within(dialog).getByText("Treasury").nextElementSibling).toHaveTextContent("12,000 droplets");
@@ -170,7 +170,12 @@ describe("alliance header", () => {
     const user = userEvent.setup();
     openDialog();
     await goTo(user, "settings");
-    await user.click(await screen.findByRole("button", { name: "Change banner" }));
+    // The price is on the button, marked as more than the treasury holds; the button still opens the dialog.
+    const change = await screen.findByRole("button", { name: "Change banner, 10,000 droplets" });
+    expect(change).toHaveAttribute("title", "1 short");
+    expect(change).toHaveAttribute("data-short", "true");
+    expect(screen.getByRole("button", { name: "Change avatar, 5,000 droplets" })).not.toHaveAttribute("data-short");
+    await user.click(change);
     const dialog = await screen.findByRole("dialog", { name: "Change banner" });
     // The missing amount, once.
     expect(within(dialog).getByRole("status")).toHaveTextContent(/^1 short$/);
@@ -185,7 +190,7 @@ describe("alliance header", () => {
     const user = userEvent.setup();
     openDialog();
     await goTo(user, "settings");
-    await user.click(await screen.findByRole("button", { name: "Change avatar" }));
+    await user.click(await screen.findByRole("button", { name: "Change avatar, 5,000 droplets" }));
     const dialog = await screen.findByRole("dialog", { name: "Change avatar" });
     const input = within(dialog).getByTestId("alliance-image-file");
     fireEvent.change(input, { target: { files: [new File(["x"], "a.png", { type: "image/png" })] } });
@@ -205,7 +210,7 @@ describe("alliance header", () => {
     const user = userEvent.setup();
     openDialog();
     await goTo(user, "settings");
-    await user.click(await screen.findByRole("button", { name: "Change banner" }));
+    await user.click(await screen.findByRole("button", { name: "Change banner, 10,000 droplets" }));
     await user.click(within(await screen.findByRole("dialog", { name: "Change banner" })).getByRole("button", { name: "Remove banner" }));
     const question = await screen.findByRole("alertdialog", { name: "Remove the banner?" });
     expect(question).toHaveTextContent("A new one costs 10,000 droplets.");

@@ -6,8 +6,11 @@
  * pool split proportionally between contributors at the end, and an
  * optional global 2s recharge while it runs. Ended events list who painted
  * what and who received which share (the moderation log carries the same
- * breakdown). The polls sit above the events log, a box that scrolls by
- * itself with one search field (events/EventsLog.tsx). Events are their own thing — they never appear in the
+ * breakdown). The page opens on the polls and the events log, a box that
+ * scrolls by itself with one search field (events/EventsLog.tsx). The event
+ * form sits closed behind "New event" in the log's header and opens in
+ * place, for a new event or to edit a running one; closing it keeps what was
+ * typed. Events are their own thing — they never appear in the
  * notification composer; participants only get the gift notification when
  * the payout runs. Creating an event broadcasts a notification to every
  * player, so it waits for a confirmation (audit B-46).
@@ -20,9 +23,8 @@ import {
   ChevronRight,
   ChevronUp,
   Crosshair,
-  PartyPopper,
+  Plus,
   TriangleAlert,
-  Zap,
 } from "lucide-react";
 import { api, ApiError, API_MODE } from "@/api";
 import type { AdminGameEvent, GameEventTile, GameEventType } from "@/api/types";
@@ -42,17 +44,16 @@ import {
   withShareCodes,
 } from "./events/TypedEventForms";
 import { TileBackdrop } from "./events/TilePreview";
-import { EditEventDialog } from "./events/EditEventDialog";
+import { EditEventForm } from "./events/EditEventDialog";
+import { EventBasics, emptyBasics, type EventBasicsValue } from "./events/EventBasics";
 import { PollsSection } from "./events/PollsSection";
 import { EventsLog } from "./events/EventsLog";
 import { TILE_COUNT, lngLatToTilePixel } from "@/game/coords";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { parseWholeNumber } from "@/lib/parse";
 import { DEFAULT_EVENT_COOLDOWN_S, eventCooldownMs } from "@/lib/event-cooldown";
@@ -291,25 +292,40 @@ export default function AdminEventsPage() {
     endsAt: string;
     built: Extract<BuiltEvent, { ok: true }> | null;
   } | null>(null);
-  const [type, setType] = useState<GameEventType>("classic");
+  /** The new-event form is open. It stays mounted once opened, so closing it loses nothing. */
+  const [formOpen, setFormOpen] = useState(false);
+  const [formMounted, setFormMounted] = useState(false);
+  /** Something was entered in the new-event form and not sent yet. */
+  const [touched, setTouched] = useState(false);
+  const [editDirty, setEditDirty] = useState(false);
+  /** What to do once the admin agrees to drop unsaved changes of the edit form. */
+  const [leaveEdit, setLeaveEdit] = useState<{ run: () => void } | null>(null);
+  const formPanel = useRef<HTMLElement>(null);
+  const formButton = useRef<HTMLButtonElement>(null);
+  const [type, setTypeRaw] = useState<GameEventType>("classic");
   const [drafts, setDrafts] = useState<TypedDrafts>(emptyDrafts);
+  const setType = (next: GameEventType) => {
+    setTouched(true);
+    setTypeRaw(next);
+  };
   /** False when the server's anti-bot checks are off: clash and treasure are then easy to farm. */
   const [botChecks, setBotChecks] = useState(true);
-  const setDraft = <K extends keyof TypedDrafts>(key: K, value: TypedDrafts[K]) =>
+  const setDraft = <K extends keyof TypedDrafts>(key: K, value: TypedDrafts[K]) => {
+    setTouched(true);
     setDrafts((current) => ({ ...current, [key]: value }));
+  };
   const picksTiles = type === "classic" || type === "clash";
   const hasReward = type !== "clash" && type !== "treasure";
   // The types with an uploaded template get their share code made from it.
   const hasCode = type === "classic";
   const pools = poolsTotal(type, drafts);
 
-  const [title, setTitle] = useState("");
-  const [message, setMessage] = useState("");
-  const [endsAt, setEndsAt] = useState("");
-  const [templateCode, setTemplateCode] = useState("");
-  const [reward, setReward] = useState("");
-  const [lowerCooldown, setLowerCooldown] = useState(false);
-  const [cooldown, setCooldown] = useState(String(DEFAULT_EVENT_COOLDOWN_S));
+  const [basics, setBasics] = useState<EventBasicsValue>(emptyBasics);
+  const { title, message, endsAt, templateCode, reward, lowerCooldown, cooldown } = basics;
+  const patchBasics = (patch: Partial<EventBasicsValue>) => {
+    setTouched(true);
+    setBasics((current) => ({ ...current, ...patch }));
+  };
   const [selected, setSelected] = useState<Map<string, GameEventTile>>(new Map());
 
   /** True when the server makes template share codes itself: no check in the browser. */
@@ -338,7 +354,59 @@ export default function AdminEventsPage() {
       .catch(() => {});
   }, []);
 
+  // Unsaved changes of the edit form are only dropped after a yes.
+  const editing = editTarget !== null;
+  const guard = useRef({ editing, editDirty });
+  useEffect(() => {
+    guard.current = { editing, editDirty };
+  });
+  const leaving = useCallback((run: () => void) => {
+    if (guard.current.editing && guard.current.editDirty) setLeaveEdit({ run });
+    else run();
+  }, []);
+  const startEdit = useCallback(
+    (event: AdminGameEvent) =>
+      leaving(() => {
+        setEditDirty(false);
+        setEditTarget(event);
+      }),
+    [leaving],
+  );
+  const closeEdit = () => {
+    setEditDirty(false);
+    setEditTarget(null);
+  };
+  const toggleForm = () => {
+    if (editing) {
+      leaving(() => {
+        closeEdit();
+        setFormMounted(true);
+        setFormOpen(true);
+      });
+      return;
+    }
+    setFormMounted(true);
+    setFormOpen((open) => !open);
+  };
+
+  // An opened form takes the focus and comes into view; a closed one gives
+  // the focus back to its button.
+  const panelKey = editTarget ? `edit-${editTarget.id}` : formOpen ? "new" : null;
+  const lastPanel = useRef<string | null>(null);
+  useEffect(() => {
+    if (panelKey === lastPanel.current) return;
+    const hadPanel = lastPanel.current !== null;
+    lastPanel.current = panelKey;
+    if (panelKey !== null) {
+      formPanel.current?.focus({ preventScroll: true });
+      formPanel.current?.scrollIntoView?.({ block: "nearest" });
+    } else if (hadPanel && (document.activeElement === document.body || formPanel.current?.contains(document.activeElement))) {
+      formButton.current?.focus();
+    }
+  }, [panelKey]);
+
   const toggleTile = (tile: GameEventTile) => {
+    setTouched(true);
     setSelected((current) => {
       const next = new Map(current);
       const key = `${tile.x},${tile.y}`;
@@ -450,15 +518,11 @@ export default function AdminEventsPage() {
         setConfirmCreate(null);
         if (shareCodes && shareCodes.made < shareCodes.wanted) toast.info(t("admin.events.share.partial"));
         toast.success(t(type === "treasure" ? "admin.events.create.successPlain" : "admin.events.create.success"));
-        setTitle("");
-        setMessage("");
-        setEndsAt("");
-        setTemplateCode("");
-        setReward("");
-        setLowerCooldown(false);
-        setCooldown(String(DEFAULT_EVENT_COOLDOWN_S));
+        setBasics(emptyBasics());
         setSelected(new Map());
         setDrafts(emptyDrafts());
+        setTouched(false);
+        setFormOpen(false);
         load();
       })
       .catch((e: unknown) =>
@@ -484,6 +548,8 @@ export default function AdminEventsPage() {
       .endGameEvent(endTarget.id, ...(endNoRewards ? [{ rewards: false as const }] : []))
       .then(() => {
         toast.success(t(endNoRewards ? "admin.events.endedNoRewards" : "admin.events.ended"));
+        // An ended event cannot be edited: its form closes with it.
+        if (editTarget?.id === endTarget.id) closeEdit();
         setEndTarget(null);
         load();
       })
@@ -507,132 +573,6 @@ export default function AdminEventsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Create */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <PartyPopper className="size-4 text-primary" aria-hidden />
-            {t("admin.events.create.title")}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <EventTypePicker value={type} onChange={setType} />
-          {!botChecks && (type === "clash" || type === "treasure") ? (
-            <p className="flex items-start gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs">
-              <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
-              {t("admin.events.botChecksOff")}
-            </p>
-          ) : null}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="event-title">{t("common.titleField")}</Label>
-              <Input id="event-title" maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="event-ends">{t("admin.events.field.endsAt")}</Label>
-              <Input id="event-ends" type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
-            </div>
-            {hasReward ? (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="event-reward">
-                  {t(
-                    type === "classic"
-                      ? "admin.events.field.reward"
-                      : type === "mosaic"
-                        ? "admin.events.field.finalPool"
-                        : "admin.events.field.bonus",
-                  )}
-                </Label>
-                <Input
-                  id="event-reward"
-                  inputMode="numeric"
-                  placeholder="100000"
-                  value={reward}
-                  onChange={(e) => setReward(e.target.value)}
-                />
-              </div>
-            ) : null}
-            {hasCode ? (
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="event-template">{t("admin.events.field.template")}</Label>
-                <Input
-                  id="event-template"
-                  placeholder="ABC123XYZ0"
-                  value={templateCode}
-                  onChange={(e) => setTemplateCode(e.target.value)}
-                />
-              </div>
-            ) : null}
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="event-message">{t("admin.events.field.message")}</Label>
-            <Textarea id="event-message" rows={2} maxLength={4000} value={message} onChange={(e) => setMessage(e.target.value)} />
-          </div>
-          {/* The kit checkbox, as on the sign-up page (audit R-72). */}
-          <div className="flex w-fit items-center gap-2">
-            <Checkbox
-              id="event-lower-cooldown"
-              checked={lowerCooldown}
-              onCheckedChange={(checked) => setLowerCooldown(checked === true)}
-            />
-            <Label htmlFor="event-lower-cooldown" className="flex cursor-pointer items-center gap-2 font-normal">
-              <Zap className="size-4 text-warning" aria-hidden />
-              {t("admin.events.field.lowerCooldown")}
-            </Label>
-          </div>
-          {lowerCooldown ? (
-            <div className="flex flex-col gap-1.5 sm:max-w-48">
-              <Label htmlFor="event-cooldown-seconds">{t("admin.events.field.cooldownSeconds")}</Label>
-              <Input
-                id="event-cooldown-seconds"
-                inputMode="numeric"
-                placeholder={String(DEFAULT_EVENT_COOLDOWN_S)}
-                value={cooldown}
-                onChange={(e) => setCooldown(e.target.value)}
-              />
-            </div>
-          ) : null}
-
-          {type === "mosaic" ? <MosaicForm value={drafts.mosaic} onChange={(next) => setDraft("mosaic", next)} /> : null}
-          {type === "tour" ? <TourForm value={drafts.tour} onChange={(next) => setDraft("tour", next)} /> : null}
-          {type === "tilebuild" ? (
-            <TileBuildForm value={drafts.tilebuild} onChange={(next) => setDraft("tilebuild", next)} />
-          ) : null}
-          {type === "clash" ? <ClashForm value={drafts.clash} onChange={(next) => setDraft("clash", next)} /> : null}
-          {type === "treasure" ? (
-            <TreasureForm value={drafts.treasure} onChange={(next) => setDraft("treasure", next)} />
-          ) : null}
-
-          {picksTiles ? (
-            <div className="flex flex-col gap-1.5">
-              <Label id="event-tiles-label">{t("admin.events.picker.title")}</Label>
-              <TilePicker selected={selected} onToggle={toggleTile} labelledBy="event-tiles-label" />
-            </div>
-          ) : null}
-
-          {pools !== null ? (
-            <p className="text-sm text-text-muted" aria-live="polite">
-              {t(type === "tour" ? "admin.events.total.tour" : "admin.events.total.build", {
-                total: (pools + (parseWholeNumber(reward) ?? 0)).toLocaleString(),
-                pools: pools.toLocaleString(),
-                bonus: (parseWholeNumber(reward) ?? 0).toLocaleString(),
-              })}
-            </p>
-          ) : null}
-
-          <div className="flex items-center gap-3">
-            <Button disabled={busy || (picksTiles && selected.size === 0)} onClick={create}>
-              {t("admin.events.create.submit")}
-            </Button>
-            {picksTiles && selected.size > 0 ? (
-              <Button variant="ghost" size="sm" disabled={busy} onClick={() => setSelected(new Map())}>
-                {t("admin.events.picker.clear")}
-              </Button>
-            ) : null}
-          </div>
-        </CardContent>
-      </Card>
-
       {/* Polls come first: the log under them can be long. */}
       <PollsSection />
 
@@ -641,9 +581,147 @@ export default function AdminEventsPage() {
         failed={failed}
         onRetry={load}
         busy={busy}
-        onEdit={setEditTarget}
+        onEdit={startEdit}
         onEnd={askEnd}
         onDelete={setDeleteTarget}
+        action={
+          <div className="flex items-center gap-3">
+            {touched && !formOpen ? <span className="text-xs text-text-muted">{t("admin.events.draftKept")}</span> : null}
+            <Button
+              ref={formButton}
+              size="sm"
+              variant={formOpen && !editing ? "outline" : "default"}
+              className="touch-manipulation select-none max-sm:h-11"
+              aria-expanded={formOpen && !editing}
+              aria-controls="event-form"
+              onClick={toggleForm}
+            >
+              <Plus
+                className={cn("size-4 transition-transform duration-150 ease-out", formOpen && !editing && "rotate-45")}
+                aria-hidden
+              />
+              {t("admin.events.new")}
+            </Button>
+          </div>
+        }
+      >
+        <section
+          id="event-form"
+          ref={formPanel}
+          tabIndex={-1}
+          aria-labelledby="event-form-title"
+          hidden={!formOpen && !editing}
+          className={cn(
+            "scroll-mt-20 flex-col gap-4 rounded-lg border border-border p-3 focus-visible:outline-none sm:p-4",
+            formOpen || editing ? "flex" : "hidden",
+          )}
+        >
+          <h3 id="event-form-title" className="text-sm font-semibold [overflow-wrap:anywhere]">
+            {editTarget ? t("admin.events.edit.title", { title: editTarget.title }) : t("admin.events.new")}
+          </h3>
+          {editTarget ? (
+            <EditEventForm
+              key={editTarget.id}
+              event={editTarget}
+              onClose={() => leaving(closeEdit)}
+              onSaved={() => {
+                closeEdit();
+                load();
+              }}
+              onDirtyChange={setEditDirty}
+            />
+          ) : null}
+          {formMounted ? (
+            <div hidden={editing} className={cn("flex-col gap-4", editing ? "hidden" : "flex")}>
+              <EventTypePicker value={type} onChange={setType} />
+              {!botChecks && (type === "clash" || type === "treasure") ? (
+                <p className="flex items-start gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs">
+                  <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
+                  {t("admin.events.botChecksOff")}
+                </p>
+              ) : null}
+              <EventBasics
+                idPrefix="event"
+                value={basics}
+                onChange={patchBasics}
+                rewardLabel={
+                  hasReward
+                    ? t(
+                        type === "classic"
+                          ? "admin.events.field.reward"
+                          : type === "mosaic"
+                            ? "admin.events.field.finalPool"
+                            : "admin.events.field.bonus",
+                      )
+                    : null
+                }
+                showCode={hasCode}
+              />
+
+              {type === "mosaic" ? <MosaicForm value={drafts.mosaic} onChange={(next) => setDraft("mosaic", next)} /> : null}
+              {type === "tour" ? <TourForm value={drafts.tour} onChange={(next) => setDraft("tour", next)} /> : null}
+              {type === "tilebuild" ? (
+                <TileBuildForm value={drafts.tilebuild} onChange={(next) => setDraft("tilebuild", next)} />
+              ) : null}
+              {type === "clash" ? <ClashForm value={drafts.clash} onChange={(next) => setDraft("clash", next)} /> : null}
+              {type === "treasure" ? (
+                <TreasureForm value={drafts.treasure} onChange={(next) => setDraft("treasure", next)} />
+              ) : null}
+
+              {picksTiles ? (
+                <div className="flex flex-col gap-1.5">
+                  <Label id="event-tiles-label">{t("admin.events.picker.title")}</Label>
+                  <TilePicker selected={selected} onToggle={toggleTile} labelledBy="event-tiles-label" />
+                </div>
+              ) : null}
+
+              {pools !== null ? (
+                <p className="text-sm text-text-muted" aria-live="polite">
+                  {t(type === "tour" ? "admin.events.total.tour" : "admin.events.total.build", {
+                    total: (pools + (parseWholeNumber(reward) ?? 0)).toLocaleString(),
+                    pools: pools.toLocaleString(),
+                    bonus: (parseWholeNumber(reward) ?? 0).toLocaleString(),
+                  })}
+                </p>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  className="touch-manipulation max-sm:h-11"
+                  disabled={busy || (picksTiles && selected.size === 0)}
+                  onClick={create}
+                >
+                  {t("admin.events.create.submit")}
+                </Button>
+                {picksTiles && selected.size > 0 ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="touch-manipulation max-sm:h-11"
+                    disabled={busy}
+                    onClick={() => setSelected(new Map())}
+                  >
+                    {t("admin.events.picker.clear")}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+        </section>
+      </EventsLog>
+
+      <ConfirmDialog
+        open={leaveEdit !== null}
+        onOpenChange={(open) => !open && setLeaveEdit(null)}
+        destructive
+        title={t("admin.events.edit.discard.title", { title: editTarget?.title ?? "" })}
+        confirmLabel={t("admin.events.edit.discard.confirm")}
+        cancelLabel={t("admin.events.edit.discard.keep")}
+        onConfirm={() => {
+          const next = leaveEdit;
+          setLeaveEdit(null);
+          next?.run();
+        }}
       />
 
       <ConfirmDialog
@@ -679,8 +757,6 @@ export default function AdminEventsPage() {
         confirmLabel={t("admin.events.create.submit")}
         onConfirm={startEvent}
       />
-
-      <EditEventDialog event={editTarget} onClose={() => setEditTarget(null)} onSaved={load} />
 
       <ConfirmDialog
         open={endTarget !== null}

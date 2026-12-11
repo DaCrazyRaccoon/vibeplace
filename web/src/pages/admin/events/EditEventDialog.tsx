@@ -1,19 +1,17 @@
 /**
  * Events tab: change an event while it runs. Only what can change safely is
  * here: the texts, the end time and the droplet amounts. Where the event is
- * and its template stay as they were created.
+ * and its template stay as they were created. The form opens in the place of
+ * the new-event form and shares its fields (EventBasics.tsx).
  */
-import { useState } from "react";
-import { Zap } from "lucide-react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/api";
 import type { AdminGameEvent, ClashEventConfig, EditGameEventRequest, StopsEventConfig } from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
+import { EventBasics } from "./EventBasics";
 import { parseWholeNumber } from "@/lib/parse";
 import { eventCooldownMs, eventCooldownSeconds } from "@/lib/event-cooldown";
 import { getColor } from "@/game/palette";
@@ -131,28 +129,24 @@ export function buildEdit(
   return { ok: true, request };
 }
 
-export function EditEventDialog({
+/**
+ * The edit form, shown where the new-event form is (AdminEventsPage). Mount
+ * it with the event's id as its key: every edit starts from the event as it is.
+ */
+export function EditEventForm({
   event,
   onClose,
   onSaved,
+  onDirtyChange,
 }: {
-  event: AdminGameEvent | null;
+  event: AdminGameEvent;
+  /** Cancel was pressed: the page asks before it drops changes. */
   onClose: () => void;
   onSaved: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
-  return (
-    <Dialog open={event !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
-        {/* The form lives inside the content Radix unmounts on close, so every
-            edit starts from the event as it is now. */}
-        {event ? <EditForm event={event} onClose={onClose} onSaved={onSaved} /> : null}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function EditForm({ event, onClose, onSaved }: { event: AdminGameEvent; onClose: () => void; onSaved: () => void }) {
   const t = useT();
+  const [initial] = useState(() => JSON.stringify(draftOf(event)));
   const [draft, setDraft] = useState(() => draftOf(event));
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<EditDraft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -160,6 +154,11 @@ function EditForm({ event, onClose, onSaved }: { event: AdminGameEvent; onClose:
   const clashConfig = type === "clash" ? (event.config as ClashEventConfig | null) : null;
   const stops = type === "tour" ? ((event.config as StopsEventConfig | null)?.stops ?? []) : [];
   const done = stopsDone(event);
+
+  const dirty = JSON.stringify(draft) !== initial;
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const save = () => {
     const built = buildEdit(event, draft);
@@ -175,16 +174,15 @@ function EditForm({ event, onClose, onSaved }: { event: AdminGameEvent; onClose:
       .then(() => {
         toast.success(t("admin.events.edit.saved"));
         onSaved();
-        onClose();
       })
       .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
       .finally(() => setBusy(false));
   };
 
   const number = (id: string, label: string, value: string, onChange: (value: string) => void, disabled = false) => (
-    <div className="flex flex-col gap-1.5">
+    <div key={id} className="flex flex-col gap-1.5">
       <Label htmlFor={id}>{label}</Label>
-      <Input id={id} inputMode="numeric" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+      <Input id={id} className="max-sm:h-11" inputMode="numeric" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 
@@ -196,95 +194,63 @@ function EditForm({ event, onClose, onSaved }: { event: AdminGameEvent; onClose:
         save();
       }}
     >
-      <DialogHeader>
-        <DialogTitle>{t("admin.events.edit.title", { title: event.title })}</DialogTitle>
-      </DialogHeader>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="edit-event-title">{t("common.titleField")}</Label>
-        <Input id="edit-event-title" maxLength={120} value={draft.title} onChange={(e) => set({ title: e.target.value })} />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="edit-event-message">{t("admin.events.field.message")}</Label>
-        <Textarea
-          id="edit-event-message"
-          rows={3}
-          maxLength={4000}
-          value={draft.message}
-          onChange={(e) => set({ message: e.target.value })}
-        />
-      </div>
-      <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="edit-event-ends">{t("admin.events.field.endsAt")}</Label>
-          <Input
-            id="edit-event-ends"
-            type="datetime-local"
-            value={draft.endsAt}
-            onChange={(e) => set({ endsAt: e.target.value })}
-          />
-        </div>
-        {type !== "clash" && type !== "treasure"
-          ? number(
-              "edit-event-reward",
-              t(
+      <EventBasics
+        idPrefix="edit-event"
+        value={draft}
+        onChange={set}
+        rewardLabel={
+          type === "clash" || type === "treasure"
+            ? null
+            : t(
                 type === "classic"
                   ? "admin.events.field.reward"
                   : type === "mosaic"
                     ? "admin.events.field.finalPool"
                     : "admin.events.edit.bonus",
-              ),
-              draft.reward,
-              (reward) => set({ reward }),
-            )
-          : null}
-        {type === "tilebuild"
-          ? number("edit-event-tile-pool", t("admin.events.edit.tilePool"), draft.stopRewards[0] ?? "", (value) =>
-              set({ stopRewards: [value] }),
-            )
-          : null}
-        {type === "clash" ? (
-          <>
-            {/* The teams of a running clash cannot change: shown for reference. */}
-            <div className="flex flex-col gap-1.5">
-              <p className="text-sm font-medium">{t("admin.events.clash.teams")}</p>
-              <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
-                {(clashConfig?.teams ?? []).map((team, index) => (
-                  <li key={team.colorId} className="flex items-center gap-1.5">
-                    <span className="flex gap-0.5">
-                      {clashTeamColors(team).map((colorId) => (
-                        <span
-                          key={colorId}
-                          role="img"
-                          aria-label={getColor(colorId)?.name ?? String(colorId)}
-                          title={getColor(colorId)?.name ?? String(colorId)}
-                          className="size-4 rounded-sm border border-text/20"
-                          style={{ backgroundColor: getColor(colorId)?.hex }}
-                        />
-                      ))}
-                    </span>
-                    {clashTeamLabel(team, index)}
-                  </li>
-                ))}
-              </ul>
-            </div>
+              )
+        }
+        showCode={type === "classic" || type === "mosaic"}
+      />
+      {type === "tilebuild" ? (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {number("edit-event-tile-pool", t("admin.events.edit.tilePool"), draft.stopRewards[0] ?? "", (value) =>
+            set({ stopRewards: [value] }),
+          )}
+        </div>
+      ) : null}
+      {type === "clash" ? (
+        <>
+          {/* The teams of a running clash cannot change: shown for reference. */}
+          <div className="flex flex-col gap-1.5">
+            <p className="text-sm font-medium">{t("admin.events.clash.teams")}</p>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1.5 text-sm">
+              {(clashConfig?.teams ?? []).map((team, index) => (
+                <li key={team.colorId} className="flex items-center gap-1.5">
+                  <span className="flex gap-0.5">
+                    {clashTeamColors(team).map((colorId) => (
+                      <span
+                        key={colorId}
+                        role="img"
+                        aria-label={getColor(colorId)?.name ?? String(colorId)}
+                        title={getColor(colorId)?.name ?? String(colorId)}
+                        className="size-4 rounded-sm border border-text/20"
+                        style={{ backgroundColor: getColor(colorId)?.hex }}
+                      />
+                    ))}
+                  </span>
+                  {clashTeamLabel(team, index)}
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {number("edit-event-prize", t("admin.events.clash.prize"), draft.prize, (prize) => set({ prize }))}
             {number("edit-event-participation", t("admin.events.clash.participation"), draft.participation, (participation) =>
               set({ participation }),
             )}
-          </>
-        ) : null}
-        {type === "classic" || type === "mosaic" ? (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="edit-event-code">{t("admin.events.field.template")}</Label>
-            <Input
-              id="edit-event-code"
-              placeholder="ABC123XYZ0"
-              value={draft.templateCode}
-              onChange={(e) => set({ templateCode: e.target.value })}
-            />
           </div>
-        ) : null}
-      </div>
+        </>
+      ) : null}
       {stops.length > 0 ? (
         <fieldset className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <legend className="mb-1.5 text-sm font-medium">{t("admin.events.edit.stopPools")}</legend>
@@ -301,27 +267,15 @@ function EditForm({ event, onClose, onSaved }: { event: AdminGameEvent; onClose:
           )}
         </fieldset>
       ) : null}
-      <div className="flex w-fit items-center gap-2">
-        <Checkbox
-          id="edit-event-cooldown"
-          checked={draft.lowerCooldown}
-          onCheckedChange={(checked) => set({ lowerCooldown: checked === true })}
-        />
-        <Label htmlFor="edit-event-cooldown" className="flex cursor-pointer items-center gap-2 font-normal leading-snug">
-          <Zap className="size-4 shrink-0 text-warning" aria-hidden />
-          {t("admin.events.field.lowerCooldown")}
-        </Label>
-      </div>
-      {draft.lowerCooldown ? number("edit-event-cooldown-seconds", t("admin.events.field.cooldownSeconds"), draft.cooldown, (cooldown) => set({ cooldown })) : null}
       <p className="text-xs text-text-muted">{t("admin.events.edit.hint")}</p>
-      <DialogFooter>
-        <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
-          {t("common.cancel")}
-        </Button>
-        <Button type="submit" disabled={busy}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="submit" className="touch-manipulation max-sm:h-11" disabled={busy}>
           {t("admin.events.edit.save")}
         </Button>
-      </DialogFooter>
+        <Button type="button" variant="ghost" className="touch-manipulation max-sm:h-11" disabled={busy} onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
+      </div>
     </form>
   );
 }

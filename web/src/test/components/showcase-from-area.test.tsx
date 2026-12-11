@@ -2,8 +2,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { ShowcaseFromArea } from "@/components/map/ShowcaseFromArea";
-import { fitsShowcase } from "@/lib/showcase";
+import { fitsShowcase, type MeasuredRect } from "@/lib/showcase";
 import { ApiError } from "@/api";
 import { apiMock, resetApiMock } from "./helpers/api-mock";
 import { installPointerPolyfills } from "./helpers/dom";
@@ -26,6 +27,19 @@ beforeEach(() => {
   signIn(makeUser({ id: 2 }));
 });
 
+/** The dialog with a button that opens it, as the measure panel's menu does. */
+function Offer({ rect }: { rect: MeasuredRect }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Add to profile
+      </button>
+      <ShowcaseFromArea rect={rect} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
 describe("fitsShowcase", () => {
   it.each([
     [RECT, true],
@@ -40,20 +54,20 @@ describe("fitsShowcase", () => {
 });
 
 describe("ShowcaseFromArea", () => {
-  it("is hidden when signed out or when the area does not fit", () => {
+  it("shows no dialog when signed out or when the area does not fit", () => {
     signIn(null);
-    const signedOut = render(<ShowcaseFromArea rect={RECT} />);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    const signedOut = render(<ShowcaseFromArea rect={RECT} open onOpenChange={() => {}} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     signedOut.unmount();
     signIn(makeUser({ id: 2 }));
-    render(<ShowcaseFromArea rect={{ ...RECT, width: 8 }} />);
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    render(<ShowcaseFromArea rect={{ ...RECT, width: 8 }} open onOpenChange={() => {}} />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("asks for a title, picks the first free slot and saves the area", async () => {
     apiMock.getUserProfile.mockResolvedValue(makeProfile({ id: 2, own: true }));
     apiMock.setShowcase.mockResolvedValue({ success: true, entry: makeProfile().showcase[0]! });
-    render(<ShowcaseFromArea rect={RECT} />);
+    render(<Offer rect={RECT} />);
     await userEvent.click(screen.getByRole("button", { name: "Add to profile" }));
     const dialog = await screen.findByRole("dialog", { name: "Add to your showcase" });
     expect(dialog).toHaveTextContent("64 × 32 px");
@@ -73,7 +87,7 @@ describe("ShowcaseFromArea", () => {
   it("a taken slot is replaced, and a refusal keeps the dialog open", async () => {
     apiMock.getUserProfile.mockResolvedValue(makeProfile({ id: 2, own: true }));
     apiMock.setShowcase.mockRejectedValue(new ApiError(400, "The title contains offensive words", {}));
-    render(<ShowcaseFromArea rect={RECT} />);
+    render(<Offer rect={RECT} />);
     await userEvent.click(screen.getByRole("button", { name: "Add to profile" }));
     await userEvent.click(await screen.findByRole("radio", { name: "Slot 1: Red fox" }));
     await userEvent.type(screen.getByLabelText("Title"), "Fox");
@@ -85,7 +99,7 @@ describe("ShowcaseFromArea", () => {
 
   it("still offers the slots when the profile cannot be read", async () => {
     apiMock.getUserProfile.mockRejectedValue(new ApiError(500, "boom", {}));
-    render(<ShowcaseFromArea rect={RECT} />);
+    render(<Offer rect={RECT} />);
     await userEvent.click(screen.getByRole("button", { name: "Add to profile" }));
     expect(await screen.findByRole("radio", { name: "Slot 1: empty" })).toBeChecked();
   });

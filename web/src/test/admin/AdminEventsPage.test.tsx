@@ -30,11 +30,33 @@ function renderPage(events: AdminGameEvent[] | null = []) {
   );
 }
 
-/** Renders the page with no events and waits until the empty list has loaded. */
+/** Renders the page with no events, waits until the empty list has loaded and opens the new-event form. */
 async function renderLoadedPage() {
   const view = renderPage();
   await screen.findByText("No events yet.");
+  fireEvent.click(screen.getByRole("button", { name: "New event" }));
   return view;
+}
+
+/** The box of rows: the status chips above it carry the same words. */
+const log = () => within(screen.getByRole("region", { name: "Events log" }));
+const rowOf = (title: string) => log().getByText(title).closest("[data-slot=event-row]") as HTMLElement;
+/** An ended event is one line until it is clicked. */
+const openRow = (title: string) => fireEvent.click(log().getByText(title).closest("button") as HTMLElement);
+/** Opens the one menu of a row and returns it. */
+async function openMenu(title?: string) {
+  const button = title
+    ? within(rowOf(title)).getByRole("button", { name: `Actions for ${title}` })
+    : await screen.findByRole("button", { name: /^Actions for / });
+  fireEvent.click(button);
+  return screen.findByRole("menu");
+}
+/** Picks an item of a row's menu: the action runs once the menu has closed. */
+async function choose(item: string, title?: string) {
+  const menu = await openMenu(title);
+  await act(async () => {
+    fireEvent.click(within(menu).getByRole("menuitem", { name: item }));
+  });
 }
 
 const tileTitles = () => screen.getAllByTitle(/^\[\d+, \d+\]$/).map((tile) => tile.getAttribute("title"));
@@ -108,20 +130,26 @@ describe("AdminEventsPage list", () => {
       makeEvent({ id: 3, title: "Done", endsAt: "2026-09-03T00:00:00.000Z", endedAt: "2026-09-03T00:00:01.000Z" }),
     ]);
     await screen.findByText("Future");
-    const cardOf = (title: string) => screen.getByText(title).closest("[data-slot=event-row]") as HTMLElement;
-    expect(within(cardOf("Future")).getByText("Active")).toBeInTheDocument();
-    expect(within(cardOf("Overdue")).getByText("Settling…")).toBeInTheDocument();
-    expect(within(cardOf("Done")).getByText("Ended")).toBeInTheDocument();
-    // End button on everything that is not ended — including overdue events.
-    expect(within(cardOf("Future")).getByRole("button", { name: "End event now" })).toBeInTheDocument();
-    expect(within(cardOf("Overdue")).getByRole("button", { name: "End event now" })).toBeInTheDocument();
-    expect(within(cardOf("Done")).queryByRole("button", { name: "End event now" })).toBeNull();
+    expect(within(rowOf("Future")).getByText("Active")).toBeInTheDocument();
+    expect(within(rowOf("Overdue")).getByText("Settling…")).toBeInTheDocument();
+    expect(within(rowOf("Done")).getByText("Ended")).toBeInTheDocument();
+    // "End event now" on everything that is not ended, including overdue events.
+    const items = async (title: string) => {
+      const menu = await openMenu(title);
+      const names = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
+      fireEvent.keyDown(menu, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+      return names;
+    };
+    expect(await items("Future")).toEqual(["Edit", "End event now"]);
+    expect(await items("Overdue")).toEqual(["Edit", "End event now"]);
+    expect(await items("Done")).toEqual(["Event page", "Delete"]);
   });
 
   it("treats an event ending exactly now as settling", async () => {
     renderPage([makeEvent({ id: 1, title: "Edge", endsAt: NOW.toISOString() })]);
     await screen.findByText("Edge");
-    expect(screen.getByText("Settling…")).toBeInTheDocument();
+    expect(log().getByText("Settling…")).toBeInTheDocument();
   });
 
   it("tints the status badge green for active, amber for settling and blue for ended", async () => {
@@ -131,7 +159,7 @@ describe("AdminEventsPage list", () => {
       makeEvent({ id: 3, title: "Done", endsAt: "2026-09-03T00:00:00.000Z", endedAt: "2026-09-03T00:00:01.000Z" }),
     ]);
     await screen.findByText("Future");
-    const tint = (label: string) => (screen.getByText(label).parentElement as HTMLElement).className;
+    const tint = (label: string) => (log().getByText(label).parentElement as HTMLElement).className;
     expect(tint("Active")).toContain("bg-success-bg");
     expect(tint("Settling…")).toContain("bg-warning-bg");
     expect(tint("Ended")).toContain("bg-info-bg");
@@ -195,10 +223,10 @@ describe("AdminEventsPage list", () => {
       }),
     ]);
     await screen.findByText("Party");
+    openRow("Party");
     expect(screen.getByText("Payout: 1,000 pixel(s) by 2 participant(s)")).toBeInTheDocument();
     expect(screen.getByText("600 px (60%) → 6,000 droplets")).toBeInTheDocument();
     expect(screen.getByText("333 px (33.3%) → 3,330 droplets")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "End event now" })).toBeNull();
   });
 
   it("explains an empty payout", async () => {
@@ -206,6 +234,7 @@ describe("AdminEventsPage list", () => {
       makeEvent({ endedAt: "2026-09-03T00:00:01.000Z", payouts: { totalPixels: 0, participants: [] } }),
     ]);
     await screen.findByText("Party");
+    openRow("Party");
     expect(screen.getByText("Payout: 0 pixel(s) by 0 participant(s)")).toBeInTheDocument();
     expect(screen.getByText("Nobody painted in the event area. No droplets were paid out.")).toBeInTheDocument();
   });
@@ -218,6 +247,7 @@ describe("AdminEventsPage list", () => {
       }),
     ]);
     await screen.findByText("Party");
+    openRow("Party");
     expect(screen.getByText("0 px (0%) → 0 droplets")).toBeInTheDocument();
   });
 });
@@ -226,7 +256,7 @@ describe("AdminEventsPage end now", () => {
   it("ends without rewards when the box is ticked", async () => {
     renderPage([makeEvent({ id: 6, title: "Oops" })]);
     mockApi.endGameEvent.mockResolvedValue({ success: true });
-    fireEvent.click(await screen.findByRole("button", { name: "End event now" }));
+    await choose("End event now");
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "End without rewards" }));
     expect(within(dialog).getByText(/nothing is paid out/)).not.toHaveClass("invisible");
@@ -239,13 +269,15 @@ describe("AdminEventsPage end now", () => {
     renderPage([
       makeEvent({ id: 7, title: "Gone", endedAt: new Date().toISOString(), payouts: { totalPixels: 0, participants: [], noRewards: true } }),
     ]);
-    expect(await screen.findByText("Ended without rewards")).toBeInTheDocument();
+    await screen.findByText("Gone");
+    openRow("Gone");
+    expect(screen.getByText("Ended without rewards")).toBeInTheDocument();
     expect(screen.queryByText(/Nobody painted/)).not.toBeInTheDocument();
   });
   it("confirms, ends the event, toasts and reloads", async () => {
     renderPage([makeEvent({ id: 5, title: "Party" })]);
     mockApi.endGameEvent.mockResolvedValue({ success: true });
-    fireEvent.click(await screen.findByRole("button", { name: "End event now" }));
+    await choose("End event now");
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent('End "Party" now?');
     expect(dialog).toHaveTextContent("The event closes immediately");
@@ -259,7 +291,7 @@ describe("AdminEventsPage end now", () => {
   it("toasts the error and keeps the dialog when ending fails", async () => {
     renderPage([makeEvent({ id: 5 })]);
     mockApi.endGameEvent.mockRejectedValue(new ApiError(409, "already ended"));
-    fireEvent.click(await screen.findByRole("button", { name: "End event now" }));
+    await choose("End event now");
     await confirmDialog("End event now");
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("already ended"));
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
@@ -269,8 +301,12 @@ describe("AdminEventsPage end now", () => {
   it("an ended event links to its page and is deleted after a confirmation", async () => {
     renderPage([makeEvent({ id: 5, title: "Old one", endedAt: "2026-09-01T00:00:00.000Z", payouts: { totalPixels: 0, participants: [] } })]);
     mockApi.deleteGameEvent.mockResolvedValue({ success: true });
-    expect(await screen.findByRole("link", { name: "Event page" })).toHaveAttribute("href", "/events/5");
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const menu = await openMenu();
+    expect(within(menu).getByRole("menuitem", { name: "Event page" })).toHaveAttribute("href", "/events/5");
+    expect(within(menu).getByRole("menuitem", { name: "Delete" })).toHaveAttribute("data-variant", "destructive");
+    await act(async () => {
+      fireEvent.click(within(menu).getByRole("menuitem", { name: "Delete" }));
+    });
     expect(await screen.findByRole("alertdialog")).toHaveTextContent('Delete "Old one"?');
     expect(mockApi.deleteGameEvent).not.toHaveBeenCalled();
     await act(async () => void (await confirmDialog("Delete")));
@@ -279,16 +315,17 @@ describe("AdminEventsPage end now", () => {
     expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(2);
   });
 
-  it("a running event has no delete button", async () => {
+  it("a running event has no delete item, and its end item is marked destructive", async () => {
     renderPage([makeEvent({ id: 5 })]);
-    await screen.findByRole("button", { name: "End event now" });
-    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "Event page" })).toBeNull();
+    const menu = await openMenu();
+    expect(within(menu).getByRole("menuitem", { name: "End event now" })).toHaveAttribute("data-variant", "destructive");
+    expect(within(menu).queryByRole("menuitem", { name: "Delete" })).toBeNull();
+    expect(within(menu).queryByRole("menuitem", { name: "Event page" })).toBeNull();
   });
 
   it("cancelling leaves the event alone", async () => {
     renderPage([makeEvent({ id: 5 })]);
-    fireEvent.click(await screen.findByRole("button", { name: "End event now" }));
+    await choose("End event now");
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
@@ -573,6 +610,7 @@ describe("AdminEventsPage event types", () => {
       </MemoryRouter>,
     );
     await screen.findByText("No events yet.");
+    fireEvent.click(screen.getByRole("button", { name: "New event" }));
     pick(/Treasure hunt/);
     basics();
     fireEvent.change(screen.getByLabelText("Hidden pixel"), { target: { value: "[1463, 854] · 214, 55" } });
@@ -672,7 +710,7 @@ describe("AdminEventsPage create", () => {
   });
 
   it("creates the event with trimmed fields, optional blanks dropped and the tiles", async () => {
-    renderPage();
+    await renderLoadedPage();
     mockApi.createGameEvent.mockResolvedValue({ success: true, id: 9 });
     fireEvent.click(screen.getByTitle("[1021, 1022]"));
     fireEvent.click(screen.getByTitle("[1023, 1024]"));
@@ -709,13 +747,17 @@ describe("AdminEventsPage create", () => {
     expect(screen.getByLabelText("Reward pool (droplets)")).toHaveValue("");
     expect(screen.getByLabelText("Template share code (optional)")).toHaveValue("");
     expect(screen.getByLabelText("Description (optional)")).toHaveValue("");
-    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    // The emptied form closes behind its button.
+    expect(screen.getByRole("button", { name: "New event" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByLabelText("Title")).not.toBeVisible();
+    expect(screen.queryByText("Draft kept")).toBeNull();
+    expect(screen.getByRole("checkbox", { hidden: true })).not.toBeChecked();
     expect(selectedHint()).toContain("0/100 selected");
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
   it("B-46: cancelling the confirmation creates nothing and keeps the draft", async () => {
-    renderPage();
+    await renderLoadedPage();
     fireEvent.click(screen.getByTitle("[1021, 1022]"));
     fillForm();
     fireEvent.click(startButton());
@@ -728,7 +770,7 @@ describe("AdminEventsPage create", () => {
 
   it("sends undefined for a blank message and template code", async () => {
     mockApi.createGameEvent.mockReturnValue(pending());
-    renderPage();
+    await renderLoadedPage();
     fireEvent.click(screen.getByTitle("[1021, 1022]"));
     fillForm();
     fireEvent.click(startButton());
@@ -773,7 +815,7 @@ describe("AdminEventsPage create", () => {
   });
 
   it("shows the api error and keeps the draft", async () => {
-    renderPage();
+    await renderLoadedPage();
     mockApi.createGameEvent.mockRejectedValue(new ApiError(400, "bad tiles"));
     fireEvent.click(screen.getByTitle("[1021, 1022]"));
     fillForm();
@@ -786,7 +828,7 @@ describe("AdminEventsPage create", () => {
   });
 
   it("shows the generic error for non-Api failures", async () => {
-    renderPage();
+    await renderLoadedPage();
     mockApi.createGameEvent.mockRejectedValue(new Error("net"));
     fireEvent.click(screen.getByTitle("[1021, 1022]"));
     fillForm();
@@ -796,7 +838,7 @@ describe("AdminEventsPage create", () => {
   });
 
   it("disables Start event and Clear selection while creating", async () => {
-    renderPage();
+    await renderLoadedPage();
     const pending = deferred<{ success: true; id: number }>();
     mockApi.createGameEvent.mockReturnValue(pending.promise);
     fireEvent.click(screen.getByTitle("[1021, 1022]"));
@@ -815,7 +857,7 @@ describe("AdminEventsPage events log", () => {
   const visibleTitles = () =>
     rows()
       .filter((row) => !row.hidden)
-      .map((row) => row.querySelector("span.min-w-0")?.textContent);
+      .map((row) => row.querySelector("[data-slot=event-title]")?.textContent);
   const search = (text: string) =>
     act(async () => {
       fireEvent.change(screen.getByRole("searchbox", { name: "Search events" }), { target: { value: text } });
@@ -854,6 +896,147 @@ describe("AdminEventsPage events log", () => {
     // The search field is outside the box, so it stays in view.
     expect(box.contains(screen.getByRole("searchbox"))).toBe(false);
     expect(screen.getByRole("status")).toHaveTextContent("3 of 3");
+  });
+
+  it("opens on the polls and the log: the event form waits behind New event", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    const button = screen.getByRole("button", { name: "New event" });
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Event ends")).toBeNull();
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("radiogroup", { name: "Event type" })).toBeVisible();
+    expect(document.getElementById(button.getAttribute("aria-controls") ?? "")).toHaveFocus();
+  });
+
+  it("keeps what was typed when the event form is closed", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    const button = screen.getByRole("button", { name: "New event" });
+    fireEvent.click(button);
+    expect(screen.queryByText("Draft kept")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Half done" } });
+    fireEvent.click(button);
+    expect(button).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByLabelText("Title")).not.toBeVisible();
+    expect(screen.getByText("Draft kept")).toBeInTheDocument();
+    fireEvent.click(button);
+    expect(screen.getByLabelText("Title")).toHaveValue("Half done");
+    expect(screen.queryByText("Draft kept")).toBeNull();
+  });
+
+  it("edits a running event in the same form, and asks before it drops changes", async () => {
+    mockApi.editGameEvent.mockResolvedValue({ success: true });
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    await choose("Edit", "Overdue");
+    const form = document.getElementById("event-form") as HTMLElement;
+    expect(await within(form).findByRole("heading", { name: "Edit “Overdue”" })).toBeInTheDocument();
+    expect(form).toHaveFocus();
+    expect(within(form).getByLabelText("Title")).toHaveValue("Overdue");
+    // The fields of the new-event form, without what a running event cannot change.
+    expect(within(form).getByLabelText("Event ends")).toBeInTheDocument();
+    expect(within(form).getByLabelText("Reward pool (droplets)")).toBeInTheDocument();
+    expect(within(form).queryByRole("radiogroup", { name: "Event type" })).toBeNull();
+    fireEvent.change(within(form).getByLabelText("Title"), { target: { value: "Renamed" } });
+
+    // Another row's Edit, New event and Cancel all ask first.
+    await choose("Edit", "Été à Montréal");
+    const ask = await screen.findByRole("alertdialog");
+    expect(ask).toHaveTextContent("Discard changes to “Overdue”?");
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(within(form).getByLabelText("Title")).toHaveValue("Renamed");
+
+    await act(async () => {
+      fireEvent.click(within(form).getByRole("button", { name: "Save changes" }));
+    });
+    expect(mockApi.editGameEvent).toHaveBeenCalledWith(5, { title: "Renamed" });
+    await waitFor(() => expect(form).not.toBeVisible());
+    expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the edit form without a question when nothing was changed", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    await choose("Edit", "Overdue");
+    const form = document.getElementById("event-form") as HTMLElement;
+    fireEvent.click(await within(form).findByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(form).not.toBeVisible();
+  });
+
+  it("shows an ended event as one line that opens on click, and a running one open", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    const toggle = (title: string) => log().getByText(title).closest("button") as HTMLElement;
+    expect(toggle("Été à Montréal")).toHaveAttribute("aria-expanded", "true");
+    expect(toggle("Overdue")).toHaveAttribute("aria-expanded", "true");
+    const ended = toggle("Harbour clash");
+    expect(ended).toHaveAttribute("aria-expanded", "false");
+    expect(ended).toHaveTextContent("Ended");
+    expect(ended).toHaveTextContent("#123");
+    expect(ended).toHaveTextContent(new Date("2026-09-03T00:00:00.000Z").toLocaleDateString(undefined, { dateStyle: "medium" }));
+    expect(within(rowOf("Harbour clash")).queryByText(/Payout:/)).toBeNull();
+    fireEvent.click(ended);
+    expect(ended).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById(ended.getAttribute("aria-controls") ?? "")).toHaveTextContent("Payout: 10 pixel(s) by 1 participant(s)");
+    fireEvent.click(ended);
+    expect(within(rowOf("Harbour clash")).queryByText(/Payout:/)).toBeNull();
+    // A running event closes the same way.
+    fireEvent.click(toggle("Overdue"));
+    expect(toggle("Overdue")).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("shows where a search found a closed row when that is not on its line", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    const snippet = () => rowOf("Harbour clash").querySelector("[data-slot=event-snippet]");
+    await search("zoe");
+    expect(snippet()).toHaveTextContent("Zoé #77");
+    expect(snippet()?.querySelector("mark")).toHaveTextContent("Zoé");
+    await search("harbour red foxes");
+    expect(snippet()).toHaveTextContent("Red Foxes");
+    // Found on the line itself: nothing to add.
+    await search("harbour");
+    expect(snippet()).toBeNull();
+    // An open row shows the text itself.
+    await search("zoe");
+    openRow("Harbour clash");
+    expect(snippet()).toBeNull();
+    expect(within(rowOf("Harbour clash")).getByText("Zoé")).toBeInTheDocument();
+  });
+
+  it("filters by status with chips that count and combine with the search", async () => {
+    renderPage(LOG);
+    await screen.findByText("Overdue");
+    const chips = within(screen.getByRole("group", { name: "Filter by status" }));
+    const chip = (name: string) => chips.getByRole("button", { name: new RegExp(`^${name}`) });
+    expect(chips.getAllByRole("button").map((button) => button.textContent)).toEqual(["All3", "Active1", "Settling…1", "Ended1"]);
+    expect(chip("All")).toHaveAttribute("aria-pressed", "true");
+    await act(async () => {
+      fireEvent.click(chip("Ended"));
+    });
+    expect(chip("Ended")).toHaveAttribute("aria-pressed", "true");
+    expect(chip("All")).toHaveAttribute("aria-pressed", "false");
+    expect(visibleTitles()).toEqual(["Harbour clash"]);
+    expect(screen.getByRole("status")).toHaveTextContent("1 of 3");
+    // The counts follow the text search; the chosen chip stays.
+    await search("12");
+    expect(chips.getAllByRole("button").map((button) => button.textContent)).toEqual(["All2", "Active1", "Settling…0", "Ended1"]);
+    expect(visibleTitles()).toEqual(["Harbour clash"]);
+    await act(async () => {
+      fireEvent.click(chip("Settling"));
+    });
+    expect(visibleTitles()).toEqual([]);
+    expect(screen.getByText("No event matches.")).toBeInTheDocument();
+    await act(async () => {
+      fireEvent.click(chip("All"));
+    });
+    expect(visibleTitles()).toEqual(["Été à Montréal", "Harbour clash"]);
+    // One line that scrolls sideways.
+    expect(screen.getByRole("group", { name: "Filter by status" }).parentElement?.className).toContain("overflow-x-auto");
   });
 
   it("has no search field while there is nothing to search", async () => {
