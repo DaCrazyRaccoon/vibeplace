@@ -25,6 +25,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { AreaOutline } from "./AreaOutline";
 import { AreaRollback } from "./AreaRollback";
 import { ShowcaseFromArea } from "./ShowcaseFromArea";
 import { useT } from "@/i18n";
@@ -103,7 +104,8 @@ const EMPTY_SELECTION: ReadonlySet<number> = new Set<number>();
 const PANEL =
   "pointer-events-auto absolute bottom-40 left-2 right-14 z-20 max-h-[calc(100dvh-17.5rem)] " +
   "sm:bottom-28 sm:left-1/2 sm:right-auto sm:max-h-[calc(100dvh-12rem)] sm:w-[26rem] sm:-translate-x-1/2 " +
-  "[@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_select]:min-h-11 " +
+  // The switch keeps its own size: its hit area is already 44 px.
+  "[@media(pointer:coarse)]:[&_button:not([role=switch])]:min-h-11 [@media(pointer:coarse)]:[&_select]:min-h-11 " +
   "[@media(pointer:coarse)]:[&_input:not([type=checkbox])]:min-h-11 [@media(pointer:coarse)]:[&_li>label]:min-h-11";
 
 /** A row of the "Use area" menu: thumb-sized on a phone and on any touch screen. */
@@ -413,7 +415,12 @@ export function MeasureTool() {
           {/* Staff: who painted here + selective deletion (recycle bin). */}
           {isStaff ? (
             <div className="space-y-2 border-t border-border pt-2">
-              <h3 className="text-xs font-semibold text-text-muted">{t("measure.painters.title")}</h3>
+              <AreaOutline
+                title={t("measure.painters.title")}
+                boxes={cornerA && cornerB ? serverBoxes(cornerA, cornerB) : []}
+                painters={painters}
+                selected={selected}
+              />
               {painters === null ? (
                 <p className="text-xs text-text-muted">{t("measure.painters.loading")}</p>
               ) : painters.length === 0 ? (

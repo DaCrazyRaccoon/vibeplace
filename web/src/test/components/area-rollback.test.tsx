@@ -37,6 +37,8 @@ beforeEach(() => {
   resetApiMock();
   resetToastMock();
   vi.useRealTimers();
+  // The staff outline of the measure tool (AreaOutline) asks for pixel positions.
+  apiMock.getAreaPixels.mockResolvedValue({ painters: [], count: 0, truncated: false });
 });
 
 describe("AreaRollback", () => {

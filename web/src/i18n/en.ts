@@ -1700,6 +1700,9 @@ export const en = {
   "measure.painters.loading": "Loading painters…",
   "measure.painters.none": "No painted pixels in this area.",
   "measure.painters.banned": "banned",
+  "measure.outline.label": "Outline their pixels",
+  "measure.outline.truncated": "Outline covers the first {count} pixels. Select a smaller area.",
+  "measure.outline.error": "Outline did not load",
   "measure.admin.clear.confirm.selectedBody":
     "Only the pixels painted by the {users} selected user(s) ({count} px) move to the moderation recycle bin. Other painters' pixels stay.",
   "measure.admin.clear.confirm.title": "Delete pixels in this area ({count} px)?",

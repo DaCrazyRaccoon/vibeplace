@@ -4,7 +4,9 @@ import { dayBucket } from "../../src/utils/day-bucket.js";
 import {
 	adjustLeaderboardStats,
 	listAreaPainters,
+	listAreaPixels,
 	listDeletionBatches,
+	MAX_AREA_PIXELS,
 	MAX_CLEAR_AREA,
 	PIXEL_APPEAL_DAYS,
 	purgeExpiredDeletions,
@@ -257,6 +259,66 @@ describe("services/pixel-moderation", () => {
 
 		it("ignores other seasons", async () => {
 			expect(await listAreaPainters(prisma, { season: 1, x0: 200_990, y0: 200_000, x1: 201_005, y1: 200_002 })).toEqual([]);
+		});
+	});
+
+	describe("listAreaPixels", () => {
+		let a: Awaited<ReturnType<typeof createUser>>;
+		let b: Awaited<ReturnType<typeof createUser>>;
+		let c: Awaited<ReturnType<typeof createUser>>;
+		// Spans tiles 210 and 211 across, 210 and 211 down.
+		const area = { season: 0, x0: 210_998, y0: 210_998, x1: 211_001, y1: 211_001 };
+		const pairs = (xy: number[]) => {
+			const out: string[] = [];
+			for (let i = 0; i < xy.length; i += 2) out.push(`${xy[i]},${xy[i + 1]}`);
+			return out.sort();
+		};
+
+		beforeAll(async () => {
+			a = await createUser({ name: "pm_px_a" });
+			b = await createUser({ name: "pm_px_b" });
+			c = await createUser({ name: "pm_px_c" });
+			await paintPixels({ userId: a.id, tileX: 210, tileY: 210, pixels: [{ x: 998, y: 998 }, { x: 999, y: 999 }, { x: 997, y: 999 }] });
+			await paintPixels({ userId: a.id, tileX: 211, tileY: 210, pixels: [{ x: 0, y: 999 }, { x: 2, y: 999 }] });
+			await paintPixels({ userId: a.id, tileX: 210, tileY: 211, pixels: [{ x: 999, y: 0 }, { x: 999, y: 2 }] });
+			await paintPixels({ userId: a.id, tileX: 211, tileY: 211, pixels: [{ x: 1, y: 1 }] });
+			await paintPixels({ userId: b.id, tileX: 211, tileY: 211, pixels: [{ x: 0, y: 0 }] });
+			await paintPixels({ userId: c.id, tileX: 210, tileY: 210, pixels: [{ x: 999, y: 998 }] });
+		});
+
+		it("caps an answer at 250,000 pixels by default", () => {
+			expect(MAX_AREA_PIXELS).toBe(250_000);
+		});
+
+		it("gives each painter's pixels as offsets from the corner, across tile seams", async () => {
+			const result = await listAreaPixels(prisma, { ...area, userIds: [a.id, b.id] });
+			expect(result.count).toBe(6);
+			expect(result.truncated).toBe(false);
+			const byUser = new Map(result.painters.map(p => [p.userId, pairs(p.xy)]));
+			expect([...byUser.keys()].sort()).toEqual([a.id, b.id].sort());
+			// (210_997, 210_999), (211_002, 210_999) and (210_999, 211_002) lie outside.
+			expect(byUser.get(a.id)).toEqual(["0,0", "1,1", "1,2", "2,1", "3,3"]);
+			expect(byUser.get(b.id)).toEqual(["2,2"]);
+		});
+
+		it("leaves out painters that were not asked for", async () => {
+			const result = await listAreaPixels(prisma, { ...area, userIds: [c.id] });
+			expect(result).toEqual({ painters: [{ userId: c.id, xy: [1, 0] }], count: 1, truncated: false });
+			expect(await listAreaPixels(prisma, { ...area, userIds: [999_999] })).toEqual({ painters: [], count: 0, truncated: false });
+		});
+
+		it("stops at the cap and says so", async () => {
+			const cut = await listAreaPixels(prisma, { ...area, userIds: [a.id, b.id, c.id], limit: 4 });
+			expect(cut.count).toBe(4);
+			expect(cut.truncated).toBe(true);
+			expect(cut.painters.reduce((sum, p) => sum + p.xy.length / 2, 0)).toBe(4);
+			const exact = await listAreaPixels(prisma, { ...area, userIds: [a.id, b.id, c.id], limit: 7 });
+			expect(exact.count).toBe(7);
+			expect(exact.truncated).toBe(false);
+		});
+
+		it("ignores other seasons", async () => {
+			expect((await listAreaPixels(prisma, { ...area, season: 1, userIds: [a.id] })).count).toBe(0);
 		});
 	});
 

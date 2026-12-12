@@ -551,6 +551,8 @@ export function createRealClient(): OpenplaceApi {
       post(`/moderator/pixels/clear-area`, { season, x0, y0, x1, y1, ...(userIds ? { userIds } : {}) }),
     getAreaPainters: (season: Season, x0: number, y0: number, x1: number, y1: number) =>
       post(`/moderator/pixels/area-painters`, { season, x0, y0, x1, y1 }),
+    getAreaPixels: (season: Season, x0: number, y0: number, x1: number, y1: number, userIds: number[]) =>
+      post(`/moderator/pixels/area-pixels`, { season, x0, y0, x1, y1, userIds }),
     browseTickets: (filters = {}) => get(withQuery("/moderator/tickets/browse", filters)),
     wipeUserPixels: (userId, opId) => post("/moderator/pixels/wipe-user", { userId, ...(opId ? { opId } : {}) }),
     getPixelDeletions: (userId) =>

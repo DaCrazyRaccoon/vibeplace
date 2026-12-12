@@ -14,7 +14,9 @@ import { Prisma } from "@prisma/client";
 import { assignNewTickets, chatField, openTicketsCount, severeOpenTicketsCount, ticketListReport, ticketListUser } from "./staff-tickets.js";
 import {
 	listAreaPainters,
+	listAreaPixels,
 	listDeletionBatches,
+	MAX_AREA_PIXEL_USERS,
 	PIXEL_APPEAL_DAYS,
 	readOpProgress,
 	restoreBatch,
@@ -681,6 +683,33 @@ export default function (app: App) {
 			return res.json({ painters });
 		} catch (error) {
 			console.error("Error listing area painters:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
+
+	/** Where given painters have pixels inside a rectangle (the staff outline of the select area tool). */
+	app.post("/moderator/pixels/area-pixels", authMiddleware, moderatorMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const season = Number.parseInt(req.body?.season ?? "0") || 0;
+			const x0 = Number(req.body?.x0);
+			const y0 = Number(req.body?.y0);
+			const x1 = Number(req.body?.x1);
+			const y1 = Number(req.body?.y1);
+			const userIds: unknown = req.body?.userIds;
+			const validationError = validateClearArea({ x0, y0, x1, y1 });
+			if (validationError) {
+				return res.status(HTTP_STATUS.BAD_REQUEST)
+					.json(createErrorResponse(validationError, HTTP_STATUS.BAD_REQUEST));
+			}
+			if (!Array.isArray(userIds) || userIds.length === 0 || userIds.length > MAX_AREA_PIXEL_USERS ||
+				userIds.some((id: unknown) => !Number.isInteger(id) || (id as number) <= 0)) {
+				return res.status(HTTP_STATUS.BAD_REQUEST)
+					.json(createErrorResponse("Bad userIds", HTTP_STATUS.BAD_REQUEST));
+			}
+			return res.json(await listAreaPixels(prisma, { season, x0, y0, x1, y1, userIds: userIds as number[] }));
+		} catch (error) {
+			console.error("Error listing area pixels:", error);
 			return res.status(500)
 				.json({ error: "Internal Server Error", status: 500 });
 		}

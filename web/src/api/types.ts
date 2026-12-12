@@ -1568,6 +1568,24 @@ export interface AreaPainter {
   count: number;
 }
 
+/** Most painter ids one getAreaPixels call takes (server MAX_AREA_PIXEL_USERS). */
+export const AREA_PIXELS_MAX_USERS = 1000;
+/** Most pixels one getAreaPixels answer holds (server MAX_AREA_PIXELS). */
+export const AREA_PIXELS_CAP = 250_000;
+
+/** Where painters have live pixels inside a rectangle (the staff outline). */
+export interface AreaPixels {
+  painters: {
+    userId: number;
+    /** Flat [dx, dy, dx, dy, …]: offsets from the rectangle's (x0, y0). */
+    xy: number[];
+  }[];
+  /** Pixels in `painters`. */
+  count: number;
+  /** The rectangle holds more pixels of these painters than one answer carries. */
+  truncated: boolean;
+}
+
 /* ------------------------------------------------------------------ */
 /* Ticket browser (staff)                                             */
 /* ------------------------------------------------------------------ */

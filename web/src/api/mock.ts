@@ -24,6 +24,8 @@
 import { clashTeamColors, clashTeamName, type ClashTeam } from "@/game/clash";
 import {
   ApiError,
+  AREA_PIXELS_CAP,
+  AREA_PIXELS_MAX_USERS,
   BAN_REASON_MESSAGES,
   PRODUCT_FLAG,
   PRODUCT_MAX_CHARGES,
@@ -771,6 +773,21 @@ function seedPixels(): MockDB["pixelsByTile"] {
   const rng = mulberry32(1337);
   for (let i = 0; i < 120; i++) {
     putAt(2.3488, 48.8534, Math.floor(rng() * 40) - 20, Math.floor(rng() * 40) - 20, 1, 4, iso(0, i / 10));
+  }
+
+  // For the staff outline, east of the Paris scribble: a one-colour block by
+  // three painters (whose part is whose cannot be seen), and transparent
+  // pixels by one of them on empty map west of it.
+  for (let dy = 0; dy < 20; dy++) {
+    for (let dx = 0; dx < 30; dx++) {
+      const cross = Math.abs(dx - 15) === Math.abs(dy - 10) || (dy === 10 && dx > 6 && dx < 24);
+      putAt(2.3488, 48.8534, 40 + dx, -10 + dy, 7, cross ? 8 : dx < 15 ? 9 : 7, iso(1, dy));
+    }
+  }
+  for (let i = 0; i < 16; i++) {
+    const dx = Math.round(Math.cos((i / 16) * Math.PI * 2) * 6);
+    const dy = Math.round(Math.sin((i / 16) * Math.PI * 2) * 6);
+    putAt(2.3488, 48.8534, -40 + dx, dy, TRANSPARENT_INDEX, 8, iso(0, i));
   }
 
   return pixelsByTile;
@@ -4934,6 +4951,54 @@ export function createMockClient(): OpenplaceApi {
         })
         .sort((a, b) => b.count - a.count);
       return { painters };
+    },
+
+    getAreaPixels: async (_season, x0, y0, x1, y1, userIds) => {
+      await delay();
+      requireStaff();
+      // Server routes/moderator.ts /moderator/pixels/area-pixels.
+      for (const v of [x0, y0, x1, y1]) {
+        if (!Number.isInteger(v) || v < 0 || v >= 2_048_000) {
+          throw new ApiError(400, "Coordinates out of range", { error: "Coordinates out of range", status: 400 });
+        }
+      }
+      if (x1 < x0 || y1 < y0) {
+        throw new ApiError(400, "Rectangle corners are inverted", { error: "Rectangle corners are inverted", status: 400 });
+      }
+      refuseOversizedArea(x0, y0, x1, y1);
+      if (
+        !Array.isArray(userIds) ||
+        userIds.length === 0 ||
+        userIds.length > AREA_PIXELS_MAX_USERS ||
+        userIds.some((id) => !Number.isInteger(id) || id <= 0)
+      ) {
+        throw new ApiError(400, "Bad userIds", { error: "Bad userIds", status: 400 });
+      }
+      const wanted = new Set(userIds);
+      const byUser = new Map<number, number[]>();
+      let count = 0;
+      let truncated = false;
+      // Tile by tile, like the server; inside a tile in stored order.
+      scan: for (let tileY = Math.floor(y0 / 1000); tileY <= Math.floor(y1 / 1000); tileY++) {
+        for (let tileX = Math.floor(x0 / 1000); tileX <= Math.floor(x1 / 1000); tileX++) {
+          for (const [pixelKey, pixel] of Object.entries(db.pixelsByTile[`${tileX},${tileY}`] ?? {})) {
+            if (!wanted.has(pixel.userId)) continue;
+            const [px, py] = pixelKey.split(",").map(Number);
+            const globalX = tileX * 1000 + px;
+            const globalY = tileY * 1000 + py;
+            if (globalX < x0 || globalX > x1 || globalY < y0 || globalY > y1) continue;
+            if (count === AREA_PIXELS_CAP) {
+              truncated = true;
+              break scan;
+            }
+            let xy = byUser.get(pixel.userId);
+            if (!xy) byUser.set(pixel.userId, (xy = []));
+            xy.push(globalX - x0, globalY - y0);
+            count++;
+          }
+        }
+      }
+      return { painters: [...byUser.entries()].map(([userId, xy]) => ({ userId, xy })), count, truncated };
     },
 
     wipeUserPixels: async (userId) => {

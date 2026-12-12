@@ -125,6 +125,36 @@ describe("routes/moderator — pixel tools", () => {
 		});
 	});
 
+	describe("POST /moderator/pixels/area-pixels", () => {
+		const area = { x0: 310_999, y0: 310_000, x1: 311_001, y1: 310_001 };
+
+		it("is staff-only", async () => {
+			expect((await (await agent()).post("/moderator/pixels/area-pixels").send({ ...area, userIds: [1] })).status).toBe(401);
+			expect((await player.post("/moderator/pixels/area-pixels").send({ ...area, userIds: [1] })).status).toBe(403);
+		});
+
+		it("validates the rectangle and the user ids", async () => {
+			expect((await mod.post("/moderator/pixels/area-pixels").send({ x0: 1, y0: 1, x1: 0, y1: 1, userIds: [1] })).body)
+				.toEqual({ error: "Rectangle corners are inverted", status: 400 });
+			expect((await mod.post("/moderator/pixels/area-pixels").send({ x0: 0, y0: 0, x1: 4000, y1: 10, userIds: [1] })).status).toBe(400);
+			const tooMany = Array.from({ length: 1001 }, (_, i) => i + 1);
+			for (const userIds of [undefined, [], "7", [0], [1.5], ["7"], [-3], tooMany]) {
+				expect((await mod.post("/moderator/pixels/area-pixels").send({ ...area, userIds })).body).toEqual({ error: "Bad userIds", status: 400 });
+			}
+		});
+
+		it("answers the asked painters' pixels across a tile seam", async () => {
+			const a = await createUser({ name: "px_apx_a" });
+			const b = await createUser({ name: "px_apx_b" });
+			await paintPixels({ userId: a.id, tileX: 310, tileY: 310, pixels: [{ x: 999, y: 0 }, { x: 998, y: 0 }] });
+			await paintPixels({ userId: a.id, tileX: 311, tileY: 310, pixels: [{ x: 1, y: 1 }] });
+			await paintPixels({ userId: b.id, tileX: 311, tileY: 310, pixels: [{ x: 0, y: 0 }] });
+			const res = await mod.post("/moderator/pixels/area-pixels").send({ ...area, userIds: [a.id] });
+			expect(res.status).toBe(200);
+			expect(res.body).toEqual({ painters: [{ userId: a.id, xy: [0, 0, 2, 1] }], count: 2, truncated: false });
+		});
+	});
+
 	describe("POST /moderator/pixels/wipe-user", () => {
 		it("validates userId and answers 404 for unknown users", async () => {
 			for (const body of [{}, { userId: 0 }, { userId: "abc" }]) {

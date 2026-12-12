@@ -10,6 +10,8 @@ import { createFakeMap, mapContext, resetMapContext, type FakeMap } from "./help
 import { resetToastMock, toastMock } from "./helpers/ui-mocks";
 import { resetStores, signIn } from "./helpers/stores";
 import type { AreaPainter } from "@/api/types";
+import type { AreaOutlineLayer } from "@/map/area-outline-layer";
+import { CHUNK } from "@/map/paint-preview-chunks";
 
 vi.mock("@/api", async () => (await import("./helpers/api-mock")).apiModule());
 vi.mock("@/map", async () => (await import("./helpers/map-mock")).mapModule());
@@ -253,6 +255,11 @@ describe("MeasureTool staff painters", () => {
     activate();
   }
 
+  // The outline of the painters' pixels (AreaOutline) has its own tests below.
+  beforeEach(() => {
+    apiMock.getAreaPixels.mockResolvedValue({ painters: [], count: 0, truncated: false });
+  });
+
   it("hides the painters section and never queries for plain users", () => {
     activate();
     render(<MeasureTool />);
@@ -260,6 +267,9 @@ describe("MeasureTool staff painters", () => {
     clickAt(map, B);
     expect(screen.queryByText("Painted here")).toBeNull();
     expect(apiMock.getAreaPainters).not.toHaveBeenCalled();
+    expect(apiMock.getAreaPixels).not.toHaveBeenCalled();
+    expect(screen.queryByRole("switch")).toBeNull();
+    expect(map.layers.has("openplace-area-outline")).toBe(false);
   });
 
   it("queries the painters for the normalised rectangle and lists them all selected", async () => {
@@ -443,5 +453,172 @@ describe("MeasureTool staff painters", () => {
     expect(mapContext.refreshPixelTiles).not.toHaveBeenCalled();
     expect(useMapUi.getState().measureB).toEqual(B);
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+});
+
+describe("MeasureTool staff outline", () => {
+  const OUTLINE = "openplace-area-outline";
+  const PAINTERS: AreaPainter[] = [
+    makeAreaPainter({ userId: 11, name: "Area Ann", count: 2 }),
+    makeAreaPainter({ userId: 12, name: "Banned Ben", count: 3, banned: true }),
+  ];
+  /** Offsets from corner A (1000, 2000). */
+  const PIXELS = {
+    painters: [
+      { userId: 12, xy: [0, 0, 1, 0, 5, 5] },
+      { userId: 11, xy: [2, 0, 300, 7] },
+    ],
+    count: 5,
+    truncated: false,
+  };
+
+  /** The outline layer the tool put on the map. */
+  function outline(): AreaOutlineLayer {
+    const call = map.addLayer.mock.calls.filter(([spec]) => spec.id === OUTLINE).at(-1);
+    return call![0] as unknown as AreaOutlineLayer;
+  }
+  /** World pixels the layer marks, as "x,y". */
+  function marked(): string[] {
+    const out: string[] = [];
+    for (const chunk of outline().levels[0]!.chunks.values()) {
+      for (let i = 0; i < CHUNK * CHUNK; i++) {
+        if (chunk.data[i * 2 + 1]) out.push(`${chunk.originX + (i % CHUNK)},${chunk.originY + Math.floor(i / CHUNK)}`);
+      }
+    }
+    return out.sort();
+  }
+
+  async function open(role: "moderator" | "admin" = "moderator") {
+    signIn(makeUserWithRole(role));
+    activate();
+    const view = render(<MeasureTool />);
+    clickAt(map, A);
+    clickAt(map, B);
+    await screen.findByText("Area Ann");
+    return view;
+  }
+
+  beforeEach(() => {
+    window.sessionStorage.clear();
+    apiMock.getAreaPainters.mockResolvedValue({ painters: PAINTERS });
+    apiMock.getAreaPixels.mockResolvedValue(PIXELS);
+  });
+
+  it("asks for the pixels of every painter and marks them, the switch on", async () => {
+    await open();
+    expect(screen.getByRole("switch", { name: "Outline their pixels" })).toBeChecked();
+    await waitFor(() => expect(marked()).toHaveLength(5));
+    // Most pixels first.
+    expect(apiMock.getAreaPixels.mock.calls).toEqual([["s0", 1000, 2000, 2500, 3500, [12, 11]]]);
+    expect(marked()).toEqual(["1000,2000", "1001,2000", "1002,2000", "1005,2005", "1300,2007"]);
+    expect(map.triggerRepaint).toHaveBeenCalled();
+  });
+
+  it("unticking a painter leaves exactly the other one's pixels, without a new request", async () => {
+    const user = userEvent.setup();
+    await open();
+    await waitFor(() => expect(marked()).toHaveLength(5));
+    await user.click(screen.getByRole("checkbox", { name: /Banned Ben/ }));
+    expect(marked()).toEqual(["1002,2000", "1300,2007"]);
+    await user.click(screen.getByRole("checkbox", { name: /Area Ann/ }));
+    expect(marked()).toEqual([]);
+    await user.click(screen.getByRole("checkbox", { name: /Banned Ben/ }));
+    expect(marked()).toEqual(["1000,2000", "1001,2000", "1005,2005"]);
+    expect(apiMock.getAreaPixels).toHaveBeenCalledTimes(1);
+  });
+
+  it("the switch takes the outline off the map and is remembered for the session", async () => {
+    const user = userEvent.setup();
+    const view = await open();
+    await waitFor(() => expect(marked()).toHaveLength(5));
+    await user.click(screen.getByRole("switch", { name: "Outline their pixels" }));
+    expect(screen.getByRole("switch", { name: "Outline their pixels" })).not.toBeChecked();
+    expect(map.layers.has(OUTLINE)).toBe(false);
+    // Off: a new rectangle asks for painters only.
+    clickAt(map, { globalX: 10, globalY: 10 });
+    clickAt(map, { globalX: 20, globalY: 20 });
+    await waitFor(() => expect(apiMock.getAreaPainters).toHaveBeenCalledTimes(2));
+    expect(apiMock.getAreaPixels).toHaveBeenCalledTimes(1);
+    view.unmount();
+    render(<MeasureTool />);
+    await screen.findByText("Area Ann");
+    expect(screen.getByRole("switch", { name: "Outline their pixels" })).not.toBeChecked();
+    expect(map.layers.has(OUTLINE)).toBe(false);
+    // On again: the pixels are fetched and marked.
+    await user.click(screen.getByRole("switch", { name: "Outline their pixels" }));
+    await waitFor(() => expect(apiMock.getAreaPixels).toHaveBeenCalledTimes(2));
+    expect(map.layers.has(OUTLINE)).toBe(true);
+  });
+
+  it("says when the server cut the outline short, and asks again for the painters left ticked", async () => {
+    const user = userEvent.setup();
+    apiMock.getAreaPixels
+      .mockResolvedValueOnce({ painters: [{ userId: 12, xy: [0, 0, 1, 0] }], count: 250_000, truncated: true })
+      .mockResolvedValueOnce({ painters: [{ userId: 11, xy: [2, 0, 300, 7] }], count: 2, truncated: false });
+    await open();
+    expect(await screen.findByText("Outline covers the first 250,000 pixels. Select a smaller area.")).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: /Banned Ben/ }));
+    await waitFor(() => expect(marked()).toEqual(["1002,2000", "1300,2007"]));
+    expect(apiMock.getAreaPixels).toHaveBeenLastCalledWith("s0", 1000, 2000, 2500, 3500, [11]);
+    expect(screen.queryByText(/Outline covers/)).toBeNull();
+  });
+
+  it("shows the cut line with the painter list when the ticked painters hold more than one answer carries", async () => {
+    apiMock.getAreaPainters.mockResolvedValue({ painters: [makeAreaPainter({ userId: 11, name: "Area Ann", count: 300_000 })] });
+    const slow = deferred<typeof PIXELS>();
+    apiMock.getAreaPixels.mockReturnValue(slow.promise);
+    await open();
+    expect(screen.getByText("Outline covers the first 250,000 pixels. Select a smaller area.")).toBeInTheDocument();
+  });
+
+  it("a failed request leaves the tool working, with one quiet line in place of the label", async () => {
+    apiMock.getAreaPixels.mockRejectedValue(new Error("down"));
+    await open();
+    expect(await screen.findByText("Outline did not load")).toBeInTheDocument();
+    expect(screen.queryByText("Outline their pixels")).toBeNull();
+    expect(screen.getByRole("switch", { name: "Outline their pixels" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Delete pixels in area" })).toBeEnabled();
+    expect(toastMock.error).not.toHaveBeenCalled();
+    expect(apiMock.getAreaPixels).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks both sides of the antimeridian and places each answer from its own corner", async () => {
+    apiMock.getAreaPixels
+      .mockResolvedValueOnce({ painters: [{ userId: 11, xy: [9, 0] }], count: 1, truncated: false })
+      .mockResolvedValueOnce({ painters: [{ userId: 12, xy: [3, 4] }], count: 1, truncated: false });
+    signIn(makeUserWithRole("moderator"));
+    activate();
+    render(<MeasureTool />);
+    clickAt(map, { globalX: 10, globalY: 100 });
+    clickAt(map, { globalX: WORLD_PIXELS - 10, globalY: 109 });
+    await waitFor(() => expect(marked()).toHaveLength(2));
+    expect(apiMock.getAreaPixels.mock.calls).toEqual([
+      ["s0", WORLD_PIXELS - 10, 100, WORLD_PIXELS - 1, 109, [12, 11]],
+      ["s0", 0, 100, 10, 109, [12, 11]],
+    ]);
+    expect(marked()).toEqual([`${WORLD_PIXELS - 1},100`, "3,104"].sort());
+  });
+
+  it("sits under the paint preview, comes back after a style swap and leaves with the tool", async () => {
+    map.layers.set("openplace-paint-queue-canvas-fill", { id: "openplace-paint-queue-canvas-fill" });
+    await open();
+    expect(map.addLayer.mock.calls.filter(([spec]) => spec.id === OUTLINE).at(-1)![1]).toBe("openplace-paint-queue-canvas-fill");
+    await waitFor(() => expect(marked()).toHaveLength(5));
+    const first = outline();
+    act(() => map.resetStyle());
+    expect(map.layers.has(OUTLINE)).toBe(true);
+    expect(outline()).toBe(first);
+    expect(marked()).toHaveLength(5);
+    act(() => useMapUi.getState().setMeasureActive(false));
+    expect(map.layers.has(OUTLINE)).toBe(false);
+    expect(map.removeLayer).toHaveBeenCalledWith(OUTLINE);
+  });
+
+  it("fetches the pixels again with every new painter list", async () => {
+    await open();
+    await waitFor(() => expect(apiMock.getAreaPixels).toHaveBeenCalledTimes(1));
+    clickAt(map, A);
+    clickAt(map, B);
+    await waitFor(() => expect(apiMock.getAreaPixels).toHaveBeenCalledTimes(2));
   });
 });

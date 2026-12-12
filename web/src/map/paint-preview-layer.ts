@@ -22,8 +22,11 @@
 import type * as maplibregl from "maplibre-gl";
 import { WORLD_PIXELS, lngLatToGlobalPixel } from "@/game/coords";
 import { PALETTE } from "@/game/palette";
-import { CHUNK, PaintPreviewChunks, alignShift, chunkMatrix } from "./paint-preview-chunks";
+import { CHUNK, PaintPreviewChunks, alignShift, chunkMatrix, type PixelBounds, type PreviewChunk } from "./paint-preview-chunks";
 import type { QueuedPixel } from "./paint-queue";
+
+/** The id of the preview layer on the map. TemplateLayer keeps templates under it; the staff outline too. */
+export const PAINT_PREVIEW_LAYER_ID = "openplace-paint-queue-canvas-fill";
 
 /** CSS pixels a game pixel at which the border starts to show, and is at full strength. */
 export const BORDER_FROM_PX = 4;
@@ -41,7 +44,8 @@ export function borderWidth(size: number): number {
 
 const PALETTE_SIZE = 256;
 
-const VERTEX = `
+/** Shared with the staff outline (area-outline-layer.ts): a unit quad to chunk texels. */
+export const VERTEX = `
 attribute vec2 a_pos;
 uniform mat4 u_matrix;
 varying vec2 v_px;
@@ -99,7 +103,7 @@ interface Program {
   border: WebGLUniformLocation | null;
 }
 
-type GL = WebGLRenderingContext | WebGL2RenderingContext;
+export type GL = WebGLRenderingContext | WebGL2RenderingContext;
 
 function compile(gl: GL, type: number, source: string): WebGLShader {
   const shader = gl.createShader(type);
@@ -110,6 +114,94 @@ function compile(gl: GL, type: number, source: string): WebGLShader {
     throw new Error(`paint preview shader: ${gl.getShaderInfoLog(shader) ?? ""}`);
   }
   return shader;
+}
+
+/** A linked program of VERTEX and `fragment`. Throws when a shader does not build. */
+export function buildProgram(gl: GL, fragment: string): WebGLProgram {
+  const program = gl.createProgram();
+  if (!program) throw new Error("paint preview: no GL objects");
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, fragment));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(`paint preview program: ${gl.getProgramInfoLog(program) ?? ""}`);
+  }
+  return program;
+}
+
+/** The unit quad VERTEX draws. */
+export function quadBuffer(gl: GL): WebGLBuffer {
+  const buffer = gl.createBuffer();
+  if (!buffer) throw new Error("paint preview: no GL objects");
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+  return buffer;
+}
+
+/** GL state for drawing chunk quads over the map with `program`. */
+export function beginChunks(gl: GL, program: WebGLProgram, buffer: WebGLBuffer, position: number): void {
+  gl.useProgram(program);
+  // MapLibre draws with vertex array objects: leave the last one alone.
+  if ("bindVertexArray" in gl) gl.bindVertexArray(null);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+  gl.enableVertexAttribArray(position);
+  gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+  gl.disable(gl.DEPTH_TEST);
+  gl.disable(gl.STENCIL_TEST);
+  gl.disable(gl.CULL_FACE);
+  gl.enable(gl.BLEND);
+  // Premultiplied colours, like every MapLibre layer.
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+}
+
+/** Bind a chunk's texture on the active unit; make it, and upload its bytes, when needed. */
+export function bindChunk(gl: GL, chunk: PreviewChunk): void {
+  if (!chunk.texture) {
+    chunk.texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, chunk.texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    chunk.dirty = true;
+  } else {
+    gl.bindTexture(gl.TEXTURE_2D, chunk.texture);
+  }
+  if (chunk.dirty) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, CHUNK, CHUNK, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, chunk.data);
+    chunk.dirty = false;
+  }
+}
+
+/** The view in world pixels, one pixel wider on every side. Not wrapped: a view across the date line runs past the world's edge. */
+export function viewBounds(map: maplibregl.Map): PixelBounds {
+  const bounds = map.getBounds();
+  const west = ((bounds.getWest() + 180) / 360) * WORLD_PIXELS;
+  const east = ((bounds.getEast() + 180) / 360) * WORLD_PIXELS;
+  return {
+    minX: Math.floor(west) - 1,
+    maxX: Math.ceil(east) + 1,
+    minY: Math.floor(lngLatToGlobalPixel(0, bounds.getNorth()).globalY) - 1,
+    maxY: Math.ceil(lngLatToGlobalPixel(0, bounds.getSouth()).globalY) + 1,
+  };
+}
+
+/**
+ * The canvas in CSS pixels, device pixels a CSS pixel, and the shift that
+ * puts chunk pixels on screen pixels while the map is still (alignShift).
+ */
+export function viewGeometry(map: maplibregl.Map, gl: GL): { ratio: number; shiftX: number; shiftY: number } {
+  const canvas = map.getCanvas();
+  const cssWidth = canvas.clientWidth || canvas.width;
+  const cssHeight = canvas.clientHeight || canvas.height;
+  const ratio = cssWidth > 0 ? gl.drawingBufferWidth / cssWidth : 1;
+  // Like the pixel tiles: on screen pixels while the map is still.
+  const still = !map.isMoving() && map.getBearing() === 0 && map.getPitch() === 0;
+  const [shiftX, shiftY] = still ? alignShift(map.getCenter(), map.getZoom(), cssWidth, cssHeight) : [0, 0];
+  return { ratio, shiftX, shiftY };
 }
 
 /** The palette as RGBA bytes, one texel a colour id. */
@@ -174,36 +266,13 @@ export class PaintPreviewLayer implements maplibregl.CustomLayerInterface {
     for (const texture of this.chunks.takeDropped()) gl.deleteTexture(texture);
     if (this.chunks.chunks.size === 0) return;
 
-    const bounds = map.getBounds();
-    // Not wrapped: a view across the date line runs past the world's edge.
-    const west = ((bounds.getWest() + 180) / 360) * WORLD_PIXELS;
-    const east = ((bounds.getEast() + 180) / 360) * WORLD_PIXELS;
-    const visible = this.chunks.visible({
-      minX: Math.floor(west) - 1,
-      maxX: Math.ceil(east) + 1,
-      minY: Math.floor(lngLatToGlobalPixel(0, bounds.getNorth()).globalY) - 1,
-      maxY: Math.ceil(lngLatToGlobalPixel(0, bounds.getSouth()).globalY) + 1,
-    });
+    const visible = this.chunks.visible(viewBounds(map));
     if (visible.length === 0) return;
 
     const gpu = this.program(gl);
     if (!gpu) return;
 
-    gl.useProgram(gpu.program);
-    // MapLibre draws with vertex array objects: leave the last one alone.
-    if ("bindVertexArray" in gl) gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gpu.buffer);
-    gl.enableVertexAttribArray(gpu.position);
-    gl.vertexAttribPointer(gpu.position, 2, gl.FLOAT, false, 0, 0);
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.STENCIL_TEST);
-    gl.disable(gl.CULL_FACE);
-    gl.enable(gl.BLEND);
-    // Premultiplied colours, like every MapLibre layer.
-    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    beginChunks(gl, gpu.program, gpu.buffer, gpu.position);
 
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, gpu.palette);
@@ -217,13 +286,7 @@ export class PaintPreviewLayer implements maplibregl.CustomLayerInterface {
     gl.uniform1i(gpu.index, 0);
     gl.uniform1i(gpu.paletteUnit, 1);
 
-    const canvas = map.getCanvas();
-    const cssWidth = canvas.clientWidth || canvas.width;
-    const cssHeight = canvas.clientHeight || canvas.height;
-    const ratio = cssWidth > 0 ? gl.drawingBufferWidth / cssWidth : 1;
-    // Like the pixel tiles: on screen pixels while the map is still.
-    const still = !map.isMoving() && map.getBearing() === 0 && map.getPitch() === 0;
-    const [shiftX, shiftY] = still ? alignShift(map.getCenter(), map.getZoom(), cssWidth, cssHeight) : [0, 0];
+    const { ratio, shiftX, shiftY } = viewGeometry(map, gl);
     const main = args.defaultProjectionData.mainMatrix;
 
     let scaleSet = false;
@@ -238,21 +301,7 @@ export class PaintPreviewLayer implements maplibregl.CustomLayerInterface {
         gl.uniform1f(gpu.border, borderStrength(size));
         scaleSet = true;
       }
-      if (!chunk.texture) {
-        chunk.texture = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, chunk.texture);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        chunk.dirty = true;
-      } else {
-        gl.bindTexture(gl.TEXTURE_2D, chunk.texture);
-      }
-      if (chunk.dirty) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE_ALPHA, CHUNK, CHUNK, 0, gl.LUMINANCE_ALPHA, gl.UNSIGNED_BYTE, chunk.data);
-        chunk.dirty = false;
-      }
+      bindChunk(gl, chunk);
       gl.uniformMatrix4fv(gpu.matrix, false, matrix);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
@@ -261,18 +310,10 @@ export class PaintPreviewLayer implements maplibregl.CustomLayerInterface {
   private program(gl: GL): Program | null {
     if (this.gpu) return this.gpu;
     try {
-      const program = gl.createProgram();
-      const buffer = gl.createBuffer();
+      const program = buildProgram(gl, FRAGMENT);
+      const buffer = quadBuffer(gl);
       const palette = gl.createTexture();
-      if (!program || !buffer || !palette) throw new Error("paint preview: no GL objects");
-      gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
-      gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT));
-      gl.linkProgram(program);
-      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-        throw new Error(`paint preview program: ${gl.getProgramInfoLog(program) ?? ""}`);
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
+      if (!palette) throw new Error("paint preview: no GL objects");
       gl.bindTexture(gl.TEXTURE_2D, palette);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);

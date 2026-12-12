@@ -18,10 +18,10 @@ import { isKeyboardBusy, isTextField, shouldHandleShortcut, FOCUS_KEYS, isFocusB
 import { removeStyleLayers, watchStyleLayers } from "./style-layers";
 import { onPaintEvent, toggleBrushTool, toggleEraserTool, usePaintQueue } from "./paint-queue";
 import { isSuspended, useMapUi } from "@/components/map/map-ui-store";
-import { PaintPreviewLayer } from "./paint-preview-layer";
+import { PAINT_PREVIEW_LAYER_ID, PaintPreviewLayer } from "./paint-preview-layer";
 
 /** The preview layer. TemplateLayer keeps templates under this id. */
-const LAYER_ID = "openplace-paint-queue-canvas-fill";
+const LAYER_ID = PAINT_PREVIEW_LAYER_ID;
 
 export function PaintLayer() {
   const { map, refreshPixelTiles } = useMap();

@@ -29,7 +29,8 @@ export interface FakeMap {
   getSource: Mock<(id: string) => FakeGeoJsonSource | undefined>;
   addSource: Mock<(id: string, spec: { type: string; data: unknown }) => void>;
   getLayer: Mock<(id: string) => { id: string } | undefined>;
-  addLayer: Mock<(spec: { id: string }) => void>;
+  addLayer: Mock<(spec: { id: string }, before?: string) => void>;
+  triggerRepaint: Mock<() => void>;
   removeLayer: Mock<(id: string) => void>;
   removeSource: Mock<(id: string) => void>;
   flyTo: Mock<(opts: unknown) => void>;
@@ -105,6 +106,7 @@ export function createFakeMap(opts: { zoom?: number; center?: { lng: number; lat
     addLayer: vi.fn((spec) => {
       layers.set(spec.id, { id: spec.id });
     }),
+    triggerRepaint: vi.fn(),
     removeLayer: vi.fn((id) => {
       layers.delete(id);
     }),

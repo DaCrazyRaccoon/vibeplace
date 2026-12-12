@@ -53,10 +53,121 @@ export interface PixelBounds {
 
 const pixelKey = (p: { globalX: number; globalY: number }) => p.globalX * WORLD_PIXELS + p.globalY;
 
-export class PaintPreviewChunks {
+/**
+ * Marked pixels as chunk textures. The base of the paint preview (below) and
+ * of the staff outline (area-outline-layer.ts).
+ *
+ * `cell` is the side of one texel in game pixels: 1 for exact pixels, more
+ * for a coarser grid whose texel is marked when any pixel in it is.
+ */
+export class PixelChunks {
   readonly chunks = new Map<number, PreviewChunk>();
+  readonly cell: number;
+  /** Game pixels one chunk covers along an axis. */
+  readonly span: number;
   /** Textures of chunks that emptied: the layer deletes them (takeDropped). */
   private dropped: WebGLTexture[] = [];
+
+  constructor(cell = 1) {
+    this.cell = cell;
+    this.span = CHUNK * cell;
+  }
+
+  /** Mark the texel that holds world pixel (globalX, globalY) with `value`. */
+  mark(globalX: number, globalY: number, value: number): void {
+    this.write(globalX * WORLD_PIXELS + globalY, value);
+  }
+
+  /** Empty every chunk; their textures go to takeDropped. */
+  clear(): void {
+    for (const chunk of this.chunks.values()) {
+      if (chunk.texture) this.dropped.push(chunk.texture);
+    }
+    this.chunks.clear();
+  }
+
+  /** The chunks that touch the view, once for each copy of the world they show in. */
+  visible(bounds: PixelBounds): VisibleChunk[] {
+    const out: VisibleChunk[] = [];
+    const firstWorld = Math.floor(bounds.minX / WORLD_PIXELS);
+    const lastWorld = Math.floor(bounds.maxX / WORLD_PIXELS);
+    for (const chunk of this.chunks.values()) {
+      if (chunk.originY >= bounds.maxY || chunk.originY + this.span <= bounds.minY) continue;
+      for (let world = firstWorld; world <= lastWorld; world++) {
+        const x = chunk.originX + world * WORLD_PIXELS;
+        if (x < bounds.maxX && x + this.span > bounds.minX) out.push({ chunk, x, y: chunk.originY });
+      }
+    }
+    return out;
+  }
+
+  /** Textures to delete: their chunks are gone. Empties the list. */
+  takeDropped(): WebGLTexture[] {
+    const out = this.dropped;
+    this.dropped = [];
+    return out;
+  }
+
+  /** The GL context is gone (style swap, context loss): every chunk uploads again. */
+  forgetTextures(): void {
+    this.dropped = [];
+    for (const chunk of this.chunks.values()) {
+      chunk.texture = null;
+      chunk.dirty = true;
+    }
+  }
+
+  private locate(key: number): { chunkKey: number; originX: number; originY: number; offset: number } {
+    const globalX = Math.floor(key / WORLD_PIXELS);
+    const globalY = key - globalX * WORLD_PIXELS;
+    const cx = Math.floor(globalX / this.span);
+    const cy = Math.floor(globalY / this.span);
+    const tx = Math.floor((globalX - cx * this.span) / this.cell);
+    const ty = Math.floor((globalY - cy * this.span) / this.cell);
+    return {
+      chunkKey: cx * CHUNKS_PER_AXIS + cy,
+      originX: cx * this.span,
+      originY: cy * this.span,
+      offset: (ty * CHUNK + tx) * CHUNK_CHANNELS,
+    };
+  }
+
+  protected write(key: number, colorIndex: number) {
+    const at = this.locate(key);
+    let chunk = this.chunks.get(at.chunkKey);
+    if (!chunk) {
+      chunk = {
+        originX: at.originX,
+        originY: at.originY,
+        data: new Uint8Array(CHUNK * CHUNK * CHUNK_CHANNELS),
+        count: 0,
+        dirty: true,
+        texture: null,
+      };
+      this.chunks.set(at.chunkKey, chunk);
+    }
+    if (chunk.data[at.offset + 1] === 0) chunk.count++;
+    chunk.data[at.offset] = colorIndex;
+    chunk.data[at.offset + 1] = 255;
+    chunk.dirty = true;
+  }
+
+  protected erase(key: number) {
+    const at = this.locate(key);
+    const chunk = this.chunks.get(at.chunkKey);
+    if (!chunk || chunk.data[at.offset + 1] === 0) return;
+    chunk.data[at.offset] = 0;
+    chunk.data[at.offset + 1] = 0;
+    chunk.dirty = true;
+    if (--chunk.count === 0) {
+      this.chunks.delete(at.chunkKey);
+      if (chunk.texture) this.dropped.push(chunk.texture);
+    }
+  }
+}
+
+/** The paint queue as chunks: sync() brings them in line with the queue. */
+export class PaintPreviewChunks extends PixelChunks {
   /** pixel key → colour index of what the chunks hold. */
   private mirror = new Map<number, number>();
   /** The queue array of the last sync. */
@@ -89,83 +200,6 @@ export class PaintPreviewChunks {
     this.mirror = current;
     return changed;
   }
-
-  /** The chunks that touch the view, once for each copy of the world they show in. */
-  visible(bounds: PixelBounds): VisibleChunk[] {
-    const out: VisibleChunk[] = [];
-    const firstWorld = Math.floor(bounds.minX / WORLD_PIXELS);
-    const lastWorld = Math.floor(bounds.maxX / WORLD_PIXELS);
-    for (const chunk of this.chunks.values()) {
-      if (chunk.originY >= bounds.maxY || chunk.originY + CHUNK <= bounds.minY) continue;
-      for (let world = firstWorld; world <= lastWorld; world++) {
-        const x = chunk.originX + world * WORLD_PIXELS;
-        if (x < bounds.maxX && x + CHUNK > bounds.minX) out.push({ chunk, x, y: chunk.originY });
-      }
-    }
-    return out;
-  }
-
-  /** Textures to delete: their chunks are gone. Empties the list. */
-  takeDropped(): WebGLTexture[] {
-    const out = this.dropped;
-    this.dropped = [];
-    return out;
-  }
-
-  /** The GL context is gone (style swap, context loss): every chunk uploads again. */
-  forgetTextures(): void {
-    this.dropped = [];
-    for (const chunk of this.chunks.values()) {
-      chunk.texture = null;
-      chunk.dirty = true;
-    }
-  }
-
-  private locate(key: number): { chunkKey: number; originX: number; originY: number; offset: number } {
-    const globalX = Math.floor(key / WORLD_PIXELS);
-    const globalY = key - globalX * WORLD_PIXELS;
-    const cx = Math.floor(globalX / CHUNK);
-    const cy = Math.floor(globalY / CHUNK);
-    return {
-      chunkKey: cx * CHUNKS_PER_AXIS + cy,
-      originX: cx * CHUNK,
-      originY: cy * CHUNK,
-      offset: ((globalY - cy * CHUNK) * CHUNK + (globalX - cx * CHUNK)) * CHUNK_CHANNELS,
-    };
-  }
-
-  private write(key: number, colorIndex: number) {
-    const at = this.locate(key);
-    let chunk = this.chunks.get(at.chunkKey);
-    if (!chunk) {
-      chunk = {
-        originX: at.originX,
-        originY: at.originY,
-        data: new Uint8Array(CHUNK * CHUNK * CHUNK_CHANNELS),
-        count: 0,
-        dirty: true,
-        texture: null,
-      };
-      this.chunks.set(at.chunkKey, chunk);
-    }
-    if (chunk.data[at.offset + 1] === 0) chunk.count++;
-    chunk.data[at.offset] = colorIndex;
-    chunk.data[at.offset + 1] = 255;
-    chunk.dirty = true;
-  }
-
-  private erase(key: number) {
-    const at = this.locate(key);
-    const chunk = this.chunks.get(at.chunkKey);
-    if (!chunk || chunk.data[at.offset + 1] === 0) return;
-    chunk.data[at.offset] = 0;
-    chunk.data[at.offset + 1] = 0;
-    chunk.dirty = true;
-    if (--chunk.count === 0) {
-      this.chunks.delete(at.chunkKey);
-      if (chunk.texture) this.dropped.push(chunk.texture);
-    }
-  }
 }
 
 /**
@@ -176,14 +210,15 @@ export class PaintPreviewChunks {
  * the view, so the corners stay exact at any zoom. (One big quad placed with
  * 32-bit world coordinates drifted by several screen pixels above zoom 16.)
  * `shiftX`/`shiftY` move everything by a fraction of the world (alignShift).
+ * `cell` is the chunk's texel size in game pixels (PixelChunks.cell).
  */
-export function chunkMatrix(main: ArrayLike<number>, x: number, y: number, shiftX = 0, shiftY = 0): Float32Array {
+export function chunkMatrix(main: ArrayLike<number>, x: number, y: number, shiftX = 0, shiftY = 0, cell = 1): Float32Array {
   const tx = x / WORLD_PIXELS + shiftX;
   const ty = y / WORLD_PIXELS + shiftY;
   const out = new Float32Array(16);
   for (let row = 0; row < 4; row++) {
-    out[row] = main[row]! / WORLD_PIXELS;
-    out[4 + row] = main[4 + row]! / WORLD_PIXELS;
+    out[row] = (main[row]! * cell) / WORLD_PIXELS;
+    out[4 + row] = (main[4 + row]! * cell) / WORLD_PIXELS;
     out[8 + row] = main[8 + row]!;
     out[12 + row] = main[row]! * tx + main[4 + row]! * ty + main[12 + row]!;
   }

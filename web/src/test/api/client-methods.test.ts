@@ -294,6 +294,7 @@ const rows: Row[] = [
   { name: "clearPixelArea with userIds", call: (a) => a.clearPixelArea("s0", 1, 2, 3, 4, [9]), method: "POST", path: "/moderator/pixels/clear-area", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, userIds: [9] } },
   { name: "clearPixelArea keeps an empty userIds array", call: (a) => a.clearPixelArea("s0", 1, 2, 3, 4, []), method: "POST", path: "/moderator/pixels/clear-area", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, userIds: [] } },
   { name: "getAreaPainters", call: (a) => a.getAreaPainters("s0", 1, 2, 3, 4), method: "POST", path: "/moderator/pixels/area-painters", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4 } },
+  { name: "getAreaPixels", call: (a) => a.getAreaPixels("s0", 1, 2, 3, 4, [9, 12]), method: "POST", path: "/moderator/pixels/area-pixels", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, userIds: [9, 12] } },
   { name: "browseTickets without filters", call: (a) => a.browseTickets(), method: "GET", path: "/moderator/tickets/browse" },
   { name: "browseTickets with filters (skips empty strings)", call: (a) => a.browseTickets({ status: "open", reason: "", page: 2, limit: 10 }), method: "GET", path: "/moderator/tickets/browse?status=open&page=2&limit=10" },
   { name: "wipeUserPixels without opId", call: (a) => a.wipeUserPixels(3), method: "POST", path: "/moderator/pixels/wipe-user", body: { userId: 3 } },

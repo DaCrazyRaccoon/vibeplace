@@ -679,6 +679,66 @@ export async function listAreaPainters(
 }
 
 /**
+ * Most pixel positions one listAreaPixels call returns. A full rectangle
+ * (MAX_CLEAR_AREA) can hold four times this; the cap keeps the answer near
+ * 2 MB of JSON and the read well under a second.
+ */
+export const MAX_AREA_PIXELS = 250_000;
+/** Most painter ids one listAreaPixels call takes. */
+export const MAX_AREA_PIXEL_USERS = 1000;
+
+/**
+ * Where `userIds` have live pixels inside a global-coordinate rectangle: per
+ * painter a flat [dx, dy, dx, dy, …] list of offsets from (x0, y0). At most
+ * `limit` pixels in all, read tile by tile in index order (x, then y); `truncated` says
+ * the rectangle holds more.
+ */
+export async function listAreaPixels(
+	prisma: PrismaClient,
+	input: { season: number; x0: number; y0: number; x1: number; y1: number; userIds: number[]; limit?: number }
+): Promise<{ painters: { userId: number; xy: number[] }[]; count: number; truncated: boolean }> {
+	const { season, x0, y0, x1, y1, userIds } = input;
+	const limit = input.limit ?? MAX_AREA_PIXELS;
+	const byUser = new Map<number, number[]>();
+	let count = 0;
+	let truncated = false;
+	const tX0 = Math.floor(x0 / TILE_SIZE);
+	const tX1 = Math.floor(x1 / TILE_SIZE);
+	const tY0 = Math.floor(y0 / TILE_SIZE);
+	const tY1 = Math.floor(y1 / TILE_SIZE);
+	scan: for (let tileY = tY0; tileY <= tY1; tileY++) {
+		for (let tileX = tX0; tileX <= tX1; tileX++) {
+			// The (season, tileX, tileY, x, y) index gives the rectangle's rows in
+			// order; one row past the cap tells whether the cap cut anything.
+			const rows = await prisma.pixel.findMany({
+				where: {
+					season,
+					tileX,
+					tileY,
+					x: { gte: Math.max(0, x0 - tileX * TILE_SIZE), lte: Math.min(TILE_SIZE - 1, x1 - tileX * TILE_SIZE) },
+					y: { gte: Math.max(0, y0 - tileY * TILE_SIZE), lte: Math.min(TILE_SIZE - 1, y1 - tileY * TILE_SIZE) },
+					paintedBy: { in: userIds }
+				},
+				select: { x: true, y: true, paintedBy: true },
+				orderBy: [{ x: "asc" }, { y: "asc" }],
+				take: limit - count + 1
+			});
+			for (const row of rows) {
+				if (count === limit) {
+					truncated = true;
+					break scan;
+				}
+				let xy = byUser.get(row.paintedBy);
+				if (!xy) byUser.set(row.paintedBy, xy = []);
+				xy.push(tileX * TILE_SIZE + row.x - x0, tileY * TILE_SIZE + row.y - y0);
+				count++;
+			}
+		}
+	}
+	return { painters: [...byUser.entries()].map(([userId, xy]) => ({ userId, xy })), count, truncated };
+}
+
+/**
  * Move every pixel inside a global-coordinate rectangle (inclusive) into the
  * recycle bin — optionally only pixels painted by `userIds`, and never the
  * pixels of `excludeUserIds` (a moderator's wipe keeps staff pixels; the

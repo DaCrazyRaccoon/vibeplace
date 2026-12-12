@@ -25,6 +25,7 @@ import type {
   MyGameEvent,
   AdminAllianceFull,
   AreaPainter,
+  AreaPixels,
   BrowseTicketFilters,
   BrowseTicketsResponse,
   AdminNotificationRequest,
@@ -561,6 +562,15 @@ export interface OpenplaceApi {
     x1: number,
     y1: number,
   ): Promise<{ painters: AreaPainter[] }>;
+  /** Staff: where `userIds` (1 to 1000) have live pixels inside a rectangle. */
+  getAreaPixels(
+    season: Season,
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    userIds: number[],
+  ): Promise<AreaPixels>;
   /** Staff: unified ticket browser — all tickets with filters + bin state. */
   browseTickets(filters?: BrowseTicketFilters): Promise<BrowseTicketsResponse>;
   /** Admin: the moderation audit trail (every staff action, filterable). */

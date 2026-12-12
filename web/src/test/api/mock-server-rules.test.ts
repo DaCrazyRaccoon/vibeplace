@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockClient, MOCK_LINK_AFTER_MS, resetMockDB, setMockDiscordMode } from "@/api/mock";
 import type { OpenplaceApi } from "@/api/interface";
 import { ApiError, type ModeratorStats, type ReportUserRequest } from "@/api/types";
+import { lngLatToTilePixel } from "@/game/coords";
 
 const TKT_BOTFARM1 = "tkt-0003-0000-4000-8000-000000000003";
 
@@ -166,6 +167,46 @@ describe("staff punish and pixel wipes (routes/moderator.ts, utils/roles.ts mayA
     await signIn("moderator");
     await expectError(api.clearPixelArea("s0", 0, 0, 10, 10, [1]), 403, "Only admins can wipe staff pixels");
     await expect(api.clearPixelArea("s0", 0, 0, 10, 10)).resolves.toMatchObject({ cleared: 1, keptStaffPixels: 1 });
+  });
+
+  // Server routes/moderator.ts /moderator/pixels/area-pixels.
+  it("gives staff the positions of the asked painters, matching the painter counts", async () => {
+    await signIn("demo");
+    await api.paint("s0", 0, 0, { colors: [5, 5], coords: [999, 3, 998, 4] });
+    await api.paint("s0", 1, 0, { colors: [5], coords: [0, 3] });
+    await expectError(api.getAreaPixels("s0", 990, 0, 1010, 10, [2]), 403, "Forbidden");
+    await signIn("admin");
+    await api.paint("s0", 1, 0, { colors: [5], coords: [1, 3] });
+    await signIn("moderator");
+    const { painters } = await api.getAreaPainters("s0", 990, 0, 1010, 10);
+    expect(painters.map((p) => [p.userId, p.count])).toEqual([[2, 3], [1, 1]]);
+    const all = await api.getAreaPixels("s0", 990, 0, 1010, 10, [1, 2]);
+    expect(all).toMatchObject({ count: 4, truncated: false });
+    const byUser = new Map(all.painters.map((p) => [p.userId, p.xy]));
+    // Offsets from (990, 0), across the seam between tiles 0 and 1.
+    expect(byUser.get(2)).toEqual([9, 3, 8, 4, 10, 3]);
+    expect(byUser.get(1)).toEqual([11, 3]);
+    await expect(api.getAreaPixels("s0", 990, 0, 1010, 10, [1])).resolves.toEqual({ painters: [{ userId: 1, xy: [11, 3] }], count: 1, truncated: false });
+    await expect(api.getAreaPixels("s0", 990, 0, 997, 10, [1, 2])).resolves.toEqual({ painters: [], count: 0, truncated: false });
+    for (const ids of [[], [0], [1.5], Array.from({ length: 1001 }, (_, i) => i + 1)]) {
+      await expectError(api.getAreaPixels("s0", 990, 0, 1010, 10, ids), 400, "Bad userIds");
+    }
+    await expectError(api.getAreaPixels("s0", 10, 0, 5, 10, [1]), 400, "Rectangle corners are inverted");
+    await expectError(api.getAreaPixels("s0", 999, 0, 4000, 10, [1]), 400, "Area spans too many tiles (5 × 1; max 4 × 4 tiles)");
+  });
+
+  it("seeds a one-colour block by three painters and transparent pixels for the outline", async () => {
+    await signIn("moderator");
+    const { tileX, tileY, x, y } = lngLatToTilePixel(2.3488, 48.8534);
+    const gx = tileX * 1000 + x;
+    const gy = tileY * 1000 + y;
+    const box = [gx - 50, gy - 12, gx + 72, gy + 12] as const;
+    const { painters } = await api.getAreaPainters("s0", ...box);
+    const pixels = await api.getAreaPixels("s0", ...box, painters.map((p) => p.userId));
+    for (const painter of painters) {
+      expect(pixels.painters.find((p) => p.userId === painter.userId)?.xy).toHaveLength(painter.count * 2);
+    }
+    expect(painters.map((p) => p.userId)).toEqual(expect.arrayContaining([7, 8, 9]));
   });
 
   // Server services/pixel-moderation.ts validateClearArea (audit P-40, owner
