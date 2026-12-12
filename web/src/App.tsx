@@ -8,6 +8,8 @@
 import { Component, Suspense, lazy, useEffect, type ComponentType, type CSSProperties, type LazyExoticComponent, type ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import Layout from "@/components/Layout";
+import { MaintenanceBanner } from "@/components/MaintenanceBanner";
+import { MAINTENANCE_CLEAR_VAR } from "@/lib/maintenance";
 import { Toaster } from "@/components/ui/sonner";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { TOAST_CLEAR_VAR } from "@/hooks/use-toast-clearance";
@@ -75,6 +77,9 @@ const AdminAuditLogsPage = lazy(() => import("@/pages/admin/AdminAuditLogsPage")
 const AdminActivityPage = lazy(() => import("@/pages/admin/AdminActivityPage"));
 const AdminLinkRequestsPage = lazy(() => import("@/pages/admin/AdminLinkRequestsPage"));
 const AdminBanWavesPage = lazy(() => import("@/pages/admin/AdminBanWavesPage"));
+
+/** Phone toasts open under the top bar, and under the maintenance banner while it shows. */
+const PHONE_TOAST_TOP = `calc(env(safe-area-inset-top, 0px) + 4rem + var(${MAINTENANCE_CLEAR_VAR}, 0px))`;
 
 function PageFallback() {
   const t = useT();
@@ -177,6 +182,8 @@ export default function App() {
   return (
     <AppErrorBoundary>
     <PaletteSync />
+    {/* Over every page, the map included; nothing is reserved while it is off. */}
+    <MaintenanceBanner />
     <Routes>
       {/* Map experience — no chrome */}
       <Route
@@ -320,8 +327,8 @@ export default function App() {
       position={isMobile ? "top-center" : "bottom-center"}
       // Sonner calls 600 px and less "mobile"; the app's phone layout goes up to 767 px.
       // On desktop they rise above the paint buttons when those reach the middle (see useToastClearance).
-      offset={isMobile ? { top: "calc(env(safe-area-inset-top, 0px) + 4rem)" } : { bottom: `calc(var(${TOAST_CLEAR_VAR}, 0px) + 24px)` }}
-      mobileOffset={{ top: "calc(env(safe-area-inset-top, 0px) + 4rem)" }}
+      offset={isMobile ? { top: PHONE_TOAST_TOP } : { bottom: `calc(var(${TOAST_CLEAR_VAR}, 0px) + 24px)` }}
+      mobileOffset={{ top: PHONE_TOAST_TOP }}
       style={
         {
           "--normal-bg": "hsl(var(--surface-raised))",

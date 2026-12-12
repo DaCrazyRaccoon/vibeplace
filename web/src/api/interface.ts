@@ -94,6 +94,8 @@ import type {
   ReportCountsByReason,
   AdminActivity,
   StatusSummary,
+  MaintenanceRequest,
+  MaintenanceState,
   AreaRollbackPreview,
   AreaRollbackResult,
   TemplateRestorePreview,
@@ -328,6 +330,12 @@ export interface OpenplaceApi {
   /* ---------------- Status page (public) ---------------- */
   /** Is the site working now, and its uptime over 90 days. */
   getStatusSummary(): Promise<StatusSummary>;
+
+  /* ---------------- Maintenance banner ---------------- */
+  /** Public: is the maintenance banner on, and its text. */
+  getMaintenance(): Promise<MaintenanceState>;
+  /** Admins: switch the banner or change its text. */
+  setMaintenance(req: MaintenanceRequest): Promise<MaintenanceState>;
 
   /* ---------------- Notifications ---------------- */
   getNotificationCount(): Promise<{ count: number }>;

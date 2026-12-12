@@ -34,6 +34,7 @@ import {
   type AdminAllianceMember,
   type AdminActivity,
   type StatusSummary,
+  type MaintenanceState,
   type AdminAllianceSummary,
   type AdminUserDetail,
   type Alliance,
@@ -600,6 +601,8 @@ interface MockDB {
   pixelBin?: MockDeletionBatch[];
   /** Site events (absent in older persisted DBs). */
   gameEvents?: MockGameEvent[];
+  /** The maintenance banner (absent until an admin switches it). */
+  maintenance?: MaintenanceState;
   /** The palette once the owner changed it; absent = the built-in colours. */
   palette?: PaletteEntry[];
   /** Alliance rewards paid to players (absent in older persisted DBs). */
@@ -3056,6 +3059,40 @@ export function createMockClient(): OpenplaceApi {
     getStatusSummary: async () => {
       await delay();
       return mockStatusSummary();
+    },
+
+    getMaintenance: async () => {
+      await delay();
+      return db.maintenance ?? { on: false, message: null, endsAt: null, updatedAt: null };
+    },
+
+    // Server services/maintenance.ts readMaintenanceInput: the same checks and texts.
+    setMaintenance: async (req) => {
+      await delay();
+      const admin = requireAdmin();
+      const bad = (error: string) => new ApiError(400, error, { error, status: 400 });
+      if (typeof req.on !== "boolean") throw bad("on must be true or false");
+      let message: string | null = null;
+      let endsAt: string | null = null;
+      if (req.on) {
+        if (req.message !== undefined && req.message !== null) {
+          if (typeof req.message !== "string") throw bad("message must be text");
+          const text = req.message.replace(/\s+/gu, " ").trim();
+          if ([...text].length > 160) throw bad("message must be at most 160 characters on one line");
+          message = text === "" ? null : text;
+        }
+        if (req.endsAt !== undefined && req.endsAt !== null) {
+          const at = typeof req.endsAt === "string" ? Date.parse(req.endsAt) : Number.NaN;
+          if (Number.isNaN(at)) throw bad("endsAt must be an ISO-8601 time");
+          if (at <= Date.now()) throw bad("endsAt must be in the future");
+          if (at - Date.now() > 30 * 24 * 60 * 60 * 1000) throw bad("endsAt must be within 30 days");
+          endsAt = new Date(at).toISOString();
+        }
+      }
+      db.maintenance = { on: req.on, message, endsAt, updatedAt: new Date().toISOString() };
+      addAudit(admin, "maintenance", "system", undefined, req.on ? (message ?? "on") : "off");
+      saveDB();
+      return db.maintenance;
     },
 
     getActivityHeatmap: async (window) => {

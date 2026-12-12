@@ -60,7 +60,10 @@ export type ModerationAction =
 	| "gallery-remove"
 	| "link-approve"
 	| "link-decline"
-	| "link-remove";
+	| "link-remove"
+	| "ticket-claim"
+	| "raid-alert"
+	| "maintenance";
 
 export interface ModLogInput {
 	/** Staff user id; 0 = automatic/system. */

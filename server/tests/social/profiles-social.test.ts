@@ -833,6 +833,7 @@ describe("GET /me/wrapped (owner only for now)", () => {
 				topCountries: [{ countryId: 1, pixels: 180 }],
 				countries: 1,
 				rank: 2,
+				rankedPlayers: expect.any(Number),
 				events: { joined: 1, droplets: 320 },
 				alliance: null,
 				donated: 250,
@@ -841,6 +842,22 @@ describe("GET /me/wrapped (owner only for now)", () => {
 			});
 		expect(res.body.months)
 			.toEqual([550, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+		// One entry per painted day, oldest first, regions of a day added up.
+		expect(res.body.days)
+			.toEqual([
+				{ date: `${year}-01-10`, pixels: 100 },
+				{ date: `${year}-01-11`, pixels: 50 },
+				{ date: `${year}-01-12`, pixels: 400 },
+				{ date: `${year}-03-05`, pixels: 30 }
+			]);
+		// The top region carries the centre of its city (a number, or null when the region row is gone).
+		const top = res.body.topRegions[0];
+		for (const key of ["latitude", "longitude"]) {
+			expect(top, key)
+				.toHaveProperty(key);
+			expect(top[key] === null || Number.isFinite(top[key]), key)
+				.toBe(true);
+		}
 		expectNoPrivateFields({ ...res.body, events: null });
 
 		expect((await owner.agent.get("/me/wrapped")).body.year)
@@ -854,7 +871,7 @@ describe("GET /me/wrapped (owner only for now)", () => {
 	it("answers zeros for a year without a pixel", async () => {
 		const owner = await staffAgent(UserRole.Owner);
 		expect((await owner.agent.get("/me/wrapped?year=2025")).body)
-			.toMatchObject({ year: 2025, pixels: 0, activeDays: 0, bestDay: null, longestStreak: 0, busiestMonth: null, topRegions: [], topCountries: [], rank: null });
+			.toMatchObject({ year: 2025, pixels: 0, activeDays: 0, bestDay: null, longestStreak: 0, busiestMonth: null, days: [], topRegions: [], topCountries: [], rank: null, rankedPlayers: null });
 	});
 });
 

@@ -252,7 +252,8 @@ export default function (app: App) {
 		try {
 			const rows = await prisma.gameEvent.findMany({
 				orderBy: { createdAt: "desc" },
-				take: 50
+				// The admin page searches this list in the browser, so it gets every event a server realistically has.
+				take: 1000
 			});
 			// "server": this server makes template share codes itself; "browser": the admin page does.
 			return res.json({ events: rows.map(serialize), shareCodes: shareKey() ? "server" : "browser" });

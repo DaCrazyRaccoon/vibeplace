@@ -32,7 +32,7 @@ const discordService = new DiscordService();
 const userService = new UserService(prisma);
 const notifications = new NotificationService(prisma);
 
-const DISCORD_ID = /^\d{15,22}$/;
+export const DISCORD_ID = /^\d{15,22}$/;
 /** Longest Discord name kept in User.discord. */
 const DISCORD_NAME_LENGTH = 32;
 const NOTE_LENGTH = 1000;
@@ -53,7 +53,7 @@ type Handler = (req: Request, res: Response) => unknown;
  * app answers as it does for an unknown path. The Authorization header is
  * never logged.
  */
-function botRoute(handler: Handler) {
+export function botRoute(handler: Handler) {
 	return (req: Request, res: Response, next?: NextFunction) => {
 		if (!botLinkEnabled() || req.get("cf-connecting-ip") !== undefined || req.get("cf-ray") !== undefined) {
 			return next?.();
@@ -66,12 +66,12 @@ function botRoute(handler: Handler) {
 	};
 }
 
-function badRequest(res: Response) {
+export function badRequest(res: Response) {
 	return res.status(400)
 		.json({ error: "Bad Request", status: 400 });
 }
 
-function serverError(res: Response, what: string, error: unknown) {
+export function serverError(res: Response, what: string, error: unknown) {
 	console.error(`[Bot API] ${what} failed:`, error);
 	return res.status(500)
 		.json({ error: "Internal Server Error", status: 500 });

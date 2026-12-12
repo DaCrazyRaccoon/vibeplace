@@ -190,6 +190,8 @@ const rows: Row[] = [
   { name: "getRegionPoints", call: (a) => a.getRegionPoints(), method: "GET", path: "/region/points" },
   { name: "getArchiveSnapshots", call: (a) => a.getArchiveSnapshots(), method: "GET", path: "/archive/snapshots" },
   { name: "getStatusSummary", call: (a) => a.getStatusSummary(), method: "GET", path: "/status/summary" },
+  { name: "getMaintenance", call: (a) => a.getMaintenance(), method: "GET", path: "/maintenance" },
+  { name: "setMaintenance", call: (a) => a.setMaintenance({ on: true, message: "Back soon" }), method: "POST", path: "/admin/maintenance", body: { on: true, message: "Back soon" } },
   { name: "getActivityHeatmap", call: (a) => a.getActivityHeatmap("7d"), method: "GET", path: "/heatmap?window=7d" },
 
   /* Notifications */

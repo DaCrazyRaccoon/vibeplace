@@ -17,6 +17,8 @@ import autocomplete from "./routes/autocomplete.js";
 import activity from "./routes/activity.js";
 import rollback from "./routes/rollback.js";
 import bot from "./routes/bot.js";
+import botStaff from "./routes/bot-staff.js";
+import maintenance from "./routes/maintenance.js";
 import challenge from "./routes/challenge.js";
 import checkrobots from "./routes/checkrobots.js";
 import discord from "./routes/discord.js";
@@ -316,6 +318,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	auth(app);
 	autocomplete(app);
 	bot(app);
+	botStaff(app);
+	maintenance(app);
 	challenge(app);
 	checkrobots(app);
 	discord(app);

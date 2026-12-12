@@ -428,6 +428,8 @@ export function createRealClient(): OpenplaceApi {
     getActivityHeatmap: (window) => get(withQuery("/heatmap", { window })),
     getArchiveSnapshots: () => get("/archive/snapshots"),
     getStatusSummary: () => get("/status/summary"),
+    getMaintenance: () => get("/maintenance"),
+    setMaintenance: (req) => post("/admin/maintenance", req),
 
     /* Notifications */
     getNotificationCount: () => get("/notification/count"),

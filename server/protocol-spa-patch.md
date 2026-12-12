@@ -356,6 +356,73 @@ stream closes). `charges` and `maxCharges` are whole numbers; `name` is the nick
 name. Players that do not fit in `limit` come with the next call. Raising the maximum in the store
 gives no DM by itself.
 
+## Discord bot: staff
+
+Staff features of the outside Discord bot. Code: `routes/bot-staff.ts`, `routes/maintenance.ts`,
+`services/bot-alerts.ts`, `services/raid.ts`, `services/digest.ts`, `services/maintenance.ts`,
+`services/announcement.ts`. No database migration: a report claim, a raid alert and the maintenance
+state are `ModerationLog` rows (`ticket-claim`, `raid-alert` with actor 0, `maintenance`).
+
+Every `/bot/*` route below is behind the key check of "Discord bot" (404 with the key unset or
+through the tunnel, 401 on a wrong key). The bot is never trusted with a role. A route that changes
+something takes `actorDiscordId` (15 to 22 digits) in the body; the site finds the account with
+that `discordUserId`, checks its stored role and runs the action as that account through the
+service the website uses, so the limits, the staff protections and the moderation log are the
+website's. In this order: `400` bad `actorDiscordId`; `403 "Link your staff account to Discord
+first"`; `403 "Forbidden"` (no staff role, or banned or timed out); `403 "Only admins can do this"`
+on an admin route; `429 "Too Many Requests"` (per staff account: 30 a minute for reports, timeouts
+and previews, 6 a minute for a rollback or its undo, 5 per 10 minutes for announcements, 10 a minute
+for the banner). No answer holds an address, an email, a password hash, session data or a device id.
+
+| Route | Actor | Body or query | Answer |
+|---|---|---|---|
+| `GET /bot/recap/:userId?year=YYYY` | | `year`: 2025 to the current year, the current year by default | The JSON of `GET /me/wrapped` for that player. `400` bad id or year; `404 "User not found"` (unknown, deleted or disabled); `403 "The recap is not open to this player yet"` while the audience switch of `services/wrapped.ts` refuses that player's role (today everyone but the owner). |
+| `GET /bot/reports?after=&limit=` | | `after`: a report id or `now`; `limit` 1 to 50, 20 by default | `{ now, reports, next, more }`: the open reports after `after`, oldest first (order: `createdAt`, `id`). `after=now` answers no reports and the newest id as `next`. A report younger than 3 seconds waits for the next call. `400 "Unknown report id in after"`. |
+| `GET /bot/reports/:id` | | | One report with its state, open or not. `404 "Ticket not found"`. |
+| `POST /bot/reports/:id/claim` | staff | `{ actorDiscordId }` | `{ success, report }`. The website has no claim: this writes a `ticket-claim` log row and the first row of a ticket is its claim. It locks nothing. `404`; `409 "Ticket already resolved"`; `409 "Already claimed"` with `claimedBy` when someone else has it; the claimer's own second call succeeds. |
+| `POST /bot/reports/:id/dismiss` | staff | `{ actorDiscordId }` | `{ success, report }`: the "ignore" resolution of `POST /moderator/set-ticket-status`. `404`; `409 "Ticket already resolved"`. |
+| `POST /bot/users/:id/timeout` | staff | `{ actorDiscordId, reason, minutes?, reportId? }` | `{ success, userId, minutes: 4320, timeoutUntil, report }`. The website's timeout is three days: `minutes` may only be 4320 (`400` with `allowedMinutes` otherwise). `reason`: a ban reason other than `ip-list`. With `reportId` the report is resolved as "timeout" (the website's ticket action); without it the account is timed out like `POST /moderator/users/punish`. `404 "User not found"`; `403 "Administrators cannot be banned or timed out"`; `403 "Only admins can punish staff"`; `404`/`409` of the ticket; `400 "This report is about another player"`. |
+| `GET /bot/alerts?after=&limit=` | | `after`: the `cursor` of the last answer, or nothing or `now`; `limit` 1 to 200, 50 by default | `{ now, items, cursor, more }`. See below. |
+| `POST /bot/rollback/preview` | admin | `{ actorDiscordId, area?: { x0, y0, x1, y1 }, userId?, from, to }` | `{ painted, painters, kept, max, tooMany, bounds, target, userId, area, from, to }`; nothing changes. The checks of `POST /admin/area-rollback/preview`. With `userId` alone the area is the box around that player's pixels of the window; `400` when they are more than 250,000 or the box breaks the area limits. `404 "User not found"`. |
+| `POST /bot/rollback` | admin | the same | `{ removed, batchId, kept, bounds, target, userId, area, from, to, by }` through `rollbackArea` (the `area-rollback` log row with its preview image). `400` over 250,000 pixels (with the preview counts); `409` when another pixel operation runs. |
+| `POST /bot/rollback/:batch/undo` | admin | `{ actorDiscordId }` | `{ restored, skipped, tiles, batchId, by }`: `restoreBatch` on a bin batch whose cause is `area-wipe`. `404 "No rollback has this batch"`; `409` once the batch has expired. |
+| `POST /bot/announcements` | admin | `{ actorDiscordId, title, message, icon? }` | `{ id, icon, title, message, createdAt, by }`: the "all players" notification of `POST /admin/notifications` (title 1 to 120 characters, message 1 to 4,000, Markdown; `icon` one of info, warning, maintenance, moderation, gift; info by default). `400` with `limits` otherwise; `400 "Announcements have no end time on this site"` when `endsAt` is sent. |
+| `GET /bot/digest?date=YYYY-MM-DD` | | a UTC day from 366 days back to today; yesterday by default | `{ date, from, to, complete, newPlayers, pixelsPainted, activePainters, topPainter, reports: { opened, closed, openNow }, linkRequestsWaiting, events: { started, ended } }`. Kept 10 minutes for a finished day, 60 seconds for today. `pixelsPainted`, `activePainters` and `topPainter` come from the paint log (0 and null with the anti-bot settings off or past `ANTIBOT_LOG_DAYS`). `linkRequestsWaiting` is null with the link form off. |
+| `POST /bot/maintenance` | admin | `{ actorDiscordId, on, message?, endsAt? }` | `{ on, message, endsAt, updatedAt, by }`. See "Maintenance banner". |
+
+`GET /bot/alerts` joins three streams, each in the order of an id the site already keeps, and the
+cursor is the three last-seen ids (`"<flag>.<user>.<raid>"`, opaque to the bot). Without `after`
+(or with `now`) it answers no items and the cursor of now, so old alerts are never replayed; the
+bot stores the cursor of every answer. A row younger than 3 seconds waits for the next call.
+- `antibot`: a new `BotFlag` row. `{ kind, id, createdAt, player: { id, name }, detector, hits, summary, partnerIds }`.
+- `same_address`: a new account whose signup address is the signup or last address of a banned or timed-out account. `{ kind, id, createdAt, player, matches: [{ id, name, state: "banned" | "timeout" }], matchCount }` (at most 5 matches listed). The address is never sent.
+- `raid`: a `raid-alert` row. `{ kind, id, createdAt, tile: { x, y }, bounds, area, url, pixels, accounts, windowMinutes, usualPixels, from, to }`; `bounds` are pixels inside the tile, `area` the same box in global pixels (the `area` of a rollback).
+
+The raid detector (`services/raid.ts`) runs every 5 minutes with `ANTIBOT_ENABLED` (it reads the
+paint log; `RAID_ALERTS=false` switches it off). A tile alerts when, in the last
+`RAID_WINDOW_MINUTES` (10), at least `RAID_MIN_PIXELS` (3000) pixels were painted on it by at least
+`RAID_MIN_ACCOUNTS` (8) accounts, and that is at least `RAID_FACTOR` (4) times the tile's average
+window of the 24 hours before. Tiles of a running event are skipped, and a tile alerts again only
+after `RAID_COOLDOWN_MINUTES` (60). It never bans and never changes the canvas.
+
+### Maintenance banner
+
+A notice at the top of the site while staff have it on. It only informs: no route is blocked. The
+state is the newest `maintenance` row of the moderation log, so it survives a restart, and is kept
+in memory between changes.
+
+| Route | Auth | Body | Answer |
+|---|---|---|---|
+| `GET /maintenance` | none | | `{ on, message, endsAt, updatedAt }`, `Cache-Control: no-store`, 30 a minute per address. `message` and `endsAt` are null while off; `updatedAt` is null when it was never switched. |
+| `POST /admin/maintenance` | admin | `{ on, message?, endsAt? }` | The new state. |
+| `POST /bot/maintenance` | bot key, admin actor | `{ actorDiscordId, on, message?, endsAt? }` | The new state and `by`. |
+
+`on`: a boolean. `message`: text, white space folded to single spaces, at most 160 characters, no
+control characters; empty or left out means the app's own sentence. `endsAt`: an ISO-8601 time in
+the future, at most 30 days ahead. Both are dropped when `on` is false. `400` names the field. Each
+change is a `maintenance` log row and sends the live signal `maintenance` to every open
+`GET /live` stream; the app also asks every two minutes.
+
 ## Player badges
 
 One list, `MILESTONES` in `src/services/badges.ts`, is the ladder of lifetime pixels painted
@@ -654,6 +721,7 @@ as typed: clients show it as text, never as HTML.
 - `GET /alliance/chat[?before=<id>]`: `{ messages: [{ id, userId, name, picture?, body,
   createdAt }], hasMore, canModerate }`. The newest 50 (older than `before`), oldest first.
   `canModerate` is true for a leader. 400 for a bad `before`.
+  A message the caller reported carries `reported: true`.
 - `POST /alliance/chat`, body `{ body }` (1 to 300 characters): `{ message }`. 403 `Suspended
   accounts cannot post in the chat` for a banned or timed-out account, 400 for bad text, 429 past
   5 messages in 10 s per account. An alliance keeps its newest 500 messages. Every member with an
@@ -662,6 +730,18 @@ as typed: clients show it as text, never as HTML.
   member, 404 for an unknown, deleted or foreign message. Sends `alliance-chat` too.
   Messages go with the alliance and with the author's account; a player who leaves no longer
   reads the chat (their messages stay for the members).
+- `POST /alliance/chat/:id/report`, body `{ reason?, notes? }` (a member who is not suspended;
+  `reason` is a ban reason other than `ip-list`, default `inappropriate-content`; `notes` up to
+  500 characters): `{ success: true }`. The report is a ticket about the author in the queue of
+  the pixel reports, with no image; its notes hold the message id, the alliance and a copy of the
+  text (`chatReportNotes` in services/alliance-social.ts), so the report stays readable after the
+  message is deleted. 400 for an own message or bad input, 404 for an unknown, deleted or foreign
+  message, 409 `You already reported this message` (once per message and reporter, also after the
+  ticket was closed), and the limits of a player report (409 for an open report about the same
+  player, 429 past 10 an hour). The staff ticket lists (`GET /moderator/tickets`,
+  `/moderator/tickets/browse`, `/moderator/users/tickets`, `/admin/tickets`) add
+  `chat: { messageId, allianceId, allianceName, body, notes }` to such a report, read from a
+  ticket without an image only; `GET /report-user/mine` lists it like any other report.
 - `GET /alliance/activity[?before=<id>]`: `{ entries: [{ id, kind, userId, name, byId?, byName?,
   data, createdAt }], hasMore }`, newest first, 50 per page, 90 days and 500 rows at most.
   `kind`: `join`, `leave`, `removed` and `restored` and `promoted` (with `byId`/`byName`: the

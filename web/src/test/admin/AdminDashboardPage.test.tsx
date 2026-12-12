@@ -103,6 +103,7 @@ beforeEach(() => {
   mockApi.getAdminSevereOpenTicketsCount.mockReturnValue(pending());
   mockApi.getPendingAppealCount.mockReturnValue(pending());
   mockApi.countAllTickets.mockReturnValue(pending());
+  mockApi.getMaintenance.mockReturnValue(pending());
 });
 
 describe("AdminDashboardPage counts", () => {
@@ -473,5 +474,63 @@ describe("NotificationComposer", () => {
     expect(sendButton()).toBeDisabled();
     fill("Again", "Yes");
     expect(sendButton()).toBeEnabled();
+  });
+});
+
+describe("AdminDashboardPage maintenance banner", () => {
+  const OFF = { on: false, message: null, endsAt: null, updatedAt: null };
+  const ON = { on: true, message: "Back soon", endsAt: "2026-12-12T10:00:00.000Z", updatedAt: "2026-12-11T10:00:00.000Z" };
+  const toggle = () => screen.getByRole("switch", { name: "Show the banner" });
+
+  it("keeps the switch disabled until the state is known, then shows it", async () => {
+    const state = deferred<typeof OFF>();
+    mockApi.getMaintenance.mockReturnValue(state.promise);
+    renderPage();
+    expect(toggle()).toBeDisabled();
+    await act(async () => state.resolve(OFF));
+    expect(toggle()).toBeEnabled();
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
+  });
+
+  it("switches the banner on with the typed text", async () => {
+    mockApi.getMaintenance.mockResolvedValue(OFF);
+    mockApi.setMaintenance.mockResolvedValue({ ...ON, endsAt: null });
+    renderPage();
+    await waitFor(() => expect(toggle()).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Text (optional)"), { target: { value: " Back soon " } });
+    fireEvent.click(toggle());
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("The banner is on."));
+    expect(mockApi.setMaintenance).toHaveBeenCalledWith({ on: true, message: "Back soon" });
+    expect(toggle()).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("offers the text update only after a change, and keeps the expected end", async () => {
+    mockApi.getMaintenance.mockResolvedValue(ON);
+    mockApi.setMaintenance.mockResolvedValue({ ...ON, message: "Ten more minutes" });
+    renderPage();
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "true"));
+    expect(screen.queryByRole("button", { name: "Update text" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Text (optional)"), { target: { value: "Ten more minutes" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update text" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Banner text updated."));
+    expect(mockApi.setMaintenance).toHaveBeenCalledWith({ on: true, message: "Ten more minutes", endsAt: ON.endsAt });
+    expect(screen.queryByRole("button", { name: "Update text" })).toBeNull();
+  });
+
+  it("switches it off, and shows the server's refusal", async () => {
+    mockApi.getMaintenance.mockResolvedValue(ON);
+    mockApi.setMaintenance.mockRejectedValueOnce(new ApiError(403, "Forbidden"));
+    renderPage();
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-checked", "true"));
+    fireEvent.click(toggle());
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Forbidden"));
+    expect(toggle()).toHaveAttribute("aria-checked", "true");
+
+    mockApi.setMaintenance.mockResolvedValue({ ...OFF, updatedAt: "2026-12-11T12:00:00.000Z" });
+    await waitFor(() => expect(toggle()).toBeEnabled());
+    fireEvent.click(toggle());
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("The banner is off."));
+    expect(mockApi.setMaintenance).toHaveBeenLastCalledWith({ on: false, message: "Back soon" });
+    expect(toggle()).toHaveAttribute("aria-checked", "false");
   });
 });

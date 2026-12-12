@@ -7,6 +7,7 @@ import {
 	CHAT_RATE_LIMIT,
 	CHAT_RATE_WINDOW_MS,
 	chatPage,
+	chatReportTarget,
 	contributions,
 	createJoinRequest,
 	declineJoinRequest,
@@ -26,7 +27,8 @@ import {
 } from "../services/alliance-social.js";
 import type { AllianceService } from "../services/alliance.js";
 import { rateLimiter } from "../services/rate-limiter.js";
-import { AuthenticatedRequest } from "../types/index.js";
+import { ReportRejectedError, TicketService } from "../services/ticket.js";
+import { AuthenticatedRequest, BanReason } from "../types/index.js";
 import { createErrorResponse, HTTP_STATUS } from "../utils/response.js";
 import { parsePositiveInt } from "../validators/common.js";
 import { handleAllianceError } from "./alliance-additions.js";
@@ -56,6 +58,8 @@ function countWrite(req: AuthenticatedRequest, scope = "alliance-social", limit 
 	}
 }
 
+const ticketService = new TicketService(prisma);
+
 export default function (app: App, allianceService: AllianceService) {
 	/* Chat */
 	app.get("/alliance/chat", authMiddleware, async (req: AuthenticatedRequest, res) => {
@@ -84,6 +88,44 @@ export default function (app: App, allianceService: AllianceService) {
 			}
 			countWrite(req);
 			return res.json(await deleteChat(prisma, req.user!.id, id));
+		} catch (error) {
+			return handleAllianceError(error, res);
+		}
+	});
+
+	// A report is a ticket about the author of the message, in the queue of
+	// the pixel reports: the message, its id and the alliance are in the notes
+	// (services/alliance-social.ts chatReportNotes), there is no image. The
+	// limits of a player report apply (services/ticket.ts), and a player
+	// reports a message once.
+	app.post("/alliance/chat/:id/report", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const id = parsePositiveInt(req.params["id"]);
+			if (id === null) {
+				return res.status(HTTP_STATUS.BAD_REQUEST)
+					.json(createErrorResponse("Bad Request", HTTP_STATUS.BAD_REQUEST));
+			}
+			countWrite(req);
+			const reason = req.body?.reason ?? BanReason.InappropriateContent;
+			if (typeof reason !== "string" || reason === BanReason.IPList || !Object.values(BanReason)
+				.includes(reason as BanReason)) {
+				throw new AllianceActionError("Invalid reason", 400);
+			}
+			const target = await chatReportTarget(prisma, req.user!.id, id, req.body?.notes, req.user!.suspended !== false);
+			try {
+				await ticketService.reportUser({
+					reportingUserId: req.user!.id,
+					...target,
+					zoom: 11,
+					reason: reason as BanReason
+				}, { playerLimits: true });
+			} catch (error) {
+				if (error instanceof ReportRejectedError) {
+					throw new AllianceActionError(error.message, error.status);
+				}
+				throw error;
+			}
+			return res.json({ success: true });
 		} catch (error) {
 			return handleAllianceError(error, res);
 		}

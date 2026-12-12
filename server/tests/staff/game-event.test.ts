@@ -411,11 +411,11 @@ describe("game events", () => {
 				expect(res.body.events[0].payouts).toBeNull();
 			});
 
-			it("caps the listing at the 50 newest events", async () => {
+			it("caps the listing at the 1,000 newest events", async () => {
 				await prisma.gameEvent.deleteMany();
 				const base = new Date("2026-03-01T00:00:00Z").getTime();
 				await prisma.gameEvent.createMany({
-					data: Array.from({ length: 51 }, (_, i) => ({
+					data: Array.from({ length: 1001 }, (_, i) => ({
 						title: `bulk ${i}`,
 						tiles: "[]",
 						locationLat: 0,
@@ -426,9 +426,9 @@ describe("game events", () => {
 					}))
 				});
 				const res = await admin.get("/admin/game-events");
-				expect(res.body.events).toHaveLength(50);
-				expect(res.body.events[0].title).toBe("bulk 50");
-				expect(res.body.events[49].title).toBe("bulk 1");
+				expect(res.body.events).toHaveLength(1000);
+				expect(res.body.events[0].title).toBe("bulk 1000");
+				expect(res.body.events[999].title).toBe("bulk 1");
 				await prisma.gameEvent.deleteMany();
 				invalidateEventCache();
 			});

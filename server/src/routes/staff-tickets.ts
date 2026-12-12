@@ -1,5 +1,6 @@
 import { Request, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
+import { chatReportContext } from "../services/alliance-social.js";
 
 /**
  * Ticket handlers and answer parts that the /admin/* and /moderator/* paths
@@ -66,6 +67,12 @@ export function ticketListUser(user: { id: number; name: string; nickname: strin
 	};
 }
 
+/** `{ chat }` for the report of an alliance chat message, nothing for any other ticket. */
+export function chatField(notes: string, hasImage: boolean) {
+	const chat = chatReportContext({ notes, hasImage });
+	return chat ? { chat } : {};
+}
+
 /** One report of the ticket lists, with its image as base64 ("" without one). */
 export function ticketListReport(ticket: { id: string; latitude: number; longitude: number; zoom: number; reason: string; notes: string; image: Uint8Array | null; createdAt: Date }) {
 	return {
@@ -75,6 +82,8 @@ export function ticketListReport(ticket: { id: string; latitude: number; longitu
 		zoom: ticket.zoom,
 		reason: ticket.reason,
 		notes: ticket.notes,
+		// Only on the report of an alliance chat message: the message, read from the notes.
+		...chatField(ticket.notes, ticket.image !== null),
 		image: ticket.image
 			? Buffer.from(ticket.image)
 				.toString("base64")

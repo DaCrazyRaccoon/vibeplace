@@ -363,6 +363,18 @@ export const en = {
   "admin.activity.range.1y": "1 year",
   "admin.activity.range.all": "All",
 
+  "maintenance.default": "Maintenance in progress. Some things may be slow.",
+  "maintenance.ends": "Expected back at {time}.",
+  "maintenance.dismiss": "Dismiss",
+  "admin.maintenance.title": "Maintenance banner",
+  "admin.maintenance.body": "Shows a notice at the top of the site. Painting stays open.",
+  "admin.maintenance.switch": "Show the banner",
+  "admin.maintenance.message": "Text (optional)",
+  "admin.maintenance.save": "Update text",
+  "admin.maintenance.turnedOn": "The banner is on.",
+  "admin.maintenance.turnedOff": "The banner is off.",
+  "admin.maintenance.saved": "Banner text updated.",
+
   "admin.notify.title": "Send a notification",
   "admin.notify.body": "Message one player or broadcast to everyone. Broadcasts appear in every player's notification panel.",
   "admin.notify.target": "Send to",

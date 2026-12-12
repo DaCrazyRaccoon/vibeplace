@@ -14,7 +14,8 @@ interface ReportUserInput {
 	zoom: number;
 	reason: BanReason;
 	notes: string;
-	image: Express.Multer.File;
+	/** Left out by a report with nothing to show (a chat message: its text is in the notes). */
+	image?: Express.Multer.File;
 }
 
 interface ReportOptions {
@@ -153,12 +154,13 @@ export class TicketService {
 	}
 
 	async reportUser(input: ReportUserInput, options: ReportOptions = {}): Promise<Ticket> {
+		const image = () => (input.image ? prepareReportImage(input.image.buffer) : Promise.resolve(null));
 		if (!options.playerLimits) {
-			return this.createTicket(input, await prepareReportImage(input.image.buffer));
+			return this.createTicket(input, await image());
 		}
 		return oneAtATime(input.reportingUserId, async () => {
 			await this.assertReportAllowed(input.reportingUserId, input.reportedUserId);
-			return this.createTicket(input, await prepareReportImage(input.image.buffer));
+			return this.createTicket(input, await image());
 		});
 	}
 
@@ -185,7 +187,7 @@ export class TicketService {
 		}
 	}
 
-	private async createTicket(input: ReportUserInput, image: Buffer): Promise<Ticket> {
+	private async createTicket(input: ReportUserInput, image: Buffer | null): Promise<Ticket> {
 		const ticket = await this.prisma.ticket.create({
 			data: {
 				userId: input.reportingUserId,
@@ -195,7 +197,7 @@ export class TicketService {
 				zoom: input.zoom,
 				reason: input.reason,
 				notes: input.notes,
-				image: new Uint8Array(image)
+				image: image ? new Uint8Array(image) : null
 			}
 		});
 		// Staff dashboards pick the new report up without a reload.

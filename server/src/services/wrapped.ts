@@ -86,8 +86,9 @@ export async function wrappedFor(prisma: PrismaClient, userId: number, year: num
 			FROM UserRegionStats WHERE userId = ${userId} AND ${inYear}
 			GROUP BY timePeriod HAVING SUM(pixelsPainted) > 0 ORDER BY timePeriod
 		`),
-		prisma.$queryRaw<{ cityId: number; pixels: unknown; name: string | null; countryId: number | null }[]>(Prisma.sql`
-			SELECT s.regionCityId AS cityId, SUM(s.pixelsPainted) AS pixels, MAX(r.name) AS name, MAX(r.countryId) AS countryId
+		prisma.$queryRaw<{ cityId: number; pixels: unknown; name: string | null; countryId: number | null; latitude: number | null; longitude: number | null }[]>(Prisma.sql`
+			SELECT s.regionCityId AS cityId, SUM(s.pixelsPainted) AS pixels, MAX(r.name) AS name, MAX(r.countryId) AS countryId,
+				MAX(r.latitude) AS latitude, MAX(r.longitude) AS longitude
 			FROM UserRegionStats s LEFT JOIN Region r ON r.cityId = s.regionCityId
 			WHERE s.userId = ${userId} AND s.regionCityId > 0 AND s.timePeriod >= ${from} AND s.timePeriod < ${to}
 			GROUP BY s.regionCityId HAVING SUM(s.pixelsPainted) > 0
@@ -124,6 +125,7 @@ export async function wrappedFor(prisma: PrismaClient, userId: number, year: num
 	const busiest = months.indexOf(Math.max(...months));
 
 	let rank: number | null = null;
+	let rankedPlayers: number | null = null;
 	if (pixels > 0) {
 		const sorted = await yearTotals(prisma, year, from, to);
 		// Players with more pixels that year, plus one.
@@ -135,6 +137,8 @@ export async function wrappedFor(prisma: PrismaClient, userId: number, year: num
 			else high = middle;
 		}
 		rank = low + 1;
+		// The kept list can be up to an hour old: it never counts fewer players than the rank itself.
+		rankedPlayers = Math.max(sorted.length, rank);
 	}
 
 	return {
@@ -142,6 +146,8 @@ export async function wrappedFor(prisma: PrismaClient, userId: number, year: num
 		name: user?.nickname || user?.name || "",
 		pixels,
 		activeDays: perDay.length,
+		/** Pixels per painted UTC day, oldest first (the year's calendar); days without a pixel are left out. */
+		days: perDay,
 		bestDay,
 		longestStreak: longestRun(perDay.map(day => day.date)),
 		/** 1 to 12, or null in a year without a pixel. */
@@ -152,6 +158,9 @@ export async function wrappedFor(prisma: PrismaClient, userId: number, year: num
 			cityId: row.cityId,
 			name: row.name ?? "-",
 			countryCode: countryOf.get(row.countryId ?? 0)?.code ?? null,
+			/** The centre of the city, for a picture of the canvas there; null for a region that is gone. */
+			latitude: row.latitude === null ? null : Number(row.latitude),
+			longitude: row.longitude === null ? null : Number(row.longitude),
 			pixels: Number(row.pixels)
 		})),
 		topCountries: countries.slice(0, 5)
@@ -159,6 +168,8 @@ export async function wrappedFor(prisma: PrismaClient, userId: number, year: num
 		countries: countries.length,
 		/** The rank among all players by pixels of that year, or null without a pixel. */
 		rank,
+		/** How many players painted that year (the size of the ranking), or null without a pixel. */
+		rankedPlayers,
 		events: { joined: Number(awards[0]?.joined ?? 0), droplets: Number(awards[0]?.droplets ?? 0) },
 		/** The alliance the player is in NOW, and the droplets given to treasuries that year. */
 		alliance: user?.alliance ? { id: user.alliance.id, name: user.alliance.name } : null,

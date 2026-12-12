@@ -133,7 +133,7 @@ describe("connection", () => {
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 
-  it("listens for exactly the five live signal types", async () => {
+  it("listens for exactly the known live signal types", async () => {
     const live = await loadLive();
     live.onLive("ticket", () => {});
     expect(FakeEventSource.instances[0].types()).toEqual([
@@ -151,6 +151,8 @@ describe("connection", () => {
       // Group F: the own link request was decided, a link request arrived (staff).
       "link",
       "link-request",
+      // The maintenance banner was switched or reworded.
+      "maintenance",
       // Batch 7 (B-66): an open stream resets the back-off.
       "open",
       // Batch 4 (BUG-35): the error listener drives the reconnect.

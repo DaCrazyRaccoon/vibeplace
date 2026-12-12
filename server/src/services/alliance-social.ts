@@ -131,7 +131,10 @@ export async function chatPage(prisma: PrismaClient, userId: number, before?: nu
 	const hasMore = rows.length > CHAT_PAGE;
 	const page = rows.slice(0, CHAT_PAGE)
 		.toReversed();
-	const names = await namesOf(prisma, page.map(row => row.userId));
+	const [names, reported] = await Promise.all([
+		namesOf(prisma, page.map(row => row.userId)),
+		reportedMessageIds(prisma, userId)
+	]);
 	return {
 		messages: page.map((row) => {
 			const author = names.get(row.userId);
@@ -141,7 +144,8 @@ export async function chatPage(prisma: PrismaClient, userId: number, before?: nu
 				name: author?.name ?? "Unknown",
 				...(author?.picture && { picture: author.picture }),
 				body: row.body,
-				createdAt: row.createdAt.toISOString()
+				createdAt: row.createdAt.toISOString(),
+				...(reported.has(row.id) && { reported: true })
 			};
 		}),
 		hasMore,
@@ -198,6 +202,127 @@ export async function deleteChat(prisma: PrismaClient, userId: number, messageId
 	await prisma.allianceMessage.updateMany({ where: { id: messageId, allianceId, deletedBy: null }, data: { deletedBy: userId } });
 	void signalMembers(prisma, allianceId, "alliance-chat");
 	return { success: true };
+}
+
+/* ---------------- Chat reports --------------------------------------- */
+
+/** Longest note a player adds to the report of a chat message. */
+export const CHAT_REPORT_NOTES_MAX = 500;
+
+/**
+ * A reported chat message is a ticket about its author (services/ticket.ts)
+ * with no image. The Ticket table has no column for the message, so the notes
+ * carry it in three lines the server writes and reads back:
+ *
+ *   Alliance chat #<message id> in alliance #<alliance id> "<alliance name>"
+ *   Message: <the text, as a JSON string>
+ *   Notes: <what the reporter wrote>        (left out without a note)
+ *
+ * The text is a copy: the report stays readable after the message is deleted
+ * or pruned. A ticket with an image is never read as a chat report: every
+ * other way to make a ticket needs an image, so a player cannot fake these
+ * lines in the notes of a pixel report.
+ */
+const CHAT_REPORT_PREFIX = "Alliance chat #";
+const CHAT_REPORT_HEAD = /^Alliance chat #(\d+) in alliance #(\d+) "(.*)"$/u;
+
+export interface ChatReportContext {
+	messageId: number;
+	allianceId: number;
+	allianceName: string;
+	/** The reported text, as it was when it was reported. */
+	body: string;
+	/** What the reporter added, "" without a note. */
+	notes: string;
+}
+
+export function chatReportNotes(context: ChatReportContext): string {
+	const lines = [
+		`${CHAT_REPORT_PREFIX}${context.messageId} in alliance #${context.allianceId} "${context.allianceName.replaceAll(/[\r\n]+/gu, " ")}"`,
+		`Message: ${JSON.stringify(context.body)}`
+	];
+	if (context.notes !== "") {
+		lines.push(`Notes: ${context.notes}`);
+	}
+	return lines.join("\n");
+}
+
+/** The chat message a ticket is about, or null for any other ticket. */
+export function chatReportContext(ticket: { notes: string; hasImage: boolean }): ChatReportContext | null {
+	if (ticket.hasImage || !ticket.notes.startsWith(CHAT_REPORT_PREFIX)) return null;
+	const [head = "", message = "", ...rest] = ticket.notes.split("\n");
+	const match = CHAT_REPORT_HEAD.exec(head);
+	if (!match || !message.startsWith("Message: ")) return null;
+	let body: unknown;
+	try {
+		body = JSON.parse(message.slice("Message: ".length));
+	} catch {
+		return null;
+	}
+	if (typeof body !== "string") return null;
+	const notes = rest.join("\n");
+	return {
+		messageId: Number(match[1]),
+		allianceId: Number(match[2]),
+		allianceName: match[3]!,
+		body,
+		notes: notes.startsWith("Notes: ") ? notes.slice("Notes: ".length) : ""
+	};
+}
+
+/** The ids of the chat messages the player reported. */
+async function reportedMessageIds(db: Db, userId: number): Promise<Set<number>> {
+	const rows = await db.ticket.findMany({
+		where: { userId, image: null, notes: { startsWith: CHAT_REPORT_PREFIX } },
+		select: { notes: true }
+	});
+	const ids = new Set<number>();
+	for (const row of rows) {
+		const context = chatReportContext({ notes: row.notes, hasImage: false });
+		if (context) ids.add(context.messageId);
+	}
+	return ids;
+}
+
+/**
+ * What the report of a chat message needs: the message of the caller's own
+ * alliance (404 when it is gone), written by someone else, not reported by
+ * the caller before (409), and the cleaned note.
+ */
+export async function chatReportTarget(prisma: PrismaClient, userId: number, messageId: number, rawNotes: unknown, suspended: boolean) {
+	const { allianceId } = await membershipOf(prisma, userId);
+	if (suspended) {
+		throw new AllianceActionError("Suspended accounts cannot report messages", 403);
+	}
+	if (rawNotes !== undefined && typeof rawNotes !== "string") {
+		throw new AllianceActionError("Invalid notes", 400);
+	}
+	const notes = (rawNotes ?? "").replaceAll(/\s+/gu, " ")
+		.trim();
+	if ([...notes].length > CHAT_REPORT_NOTES_MAX || [...notes].some(isControlCharacter)) {
+		throw new AllianceActionError(`Notes must be at most ${CHAT_REPORT_NOTES_MAX} characters`, 400);
+	}
+	const row = await prisma.allianceMessage.findFirst({
+		where: { id: messageId, allianceId, deletedBy: null },
+		select: { userId: true, body: true }
+	});
+	const alliance = row && await prisma.alliance.findUnique({ where: { id: allianceId }, select: { name: true, hqLatitude: true, hqLongitude: true } });
+	if (!row || !alliance) {
+		throw new AllianceActionError("Not Found", 404);
+	}
+	if (row.userId === userId) {
+		throw new AllianceActionError("You cannot report your own message", 400);
+	}
+	if ((await reportedMessageIds(prisma, userId)).has(messageId)) {
+		throw new AllianceActionError("You already reported this message", 409);
+	}
+	return {
+		reportedUserId: row.userId,
+		// The ticket needs a place: the headquarters, when the alliance has one.
+		latitude: alliance.hqLatitude ?? 0,
+		longitude: alliance.hqLongitude ?? 0,
+		notes: chatReportNotes({ messageId, allianceId, allianceName: alliance.name, body: row.body, notes })
+	};
 }
 
 /** The id of the newest shown chat message of an alliance, or 0. */

@@ -1,3 +1,4 @@
+import { ANNOUNCEMENT_ICONS, createAnnouncement } from "../services/announcement.js";
 import { App, Request, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
 import { listModLogs, logModAction } from "../services/moderation-log.js";
@@ -882,7 +883,7 @@ export default function (app: App) {
 
 	// Icon presets the frontend renders (warning/info/…). "event" is gone —
 	// site events have their own system and never appear in notifications.
-	const NOTIFICATION_ICONS = new Set(["info", "warning", "maintenance", "moderation", "gift"]);
+	const NOTIFICATION_ICONS = ANNOUNCEMENT_ICONS;
 
 	app.post("/admin/notifications", authMiddleware, adminMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
@@ -912,12 +913,7 @@ export default function (app: App) {
 					details: { target: "user", icon, title: title.trim() }
 				});
 			} else {
-				await notificationService.createSystemNotification(icon, title.trim(), message.trim());
-				void logModAction(prisma, {
-					actorId: req.user!.id,
-					action: "notify",
-					details: { target: "all", icon, title: title.trim() }
-				});
+				await createAnnouncement(prisma, notificationService, req.user!.id, { icon, title: title.trim(), message: message.trim() });
 			}
 			return res.json({ success: true });
 		} catch (error) {

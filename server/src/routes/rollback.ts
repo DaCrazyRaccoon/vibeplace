@@ -14,56 +14,78 @@ import { adminMiddleware } from "./admin.js";
  * coordinates and ISO-8601 times.
  */
 
-function bad(res: Response, error: string) {
-	return res.status(400)
-		.json({ error, status: 400 });
+/** Why a rollback body is refused: the HTTP status and the error text. */
+export interface RollbackRefusal {
+	status: 400 | 403;
+	error: string;
+}
+
+const refuse = (status: 400 | 403, error: string): RollbackRefusal => ({ status, error });
+
+export function isRollbackRefusal(value: unknown): value is RollbackRefusal {
+	return typeof value === "object" && value !== null && "status" in value && "error" in value;
+}
+
+/** The time window of a rollback body. */
+export function readRollbackWindow(body: Record<string, unknown>): { from: Date; to: Date } | RollbackRefusal {
+	const from = new Date(typeof body["from"] === "string" ? body["from"] : Number.NaN);
+	const to = new Date(typeof body["to"] === "string" ? body["to"] : Number.NaN);
+	if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) return refuse(400, "Bad time window");
+	if (from >= to) return refuse(400, "The window must end after it starts");
+	if (from.getTime() > Date.now()) return refuse(400, "The window starts in the future");
+	return { from, to };
+}
+
+/** The optional `userId` of a rollback body. */
+export function readRollbackUserId(body: Record<string, unknown>): { userId: number | undefined } | RollbackRefusal {
+	if (body["userId"] === undefined || body["userId"] === null) return { userId: undefined };
+	if (!Number.isInteger(body["userId"]) || (body["userId"] as number) <= 0) return refuse(400, "Bad userId");
+	return { userId: body["userId"] as number };
+}
+
+/**
+ * The owner rule: only the owner rolls the owner's pixels back. For any other
+ * actor a rollback of everyone's pixels keeps the owner's (`excludeUserIds`),
+ * and one of the owner's own pixels is refused.
+ */
+export async function rollbackOwnerRule(actorRole: string, userId: number | undefined): Promise<{ excludeUserIds?: number[] } | RollbackRefusal> {
+	if (isOwnerRole(actorRole)) return {};
+	const owners = await prisma.user.findMany({ where: { role: UserRole.Owner }, select: { id: true } });
+	if (userId !== undefined && owners.some(owner => owner.id === userId)) return refuse(403, OWNER_PROTECTED);
+	if (userId === undefined && owners.length > 0) return { excludeUserIds: owners.map(owner => owner.id) };
+	return {};
+}
+
+/**
+ * Reads and checks a rollback body for an actor of `actorRole`. The website
+ * routes below and the Discord bot's routes (routes/bot-staff.ts) share it,
+ * so both have the same limits.
+ */
+export async function readRollbackInput(rawBody: unknown, actorRole: string): Promise<RollbackInput | RollbackRefusal> {
+	const body = (rawBody ?? {}) as Record<string, unknown>;
+	const season = Number.parseInt(String(body["season"] ?? "0")) || 0;
+	const [x0, y0, x1, y1] = ["x0", "y0", "x1", "y1"].map(key => Number(body[key])) as [number, number, number, number];
+	const rectError = validateClearArea({ x0, y0, x1, y1 });
+	if (rectError) return refuse(400, rectError);
+	const window = readRollbackWindow(body);
+	if (isRollbackRefusal(window)) return window;
+	const painter = readRollbackUserId(body);
+	if (isRollbackRefusal(painter)) return painter;
+	const { userId } = painter;
+	const owner = await rollbackOwnerRule(actorRole, userId);
+	if (isRollbackRefusal(owner)) return owner;
+	return { season, x0, y0, x1, y1, ...window, ...(userId === undefined ? {} : { userId }), ...(owner.excludeUserIds ? { excludeUserIds: owner.excludeUserIds } : {}) };
 }
 
 /** Reads and checks the body; answers 400 or 403 and returns null when it is refused. */
 async function readInput(req: AuthenticatedRequest, res: Response): Promise<RollbackInput | null> {
-	const body = (req.body ?? {}) as Record<string, unknown>;
-	const season = Number.parseInt(String(body["season"] ?? "0")) || 0;
-	const [x0, y0, x1, y1] = ["x0", "y0", "x1", "y1"].map(key => Number(body[key])) as [number, number, number, number];
-	const rectError = validateClearArea({ x0, y0, x1, y1 });
-	if (rectError) {
-		bad(res, rectError);
+	const input = await readRollbackInput(req.body, req.user!.role ?? "");
+	if (isRollbackRefusal(input)) {
+		res.status(input.status)
+			.json({ error: input.error, status: input.status });
 		return null;
 	}
-	const from = new Date(typeof body["from"] === "string" ? body["from"] : Number.NaN);
-	const to = new Date(typeof body["to"] === "string" ? body["to"] : Number.NaN);
-	if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
-		bad(res, "Bad time window");
-		return null;
-	}
-	if (from >= to) {
-		bad(res, "The window must end after it starts");
-		return null;
-	}
-	if (from.getTime() > Date.now()) {
-		bad(res, "The window starts in the future");
-		return null;
-	}
-	let userId: number | undefined;
-	if (body["userId"] !== undefined && body["userId"] !== null) {
-		if (!Number.isInteger(body["userId"]) || (body["userId"] as number) <= 0) {
-			bad(res, "Bad userId");
-			return null;
-		}
-		userId = body["userId"] as number;
-	}
-
-	// The owner rule: only the owner rolls the owner's pixels back.
-	let excludeUserIds: number[] | undefined;
-	if (!isOwnerRole(req.user!.role)) {
-		const owners = await prisma.user.findMany({ where: { role: UserRole.Owner }, select: { id: true } });
-		if (userId !== undefined && owners.some(owner => owner.id === userId)) {
-			res.status(403)
-				.json({ error: OWNER_PROTECTED, status: 403 });
-			return null;
-		}
-		if (userId === undefined && owners.length > 0) excludeUserIds = owners.map(owner => owner.id);
-	}
-	return { season, x0, y0, x1, y1, from, to, ...(userId === undefined ? {} : { userId }), ...(excludeUserIds ? { excludeUserIds } : {}) };
+	return input;
 }
 
 export default function (app: App) {

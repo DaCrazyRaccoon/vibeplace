@@ -1254,6 +1254,38 @@ export async function previewAreaRollback(prisma: PrismaClient, input: RollbackI
 	};
 }
 
+/** The box, in global pixels, around the pixels of a rollback selection, and how many they are. */
+export interface RollbackBounds {
+	count: number;
+	x0: number;
+	y0: number;
+	x1: number;
+	y1: number;
+}
+
+/**
+ * Where the pixels of a rollback selection are: the live pixels painted in
+ * the window, inside `rect` when one is given, else anywhere (then `userId`
+ * is required: index paintedBy, paintedAt). Null when there are none.
+ */
+export async function rollbackBounds(
+	prisma: PrismaClient,
+	input: { season: number; from: Date; to: Date; userId?: number; excludeUserIds?: number[]; rect?: { x0: number; y0: number; x1: number; y1: number } }
+): Promise<RollbackBounds | null> {
+	if (!input.rect && input.userId === undefined) throw new Error("rollbackBounds needs a rectangle or a player");
+	const place = input.rect ? rectWhere({ season: input.season, ...input.rect }) : Prisma.sql`season = ${input.season}`;
+	const painter = input.userId === undefined ? Prisma.empty : Prisma.sql`AND paintedBy = ${input.userId}`;
+	const notKept = input.excludeUserIds && input.excludeUserIds.length > 0 ? Prisma.sql`AND paintedBy NOT IN (${Prisma.join(input.excludeUserIds)})` : Prisma.empty;
+	const [row] = await prisma.$queryRaw<{ n: unknown; x0: unknown; y0: unknown; x1: unknown; y1: unknown }[]>(Prisma.sql`
+		SELECT COUNT(*) AS n,
+			MIN(tileX * ${TILE_SIZE_SQL} + x) AS x0, MIN(tileY * ${TILE_SIZE_SQL} + y) AS y0,
+			MAX(tileX * ${TILE_SIZE_SQL} + x) AS x1, MAX(tileY * ${TILE_SIZE_SQL} + y) AS y1
+		FROM Pixel WHERE ${place} AND paintedAt >= ${input.from} AND paintedAt <= ${input.to} ${painter} ${notKept}`);
+	const count = Number(row?.n ?? 0);
+	if (count === 0) return null;
+	return { count, x0: Number(row!.x0), y0: Number(row!.y0), x1: Number(row!.x1), y1: Number(row!.y1) };
+}
+
 export interface RollbackResult {
 	/** Pixels moved to the recycle bin. */
 	removed: number;

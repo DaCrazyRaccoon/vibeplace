@@ -108,6 +108,8 @@ const location = () => screen.getByTestId("location").textContent;
 beforeEach(() => {
   resetApiMock(mockApi);
   resetLive();
+  // The app-wide maintenance banner reads its state at boot: off.
+  mockApi.getMaintenance.mockResolvedValue({ on: false, message: null, endsAt: null, updatedAt: null });
   stubControl.throwIn = null;
   stubControl.error = null;
 });

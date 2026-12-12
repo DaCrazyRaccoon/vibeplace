@@ -116,7 +116,7 @@ export class NotificationService {
 		title: string,
 		message: string,
 		options?: { hideFromUserIds?: number[] } & EventAttachments
-	): Promise<void> {
+	): Promise<{ id: number; createdAt: Date }> {
 		const row = await this.prisma.systemNotification.create({
 			data: {
 				icon,
@@ -135,6 +135,7 @@ export class NotificationService {
 			});
 		}
 		emitToAll("notification");
+		return { id: row.id, createdAt: row.createdAt };
 	}
 
 	async getUnreadCount(userId: number): Promise<number> {

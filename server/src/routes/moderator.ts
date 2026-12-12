@@ -11,7 +11,7 @@ import { TicketService, TicketStateError } from "../services/ticket.js";
 import { batchPreviewBounds, logModAction, renderBinPreview } from "../services/moderation-log.js";
 import { UserService } from "../services/user.js";
 import { Prisma } from "@prisma/client";
-import { assignNewTickets, openTicketsCount, severeOpenTicketsCount, ticketListReport, ticketListUser } from "./staff-tickets.js";
+import { assignNewTickets, chatField, openTicketsCount, severeOpenTicketsCount, ticketListReport, ticketListUser } from "./staff-tickets.js";
 import {
 	listAreaPainters,
 	listDeletionBatches,
@@ -309,6 +309,8 @@ export default function (app: App) {
 							zoom: ticket.zoom,
 							reason: ticket.reason,
 							notes: ticket.notes,
+							// Only on the report of an alliance chat message.
+							...chatField(ticket.notes, ticket.image !== null),
 							imageUrl: ticket.image
 								? `data:image/jpeg;base64,${Buffer.from(ticket.image)
 									.toString("base64")}`
@@ -766,6 +768,14 @@ export default function (app: App) {
 				})
 			]);
 
+			// The image is not read for this list; a ticket without one may be the
+			// report of an alliance chat message (chatReportContext).
+			const chatCandidates = tickets.filter(t => t.notes.startsWith("Alliance chat #"))
+				.map(t => t.id);
+			const withoutImage = new Set(chatCandidates.length > 0
+				? (await prisma.ticket.findMany({ where: { id: { in: chatCandidates }, image: null }, select: { id: true } })).map(t => t.id)
+				: []);
+
 			// Recycle-bin state per reported user on this page.
 			const reportedIds = [...new Set(tickets.map(t => t.reportedUser.id))];
 			const binGroups = reportedIds.length > 0
@@ -785,6 +795,7 @@ export default function (app: App) {
 						id: ticket.id,
 						reason: ticket.reason,
 						notes: ticket.notes,
+						...chatField(ticket.notes, !withoutImage.has(ticket.id)),
 						severe: ticket.severe,
 						resolution: ticket.resolution,
 						createdAt: ticket.createdAt,

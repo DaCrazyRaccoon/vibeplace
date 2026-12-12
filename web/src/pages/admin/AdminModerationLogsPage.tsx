@@ -75,6 +75,9 @@ const ACTIONS = [
   "link-approve",
   "link-decline",
   "link-remove",
+  "ticket-claim",
+  "maintenance",
+  "raid-alert",
 ] as const;
 
 function actionKind(action: string): StatusKind {

@@ -1084,6 +1084,24 @@ export interface StatusSummary {
   lastSnapshotAt: string | null;
 }
 
+/** GET /maintenance (public): the maintenance banner. It only informs; nothing is blocked. */
+export interface MaintenanceState {
+  on: boolean;
+  /** Staff text for the banner; null shows the app's own sentence. */
+  message: string | null;
+  /** When staff expect it to be over, ISO; null when they gave no time. */
+  endsAt: string | null;
+  /** When the state last changed, ISO; null when it never did. */
+  updatedAt: string | null;
+}
+
+/** POST /admin/maintenance (admins and the owner). `message`: one line, at most 160 characters. */
+export interface MaintenanceRequest {
+  on: boolean;
+  message?: string | null;
+  endsAt?: string | null;
+}
+
 /** GET /admin/stats/activity (admins and the owner): the staff activity page. */
 export interface AdminActivity {
   generatedAt: string;

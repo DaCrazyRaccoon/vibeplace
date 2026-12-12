@@ -12,6 +12,7 @@ import { warnIfNobodyCanLink } from "./services/link.js";
 import { purgeExpiredSessions } from "./services/session-cleanup.js";
 import { purgeOldMissionClaims } from "./services/alliance-additions.js";
 import { antibotEnabled, backfillCanonicalEmails, liveDetector, logDays, purgePaintLog, runBatchDetectors } from "./services/antibot.js";
+import { detectRaids, RAID_CHECK_INTERVAL_MS, raidAlertsEnabled } from "./services/raid.js";
 import { decryptEmail } from "./services/account-security.js";
 import { archiveDir, archiveIntervalHours, runScheduledSnapshot } from "./services/archive.js";
 import { prisma } from "./config/database.js";
@@ -128,6 +129,15 @@ const server = app.listen(port, async () => {
 				.catch(error => console.error("Anti-bot batch detectors error:", error));
 			liveDetector.sweep();
 		}, 10 * 60 * 1000));
+		// Raid alerts for the Discord bot's staff feed (services/raid.ts): they
+		// read the paint log, so they run only with the anti-bot layer.
+		if (raidAlertsEnabled()) {
+			console.log("Starting raid alerts (every 5 minutes)");
+			timers.push(setInterval(() => {
+				detectRaids(prisma)
+					.catch(error => console.error("Raid alert error:", error));
+			}, RAID_CHECK_INTERVAL_MS));
+		}
 		purgePaintLog(prisma)
 			.catch(error => console.error("Initial paint-log purge failed:", error));
 		timers.push(setInterval(() => {

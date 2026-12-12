@@ -26,7 +26,9 @@ import { toast } from "sonner";
 import { api, ApiError } from "@/api";
 import { onLive } from "@/lib/live";
 import { debounce, LIVE_REFETCH_DEBOUNCE_MS } from "@/lib/debounce";
-import type { AdminNotificationIcon, TicketCountsByReason } from "@/api/types";
+import type { AdminNotificationIcon, MaintenanceState, TicketCountsByReason } from "@/api/types";
+import { setMaintenanceState } from "@/lib/maintenance";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -268,6 +270,85 @@ function NotificationComposer() {
   );
 }
 
+/** The maintenance banner: on or off, and its text. The Discord bot has the same switch. */
+function MaintenanceCard() {
+  const t = useT();
+  const [live, setLive] = useState<MaintenanceState | null>(null);
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .getMaintenance()
+      .then((state) => {
+        if (!alive) return;
+        setLive(state);
+        setMessage(state.message ?? "");
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const save = (on: boolean, done: TranslationKey) => {
+    setBusy(true);
+    api
+      // The expected end is kept when only the text changes.
+      .setMaintenance({ on, message: message.trim() || null, ...(on && live?.on ? { endsAt: live.endsAt } : {}) })
+      .then((state) => {
+        setLive(state);
+        setMessage(state.message ?? "");
+        setMaintenanceState(state);
+        toast.success(t(done));
+      })
+      .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
+      .finally(() => setBusy(false));
+  };
+
+  const on = live?.on ?? false;
+  const textChanged = on && message.trim() !== (live?.message ?? "");
+
+  return (
+    <Card className="lg:col-span-2">
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Wrench className="size-4 text-warning" aria-hidden />
+          {t("admin.maintenance.title")}
+        </CardTitle>
+        <CardDescription>{t("admin.maintenance.body")}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-0 flex-1 basis-64 flex-col gap-1.5">
+          <Label htmlFor="maintenance-message">{t("admin.maintenance.message")}</Label>
+          <Input
+            id="maintenance-message"
+            maxLength={160}
+            placeholder={t("maintenance.default")}
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+          />
+        </div>
+        {textChanged ? (
+          <Button variant="outline" disabled={busy} onClick={() => save(true, "admin.maintenance.saved")}>
+            {t("admin.maintenance.save")}
+          </Button>
+        ) : null}
+        <div className="flex h-10 items-center gap-2">
+          <Label htmlFor="maintenance-on">{t("admin.maintenance.switch")}</Label>
+          <Switch
+            id="maintenance-on"
+            checked={on}
+            disabled={busy || live === null}
+            onCheckedChange={(next) => save(next, next ? "admin.maintenance.turnedOn" : "admin.maintenance.turnedOff")}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function AdminDashboardPage() {
   const t = useT();
   const [open, setOpen] = useState<number | null>(null);
@@ -378,6 +459,7 @@ export default function AdminDashboardPage() {
           total={ticketCounts?.total_open_tickets ?? null}
         />
         <NotificationComposer />
+        <MaintenanceCard />
       </div>
     </div>
   );
