@@ -23,7 +23,8 @@ import { WORLD_PIXELS } from "./user-templates.js";
  *   size than its picture is refused: the tool's resampling cannot be
  *   repeated here pixel for pixel.
  * - A written pixel has the staff member as painter and the run's time as
- *   paint time. Nobody's counters, charges, droplets, level, event scores or
+ *   paint time; the run is noted in RestoreStamp, and pixel info shows such
+ *   a pixel as painted by "Admin", without the staff member's profile. Nobody's counters, charges, droplets, level, event scores or
  *   paint log change for it.
  * - The pixels that were there go to the recycle bin as one batch, cause
  *   "template-restore"; their painters lose them from their counters like in
@@ -266,6 +267,8 @@ async function run(
 	let replaced = 0;
 	let keptNow = 0;
 	const touched: TileRef[] = [];
+	// Before the first pixel: pixel info shows a written pixel as "Admin" by this row.
+	await prisma.$executeRaw`INSERT IGNORE INTO RestoreStamp (actorId, paintedAt) VALUES (${actor.id}, ${cutoff})`;
 	await openDeletionBatch(prisma, { batchId, cause: "template-restore", deletedBy: actor.id, deletedAt: cutoff, expiresAt });
 	try {
 		let lastBinId = 0;

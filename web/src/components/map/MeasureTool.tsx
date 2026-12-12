@@ -72,6 +72,18 @@ function serverBoxes(a: Corner, b: Corner): Array<[number, number, number, numbe
   ];
 }
 
+/** The server's limits for one box of the staff area tools (validateClearArea). */
+const MAX_STAFF_AREA = 1_000_000;
+const MAX_STAFF_TILE_SPAN = 4;
+
+/** The server refuses this selection: it is asked nothing. */
+function overStaffLimit(boxes: Array<[number, number, number, number]>): boolean {
+  return boxes.some(([x0, y0, x1, y1]) =>
+    (x1 - x0 + 1) * (y1 - y0 + 1) > MAX_STAFF_AREA
+    || Math.floor(x1 / TILE_SIZE) - Math.floor(x0 / TILE_SIZE) + 1 > MAX_STAFF_TILE_SPAN
+    || Math.floor(y1 / TILE_SIZE) - Math.floor(y0 / TILE_SIZE) + 1 > MAX_STAFF_TILE_SPAN);
+}
+
 /** Painter lists of several boxes as one list: a painter in both boxes is listed once, counts added. */
 function mergePainters(lists: AreaPainter[][]): AreaPainter[] {
   if (lists.length === 1) return lists[0]!;
@@ -96,6 +108,7 @@ function rectangleFeature(a: Corner, b: Corner): GeoJSON.Feature {
 
 const EMPTY_RECTANGLE: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 const EMPTY_SELECTION: ReadonlySet<number> = new Set<number>();
+const EMPTY_PAINTERS: AreaPainter[] = [];
 
 /**
  * The panel sits above the paint bar. On a phone it also stays left of the
@@ -143,8 +156,11 @@ export function MeasureTool() {
   const rectKey = active && cornerA && cornerB
     ? `${cornerA.globalX},${cornerA.globalY}|${cornerB.globalX},${cornerB.globalY}`
     : null;
-  const [fetched, setFetched] = useState<{ key: string; painters: AreaPainter[] } | null>(null);
-  const painters = rectKey !== null && fetched?.key === rectKey ? fetched.painters : null;
+  const [fetched, setFetched] = useState<{ key: string; painters: AreaPainter[]; failed?: boolean } | null>(null);
+  const tooLarge = !!cornerA && !!cornerB && overStaffLimit(serverBoxes(cornerA, cornerB));
+  const current = rectKey !== null && fetched?.key === rectKey ? fetched : null;
+  const painters = tooLarge ? EMPTY_PAINTERS : current?.painters ?? null;
+  const paintersFailed = !tooLarge && !!current?.failed;
   const [selectedRaw, setSelected] = useState<Set<number>>(new Set());
   /** Raised after a rollback: the painter list counts live pixels, so it is fetched again. */
   const [reload, setReload] = useState(0);
@@ -152,7 +168,7 @@ export function MeasureTool() {
 
   // Staff: fetch the painter list whenever the rectangle settles.
   useEffect(() => {
-    if (!isStaff || !active || !cornerA || !cornerB || rectKey === null) return;
+    if (!isStaff || !active || !cornerA || !cornerB || rectKey === null || tooLarge) return;
     let stale = false;
     Promise.all(
       serverBoxes(cornerA, cornerB).map(([x0, y0, x1, y1]) => api.getAreaPainters(SEASON, x0, y0, x1, y1)),
@@ -164,12 +180,12 @@ export function MeasureTool() {
         setSelected(new Set(list.map((p) => p.userId)));
       })
       .catch(() => {
-        if (!stale) setFetched({ key: rectKey, painters: [] });
+        if (!stale) setFetched({ key: rectKey, painters: [], failed: true });
       });
     return () => {
       stale = true;
     };
-  }, [isStaff, active, cornerA, cornerB, rectKey, reload]);
+  }, [isStaff, active, cornerA, cornerB, rectKey, reload, tooLarge]);
 
   const stats = useMemo(() => {
     if (!cornerA || !cornerB) return null;
@@ -449,6 +465,24 @@ export function MeasureTool() {
               />
               {painters === null ? (
                 <p className="text-xs text-text-muted">{t("measure.painters.loading")}</p>
+              ) : tooLarge ? (
+                <p className="text-xs text-text-muted" role="status">
+                  {t("measure.painters.tooLarge", { max: MAX_STAFF_AREA.toLocaleString() })}
+                </p>
+              ) : paintersFailed ? (
+                <div className="flex items-center justify-between gap-2" role="alert">
+                  <p className="text-xs text-danger">{t("measure.painters.failed")}</p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setFetched(null);
+                      setReload((n) => n + 1);
+                    }}
+                  >
+                    {t("common.retry")}
+                  </Button>
+                </div>
               ) : painters.length === 0 ? (
                 <p className="text-xs text-text-muted">{t("measure.painters.none")}</p>
               ) : (

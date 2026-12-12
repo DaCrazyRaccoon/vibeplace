@@ -211,6 +211,25 @@ describe("restore from template", () => {
 			expect(await prisma.moderationLog.count({ where: { action: "template-restore" } })).toBe(1);
 		});
 
+		it("shows a written pixel as painted by Admin, and the staff member's own paint as theirs", async () => {
+			const { agent: moderator, user } = await staffAgent(UserRole.Moderator);
+			const template = await saveTemplate(user.id);
+			await moderator.post(RUN)
+				.send({ templateId: template.id, confirmCount: 5 });
+			await paintPixels({ userId: user.id, ...TILE, pixels: [{ x: 20, y: 20, colorId: 4 }] });
+
+			const written = await pixelService.getPixelInfo({ season: 0, ...TILE, x: 11, y: 10 });
+			expect(written.paintedBy).toEqual([{ id: -2, name: "Admin", paintedAt: expect.any(Date) }]);
+			const own = await pixelService.getPixelInfo({ season: 0, ...TILE, x: 20, y: 20 });
+			expect(own.paintedBy).toMatchObject([{ id: user.id }]);
+			const kept = await pixelService.getPixelInfo({ season: 0, ...TILE, x: 10, y: 10 });
+			expect(kept.paintedBy).toMatchObject([{ id: artist.id }]);
+
+			// Rectangle mode: the same answer per cell.
+			const area = await pixelService.getPixelInfo({ season: 0, ...TILE, x0: 10, y0: 10, x1: 11, y1: 10 });
+			expect((area.paintedBy as { id: number }[]).map(entry => entry.id)).toEqual([artist.id, -2]);
+		});
+
 		it("is undone by a restore of its bin batch", async () => {
 			const { agent: moderator, user } = await staffAgent(UserRole.Moderator);
 			const template = await saveTemplate(user.id);

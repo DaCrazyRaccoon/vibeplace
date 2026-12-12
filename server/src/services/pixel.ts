@@ -185,6 +185,9 @@ export type PixelInfoParams = {
 	y: number;
 });
 
+/** The painter shown for a pixel that a restore from template wrote: no account, no profile. */
+export const RESTORED_PAINTER = { id: -2, name: "Admin" } as const;
+
 export interface PixelInfoResult {
 	paintedBy?: {
 		id: number;
@@ -294,7 +297,12 @@ export class PixelService {
 				}
 			});
 
-			if (pixel) {
+			if (pixel && await this.prisma.restoreStamp.findUnique({
+				where: { actorId_paintedAt: { actorId: pixel.user.id, paintedAt: pixel.paintedAt } },
+				select: { actorId: true }
+			})) {
+				paintedBy.push({ ...RESTORED_PAINTER, paintedAt: pixel.paintedAt });
+			} else if (pixel) {
 				if (pixel.user.banned) {
 					paintedBy.push({
 						id: -1,
@@ -350,6 +358,21 @@ export class PixelService {
 				painted[cell] = 1;
 				painterIds.add(row.paintedBy);
 			}
+			// Pixels written by a restore from template: the generic painter.
+			const stamps = painterIds.size === 0
+				? []
+				: await this.prisma.restoreStamp.findMany({ where: { actorId: { in: [...painterIds] } } });
+			const restoredCells = new Uint8Array(cells);
+			if (stamps.length > 0) {
+				const pairs = Prisma.join(stamps.map(s => Prisma.sql`(${s.actorId}, ${s.paintedAt})`));
+				const restored = await this.prisma.$queryRaw<{ x: number; y: number }[]>`
+					SELECT x, y FROM Pixel
+					WHERE season = ${season} AND tileX = ${tileX} AND tileY = ${tileY}
+						AND x BETWEEN ${x0} AND ${x1} AND y BETWEEN ${y0} AND ${y1}
+						AND (paintedBy, paintedAt) IN (${pairs})
+				`;
+				for (const row of restored) restoredCells[(row.y - y0) * width + (row.x - x0)] = 1;
+			}
 			const painters = painterIds.size === 0
 				? []
 				: await this.prisma.user.findMany({
@@ -371,7 +394,7 @@ export class PixelService {
 			}]));
 
 			for (let cell = 0; cell < cells; cell++) {
-				const entry = painted[cell] ? entries.get(owners[cell]!) : undefined;
+				const entry = painted[cell] ? (restoredCells[cell] ? RESTORED_PAINTER : entries.get(owners[cell]!)) : undefined;
 				paintedBy.push(entry ?? { id: 0 });
 			}
 		}

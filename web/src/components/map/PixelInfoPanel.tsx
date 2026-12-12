@@ -109,7 +109,8 @@ function PixelInfoBody() {
   const country = region ? countryById(region.countryId) : undefined;
   const painter = info?.paintedBy;
   const painted = !!painter && painter.id !== 0;
-  const suspendedPainter = painter?.id === -1;
+  /** No account behind it: a banned painter (-1) or a staff restore (-2). */
+  const namelessPainter = painter?.id === -1 || painter?.id === -2;
 
   const favorite = user?.favoriteLocations.find(
     (fav) =>
@@ -183,9 +184,11 @@ function PixelInfoBody() {
               <p className="text-sm font-medium">{t("pixel.unpainted")}</p>
               <p className="text-xs text-text-muted">{t("pixel.unpainted.body")}</p>
             </div>
-          ) : suspendedPainter ? (
+          ) : namelessPainter ? (
             <div className="space-y-1">
-              <p className="text-sm font-medium">{t("pixel.suspendedPainter")}</p>
+              <p className="text-sm font-medium">
+                {t(painter?.id === -2 ? "pixel.adminPainter" : "pixel.suspendedPainter")}
+              </p>
               {painter?.paintedAt ? (
                 <PaintTime iso={painter.paintedAt} />
               ) : null}
@@ -253,7 +256,7 @@ function PixelInfoBody() {
             <Button
               variant="outline"
               size="sm"
-              disabled={!painted || suspendedPainter || !user}
+              disabled={!painted || namelessPainter || !user}
               title={!painted ? t("pixel.report.disabled") : undefined}
               onClick={() =>
                 setReportTarget({

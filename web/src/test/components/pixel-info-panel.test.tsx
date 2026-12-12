@@ -255,6 +255,18 @@ describe("PixelInfoPanel region and painter", () => {
     expect(report).toBeDisabled();
     expect(report).not.toHaveAttribute("title");
   });
+
+  it("shows a staff-restored pixel as painted by Admin, with no profile link and no report", async () => {
+    signIn(makeUser());
+    const paintedAt = new Date(Date.now() - 60_000).toISOString();
+    apiMock.getPixelInfo.mockResolvedValue(makePixelInfo({ paintedBy: { id: -2, name: "Admin", paintedAt } }));
+    openPanel();
+    render(<PixelInfoPanel />);
+    expect(await screen.findByText("Admin")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Admin/ })).toBeNull();
+    expect(screen.getByText(formatDateTime(new Date(paintedAt)))).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Report" })).toBeDisabled();
+  });
 });
 
 describe("PixelInfoPanel actions", () => {

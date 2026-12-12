@@ -240,7 +240,7 @@ export interface RegionInfo {
 }
 
 export interface PixelPainter {
-  /** 0 = never painted; -1 = banned painter ("Suspended Account"). */
+  /** 0 = never painted; -1 = banned painter ("Suspended Account"); -2 = written by a staff restore ("Admin"). */
   id: number;
   name?: string;
   allianceId?: number;

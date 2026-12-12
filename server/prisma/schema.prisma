@@ -1049,6 +1049,16 @@ model LinkRequest {
   @@index([status, id])
 }
 
+/// One row per "restore from template" run (services/template-restore.ts):
+/// the staff member and the paint time of the pixels it wrote. A pixel with
+/// that painter and time is shown as painted by "Admin".
+model RestoreStamp {
+  actorId   Int
+  paintedAt DateTime
+
+  @@id([actorId, paintedAt])
+}
+
 /// An account that an admin linked from its form. The row is the link:
 /// removing it unlinks the account.
 model UserLink {

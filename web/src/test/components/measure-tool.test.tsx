@@ -19,7 +19,7 @@ vi.mock("sonner", async () => (await import("./helpers/ui-mocks")).sonnerModule(
 
 const SOURCE_ID = "openplace-measure";
 const A = { globalX: 1000, globalY: 2000 };
-const B = { globalX: 2500, globalY: 3500 };
+const B = { globalX: 1900, globalY: 2900 };
 const EQUATOR_METRES_PER_PIXEL = 40075016.68557849 / 2048000;
 
 /** Expected readout numbers, computed with the same formula the tool uses. */
@@ -126,7 +126,7 @@ describe("MeasureTool corner placement", () => {
     clickAt(map, B);
     const stats = expectedStats(A, B);
     expect(panel()).toHaveTextContent(`${stats.width} × ${stats.height} px`);
-    expect(panel()).toHaveTextContent("Spans 2 × 2 tiles");
+    expect(panel()).toHaveTextContent("Spans 1 × 1 tiles");
     expect(panel()).toHaveTextContent(`≈ ${stats.km2} km²`);
     expect(panel()).toHaveTextContent(`≈ ${stats.mi2} mi²`);
     // Both areas share one line, and nothing repeats how to start over.
@@ -141,12 +141,12 @@ describe("MeasureTool corner placement", () => {
     clickAt(map, B);
     const stats = expectedStats(A, B);
     fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
-    expect(screen.getByText("Spans 2 × 2 tiles")).not.toBeVisible();
+    expect(screen.getByText("Spans 1 × 1 tiles")).not.toBeVisible();
     expect(screen.getByRole("heading", { name: /Measure area/ })).toHaveTextContent(`${stats.width} × ${stats.height} px`);
     const expand = screen.getByRole("button", { name: "Expand" });
     expect(expand).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(expand);
-    expect(screen.getByText("Spans 2 × 2 tiles")).toBeVisible();
+    expect(screen.getByText("Spans 1 × 1 tiles")).toBeVisible();
     expect(screen.getByRole("heading", { name: /Measure area/ })).not.toHaveTextContent("px");
     expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
   });
@@ -295,7 +295,7 @@ describe("MeasureTool staff painters", () => {
     render(<MeasureTool />);
     clickAt(map, B);
     clickAt(map, A);
-    expect(apiMock.getAreaPainters).toHaveBeenCalledWith("s0", 1000, 2000, 2500, 3500);
+    expect(apiMock.getAreaPainters).toHaveBeenCalledWith("s0", 1000, 2000, 1900, 2900);
     expect(panel()).toHaveTextContent("Loading painters…");
     // Quirk: with painters === null nothing counts as "all selected", so the
     // label reads "0 painters" until the list lands (title still says "in area").
@@ -367,14 +367,31 @@ describe("MeasureTool staff painters", () => {
     expect(screen.getByRole("button", { name: "Delete pixels in area" })).toBeDisabled();
   });
 
-  it("treats a failed painter lookup as an empty list", async () => {
-    apiMock.getAreaPainters.mockRejectedValue(new Error("down"));
+  it("says a failed painter lookup failed, not that the area is empty, and retries", async () => {
+    const user = userEvent.setup();
+    apiMock.getAreaPainters.mockRejectedValueOnce(new Error("down")).mockResolvedValue({ painters: PAINTERS });
     activateAsStaff();
     render(<MeasureTool />);
     clickAt(map, A);
     clickAt(map, B);
-    expect(await screen.findByText("No painted pixels in this area.")).toBeInTheDocument();
+    expect(await screen.findByText("Painters did not load.")).toBeInTheDocument();
+    expect(screen.queryByText("No painted pixels in this area.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete pixels in area" })).toBeDisabled();
     expect(toastMock.error).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Area Ann")).toBeInTheDocument();
+  });
+
+  it("says an area over the server's limit is too large, without asking the server", () => {
+    activateAsStaff("admin");
+    render(<MeasureTool />);
+    clickAt(map, A);
+    clickAt(map, { globalX: 2500, globalY: 3500 });
+    expect(screen.getByText("Too large to list painters. Select 1,000,000 pixels or fewer.")).toBeInTheDocument();
+    expect(screen.queryByText("No painted pixels in this area.")).toBeNull();
+    expect(apiMock.getAreaPainters).not.toHaveBeenCalled();
+    expect(apiMock.getAreaPixels).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Delete pixels in area" })).toBeDisabled();
   });
 
   it("re-queries when the corners change and ignores a stale response", async () => {
@@ -427,9 +444,9 @@ describe("MeasureTool staff painters", () => {
     await user.click(screen.getByRole("button", { name: "Delete pixels in area" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog).toHaveTextContent("Delete pixels in this area (3234 px)?");
-    expect(dialog).toHaveTextContent("Every painted pixel inside the measured rectangle (1501 × 1501 px)");
+    expect(dialog).toHaveTextContent("Every painted pixel inside the measured rectangle (901 × 901 px)");
     await user.click(within(dialog).getByRole("button", { name: "Delete pixels in area" }));
-    expect(apiMock.clearPixelArea).toHaveBeenCalledWith("s0", 1000, 2000, 2500, 3500, undefined);
+    expect(apiMock.clearPixelArea).toHaveBeenCalledWith("s0", 1000, 2000, 1900, 2900, undefined);
     await waitFor(() =>
       expect(toastMock.success).toHaveBeenCalledWith("Area cleared. 3234 px moved to the recycle bin."),
     );
@@ -452,7 +469,7 @@ describe("MeasureTool staff painters", () => {
     await user.click(screen.getByRole("checkbox", { name: /Area Ann/ }));
     await user.click(screen.getByRole("button", { name: "Delete 1 painters' pixels" }));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete pixels in area" }));
-    expect(apiMock.clearPixelArea).toHaveBeenCalledWith("s0", 1000, 2000, 2500, 3500, [12]);
+    expect(apiMock.clearPixelArea).toHaveBeenCalledWith("s0", 1000, 2000, 1900, 2900, [12]);
   });
 
   it("toasts and keeps the measurement when the clear fails", async () => {
@@ -526,7 +543,7 @@ describe("MeasureTool staff outline", () => {
     expect(screen.getByRole("switch", { name: "Outline their pixels" })).toBeChecked();
     await waitFor(() => expect(marked()).toHaveLength(5));
     // Most pixels first.
-    expect(apiMock.getAreaPixels.mock.calls).toEqual([["s0", 1000, 2000, 2500, 3500, [12, 11]]]);
+    expect(apiMock.getAreaPixels.mock.calls).toEqual([["s0", 1000, 2000, 1900, 2900, [12, 11]]]);
     expect(marked()).toEqual(["1000,2000", "1001,2000", "1002,2000", "1005,2005", "1300,2007"]);
     expect(map.triggerRepaint).toHaveBeenCalled();
   });
@@ -576,7 +593,7 @@ describe("MeasureTool staff outline", () => {
     expect(await screen.findByText("Outline covers the first 250,000 pixels. Select a smaller area.")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: /Banned Ben/ }));
     await waitFor(() => expect(marked()).toEqual(["1002,2000", "1300,2007"]));
-    expect(apiMock.getAreaPixels).toHaveBeenLastCalledWith("s0", 1000, 2000, 2500, 3500, [11]);
+    expect(apiMock.getAreaPixels).toHaveBeenLastCalledWith("s0", 1000, 2000, 1900, 2900, [11]);
     expect(screen.queryByText(/Outline covers/)).toBeNull();
   });
 

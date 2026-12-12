@@ -96,6 +96,7 @@ export const TABLES_IN_FK_ORDER = [
 	"StreakClaim",
 	"LinkRequest",
 	"UserLink",
+	"RestoreStamp",
 	"FavoriteFolder",
 	"TemplateGalleryEntry",
 	"TemplateGalleryImport",
