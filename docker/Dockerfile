@@ -52,8 +52,9 @@ WORKDIR /app
 COPY --from=server --chown=root:root /app /app
 # The canvas archive and the event media are the only folders the server writes to.
 RUN mkdir /archive /event-media && chown node:node /archive /event-media
+COPY docker/start.sh /start.sh
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --retries=10 --start-period=30s \
 	CMD wget -q -O /dev/null http://127.0.0.1:3000/health || exit 1
-CMD ["node", "dist/src/index.js"]
+CMD ["sh", "/start.sh"]

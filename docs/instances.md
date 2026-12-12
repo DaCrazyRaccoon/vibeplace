@@ -197,6 +197,8 @@ An instance that you did not update keeps running the old version.
 The server program is shared by every instance. When a newer one was built for another
 instance, `start`, `restart` and `rebuild` first make a backup and upgrade the database of
 the instance they act on, so it never runs with a database older than the server.
+A server that starts any other way (Docker restarting it, or `docker compose up`) upgrades
+its database by itself, without the backup.
 
 ## Remove an instance
 

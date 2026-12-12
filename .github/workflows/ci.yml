@@ -129,6 +129,15 @@ jobs:
           curl -fsS -o /dev/null -w 'http %{http_code}\n' http://localhost:8080/
           ./vibeplace.sh restart | tee restart.log
           ! grep -q "upgrading the database first" restart.log
+      - name: A server started without vibeplace.sh upgrades its own database
+        run: |
+          last=$(ls -d server/prisma/migrations/2*/ | tail -n 1)
+          docker compose stop app
+          docker compose exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot vibeplace' < "${last}rollback.sql"
+          docker compose up -d --wait app
+          docker compose logs app | grep -q "The database is up to date"
+          docker compose run --rm -T tools npx prisma migrate status < /dev/null
+          curl -fsS -o /dev/null -w 'http %{http_code}\n' http://localhost:8080/
       - name: A second instance next to the first
         run: |
           ./vibeplace.sh new second --defaults
