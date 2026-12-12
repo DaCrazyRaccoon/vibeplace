@@ -5,9 +5,9 @@
  * to POST /moderator/pixels/clear-area — deletions land in the moderation
  * recycle bin and stay restorable for the appeal window.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type * as maplibregl from "maplibre-gl";
-import { ChevronDown, Download, ImagePlus, LayoutTemplate, Loader2, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, ImagePlus, LayoutTemplate, Loader2, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, SEASON, type AreaPainter } from "@/api";
 import { useMap } from "@/map";
@@ -101,6 +101,9 @@ const EMPTY_SELECTION: ReadonlySet<number> = new Set<number>();
  * The panel sits above the paint bar. On a phone it also stays left of the
  * tool rail and its controls are thumb-sized (44 px) on a touch screen.
  */
+const HEADER_BUTTON =
+  "flex size-7 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-sunken hover:text-text [@media(pointer:coarse)]:size-11";
+
 const PANEL =
   "pointer-events-auto absolute bottom-40 left-2 right-14 z-20 max-h-[calc(100dvh-17.5rem)] " +
   "sm:bottom-28 sm:left-1/2 sm:right-auto sm:max-h-[calc(100dvh-12rem)] sm:w-[26rem] sm:-translate-x-1/2 " +
@@ -128,6 +131,9 @@ export function MeasureTool() {
   const [saving, setSaving] = useState(false);
   /** The "Add to profile" dialog, opened from the "Use area" menu. */
   const [showcaseOpen, setShowcaseOpen] = useState(false);
+  /** Minimized: only the title line shows, so the map under the panel is free. The selection and the outline stay. */
+  const [minimized, setMinimized] = useState(false);
+  const bodyId = useId();
   const useAreaButton = useRef<HTMLButtonElement>(null);
   const isStaff = !!user && roleSatisfies(user.role, "moderator");
   const isAdmin = !!user && roleSatisfies(user.role, "admin");
@@ -331,20 +337,40 @@ export function MeasureTool() {
     <div
       role="status"
       aria-live="polite"
-      className={PANEL + " overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface-raised p-3 shadow-panel"}
+      className={
+        PANEL +
+        " overflow-y-auto overscroll-contain rounded-xl border border-border bg-surface-raised p-3 shadow-panel" +
+        (minimized ? " sm:w-auto sm:min-w-64" : "")
+      }
     >
-      <div className="flex items-start justify-between gap-2">
-        <h2 className="text-sm font-semibold">{t("measure.title")}</h2>
-        <button
-          type="button"
-          onClick={() => setMeasureActive(false)}
-          aria-label={t("common.close")}
-          className="flex size-7 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-surface-sunken hover:text-text [@media(pointer:coarse)]:size-11"
-        >
-          <X className="size-4" aria-hidden />
-        </button>
+      <div className={"flex justify-between gap-2 " + (minimized ? "items-center" : "items-start")}>
+        <h2 className="min-w-0 text-sm font-semibold">
+          {t("measure.title")}
+          {minimized && stats ? (
+            <span className="ml-2 font-normal tabular-nums text-text-muted">
+              {t("measure.dimensions", { width: stats.width, height: stats.height })}
+            </span>
+          ) : null}
+        </h2>
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setMinimized((value) => !value)}
+            aria-label={t(minimized ? "measure.expand" : "measure.minimize")}
+            aria-expanded={!minimized}
+            aria-controls={bodyId}
+            className={HEADER_BUTTON}
+          >
+            {minimized ? <ChevronUp className="size-4" aria-hidden /> : <ChevronDown className="size-4" aria-hidden />}
+          </button>
+          <button type="button" onClick={() => setMeasureActive(false)} aria-label={t("common.close")} className={HEADER_BUTTON}>
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
       </div>
 
+      {/* Hidden, not removed: the painter choice, the outline and an open menu's state survive. */}
+      <div id={bodyId} hidden={minimized}>
       {!cornerA ? (
         <p className="mt-1 text-sm text-text-muted">{t("measure.pickFirst")}</p>
       ) : !cornerB ? (
@@ -489,6 +515,7 @@ export function MeasureTool() {
           ) : null}
         </div>
       ) : null}
+      </div>
 
       <ConfirmDialog
         open={confirmOpen}

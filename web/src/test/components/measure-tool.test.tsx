@@ -134,6 +134,23 @@ describe("MeasureTool corner placement", () => {
     expect(panel()).not.toHaveTextContent("Click the map");
   });
 
+  it("minimizes to the title line with the size, and opens again with the area kept", () => {
+    activate();
+    render(<MeasureTool />);
+    clickAt(map, A);
+    clickAt(map, B);
+    const stats = expectedStats(A, B);
+    fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
+    expect(screen.getByText("Spans 2 × 2 tiles")).not.toBeVisible();
+    expect(screen.getByRole("heading", { name: /Measure area/ })).toHaveTextContent(`${stats.width} × ${stats.height} px`);
+    const expand = screen.getByRole("button", { name: "Expand" });
+    expect(expand).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(expand);
+    expect(screen.getByText("Spans 2 × 2 tiles")).toBeVisible();
+    expect(screen.getByRole("heading", { name: /Measure area/ })).not.toHaveTextContent("px");
+    expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+  });
+
   it("handles corners given in reverse order and inside one tile", () => {
     activate();
     render(<MeasureTool />);

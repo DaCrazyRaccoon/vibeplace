@@ -1692,6 +1692,8 @@ export const en = {
   "measure.area.metric": "≈ {value} km²",
   "measure.area.imperial": "≈ {value} mi²",
   "measure.clear": "Clear",
+  "measure.minimize": "Minimize",
+  "measure.expand": "Expand",
   "measure.use": "Use area",
   "measure.clear.key": "(Esc)",
   "measure.admin.clear": "Delete pixels in area",
