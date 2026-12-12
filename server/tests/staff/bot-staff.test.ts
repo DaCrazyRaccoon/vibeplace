@@ -73,7 +73,7 @@ function writeRoutes(target: { userId: number; ticketId: string }): { path: stri
 	];
 }
 
-const READ_ROUTES = ["/bot/recap/1", "/bot/reports", `/bot/reports/${UNKNOWN_UUID}`, "/bot/alerts", "/bot/digest"];
+const READ_ROUTES = ["/bot/recap/1", "/bot/users/1/cooldown", "/bot/reports", `/bot/reports/${UNKNOWN_UUID}`, "/bot/alerts", "/bot/digest"];
 
 describe("Discord bot staff routes", () => {
 	let owner: Linked;
@@ -233,6 +233,20 @@ describe("Discord bot staff routes", () => {
 	});
 
 	/* ---------------------------------------------------------------- */
+
+	describe("GET /bot/users/:userId/cooldown", () => {
+		it("answers the interval GET /me reports, 404 for an unknown or deleted player, 400 for a bad id", async () => {
+			const { agent: session, user } = await staffAgent(UserRole.Admin);
+			const me = await session.get("/me");
+			const res = await botGet(`/bot/users/${user.id}/cooldown`);
+			expect(res.status).toBe(200);
+			expect(res.body).toEqual({ cooldownMs: me.body.charges.cooldownMs });
+			expect((await botGet("/bot/users/999999/cooldown")).body).toEqual({ error: "User not found", status: 404 });
+			const gone = await createUser({ role: UserRole.Deleted });
+			expect((await botGet(`/bot/users/${gone.id}/cooldown`)).status).toBe(404);
+			expect((await botGet("/bot/users/abc/cooldown")).status).toBe(400);
+		});
+	});
 
 	describe("GET /bot/recap/:userId", () => {
 		it("serves the owner's wrap-up, the JSON of GET /me/wrapped", async () => {

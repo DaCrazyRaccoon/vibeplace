@@ -4,7 +4,10 @@ import { prisma } from "../config/database.js";
 import { chatReportContext } from "../services/alliance-social.js";
 import { ANNOUNCEMENT_MESSAGE_MAX, ANNOUNCEMENT_TITLE_MAX, createAnnouncement, readAnnouncement } from "../services/announcement.js";
 import { ALERTS_DEFAULT_LIMIT, ALERTS_MAX_LIMIT, alertsAfter, currentAlertCursor, FEED_SETTLE_MS, formatAlertCursor, mapUrl, parseAlertCursor, siteOrigin } from "../services/bot-alerts.js";
+import { accountCooldownMs } from "../config/cooldown.js";
 import { digestDay, digestFor } from "../services/digest.js";
+import { effectiveCooldownMs } from "../services/game-event.js";
+import { isFormLinked } from "../services/link.js";
 import { readMaintenanceInput, setMaintenance } from "../services/maintenance.js";
 import { logModAction } from "../services/moderation-log.js";
 import { NotificationService } from "../services/notification.js";
@@ -20,6 +23,7 @@ import {
 	validateClearArea
 } from "../services/pixel-moderation.js";
 import { rateLimiter } from "../services/rate-limiter.js";
+import { liveStreakDays } from "../services/streak.js";
 import { TicketService, TicketStateError } from "../services/ticket.js";
 import { UserService } from "../services/user.js";
 import { maySeeWrapped, wrappedFor, wrappedYear } from "../services/wrapped.js";
@@ -139,6 +143,24 @@ async function recap(req: Request, res: Response) {
 		return res.json(await wrappedFor(prisma, userId, year));
 	} catch (error) {
 		return serverError(res, "recap", error);
+	}
+}
+
+/**
+ * GET /bot/users/:userId/cooldown: the recharge interval the site uses for
+ * one player right now (verified tier, quiet-server and streak boosts,
+ * events), as GET /me reports it in charges.cooldownMs.
+ */
+async function cooldown(req: Request, res: Response) {
+	try {
+		const userId = /^\d{1,10}$/.test(req.params["userId"] ?? "") ? parsePositiveInt(req.params["userId"]) : null;
+		if (userId === null) return badRequest(res);
+		const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true, chargesCooldownMs: true, emailVerified: true, discordUserId: true } });
+		if (!user || isBlockedRole(user.role)) return refuse(res, 404, "User not found");
+		const own = accountCooldownMs(user.chargesCooldownMs, user.emailVerified || await isFormLinked(prisma, userId), user.discordUserId != null, await liveStreakDays(prisma, userId));
+		return res.json({ cooldownMs: await effectiveCooldownMs(prisma, own) });
+	} catch (error) {
+		return serverError(res, "cooldown", error);
 	}
 }
 
@@ -639,6 +661,7 @@ async function maintenance(req: Request, res: Response) {
 
 export default function (app: App) {
 	app.get("/bot/recap/:userId", botRoute(recap));
+	app.get("/bot/users/:userId/cooldown", botRoute(cooldown));
 
 	app.get("/bot/reports", botRoute(listReports));
 	app.get("/bot/reports/:id", botRoute(oneReport));
