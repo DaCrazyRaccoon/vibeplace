@@ -43,4 +43,15 @@ describe("utils/charges calculateChargeRecharge", () => {
 	it("uses the exact elapsed milliseconds (fractional charges)", () => {
 		expect(calculateChargeRecharge(0, 30, new Date(NOW.getTime() - 100), 30_000)).toBeCloseTo(100 / 30_000, 12);
 	});
+
+	it("stands still while banned or timed out", () => {
+		expect(calculateChargeRecharge(10, 30, secondsAgo(3600), 30_000, { banned: true, timeoutUntil: secondsAgo(9999) })).toBe(10);
+		expect(calculateChargeRecharge(10, 30, secondsAgo(3600), 30_000, { banned: 1, timeoutUntil: null })).toBe(10);
+		expect(calculateChargeRecharge(10, 30, secondsAgo(3600), 30_000, { banned: false, timeoutUntil: secondsAgo(-60) })).toBe(10);
+	});
+
+	it("counts from the end of a timeout that ran out", () => {
+		expect(calculateChargeRecharge(10, 30, secondsAgo(3600), 30_000, { banned: false, timeoutUntil: secondsAgo(60) })).toBe(12);
+		expect(calculateChargeRecharge(10, 30, secondsAgo(60), 30_000, { banned: 0, timeoutUntil: secondsAgo(3600) })).toBe(12);
+	});
 });

@@ -60,7 +60,10 @@ export async function createUser(input: TestUserInput = {}) {
 			pixelsPainted: input.pixelsPainted ?? 0,
 			currentCharges: input.currentCharges ?? 30,
 			maxCharges: input.maxCharges ?? 30,
-			banned: input.banned ?? false
+			banned: input.banned ?? false,
+			// Never timed out: tests backdate chargesLastUpdatedAt, and the recharge
+			// counts from the end of the last timeout (utils/charges.ts).
+			timeoutUntil: new Date("2020-01-01T00:00:00Z")
 		}
 	});
 	return { ...user, password };

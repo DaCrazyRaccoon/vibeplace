@@ -143,7 +143,8 @@ export default function (app: App) {
 						user.currentCharges,
 						user.maxCharges,
 						user.chargesLastUpdatedAt || new Date(),
-						await effectiveCooldownMs(prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified || await isFormLinked(tx, user.id), user.discordUserId != null))
+						await effectiveCooldownMs(prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified || await isFormLinked(tx, user.id), user.discordUserId != null)),
+						user
 					);
 					updateData.currentCharges = currentCharges + (30 * amount);
 					updateData.chargesLastUpdatedAt = new Date();

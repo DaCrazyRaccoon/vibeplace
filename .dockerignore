@@ -9,4 +9,6 @@ docs
 **/test-results
 server/tests
 web/e2e
-instances
+# Settings and backups of the other instances stay out; only their logo folders go in.
+instances/*/*
+!instances/*/branding

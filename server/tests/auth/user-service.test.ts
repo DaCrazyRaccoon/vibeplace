@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { calculateChargeRecharge } from "../../src/utils/charges.js";
 
 vi.hoisted(() => {
 	process.env["EMAIL_ENCRYPTION_KEY"] = "test-email-key-0123456789abcdef";
@@ -551,6 +552,37 @@ describe("IP cascade policy (Batch 2, X-11, owner decision Q7)", () => {
 });
 
 describe("UserService.timeout", () => {
+	it("keeps the charges earned before a timeout and gains none during it", async () => {
+		const user = await createUser();
+		// 10 charges, 5 minutes old at 30 s each: 20 now (the default maximum).
+		await prisma.user.update({ where: { id: user.id }, data: { currentCharges: 4, maxCharges: 100, chargesCooldownMs: 30_000, chargesLastUpdatedAt: new Date(Date.now() - 5 * 60_000) } });
+		await service.timeout(user.id, true);
+		const during = await row(user.id);
+		expect(during.currentCharges).toBeGreaterThanOrEqual(14);
+		expect(during.currentCharges).toBeLessThan(14.5);
+		// An hour into the timeout the player still has the same charges.
+		await prisma.user.update({ where: { id: user.id }, data: { chargesLastUpdatedAt: new Date(Date.now() - HOUR) } });
+		expect(calculateChargeRecharge(during.currentCharges, 100, new Date(Date.now() - HOUR), 30_000, during)).toBe(during.currentCharges);
+		await service.timeout(user.id, false);
+		const after = await row(user.id);
+		expect(after.currentCharges).toBe(during.currentCharges);
+		expect(Date.now() - after.chargesLastUpdatedAt.getTime()).toBeLessThan(5000);
+	});
+
+	it("a ban freezes the charges and an unban restarts the clock", async () => {
+		const user = await createUser();
+		await prisma.user.update({ where: { id: user.id }, data: { currentCharges: 4, maxCharges: 100, chargesCooldownMs: 30_000, chargesLastUpdatedAt: new Date(Date.now() - 5 * 60_000) } });
+		await service.ban(user.id, true, BanReason.Other, false, 42);
+		const banned = await row(user.id);
+		expect(banned.currentCharges).toBeGreaterThanOrEqual(14);
+		expect(banned.currentCharges).toBeLessThan(14.5);
+		await prisma.user.update({ where: { id: user.id }, data: { chargesLastUpdatedAt: new Date(Date.now() - HOUR) } });
+		await service.ban(user.id, false, null, false, 42);
+		const after = await row(user.id);
+		expect(after.currentCharges).toBe(banned.currentCharges);
+		expect(Date.now() - after.chargesLastUpdatedAt.getTime()).toBeLessThan(5000);
+	});
+
 	it("timeout(true) on a clean account: timeoutUntil is three days out and suspendedAt is stamped", async () => {
 		const user = await createUser();
 		const before = Date.now();

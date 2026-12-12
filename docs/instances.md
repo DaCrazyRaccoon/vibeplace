@@ -27,7 +27,12 @@ The examples use the Linux form. On Windows type `vibeplace.cmd` where they say 
 The name is yours to pick: lowercase letters, digits and dashes, at most 32 characters. A name
 that exists is refused. The build is quick, because it reuses what the first install built.
 
-A new instance starts empty. Accounts and pixels are never shared between instances.
+A new instance starts empty. Accounts, pixels, the logo and sign-ins are never shared between
+instances: each has its own database, its own logo folder (`instances/NAME/branding/`) and its
+own login cookie, so you can be signed in to two of them in one browser.
+
+An instance made with an older version gets its own logo folder and cookie at its next
+`rebuild`. Its players sign in once more.
 
 ## Start from the settings of another instance
 

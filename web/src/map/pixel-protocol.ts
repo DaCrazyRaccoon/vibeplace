@@ -270,7 +270,7 @@ export function registerPixelProtocol() {
         ? archiveTileUrl(archiveId, level, tileX, tileY)
         : level <= 0
           ? nativeTileUrl(tileX, tileY)
-          : `${PIXEL_TILES.overviewUrl}/${level}/${tileX}/${tileY}.png`;
+          : overviewTileUrl(level, tileX, tileY);
       let res: Response;
       try {
         res = await fetch(url, { signal: abortController?.signal });
@@ -293,6 +293,16 @@ export function registerPixelProtocol() {
       });
     });
   }
+}
+
+/**
+ * Address of a zoomed-out tile. The server lets browsers and proxies keep one
+ * for 60 s, but a proxy in front (Cloudflare's browser cache time, 4 hours by
+ * default) can stretch that, and then an erased or reset canvas stays visible
+ * zoomed out. The minute in the address makes every kept copy end with it.
+ */
+export function overviewTileUrl(level: number, tileX: number, tileY: number, now = Date.now()): string {
+  return `${PIXEL_TILES.overviewUrl}/${level}/${tileX}/${tileY}.png?m=${Math.floor(now / 60_000)}`;
 }
 
 /** Test/dev helper. */

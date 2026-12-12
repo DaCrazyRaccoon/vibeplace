@@ -69,6 +69,7 @@ function Select-Instance($name) {
 	if ($script:Instance -eq "default") {
 		$script:EnvFile = ".env"; $script:AppFile = "app.env"; $script:BackupDir = "backups"; $script:StampFile = ".prepared"
 		$script:NameArg = ""; $script:Dc = @(); $script:DcText = "docker compose"
+		$env:BRAND_DIR = $null; $env:SESSION_COOKIE_NAME = $null
 		return
 	}
 	if (-not (Test-Name $name)) { Fail "`"$name`" is not a valid instance name. $NameRule" }
@@ -79,6 +80,10 @@ function Select-Instance($name) {
 	$script:NameArg = " --name $name"
 	$script:Dc = @("-p", "vibeplace-$name", "--env-file", "instances/$name/.env")
 	$script:DcText = "docker compose -p vibeplace-$name --env-file instances/$name/.env"
+	# Its own logo folder and login cookie, also for an instance made before these existed
+	# (its .env gets the two lines at the next setup).
+	$env:BRAND_DIR = "instances/$name/branding"; $env:SESSION_COOKIE_NAME = "j-$name"
+	if (Test-Path "instances\$name") { New-Item -ItemType Directory -Force "instances\$name\branding" | Out-Null }
 }
 
 # Docker Compose for the chosen instance.
@@ -633,6 +638,8 @@ function Do-Uninstall {
 	Remove-Item $script:EnvFile, $script:AppFile, $script:StampFile -ErrorAction SilentlyContinue
 	if ($named) {
 		$folder = "instances\$($script:Instance)"
+		# A logo in the branding folder stays, like the backups.
+		if ((Test-Path "$folder\branding") -and -not (Get-ChildItem "$folder\branding" -Force)) { Remove-Item "$folder\branding" }
 		if ((Test-Path $folder) -and -not (Get-ChildItem $folder -Force)) { Remove-Item $folder }
 		Write-Host "Removed the instance `"$($script:Instance)`"."
 	} else {

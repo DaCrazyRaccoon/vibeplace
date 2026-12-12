@@ -19,12 +19,16 @@ x-app: &app
     dockerfile: docker/Dockerfile
     args:
       BRAND_NAME: ${BRAND_NAME:-vibeplace}
+      # The folder with this instance's logo.png (docs/branding.md).
+      BRAND_DIR: ${BRAND_DIR:-branding}
       SHARE_SERVICE_ORIGIN: ${SHARE_SERVICE_ORIGIN:-}
   env_file: ${APP_ENV_FILE:-./app.env}
   environment: &app-env
     NODE_ENV: ${APP_MODE:-production}
     BRAND_NAME: ${BRAND_NAME:-vibeplace}
     BACKEND_PORT: "3000"
+    # Browsers share cookies between the ports of one machine: each instance has its own name.
+    SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-j}
     DATABASE_URL: mysql://vibeplace:${DB_PASSWORD}@db:3306/vibeplace
     ARCHIVE_DIR: /archive
     EVENT_MEDIA_DIR: /event-media

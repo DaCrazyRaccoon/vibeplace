@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { SESSION_COOKIE } from "../config/session-cookie.js";
 import { App, Request, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
@@ -57,7 +58,7 @@ function pollError(res: Response, what: string, error: unknown) {
  */
 function viewerId(req: AuthenticatedRequest): Promise<number | null> {
 	return new Promise((resolve) => {
-		if (!req.cookies?.["j"]) return resolve(null);
+		if (!req.cookies?.[SESSION_COOKIE]) return resolve(null);
 		const refused = {
 			status: () => refused,
 			json: () => {

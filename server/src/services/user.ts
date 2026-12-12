@@ -13,6 +13,7 @@ import { escapeHtmlAndTrim } from "../utils/html.js";
 import { decryptEmail } from "./account-security.js";
 import { accountCooldownMs } from "../config/cooldown.js";
 import { effectiveCooldownMs } from "./game-event.js";
+import { settleCharges } from "./charge-freeze.js";
 import { emitToUser } from "./live.js";
 import { logModAction } from "./moderation-log.js";
 import { enqueueBackgroundOp, restoreUserPixels, wipeUserPixels } from "./pixel-moderation.js";
@@ -202,7 +203,8 @@ export class UserService {
 			user.currentCharges,
 			user.maxCharges,
 			user.chargesLastUpdatedAt,
-			cooldownMs
+			cooldownMs,
+			user
 		);
 
 		// Report the recharged value without persisting it: the paint and
@@ -464,6 +466,11 @@ export class UserService {
 			return;
 		}
 
+		// No charges are gained while banned: keep what was earned, restart the clock.
+		if (target && state !== wasBanned) {
+			await settleCharges(this.prisma, userId);
+		}
+
 		await this.prisma.user.update({
 			where: { id: userId },
 			data: {
@@ -536,6 +543,9 @@ export class UserService {
 			freshSuspension = target !== null && !target.banned
 				&& !(target.timeoutUntil && target.timeoutUntil.getTime() > Date.now());
 		}
+
+		// No charges are gained while timed out: keep what was earned, restart the clock.
+		await settleCharges(this.prisma, userId);
 
 		const timeoutUntil = new Date();
 

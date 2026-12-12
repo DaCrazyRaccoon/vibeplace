@@ -64,6 +64,7 @@ select_instance() {
 	INSTANCE=$1
 	if [ "$INSTANCE" = default ]; then
 		ENV_FILE=.env; APP_FILE=app.env; BACKUP_DIR=backups; NAME_ARG=""; DC=(); DC_TEXT="docker compose"
+		unset BRAND_DIR SESSION_COOKIE_NAME
 		STAMP_FILE=.prepared
 		return 0
 	fi
@@ -75,6 +76,10 @@ select_instance() {
 	NAME_ARG=" --name $INSTANCE"
 	DC=(-p "vibeplace-$INSTANCE" --env-file "$ENV_FILE")
 	DC_TEXT="docker compose -p vibeplace-$INSTANCE --env-file $ENV_FILE"
+	# Its own logo folder and login cookie, also for an instance made before these existed
+	# (its .env gets the two lines at the next setup).
+	export BRAND_DIR=instances/$INSTANCE/branding SESSION_COOKIE_NAME=j-$INSTANCE
+	[ ! -d "instances/$INSTANCE" ] || mkdir -p "$BRAND_DIR"
 }
 
 # Docker Compose for the chosen instance.
@@ -673,6 +678,8 @@ cmd_uninstall() {
 	if [ "$INSTANCE" = default ]; then
 		echo "Removed. Delete this folder to remove the files too."
 	else
+		# A logo in the branding folder stays, like the backups.
+		rmdir "instances/$INSTANCE/branding" 2>/dev/null || true
 		rmdir "instances/$INSTANCE" 2>/dev/null || true
 		echo "Removed the instance \"$INSTANCE\"."
 	fi

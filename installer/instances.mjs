@@ -128,7 +128,7 @@ export function isSecretKey(key) {
 }
 
 /** Settings that name one instance (its address, its port, its Docker names): never copied either. */
-const OWN_KEYS = new Set(["COMPOSE_PROJECT_NAME", "APP_ENV_FILE", "APP_IMAGE", "SHARE_IMAGE", "HTTP_PORT", "SITE_ADDRESS",
+const OWN_KEYS = new Set(["COMPOSE_PROJECT_NAME", "APP_ENV_FILE", "APP_IMAGE", "SHARE_IMAGE", "BRAND_DIR", "SESSION_COOKIE_NAME", "HTTP_PORT", "SITE_ADDRESS",
 	"EXTERNAL_URL", "DISCORD_REDIRECT_URL"]);
 
 /** The settings of another instance as starting values for a new one: rules and options, no secrets, no address. */
@@ -210,11 +210,13 @@ export function buildFiles(a, old, ctx) {
 	const own = name === DEFAULT_INSTANCE
 		? (oldStack.COMPOSE_PROJECT_NAME ? [["COMPOSE_PROJECT_NAME", oldStack.COMPOSE_PROJECT_NAME], ""] : [])
 		: [
-			`Instance "${name}" (docs/instances.md). Do not change these four lines.`,
+			`Instance "${name}" (docs/instances.md). Do not change these lines.`,
 			["COMPOSE_PROJECT_NAME", projectName(name)],
 			["APP_ENV_FILE", `./${instanceFiles(name).app}`],
 			["APP_IMAGE", `vibeplace-app:${name}`],
 			["SHARE_IMAGE", `vibeplace-share:${name}`],
+			["BRAND_DIR", `${instanceFiles(name).dir}/branding`],
+			["SESSION_COOKIE_NAME", `j-${name}`],
 			""
 		];
 

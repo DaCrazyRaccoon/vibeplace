@@ -41,13 +41,15 @@ export async function setChargesFullDm(userId: number, enabled: boolean): Promis
 			currentCharges: true,
 			maxCharges: true,
 			chargesCooldownMs: true,
-			chargesLastUpdatedAt: true
+			chargesLastUpdatedAt: true,
+			banned: true,
+			timeoutUntil: true
 		}
 	});
 	if (!user?.discordUserId) return "not-linked";
 	if (!user.chargesFullDm) {
 		const cooldownMs = await effectiveCooldownMs(prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified, true));
-		const full = calculateChargeRecharge(user.currentCharges, user.maxCharges, user.chargesLastUpdatedAt, cooldownMs) >= user.maxCharges;
+		const full = calculateChargeRecharge(user.currentCharges, user.maxCharges, user.chargesLastUpdatedAt, cooldownMs, user) >= user.maxCharges;
 		// The link is tested again in the write: an unlink may have run in between.
 		const changed = await prisma.user.updateMany({
 			where: { id: userId, discordUserId: { not: null } },
@@ -77,6 +79,7 @@ interface Candidate {
 	emailVerified: boolean | number;
 	chargesLastUpdatedAt: Date;
 	chargesFullNotifiedAt: Date | null;
+	timeoutUntil: Date;
 }
 
 /**
@@ -114,7 +117,7 @@ export async function claimChargesFull(limit: number): Promise<ChargesFullPlayer
 
 	// The fullness test here only narrows the read; calculateChargeRecharge decides below.
 	const rows = await prisma.$queryRaw<Candidate[]>(Prisma.sql`
-		SELECT id, name, nickname, discordUserId, emailVerified, currentCharges, maxCharges, chargesCooldownMs, chargesLastUpdatedAt, chargesFullNotifiedAt
+		SELECT id, name, nickname, discordUserId, emailVerified, currentCharges, maxCharges, chargesCooldownMs, chargesLastUpdatedAt, chargesFullNotifiedAt, timeoutUntil
 		FROM User
 		WHERE chargesFullDm = true
 			AND discordUserId IS NOT NULL
@@ -135,7 +138,7 @@ export async function claimChargesFull(limit: number): Promise<ChargesFullPlayer
 		// marked, so the DM still comes when they leave with full charges.
 		if (hasLiveStream(row.id)) continue;
 		const cooldownMs = Math.min(cap, accountCooldownMs(row.chargesCooldownMs, Boolean(Number(row.emailVerified)), true));
-		const charges = calculateChargeRecharge(row.currentCharges, row.maxCharges, row.chargesLastUpdatedAt, cooldownMs);
+		const charges = calculateChargeRecharge(row.currentCharges, row.maxCharges, row.chargesLastUpdatedAt, cooldownMs, { banned: false, timeoutUntil: row.timeoutUntil });
 		if (charges < row.maxCharges) continue;
 		// Marked only when the row is as it was read: a paint, an unlink, the
 		// switch or a parallel claim in between drops the player from this answer.

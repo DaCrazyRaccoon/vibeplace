@@ -147,6 +147,16 @@ jobs:
           curl -fsS -o /dev/null -w 'second: http %{http_code}\n' http://localhost:8081/
           curl -fsS -o /dev/null -w 'first: http %{http_code}\n' http://localhost:8080/
           test "$(docker volume ls -q --filter name=vibeplace-second_db-data)" = vibeplace-second_db-data
+      - name: The second instance has its own logo and login cookie
+        run: |
+          cp web/public/logo-512x512.png instances/second/branding/logo.png
+          ./vibeplace.sh rebuild second
+          test "$(curl -fsS -o /dev/null -w '%{content_type}' http://localhost:8081/brand-logo.png)" = image/png
+          test "$(curl -sS -o /dev/null -w '%{content_type}' http://localhost:8080/brand-logo.png)" != image/png
+          docker inspect "$(docker compose -p vibeplace-second --env-file instances/second/.env ps -q app)" --format '{{join .Config.Env "\n"}}' | grep -qx 'SESSION_COOKIE_NAME=j-second'
+          docker inspect "$(docker compose ps -q app)" --format '{{join .Config.Env "\n"}}' | grep -qx 'SESSION_COOKIE_NAME=j'
+          # Settings of an instance never enter an image.
+          ! docker run --rm --entrypoint sh vibeplace-app:second -c 'find / -xdev -name app.env -o -xdev -path "*/instances/*" 2>/dev/null | grep .'
       - name: Removing the second instance leaves the first
         run: |
           echo second | ./vibeplace.sh remove second

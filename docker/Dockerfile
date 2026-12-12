@@ -7,8 +7,10 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
-COPY branding/ /branding/
-# Site name and logo are fixed at build time (docs/branding.md).
+# Site name and logo are fixed at build time (docs/branding.md). Each instance has
+# its own logo folder: branding/ for the default one, instances/<name>/branding/.
+ARG BRAND_DIR=branding
+COPY ${BRAND_DIR}/ /branding/
 ARG BRAND_NAME=vibeplace
 # Template share codes: empty = the share service of this stack (same address as
 # the site), or the https address of another one (docs/template-sharing.md).

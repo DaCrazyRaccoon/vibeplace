@@ -1,4 +1,5 @@
 import jwt from "jsonwebtoken";
+import { SESSION_COOKIE } from "../config/session-cookie.js";
 import { JWT_SECRET } from "../config/auth.js";
 import { prisma } from "../config/database.js";
 import { NextFunction, Response } from "@tinyhttp/app";
@@ -22,7 +23,7 @@ interface SessionRow {
 }
 
 async function validateAuth(req: AuthenticatedRequest): Promise<boolean> {
-	const token = req.cookies?.j;
+	const token = req.cookies?.[SESSION_COOKIE];
 	if (!token) {
 		return false;
 	}

@@ -8,7 +8,7 @@ import { ValidationError } from "../utils/error.js";
 import { logModAction, renderBinPreview } from "./moderation-log.js";
 import sharp from "sharp";
 import { checkColorUnlocked, COLOR_PALETTE, colorIsPaid, colorUsesBitmap, ensurePaletteLoaded, isPaintableColor } from "../utils/colors.js";
-import { calculateChargeRecharge } from "../utils/charges.js";
+import { calculateChargeRecharge, type ChargeSuspension } from "../utils/charges.js";
 import { Region, RegionService } from "./region.js";
 import { LEVEL_BASE_PIXEL, LEVEL_EXPONENT, LEVEL_UP_DROPLETS_REWARD, LEVEL_UP_MAX_CHARGES_REWARD, MAX_PIXELS_PER_REQUEST, PAINTED_DROPLETS_REWARD, TILE_SIZE } from "../config/pixel.js";
 import { AuthService } from "./auth.js";
@@ -1050,7 +1050,7 @@ export class PixelService {
 		// The user row is the first lock of every paint (the alliance comes last).
 		const rows = await tx.$queryRaw<{ id: number; currentCharges: number; maxCharges: number; pixelsPainted: number; level: number; droplets: number; chargesLastUpdatedAt: Date; chargesCooldownMs: number; emailVerified: boolean | number; discordUserId: string | null; extraColorsBitmap: number; allianceId: number | null; formLinked: bigint | number }[]>(
 			// formLinked: an approved link form (services/link.ts) recharges like a verified email. The subquery takes no lock.
-			Prisma.sql`SELECT id, currentCharges, maxCharges, pixelsPainted, level, droplets, chargesLastUpdatedAt, chargesCooldownMs, emailVerified, discordUserId, extraColorsBitmap, allianceId, EXISTS (SELECT 1 FROM UserLink WHERE UserLink.userId = User.id) AS formLinked FROM User WHERE id = ${userId} LIMIT 1 FOR UPDATE`
+			Prisma.sql`SELECT id, currentCharges, maxCharges, pixelsPainted, level, droplets, chargesLastUpdatedAt, timeoutUntil, banned, chargesCooldownMs, emailVerified, discordUserId, extraColorsBitmap, allianceId, EXISTS (SELECT 1 FROM UserLink WHERE UserLink.userId = User.id) AS formLinked FROM User WHERE id = ${userId} LIMIT 1 FOR UPDATE`
 		);
 		const u = rows[0];
 		if (!u) {
@@ -1063,7 +1063,8 @@ export class PixelService {
 			u.currentCharges,
 			u.maxCharges,
 			u.chargesLastUpdatedAt || new Date(),
-			Math.min(cooldownCapMs, accountCooldownMs(u.chargesCooldownMs, Boolean(Number(u.emailVerified)) || Boolean(Number(u.formLinked)), u.discordUserId != null))
+			Math.min(cooldownCapMs, accountCooldownMs(u.chargesCooldownMs, Boolean(Number(u.emailVerified)) || Boolean(Number(u.formLinked)), u.discordUserId != null)),
+			u as unknown as ChargeSuspension
 		);
 
 		if (currentCharges < totalChargeCost) {

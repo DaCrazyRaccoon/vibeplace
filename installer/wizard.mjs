@@ -353,7 +353,11 @@ try {
 	if (questions !== "") throw new Error(`linkQuestions is not valid. ${questions}`);
 	const { stack, app, url } = buildFiles(answers, { stack: oldStack, app: oldApp }, { name: instance, secret, defaultPort: answers.defaultPort });
 	const before = readSettings(STACK_FILE);
-	if (instance !== DEFAULT_INSTANCE) mkdirSync(`${ROOT}${FILES.dir}`, { recursive: true, mode: 0o700 });
+	if (instance !== DEFAULT_INSTANCE) {
+		mkdirSync(`${ROOT}${FILES.dir}`, { recursive: true, mode: 0o700 });
+		// Its own logo folder (docs/branding.md); the image build reads it.
+		mkdirSync(`${ROOT}${FILES.dir}/branding`, { recursive: true });
+	}
 	writeFileSync(STACK_FILE, stack, { mode: 0o600 });
 	writeFileSync(APP_FILE, app, { mode: 0o600 });
 	console.log(`\n${green("ok")} Settings saved to ${FILES.stack} and ${FILES.app}.`);

@@ -132,9 +132,9 @@ describe("loader — real API mode", () => {
     const fetchMock = vi.fn().mockResolvedValue(okResponse(new ArrayBuffer(0)));
     vi.stubGlobal("fetch", fetchMock);
     await loader()({ url: "opx://pixels/8/12/34.png" }, new AbortController());
-    expect(fetchMock).toHaveBeenCalledWith(`${PIXEL_TILES.overviewUrl}/3/12/34.png`, { signal: expect.any(AbortSignal) });
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^${PIXEL_TILES.overviewUrl}/3/12/34\\.png\\?m=\\d+$`)), { signal: expect.any(AbortSignal) });
     await loader()({ url: "opx://pixels/4/1/2.png" }, new AbortController());
-    expect(fetchMock).toHaveBeenLastCalledWith(`${PIXEL_TILES.overviewUrl}/7/1/2.png`, { signal: expect.any(AbortSignal) });
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(new RegExp(`^${PIXEL_TILES.overviewUrl}/7/1/2\\.png\\?m=\\d+$`)), { signal: expect.any(AbortSignal) });
   });
 
   it("cuts z > 11 tiles out of the native tile that holds them, downloaded once", async () => {

@@ -18,6 +18,10 @@ The name shows in the browser tab, the header, link previews and emails.
 
 Delete the file and rebuild to go back to the default logo.
 
+An instance made with `./vibeplace.sh new NAME` has its own folder: save its logo as
+`instances/NAME/branding/logo.png` and run `./vibeplace.sh rebuild NAME`. Instances never share
+a name or a logo ([several instances](instances.md)).
+
 ## Email sender
 
 `SMTP_FROM` in `app.env`, for example `SMTP_FROM="My Place <no-reply@example.com>"`. Restart

@@ -1,4 +1,5 @@
 import { App } from "@tinyhttp/app";
+import { SESSION_COOKIE } from "../config/session-cookie.js";
 import { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { JWT_SECRET } from "../config/auth.js";
@@ -72,7 +73,7 @@ const authService = new AuthService(prisma);
  */
 function sessionCookie(token: string): string {
 	const secure = process.env["NODE_ENV"] === "production" ? "; Secure" : "";
-	return `j=${token}; HttpOnly; Path=/; Max-Age=${30 * 24 * 60 * 60}; SameSite=Lax${secure}`;
+	return `${SESSION_COOKIE}=${token}; HttpOnly; Path=/; Max-Age=${30 * 24 * 60 * 60}; SameSite=Lax${secure}`;
 }
 
 /** The 403 text for an account that cannot sign in (audit X-1: "disabled" acts like "deleted"). */
@@ -509,7 +510,7 @@ export default function (app: App) {
 			}
 
 			res.setHeader("Set-Cookie", [
-				`j=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`
+				`${SESSION_COOKIE}=; HttpOnly; Path=/; Max-Age=0; SameSite=Lax`
 			]);
 			const name = await userService.getUserName(req.user!.id) ?? `user:${req.user!.id}`;
 			const date = new Date();
