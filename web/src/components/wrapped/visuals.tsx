@@ -1,7 +1,9 @@
-/** The small charts of the wrap-up slides. Each is decoration around a number the slide already says. */
-import type { CSSProperties } from "react";
+/** The small charts and pictures of the wrap-up slides. Each is decoration around numbers the slide already says. */
+import { useEffect, useState, type CSSProperties } from "react";
 import type { WrappedYear } from "@/api";
 import { flagUrl } from "@/game/countries";
+import { regionPicture } from "@/lib/wrapped-picture";
+import { cn } from "@/lib/utils";
 import type { WrappedTheme } from "./motion";
 
 const delay = (ms: number) => ({ "--wd": `${ms}ms` }) as CSSProperties;
@@ -20,7 +22,7 @@ export function DaysRing({
   const full = 2 * Math.PI * r;
   const share = Math.min(1, days / total);
   return (
-    <svg viewBox="0 0 120 120" width="128" height="128" className="size-32 shrink-0 -rotate-90" aria-hidden>
+    <svg viewBox="0 0 120 120" width="112" height="112" className="size-28 shrink-0 -rotate-90" aria-hidden>
       <circle
         cx="60"
         cy="60"
@@ -59,7 +61,7 @@ export function MonthBars({
 }) {
   const max = Math.max(1, ...months);
   return (
-    <div aria-hidden className="flex h-32 w-full items-end gap-[2%]">
+    <div aria-hidden className="flex h-28 w-full items-end gap-[2%]">
       {months.map((pixels, i) => (
         <div key={i} className="flex h-full flex-1 flex-col justify-end gap-1">
           <div
@@ -78,31 +80,6 @@ export function MonthBars({
             })}
           </span>
         </div>
-      ))}
-    </div>
-  );
-}
-
-/** One lit block per day of the streak, up to three weeks of them. */
-export function StreakBlocks({
-  days,
-  theme,
-}: {
-  days: number;
-  theme: WrappedTheme;
-}) {
-  const shown = Math.min(days, 21);
-  return (
-    <div aria-hidden className="grid w-full grid-cols-7 gap-1.5">
-      {Array.from({ length: shown }, (_, i) => (
-        <span
-          key={i}
-          className="wr-pop aspect-square w-full"
-          style={{
-            background: i === shown - 1 ? theme.a2 : theme.a1,
-            ...delay(150 + i * 45),
-          }}
-        />
       ))}
     </div>
   );
@@ -128,57 +105,6 @@ function FlagImage({
   );
 }
 
-/** The top regions with their share of the first. The first is the slide's own headline, so the list starts at two. */
-export function RegionList({
-  regions,
-  theme,
-}: {
-  regions: WrappedYear["topRegions"];
-  theme: WrappedTheme;
-}) {
-  const top = regions[0]?.pixels ?? 1;
-  return (
-    <ol className="flex w-full flex-col gap-2">
-      {regions.slice(0, 3).map((region, i) => (
-        <li
-          key={region.cityId}
-          className="wr-rise flex flex-col gap-1"
-          style={delay(350 + i * 120)}
-        >
-          <div className="flex items-center gap-2 text-sm font-semibold">
-            <span className="w-4 tabular-nums opacity-70">{i + 1}</span>
-            <FlagImage
-              code={region.countryCode}
-              className="h-3.5 w-5 shrink-0 object-cover"
-            />
-            <bdi className="min-w-0 flex-1 truncate" title={region.name}>
-              {region.name}
-            </bdi>
-            <span className="shrink-0 tabular-nums opacity-80">
-              {region.pixels.toLocaleString()}
-            </span>
-          </div>
-          <div
-            className="h-2 w-full"
-            style={{
-              background: `color-mix(in srgb, ${theme.ink} 16%, transparent)`,
-            }}
-          >
-            <div
-              className="wr-widen h-full"
-              style={{
-                width: `${Math.max(2, (region.pixels / top) * 100)}%`,
-                background: i === 0 ? theme.a2 : theme.a1,
-                ...delay(450 + i * 120),
-              }}
-            />
-          </div>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 /** The flags of the most painted countries. */
 export function CountryFlags({
   countries,
@@ -188,7 +114,7 @@ export function CountryFlags({
   const shown = countries.filter((country) => country.code).slice(0, 5);
   if (shown.length === 0) return null;
   return (
-    <ul className="flex flex-wrap gap-2">
+    <ul className="flex flex-wrap gap-1.5">
       {shown.map((country, i) => (
         <li
           key={country.countryId}
@@ -198,7 +124,7 @@ export function CountryFlags({
         >
           <FlagImage
             code={country.code}
-            className="h-10 w-14 object-cover shadow-md"
+            className="h-5 w-7 object-cover shadow-sm"
           />
           <span className="sr-only">{country.name}</span>
         </li>
@@ -279,6 +205,16 @@ const GLYPHS = {
     "#####o#.",
     ".#####..",
   ],
+  pin: [
+    "..####..",
+    ".######.",
+    ".##oo##.",
+    ".##oo##.",
+    ".######.",
+    "..####..",
+    "...##...",
+    "...##...",
+  ],
 } as const;
 
 export type GlyphName = keyof typeof GLYPHS;
@@ -287,13 +223,16 @@ export type GlyphName = keyof typeof GLYPHS;
 export function PixelGlyph({
   name,
   theme,
+  className = "w-[34cqw]",
 }: {
   name: GlyphName;
   theme: WrappedTheme;
+  /** The width; the emblem is square. */
+  className?: string;
 }) {
   const rows = GLYPHS[name];
   return (
-    <div aria-hidden className="grid w-[46cqw] grid-cols-8 gap-[3%]">
+    <div aria-hidden className={cn("grid shrink-0 grid-cols-8 gap-[3%]", className)}>
       {rows.flatMap((row, y) =>
         row
           .split("")
@@ -314,6 +253,174 @@ export function PixelGlyph({
             />
           )),
       )}
+    </div>
+  );
+}
+
+/** Cell colours of the calendars: an empty day, then four steps up to the best days. */
+function heatStyle(level: number, theme: WrappedTheme): CSSProperties | undefined {
+  if (level < 0) return undefined;
+  if (level === 0) return { background: `color-mix(in srgb, ${theme.ink} 14%, transparent)` };
+  if (level === 4) return { background: theme.a2 };
+  return { background: theme.a1, opacity: [0.45, 0.7, 1][level - 1] };
+}
+
+/**
+ * The year day by day: a row per month, a cell per day, brighter the more
+ * was painted. `grid` is lib/wrapped-facts.ts monthGrid.
+ */
+export function YearHeatmap({
+  grid,
+  theme,
+}: {
+  grid: number[][];
+  theme: WrappedTheme;
+}) {
+  return (
+    <div aria-hidden className="flex w-full flex-col gap-[2px]">
+      {grid.map((row, month) => (
+        <div
+          key={month}
+          className="wr-rise grid items-center gap-[2px]"
+          style={{
+            gridTemplateColumns: "0.875rem repeat(31, minmax(0, 1fr))",
+            ...delay(120 + month * 45),
+          }}
+        >
+          <span className="text-[0.5625rem] font-semibold leading-none opacity-70">
+            {new Date(Date.UTC(2024, month, 1)).toLocaleDateString(undefined, {
+              month: "narrow",
+              timeZone: "UTC",
+            })}
+          </span>
+          {row.map((level, day) => (
+            <span
+              key={day}
+              className="aspect-square w-full"
+              style={heatStyle(level, theme)}
+            />
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The same year as a strip of weeks (lib/wrapped-facts.ts weekGrid), for the summary. */
+export function WeekStrip({
+  grid,
+  theme,
+}: {
+  grid: number[][];
+  theme: WrappedTheme;
+}) {
+  return (
+    <div
+      aria-hidden
+      className="grid w-full grid-flow-col grid-rows-7 gap-px"
+      style={{ gridTemplateColumns: `repeat(${grid.length}, minmax(0, 1fr))` }}
+    >
+      {grid.flatMap((week, x) =>
+        week.map((level, y) => (
+          <span
+            key={`${x}-${y}`}
+            className="aspect-square w-full"
+            style={heatStyle(level, theme)}
+          />
+        )),
+      )}
+    </div>
+  );
+}
+
+/**
+ * The canvas at the top region, as it is painted now. The box has its size
+ * from the start and shows an emblem; the picture fades in over it when (and
+ * if) it arrives, so a slow or failed read changes nothing else.
+ */
+export function RegionPicture({
+  region,
+  theme,
+  label,
+}: {
+  region: WrappedYear["topRegions"][number];
+  theme: WrappedTheme;
+  /** Says what the picture is, once it is there. */
+  label: string;
+}) {
+  const { latitude, longitude } = region;
+  const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
+  const key = `${latitude},${longitude}`;
+  useEffect(() => {
+    let live = true;
+    void regionPicture(latitude, longitude).then((url) => {
+      if (live && url) setLoaded({ key, url });
+    });
+    return () => {
+      live = false;
+    };
+  }, [latitude, longitude, key]);
+  const url = loaded?.key === key ? loaded.url : null;
+  return (
+    <div
+      className="wr-pop relative h-[min(44cqw,10.5rem)] w-full overflow-hidden rounded-xl"
+      style={{
+        background: `color-mix(in srgb, ${theme.ink} 12%, transparent)`,
+        ...delay(120),
+      }}
+    >
+      <div
+        className={cn(
+          "absolute inset-0 flex items-center justify-center transition-opacity duration-500 ease-out",
+          url && "opacity-0",
+        )}
+      >
+        <PixelGlyph name="pin" theme={theme} className="w-[22cqw]" />
+      </div>
+      {url ? (
+        <>
+          <img
+            src={url}
+            alt={label}
+            draggable={false}
+            className="wr-fade absolute inset-0 size-full object-cover [image-rendering:pixelated]"
+          />
+          <span className="wr-fade absolute bottom-1.5 left-1.5 max-w-[calc(100%-0.75rem)] truncate rounded bg-black/65 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-white">
+            {label}
+          </span>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** Where the rank stands among all players: the best on the right, a marker at the player's place. */
+export function StandingBar({
+  rank,
+  total,
+  theme,
+}: {
+  rank: number;
+  total: number;
+  theme: WrappedTheme;
+}) {
+  // The share of players at or behind this rank, kept inside the bar.
+  const place = Math.min(97, Math.max(3, (1 - (rank - 1) / Math.max(1, total - 1)) * 100));
+  return (
+    <div aria-hidden className="wr-rise relative h-7 w-full" style={delay(250)}>
+      <div
+        className="absolute inset-x-0 top-2.5 h-2"
+        style={{ background: `color-mix(in srgb, ${theme.ink} 18%, transparent)` }}
+      >
+        <div
+          className="wr-widen h-full"
+          style={{ width: `${place}%`, background: theme.a1, ...delay(350) }}
+        />
+      </div>
+      <span
+        className="wr-pop absolute top-1.5 size-4 -translate-x-1/2 rotate-45"
+        style={{ left: `${place}%`, background: theme.a2, ...delay(900) }}
+      />
     </div>
   );
 }

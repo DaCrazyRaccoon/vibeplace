@@ -1,6 +1,7 @@
 /**
  * The summary card of the yearly wrap-up as a picture, drawn on a canvas in
- * the browser (no library). Only the numbers the player sees on the page.
+ * the browser (no library). Only what the player sees on the summary slide:
+ * the numbers and the year's calendar.
  */
 export interface WrappedSummaryLine {
   label: string;
@@ -11,6 +12,8 @@ export interface WrappedSummary {
   title: string;
   subtitle: string;
   lines: WrappedSummaryLine[];
+  /** The year as weeks (lib/wrapped-facts.ts weekGrid): levels 0 to 4, -1 outside the year. Left out when null. */
+  calendar?: number[][] | null;
   footer: string;
 }
 
@@ -30,6 +33,9 @@ const PIXELS: readonly (readonly [number, number, number, boolean, number])[] = 
   [774, 46, 28, false, 0.4],
   [1012, 300, 28, true, 0.35],
 ];
+
+/** The opacity of calendar levels 1 to 3 (level 4 is the second accent). */
+const HEAT_ALPHA = [0.45, 0.7, 1] as const;
 
 /** The 2D calls the drawing needs (a canvas context, or a recorder in tests). */
 export type SummaryContext = Pick<
@@ -71,7 +77,23 @@ export function drawWrappedSummary(ctx: SummaryContext, summary: WrappedSummary)
   ctx.fillText(fit(ctx, summary.subtitle, inner), margin, 260);
   ctx.globalAlpha = 1;
 
-  const top = 360;
+  // The calendar strip sits between the name and the lines and takes its height from them.
+  const weeks = summary.calendar ?? [];
+  let top = 360;
+  if (weeks.length > 0) {
+    const pitch = inner / weeks.length;
+    const cell = Math.max(1, Math.floor(pitch) - 3);
+    weeks.forEach((week, x) => {
+      week.forEach((level, y) => {
+        if (level < 0) return;
+        ctx.fillStyle = level === 0 ? "#ffffff" : level === 4 ? ACCENT_2 : ACCENT_1;
+        ctx.globalAlpha = level === 0 ? 0.14 : level === 4 ? 1 : HEAT_ALPHA[level - 1]!;
+        ctx.fillRect(margin + Math.round(x * pitch), 320 + Math.round(y * pitch), cell, cell);
+      });
+    });
+    ctx.globalAlpha = 1;
+    top = 320 + Math.round(7 * pitch) + 28;
+  }
   const rowHeight = Math.min(130, (height - top - 140) / Math.max(1, summary.lines.length));
   summary.lines.forEach((line, i) => {
     const y = top + i * rowHeight;

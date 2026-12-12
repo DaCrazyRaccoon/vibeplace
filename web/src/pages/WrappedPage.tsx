@@ -1,6 +1,6 @@
 /**
- * `/wrapped`: the player's year as a story (components/wrapped), one number
- * a slide, and a summary that can be saved as a picture.
+ * `/wrapped`: the player's year as a story (components/wrapped), a few
+ * slides of grouped numbers, and a summary that can be saved as a picture.
  *
  * Audience: lib/wrapped.ts WRAPPED_AUDIENCE (the owner only, for now). The
  * server has the same switch and answers 404 to everyone else.
@@ -17,7 +17,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useT } from "@/i18n";
 import { useLatestRequest } from "@/lib/use-latest-request";
 import { WRAPPED_AUDIENCE } from "@/lib/wrapped";
-import { wrappedCards, wrappedSummary } from "@/lib/wrapped-cards";
+import { wrappedSlides, wrappedSummary } from "@/lib/wrapped-cards";
 import { saveWrappedSummary } from "@/lib/wrapped-image";
 import { cn } from "@/lib/utils";
 import { STAGE_HEIGHT, WrappedStory } from "@/components/wrapped/WrappedStory";
@@ -58,16 +58,16 @@ function Wrapped() {
     load();
   };
 
-  const cards = useMemo(() => (data ? wrappedCards(data, t) : []), [data, t]);
-  // Intro, one slide per number, then the summary.
-  const total = cards.length + 2;
+  const slides = useMemo(() => (data ? wrappedSlides(data, t) : []), [data, t]);
+  // Intro, the slides, then the summary.
+  const total = slides.length + 2;
   const summary = useMemo(() => (data ? wrappedSummary(data, t) : null), [data, t]);
   const go = (step: number) => setIndex((i) => Math.min(total - 1, Math.max(0, i + step)));
 
   const save = () => {
     if (!data) return;
     setSaving(true);
-    saveWrappedSummary(summary ?? wrappedSummary(data, t), `wrapped-${data.year}.png`)
+    saveWrappedSummary(summary ?? wrappedSummary(data, t), `recap-${data.year}.png`)
       .then((ok) => (ok ? toast.success(t("wrapped.saved")) : toast.error(t("wrapped.saveFailed"))))
       .catch(() => toast.error(t("wrapped.saveFailed")))
       .finally(() => setSaving(false));
@@ -112,7 +112,7 @@ function Wrapped() {
             if (event.key === "ArrowLeft") go(-1);
           }}
         >
-          <WrappedStory data={data} cards={cards} summary={summary!} index={index} onIndex={setIndex} saving={saving} onSave={save} />
+          <WrappedStory data={data} slides={slides} summary={summary!} index={index} onIndex={setIndex} saving={saving} onSave={save} />
 
           <div className="mx-auto flex w-full max-w-[26rem] items-center justify-between gap-2">
             <Button variant="outline" className="touch-manipulation select-none max-sm:h-11" disabled={index === 0} onClick={() => go(-1)}>

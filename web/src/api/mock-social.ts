@@ -384,23 +384,74 @@ function showcasePicture(world: SocialWorld, entry: ShowcaseEntry): string {
 
 /* ---------------- Wrap-up ---------------- */
 
+/**
+ * A year's months spread over its days, the same every time: `density` is the
+ * share of each month's days that were painted. Weekends weigh more and one
+ * day a month spikes, so the calendar has a shape. Each month's days add up
+ * to the month.
+ */
+function spreadDays(year: number, months: number[], density: number, seed: number, now = Date.now()): { date: string; pixels: number }[] {
+  let a = (seed * 2654435761) >>> 0;
+  const random = () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const today = dayKey(now);
+  const out: { date: string; pixels: number }[] = [];
+  months.forEach((total, month) => {
+    if (total <= 0) return;
+    const prefix = `${year}-${String(month + 1).padStart(2, "0")}`;
+    const all = Array.from({ length: new Date(Date.UTC(year, month + 1, 0)).getUTCDate() }, (_, i) => `${prefix}-${String(i + 1).padStart(2, "0")}`).filter((day) => day <= today);
+    if (all.length === 0) all.push(`${prefix}-01`);
+    const count = Math.max(1, Math.min(all.length, total, Math.round(all.length * density)));
+    // The days with the highest draw are the painted ones; a full month keeps them all.
+    const picked = all
+      .map((day) => ({ day, draw: random() }))
+      .sort((x, y) => y.draw - x.draw)
+      .slice(0, count)
+      .map((entry) => entry.day)
+      .sort();
+    const spike = Math.floor(random() * picked.length);
+    const weights = picked.map((day, i) => {
+      const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+      return (1 + random() * 3) * (weekday === 6 ? 2.4 : weekday === 0 ? 1.6 : 1) * (i === spike ? 4 : 1);
+    });
+    const sum = weights.reduce((x, y) => x + y, 0);
+    const rest = total - picked.length;
+    const pixels = weights.map((weight) => 1 + Math.floor((rest * weight) / sum));
+    pixels[spike]! += total - pixels.reduce((x, y) => x + y, 0);
+    picked.forEach((date, i) => out.push({ date, pixels: pixels[i]! }));
+  });
+  return out;
+}
+
+function bestOf(days: { date: string; pixels: number }[]): { date: string; pixels: number } | null {
+  return days.reduce<{ date: string; pixels: number } | null>((best, day) => (best === null || day.pixels > best.pixels ? day : best), null);
+}
+
 /** The biggest year: nine digit sums and the longest place names the region tables hold. */
 function stressWrapped(user: SocialUser, year: number): WrappedYear {
   const months = [412_004, 380_911, 1_204_556, 998_120, 1_650_003, 2_480_917, 1_120_450, 904_318, 1_301_772, 1_489_604, 560_275, 346_280];
   const pixels = months.reduce((a, b) => a + b, 0);
+  // Every day of the year, whatever today is.
+  const days = spreadDays(year, months, 1, 7, Date.UTC(year, 11, 31));
   return {
     year,
     name: nameOf(user),
     pixels,
-    activeDays: 365,
-    bestDay: { date: `${year}-06-14`, pixels: 412_388 },
-    longestStreak: 365,
+    activeDays: days.length,
+    days,
+    bestDay: bestOf(days),
+    longestStreak: days.length,
     busiestMonth: { month: 6, pixels: months[5]! },
     months,
     topRegions: [
-      { cityId: 1, name: "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch", countryCode: "GB", pixels: 6_424_605 },
-      { cityId: 2, name: "Krung Thep Mahanakhon Amon Rattanakosin", countryCode: "TH", pixels: 3_854_763 },
-      { cityId: 3, name: "Ho Chi Minh City", countryCode: "VN", pixels: 2_569_842 },
+      { cityId: 1, name: "Llanfairpwllgwyngyllgogerychwyrndrobwllllantysiliogogogoch", countryCode: "GB", latitude: 53.2245, longitude: -4.198, pixels: 6_424_605 },
+      { cityId: 2, name: "Krung Thep Mahanakhon Amon Rattanakosin", countryCode: "TH", latitude: 13.7563, longitude: 100.5018, pixels: 3_854_763 },
+      { cityId: 3, name: "Ho Chi Minh City", countryCode: "VN", latitude: 10.8231, longitude: 106.6297, pixels: 2_569_842 },
     ],
     topCountries: [
       { countryId: 1, name: "United Kingdom of Great Britain and Northern Ireland", code: "GB", pixels: 6_424_605 },
@@ -409,6 +460,7 @@ function stressWrapped(user: SocialUser, year: number): WrappedYear {
     ],
     countries: 249,
     rank: 1_284_921,
+    rankedPlayers: 48_302_117,
     events: { joined: 1_284, droplets: 2_147_483_647 },
     alliance: { id: 1, name: "WWWWWWWWWWWWWWWW" },
     donated: 2_147_483_647,
@@ -417,8 +469,37 @@ function stressWrapped(user: SocialUser, year: number): WrappedYear {
   };
 }
 
+/** The smallest year: one pixel on one day, and nothing else to tell. */
+function oneWrapped(user: SocialUser, year: number): WrappedYear {
+  const date = year === new Date().getUTCFullYear() ? dayKey(Date.now()) : `${year}-07-01`;
+  const month = Number(date.slice(5, 7));
+  const days = [{ date, pixels: 1 }];
+  return {
+    year,
+    name: nameOf(user),
+    pixels: 1,
+    activeDays: 1,
+    days,
+    bestDay: days[0]!,
+    longestStreak: 1,
+    busiestMonth: { month, pixels: 1 },
+    months: Array.from({ length: 12 }, (_, i) => (i === month - 1 ? 1 : 0)),
+    topRegions: [{ cityId: 2950159, name: "Berlin", countryCode: "DE", latitude: 52.52, longitude: 13.405, pixels: 1 }],
+    topCountries: [{ countryId: 82, name: "Germany", code: "DE", pixels: 1 }],
+    countries: 1,
+    rank: 1,
+    rankedPlayers: 1,
+    events: { joined: 0, droplets: 0 },
+    alliance: null,
+    donated: 0,
+    streakDroplets: 0,
+    friendsMade: 0,
+  };
+}
+
 function wrapped(world: SocialWorld, user: SocialUser, year: number): WrappedYear {
   if (MOCK_DATASET === "worst") return stressWrapped(user, year);
+  if (MOCK_DATASET === "one") return oneWrapped(user, year);
   const current = new Date().getUTCFullYear();
   const lastMonth = year === current ? new Date().getUTCMonth() : 11;
   // The mock keeps no per-year history: the lifetime pixels are spread over the months of the year.
@@ -427,38 +508,42 @@ function wrapped(world: SocialWorld, user: SocialUser, year: number): WrappedYea
   const months = Array.from({ length: 12 }, (_, i) => (i <= lastMonth ? Math.floor((user.pixelsPainted * weights[i]!) / sum) : 0));
   const pixels = months.reduce((a, b) => a + b, 0);
   const busiest = months.indexOf(Math.max(...months));
-  const days = paintedDays(world, user).filter((day) => day.startsWith(String(year)));
+  const days = spreadDays(year, months, Math.min(0.85, 0.12 + pixels / 60_000), user.id + year);
   const ranked = world.users().filter(shown).sort((a, b) => b.pixelsPainted - a.pixelsPainted || a.id - b.id);
   const alliance = user.allianceId == null ? null : world.allianceName(user.allianceId);
   const share = (part: number) => Math.floor(pixels * part);
+  // Events and gifts are not kept per year either: a few for an account that painted a lot.
+  const busy = pixels >= 1000;
   return {
     year,
     name: nameOf(user),
     pixels,
-    activeDays: pixels > 0 ? Math.max(days.length, Math.min(200, Math.ceil(pixels / 120))) : 0,
-    bestDay: pixels > 0 ? { date: `${year}-${String(busiest + 1).padStart(2, "0")}-14`, pixels: Math.max(1, Math.floor(months[busiest]! / 6)) } : null,
-    longestStreak: runs(days, dayKey(Date.now())).best,
+    activeDays: days.length,
+    days,
+    bestDay: bestOf(days),
+    longestStreak: runs(days.map((day) => day.date), dayKey(Date.now())).best,
     busiestMonth: pixels > 0 ? { month: busiest + 1, pixels: months[busiest]! } : null,
     months,
     topRegions: pixels > 0
       ? [
-          { cityId: 2950159, name: "Berlin", countryCode: "DE", pixels: share(0.5) },
-          { cityId: 2988507, name: "Paris", countryCode: "FR", pixels: share(0.3) },
-          { cityId: 2643743, name: "London", countryCode: "GB", pixels: share(0.2) },
-        ]
+          { cityId: 2950159, name: "Berlin", countryCode: "DE", latitude: 52.52, longitude: 13.405, pixels: share(0.5) },
+          { cityId: 2988507, name: "Paris", countryCode: "FR", latitude: 48.8534, longitude: 2.3488, pixels: share(0.3) },
+          { cityId: 2643743, name: "London", countryCode: "GB", latitude: 51.5085, longitude: -0.1257, pixels: share(0.2) },
+        ].filter((region) => region.pixels > 0)
       : [],
     topCountries: pixels > 0
       ? [
           { countryId: 82, name: "Germany", code: "DE", pixels: share(0.5) },
           { countryId: 75, name: "France", code: "FR", pixels: share(0.3) },
           { countryId: 234, name: "United Kingdom", code: "GB", pixels: share(0.2) },
-        ]
+        ].filter((country) => country.pixels > 0)
       : [],
-    countries: pixels > 0 ? 3 : 0,
+    countries: pixels > 0 ? Math.max(1, [0.5, 0.3, 0.2].filter((part) => share(part) > 0).length) : 0,
     rank: pixels > 0 ? ranked.findIndex((u) => u.id === user.id) + 1 || null : null,
-    events: { joined: 0, droplets: 0 },
+    rankedPlayers: pixels > 0 ? ranked.length : null,
+    events: busy ? { joined: 3, droplets: 450 } : { joined: 0, droplets: 0 },
     alliance: alliance && user.allianceId != null ? { id: user.allianceId, name: alliance } : null,
-    donated: 0,
+    donated: busy && alliance ? 200 : 0,
     streakDroplets: world.state().claimed[user.id] ?? 0,
     friendsMade: world.state().friendships.filter(
       (row) => row.status === "accepted" && (row.requesterId === user.id || row.addresseeId === user.id) && (row.acceptedAt ?? row.createdAt).startsWith(String(year)),

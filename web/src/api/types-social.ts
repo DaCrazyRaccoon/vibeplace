@@ -142,16 +142,21 @@ export interface WrappedYear {
   name: string;
   pixels: number;
   activeDays: number;
+  /** Pixels per painted UTC day ("2026-06-14"), oldest first; days without a pixel are left out. */
+  days: { date: string; pixels: number }[];
   bestDay: { date: string; pixels: number } | null;
   longestStreak: number;
   /** month: 1 to 12 */
   busiestMonth: { month: number; pixels: number } | null;
   /** Pixels per month, January first. */
   months: number[];
-  topRegions: { cityId: number; name: string; countryCode: string | null; pixels: number }[];
+  /** latitude, longitude: the centre of the city, or null when the server does not know it. */
+  topRegions: { cityId: number; name: string; countryCode: string | null; latitude: number | null; longitude: number | null; pixels: number }[];
   topCountries: { countryId: number; name: string; code: string | null; pixels: number }[];
   countries: number;
   rank: number | null;
+  /** How many players painted that year (the size of the ranking). */
+  rankedPlayers: number | null;
   events: { joined: number; droplets: number };
   alliance: { id: number; name: string } | null;
   donated: number;

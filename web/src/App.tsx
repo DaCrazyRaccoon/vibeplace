@@ -247,7 +247,8 @@ export default function App() {
         <Route path="/u/:id" element={page(ProfilePage)} />
         <Route path="/reports" element={<RequireAuth>{page(ReportsPage)}</RequireAuth>} />
         {/* The page gates itself: lib/wrapped.ts WRAPPED_AUDIENCE. */}
-        <Route path="/wrapped" element={page(WrappedPage)} />
+        <Route path="/recap" element={page(WrappedPage)} />
+        <Route path="/wrapped" element={<Navigate to="/recap" replace />} />
         <Route
           path="/moderation"
           element={

@@ -39,7 +39,7 @@ export function SocialMenuItems({ user, navigate }: { user: MeProfile; navigate:
         <span>{t("acct.reports")}</span>
       </DropdownMenuItem>
       {maySeeWrapped(user.role) ? (
-        <DropdownMenuItem onSelect={() => navigate("/wrapped")}>
+        <DropdownMenuItem onSelect={() => navigate("/recap")}>
           <Sparkles className="size-4" aria-hidden />
           <span>{t("acct.wrapped")}</span>
         </DropdownMenuItem>

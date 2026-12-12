@@ -22,7 +22,6 @@ const LIVE_TABS = [
   ["Alliances", "/admin/alliances"],
   ["Moderation log", "/admin/moderation-logs"],
   ["Activity", "/admin/activity"],
-  ["Link requests", "/admin/linking"],
 ] as const;
 
 function renderLayout(path: string) {
@@ -97,6 +96,18 @@ describe("AdminLayout tabs", () => {
     const links = within(screen.getByRole("navigation", { name: "Administration" })).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual([...LIVE_TABS.map(([label]) => label), "Colours"]);
     expect(screen.getByRole("link", { name: "Colours" })).toHaveAttribute("href", "/admin/palette");
+  });
+
+  it("shows Link requests only where the server has the form switched on", () => {
+    useAuthStore.setState({ user: makeMe({ role: "admin", linkForm: { enabled: false, status: "none" } }), status: "authenticated" });
+    const { unmount } = renderLayout("/admin/dashboard");
+    expect(screen.queryByRole("link", { name: "Link requests" })).toBeNull();
+    unmount();
+    useAuthStore.setState({ user: makeMe({ role: "admin", linkForm: { enabled: true, status: "none" } }), status: "authenticated" });
+    renderLayout("/admin/dashboard");
+    const links = within(screen.getByRole("navigation", { name: "Administration" })).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([...LIVE_TABS.map(([label]) => label), "Link requests"]);
+    expect(screen.getByRole("link", { name: "Link requests" })).toHaveAttribute("href", "/admin/linking");
   });
 
   it.each(["admin", "moderator", "user"] as const)("hides the Colours tab from a signed-in %s", (role) => {

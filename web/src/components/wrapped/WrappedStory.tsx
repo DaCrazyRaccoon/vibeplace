@@ -1,11 +1,14 @@
 /**
- * The yearly wrap-up as a story: one full slide per number, a progress bar
- * per slide, and a backdrop of moving pixels. A tap on the right goes on, a
- * tap on the left goes back, a swipe does the same, holding pauses. With
- * motion allowed the slides advance on their own; the summary stays.
+ * The yearly wrap-up as a story: an intro, a few slides that each group
+ * related numbers (a sentence, one big number, smaller ones, one fact and a
+ * chart or picture), then the summary. A progress bar per slide and a
+ * backdrop of moving pixels. A tap on the right goes on, a tap on the left
+ * goes back, a swipe does the same, holding pauses. With motion allowed the
+ * slides advance on their own; the summary stays.
  */
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -17,9 +20,12 @@ import type { WrappedYear } from "@/api";
 import { BRAND_NAME } from "@/brand";
 import { Button } from "@/components/ui/button";
 import { useT } from "@/i18n";
-import type { StatCard } from "@/lib/wrapped-cards";
+import type { WrappedSlide } from "@/lib/wrapped-cards";
+import { daysIn, monthGrid } from "@/lib/wrapped-facts";
 import type { WrappedSummary } from "@/lib/wrapped-image";
+import { regionPicture } from "@/lib/wrapped-picture";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/stores/auth";
 import { CountUp } from "./CountUp";
 import { PixelField } from "./PixelField";
 import { useMotionOk, WRAPPED_THEMES, type WrappedTheme } from "./motion";
@@ -28,9 +34,10 @@ import {
   DaysRing,
   MonthBars,
   PixelGlyph,
-  RegionList,
-  StreakBlocks,
-  type GlyphName,
+  RegionPicture,
+  StandingBar,
+  WeekStrip,
+  YearHeatmap,
 } from "./visuals";
 
 /** How long a slide stays before the next one, and how long a press is a hold (pause) and not a tap. */
@@ -38,14 +45,10 @@ const SLIDE_MS = 6500;
 const HOLD_MS = 220;
 const SWIPE_PX = 40;
 
-/** As tall as the screen allows, never shorter than the summary needs. */
-export const STAGE_HEIGHT = "h-[min(44rem,max(33rem,calc(100dvh-15rem)))]";
+/** As tall as the screen allows, never shorter than the fullest slide needs. */
+export const STAGE_HEIGHT = "h-[min(44rem,max(35rem,calc(100dvh-15rem)))]";
 
 const delay = (ms: number) => ({ "--wd": `${ms}ms` }) as CSSProperties;
-
-function daysIn(year: number): number {
-  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 366 : 365;
-}
 
 /** Letters as large as the slide's width allows: a number is never cut in two. */
 function fitted(length: number, maxRem: number): CSSProperties {
@@ -54,132 +57,178 @@ function fitted(length: number, maxRem: number): CSSProperties {
   };
 }
 
-/** The number each card counts up to; a card whose value is a name has none. */
-function cardNumber(
-  key: string,
-  data: WrappedYear,
-): { value: number; prefix?: string } | null {
-  switch (key) {
-    case "pixels":
-      return { value: data.pixels };
-    case "days":
-      return { value: data.activeDays };
-    case "bestDay":
-      return data.bestDay ? { value: data.bestDay.pixels } : null;
-    case "streak":
-      return { value: data.longestStreak };
-    case "countries":
-      return { value: data.countries };
-    case "rank":
-      return data.rank ? { value: data.rank, prefix: "#" } : null;
-    case "events":
-      return { value: data.events.joined };
-    case "friends":
-      return { value: data.friendsMade };
-    case "donated":
-      return { value: data.donated };
-    default:
-      return null;
-  }
-}
-
-/** The emblem of a slide that has no chart of its own. */
-const CARD_GLYPH: Partial<Record<string, GlyphName>> = {
-  pixels: "pixels",
-  bestDay: "sun",
-  rank: "crown",
-  events: "flag",
-  friends: "heart",
-  donated: "droplet",
-};
-
-function StatSlide({
-  card,
+/** The chart or picture of a slide. */
+function SlideVisual({
+  slide,
   data,
   theme,
 }: {
-  card: StatCard;
+  slide: WrappedSlide;
   data: WrappedYear;
   theme: WrappedTheme;
 }) {
   const t = useT();
-  const number = cardNumber(card.key, data);
-  const isName = number === null;
-  let visual: ReactNode = null;
-  let detail: string | null = null;
-  if (card.key === "days") {
-    visual = (
-      <DaysRing
-        days={data.activeDays}
-        total={daysIn(data.year)}
-        theme={theme}
-      />
-    );
-    detail = t("wrapped.detail.days", { total: daysIn(data.year) });
-  } else if (card.key === "streak") {
-    visual = <StreakBlocks days={data.longestStreak} theme={theme} />;
-  } else if (card.key === "month" && data.busiestMonth) {
-    visual = (
-      <MonthBars
-        months={data.months}
-        busiest={data.busiestMonth.month}
-        theme={theme}
-      />
-    );
-  } else if (card.key === "region" && data.topRegions.length > 1) {
-    visual = <RegionList regions={data.topRegions} theme={theme} />;
-  } else if (card.key === "countries") {
-    visual = <CountryFlags countries={data.topCountries} />;
-  } else if (card.key === "events" && data.events.droplets > 0) {
-    detail = t("wrapped.detail.droplets", {
-      count: data.events.droplets,
-      amount: data.events.droplets.toLocaleString(),
-    });
+  const days = data.days;
+  const grid = useMemo(
+    () =>
+      slide.key === "days" && days && days.length > 0
+        ? monthGrid(days, data.year)
+        : null,
+    [slide.key, days, data.year],
+  );
+  switch (slide.key) {
+    case "pixels":
+      return <PixelGlyph name="pixels" theme={theme} />;
+    case "days":
+      return grid ? (
+        <YearHeatmap grid={grid} theme={theme} />
+      ) : (
+        <DaysRing
+          days={data.activeDays}
+          total={daysIn(data.year)}
+          theme={theme}
+        />
+      );
+    case "month":
+      return (
+        <MonthBars
+          months={data.months}
+          busiest={data.busiestMonth?.month ?? 0}
+          theme={theme}
+        />
+      );
+    case "region": {
+      const region = data.topRegions[0];
+      if (!region) return null;
+      return (
+        <div className="flex w-full flex-col gap-2">
+          <RegionPicture
+            region={region}
+            theme={theme}
+            label={t("wrapped.region.picture")}
+          />
+          {data.countries > 1 ? (
+            <CountryFlags countries={data.topCountries} />
+          ) : null}
+        </div>
+      );
+    }
+    case "rank":
+      return (
+        <div className="flex w-full flex-col gap-4">
+          <PixelGlyph name="crown" theme={theme} className="w-[28cqw]" />
+          {data.rank && data.rankedPlayers && data.rankedPlayers > 1 ? (
+            <StandingBar
+              rank={data.rank}
+              total={data.rankedPlayers}
+              theme={theme}
+            />
+          ) : null}
+        </div>
+      );
+    case "community":
+      return (
+        <PixelGlyph
+          name={
+            data.friendsMade > 0
+              ? "heart"
+              : data.events.joined > 0
+                ? "flag"
+                : "droplet"
+          }
+          theme={theme}
+        />
+      );
   }
-  const glyph = CARD_GLYPH[card.key];
-  if (!visual && glyph) visual = <PixelGlyph name={glyph} theme={theme} />;
+}
+
+function StatSlide({
+  slide,
+  data,
+  theme,
+}: {
+  slide: WrappedSlide;
+  data: WrappedYear;
+  theme: WrappedTheme;
+}) {
+  const isName = !slide.number;
+  const line = `color-mix(in srgb, ${theme.ink} 22%, transparent)`;
+  let visual: ReactNode = (
+    <SlideVisual slide={slide} data={data} theme={theme} />
+  );
+  if (slide.key === "region" && !data.topRegions[0]) visual = null;
   return (
     <>
-      {visual ? <div className="w-full">{visual}</div> : null}
-      <div className="flex w-full flex-col gap-2">
+      <p className="wr-rise w-full text-balance text-xl font-bold leading-snug">
+        {slide.headline}
+      </p>
+      <div className="flex min-h-0 w-full flex-1 items-center">{visual}</div>
+      <div className="flex w-full flex-col gap-1">
         <p
           className={cn(
-            "relative w-fit max-w-full font-black leading-[0.95] tracking-tight",
+            "relative w-fit max-w-full font-black tracking-tight tabular-nums",
             isName
-              ? "wr-rise line-clamp-3 break-words"
-              : card.key === "rank"
-                ? "wr-stamp origin-left"
-                : "wr-rise whitespace-nowrap",
+              ? "wr-rise line-clamp-2 break-words leading-[1.1]"
+              : slide.key === "rank"
+                ? "wr-stamp origin-left leading-[0.95]"
+                : "wr-rise whitespace-nowrap leading-[0.95]",
           )}
           style={{
             ...(isName
-              ? fitted(Math.min(card.value.length, 14), 4.5)
-              : fitted(card.value.length, 7)),
+              ? fitted(Math.min(slide.hero.length, 16), 3.25)
+              : fitted(slide.hero.length, 5)),
             color: theme.a2,
+            ...delay(120),
           }}
-          title={isName ? card.value : undefined}
+          title={isName ? slide.hero : undefined}
         >
-          {number ? (
-            <CountUp value={number.value} prefix={number.prefix} />
+          {slide.number ? (
+            <CountUp value={slide.number.value} prefix={slide.number.prefix} />
           ) : (
-            <bdi>{card.value}</bdi>
+            <bdi>{slide.hero}</bdi>
           )}
         </p>
         <p
-          className="wr-rise max-w-full break-words text-2xl font-bold leading-tight"
-          style={delay(180)}
+          className="wr-rise max-w-full break-words text-lg font-bold leading-tight"
+          style={delay(240)}
         >
-          {card.caption}
+          {slide.caption}
         </p>
-        {detail ? (
-          <p
-            className="wr-rise text-base font-semibold opacity-80"
-            style={delay(320)}
-          >
-            {detail}
-          </p>
-        ) : null}
       </div>
+      {slide.stats.length > 0 ? (
+        <dl className="wr-rise flex w-full flex-col" style={delay(360)}>
+          {slide.stats.map((stat) => (
+            <div
+              key={stat.label}
+              className="flex items-baseline justify-between gap-3 border-t py-1.5 text-sm"
+              style={{ borderColor: line }}
+            >
+              <dt className="shrink-0 font-semibold opacity-80">
+                {stat.label}
+              </dt>
+              <dd
+                className="min-w-0 truncate text-right font-black tabular-nums"
+                title={stat.value}
+              >
+                <bdi>{stat.value}</bdi>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {slide.fact ? (
+        <p
+          className="wr-rise flex w-full items-start gap-2 text-[0.9375rem] font-semibold leading-snug"
+          style={delay(520)}
+        >
+          <span
+            aria-hidden
+            className="mt-[0.3em] size-2.5 shrink-0"
+            style={{ background: theme.a2 }}
+          />
+          <span className="min-w-0 text-pretty">{slide.fact}</span>
+        </p>
+      ) : null}
     </>
   );
 }
@@ -187,13 +236,36 @@ function StatSlide({
 function IntroSlide({ data }: { data: WrappedYear }) {
   const t = useT();
   const theme = WRAPPED_THEMES[0]!;
+  const picture = useAuthStore((state) => state.user?.picture);
+  const [broken, setBroken] = useState(false);
+  const initial = Array.from(data.name.trim())[0]?.toUpperCase() ?? "";
   return (
-    <div className="flex w-full flex-col gap-6">
-      <PixelGlyph name="sparkle" theme={theme} />
+    <>
+      <div className="flex min-h-0 w-full flex-1 items-center">
+        <PixelGlyph name="sparkle" theme={theme} className="w-[40cqw]" />
+      </div>
       <div className="flex w-full flex-col gap-3">
+        {/* The player's picture, or their initial: the box is the same either way. */}
+        <div
+          className="wr-pop flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-full text-2xl font-black"
+          style={{ background: theme.a1, color: theme.bg }}
+          aria-hidden
+        >
+          {picture && !broken ? (
+            <img
+              src={picture}
+              alt=""
+              draggable={false}
+              className="size-full object-cover"
+              onError={() => setBroken(true)}
+            />
+          ) : (
+            initial
+          )}
+        </div>
         <p
           className="flex font-black leading-none tracking-tighter"
-          style={{ ...fitted(4, 9), color: theme.a2 }}
+          style={{ ...fitted(4, 8), color: theme.a2 }}
           aria-label={String(data.year)}
         >
           {String(data.year)
@@ -210,13 +282,19 @@ function IntroSlide({ data }: { data: WrappedYear }) {
             ))}
         </p>
         <p
-          className="wr-rise max-w-full break-words text-2xl font-bold leading-tight"
+          className="wr-rise line-clamp-3 max-w-full break-words text-2xl font-bold leading-tight"
           style={delay(520)}
         >
           {t("wrapped.intro", { name: data.name, brand: BRAND_NAME })}
         </p>
+        <p
+          className="wr-rise text-base font-semibold opacity-85"
+          style={delay(680)}
+        >
+          {t("wrapped.intro.body")}
+        </p>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -240,8 +318,8 @@ function SummarySlide({
     <div className="flex w-full flex-col gap-3">
       <div>
         <h2
-          className="wr-rise text-4xl font-black tracking-tight"
-          style={{ color: theme.a2 }}
+          className="wr-rise whitespace-nowrap font-black tracking-tight"
+          style={{ ...fitted(summary.title.length, 2.25), color: theme.a2 }}
         >
           {summary.title}
         </h2>
@@ -253,12 +331,17 @@ function SummarySlide({
           <bdi>{data.name}</bdi>
         </p>
       </div>
+      {summary.calendar ? (
+        <div className="wr-rise w-full" style={delay(140)}>
+          <WeekStrip grid={summary.calendar} theme={theme} />
+        </div>
+      ) : null}
       <dl className="grid w-full grid-cols-2 gap-2">
         {summary.lines.map((line, i) => (
           <div
             key={line.label}
             className={cn(
-              "wr-pop flex min-w-0 flex-col px-3 py-2",
+              "wr-pop flex min-w-0 flex-col px-3 py-1.5",
               i === 0 && "col-span-2",
             )}
             style={{
@@ -266,14 +349,21 @@ function SummarySlide({
               ...delay(180 + i * 70),
             }}
           >
-            <dt className="text-xs font-semibold uppercase tracking-wide opacity-75">
+            <dt className="truncate text-xs font-semibold uppercase tracking-wide opacity-75">
               {line.label}
             </dt>
             {/* One line each, like the saved picture: a long place name is cut (its slide shows it whole). */}
             <dd
               className={cn(
                 "min-w-0 truncate font-black tabular-nums",
-                i === 0 ? "text-3xl" : "text-xl",
+                // A long number in a half tile gets smaller letters before it is cut.
+                i === 0
+                  ? "text-3xl"
+                  : line.value.length > 9
+                    ? "text-sm leading-7"
+                    : line.value.length > 7
+                      ? "text-base leading-7"
+                      : "text-xl",
               )}
               title={line.value}
             >
@@ -282,10 +372,10 @@ function SummarySlide({
           </div>
         ))}
       </dl>
-      <div className="wr-rise flex flex-wrap gap-2" style={delay(700)}>
+      <div className="wr-rise flex gap-2" style={delay(700)}>
         <Button
           variant="secondary"
-          className="touch-manipulation select-none max-sm:h-11"
+          className="min-w-0 touch-manipulation select-none has-[>svg]:px-2 max-sm:h-11"
           disabled={saving}
           onClick={onSave}
         >
@@ -294,7 +384,7 @@ function SummarySlide({
         </Button>
         <Button
           variant="secondary"
-          className="touch-manipulation select-none max-sm:h-11"
+          className="min-w-0 touch-manipulation select-none has-[>svg]:px-2 max-sm:h-11"
           onClick={onReplay}
         >
           <RotateCcw className="size-4" aria-hidden />
@@ -307,7 +397,7 @@ function SummarySlide({
 
 export function WrappedStory({
   data,
-  cards,
+  slides,
   summary,
   index,
   onIndex,
@@ -315,7 +405,7 @@ export function WrappedStory({
   onSave,
 }: {
   data: WrappedYear;
-  cards: StatCard[];
+  slides: WrappedSlide[];
   summary: WrappedSummary;
   index: number;
   onIndex: (next: number) => void;
@@ -324,8 +414,8 @@ export function WrappedStory({
 }) {
   const t = useT();
   const motion = useMotionOk();
-  // Intro, one slide per number, then the summary.
-  const total = cards.length + 2;
+  // Intro, the slides, then the summary.
+  const total = slides.length + 2;
   const last = index >= total - 1;
   const [paused, setPaused] = useState(false);
   const [held, setHeld] = useState(false);
@@ -341,8 +431,14 @@ export function WrappedStory({
   const go = (step: number) =>
     onIndex(Math.min(total - 1, Math.max(0, index + step)));
   const theme = WRAPPED_THEMES[index % WRAPPED_THEMES.length]!;
-  const card =
-    index >= 1 && index <= cards.length ? cards[index - 1] : undefined;
+  const slide =
+    index >= 1 && index <= slides.length ? slides[index - 1] : undefined;
+
+  // The canvas picture is asked for when the story opens, so it is usually there before its slide.
+  const top = data.topRegions[0];
+  useEffect(() => {
+    if (top) void regionPicture(top.latitude, top.longitude);
+  }, [top]);
   const autoplay = motion && !last;
   const stopped = paused || held || hidden;
 
@@ -390,8 +486,9 @@ export function WrappedStory({
         key={`field-${index}`}
         seed={index + data.year}
         theme={theme}
-        dense={card?.key === "pixels"}
+        dense={slide?.key === "pixels"}
         calm={last}
+        edge={slide !== undefined}
       />
 
       <div className="relative z-10 flex items-center gap-2 px-4 pt-4">
@@ -448,12 +545,12 @@ export function WrappedStory({
         key={index}
         aria-roledescription="slide"
         aria-label={t("wrapped.position", { index: index + 1, total })}
-        className="relative z-10 flex min-h-0 flex-1 flex-col items-start justify-end gap-6 p-6 pb-8 text-left"
+        className="relative z-10 flex min-h-0 flex-1 flex-col items-start justify-end gap-3.5 p-6 pb-7 pt-4 text-left"
       >
         {index === 0 ? (
           <IntroSlide data={data} />
-        ) : card ? (
-          <StatSlide card={card} data={data} theme={theme} />
+        ) : slide ? (
+          <StatSlide slide={slide} data={data} theme={theme} />
         ) : (
           <SummarySlide
             data={data}

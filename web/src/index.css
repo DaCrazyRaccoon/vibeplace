@@ -286,6 +286,7 @@
    reduced-motion rule above ends every one of these on its last frame. */
 @keyframes wrapped-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes wrapped-rise { from { opacity: 0; transform: translateY(1.25rem); } }
+@keyframes wrapped-fade { from { opacity: 0; } }
 @keyframes wrapped-pop { from { opacity: 0; transform: scale(0.9); } }
 @keyframes wrapped-stamp { from { opacity: 0; transform: scale(1.6) rotate(-14deg); } to { transform: rotate(-4deg); } }
 @keyframes wrapped-grow { from { transform: scaleY(0); } }
@@ -295,6 +296,7 @@
 @keyframes wrapped-spin { to { transform: rotate(360deg); } }
 @keyframes wrapped-ring { from { stroke-dashoffset: var(--ring-full); } }
 .wr-rise { animation: wrapped-rise 600ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
+.wr-fade { animation: wrapped-fade 500ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
 .wr-pop { animation: wrapped-pop 450ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
 .wr-stamp { animation: wrapped-stamp 500ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
 .wr-grow { transform-origin: bottom; animation: wrapped-grow 700ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }

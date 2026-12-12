@@ -226,6 +226,14 @@ describe("mock: wrap-up", () => {
     expect(data.months).toHaveLength(12);
     expect(data.months.reduce((a, b) => a + b, 0)).toBe(data.pixels);
     expect(data.pixels).toBeGreaterThan(0);
+    // The calendar: one entry per painted day, in order, adding up to the year.
+    expect(data.days.reduce((a, b) => a + b.pixels, 0)).toBe(data.pixels);
+    expect(data.days).toHaveLength(data.activeDays);
+    expect(data.days.every((day) => day.pixels > 0 && day.date.startsWith(`${year}-`))).toBe(true);
+    expect(data.days.map((day) => day.date)).toEqual([...new Set(data.days.map((day) => day.date))].sort());
+    expect(data.bestDay!.pixels).toBe(Math.max(...data.days.map((day) => day.pixels)));
+    expect(data.rankedPlayers).toBeGreaterThanOrEqual(data.rank!);
+    expect(data.topRegions[0]).toMatchObject({ latitude: expect.any(Number), longitude: expect.any(Number) });
     expect((await failure(api.getWrapped(2024))).status).toBe(400);
     expect((await failure(api.getWrapped(year + 1))).status).toBe(400);
   });

@@ -19,7 +19,6 @@ const TAB_LINKS = [
   { to: "/admin/alliances", key: "admin.tabs.alliances" },
   { to: "/admin/moderation-logs", key: "admin.tabs.moderationLogs" },
   { to: "/admin/activity", key: "admin.tabs.activity" },
-  { to: "/admin/linking", key: "admin.tabs.linking" },
   // Audit logs & ban waves have no backend routes (the owner keeps the pages,
   // audit L-14) — the mock demonstrates them, so the tabs show in mock mode only.
   ...(API_MODE === "mock"
@@ -30,13 +29,17 @@ const TAB_LINKS = [
     : []),
 ] as const;
 
+/** Shown only where the server has the link request form switched on (LINK_FORM_ENABLED). */
+const LINKING_TAB = { to: "/admin/linking", key: "admin.tabs.linking" } as const;
+
 /** The owner's own pages. */
 const OWNER_TABS = [{ to: "/admin/palette", key: "admin.tabs.palette" }] as const;
 
 export default function AdminLayout() {
   const t = useT();
   const owner = useAuthStore((s) => isOwnerRole(s.user?.role));
-  const tabs = owner ? [...TAB_LINKS, ...OWNER_TABS] : TAB_LINKS;
+  const linkForm = useAuthStore((s) => s.user?.linkForm?.enabled === true);
+  const tabs = [...TAB_LINKS, ...(linkForm ? [LINKING_TAB] : []), ...(owner ? OWNER_TABS : [])];
   return (
     <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-semibold">{t("admin.title")}</h1>
