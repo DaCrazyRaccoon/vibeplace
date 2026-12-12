@@ -194,6 +194,9 @@ once, and the build of the second instance reuses the build of the first. If one
 fails, the others are still updated and the command names the one that failed.
 
 An instance that you did not update keeps running the old version.
+The server program is shared by every instance. When a newer one was built for another
+instance, `start`, `restart` and `rebuild` first make a backup and upgrade the database of
+the instance they act on, so it never runs with a database older than the server.
 
 ## Remove an instance
 

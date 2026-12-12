@@ -64,12 +64,14 @@ select_instance() {
 	INSTANCE=$1
 	if [ "$INSTANCE" = default ]; then
 		ENV_FILE=.env; APP_FILE=app.env; BACKUP_DIR=backups; NAME_ARG=""; DC=(); DC_TEXT="docker compose"
+		STAMP_FILE=.prepared
 		return 0
 	fi
 	valid_name "$INSTANCE" || fail "\"$INSTANCE\" is not a valid instance name. $NAME_RULE"
 	ENV_FILE=instances/$INSTANCE/.env
 	APP_FILE=instances/$INSTANCE/app.env
 	BACKUP_DIR=instances/$INSTANCE/backups
+	STAMP_FILE=instances/$INSTANCE/.prepared
 	NAME_ARG=" --name $INSTANCE"
 	DC=(-p "vibeplace-$INSTANCE" --env-file "$ENV_FILE")
 	DC_TEXT="docker compose -p vibeplace-$INSTANCE --env-file $ENV_FILE"
@@ -343,6 +345,29 @@ database_unused() {
 	case "$out" in *"doesn't exist"*) return 0 ;; *) return 1 ;; esac
 }
 
+# One server image serves every instance. Building it for one instance (new, update --name)
+# leaves the others with a server newer than their database, and that server fails on the
+# columns it misses. The stamp names the image an instance's database was last prepared for.
+image_id() {
+	local image
+	image=$(setting APP_IMAGE)
+	docker image inspect --format '{{.Id}}' "${image:-vibeplace-app:local}" 2>/dev/null || true
+}
+mark_prepared() { image_id > "$STAMP_FILE" 2>/dev/null || true; }
+
+# Before a start: upgrade the database when the image is newer than the one it was prepared for.
+catch_up() {
+	local image
+	image=$(image_id)
+	[ -n "$image" ] || return 0
+	[ "$(cat "$STAMP_FILE" 2>/dev/null || true)" != "$image" ] || return 0
+	dc up -d db >/dev/null 2>&1 || true
+	if dc run --rm -T tools npx prisma migrate status < /dev/null >/dev/null 2>&1; then mark_prepared; return 0; fi
+	say "The server is newer than this database: upgrading the database first"
+	database_unused || cmd_backup
+	cmd_migrate
+}
+
 run_migrations() { dc run --rm tools node dist/scripts/setup.js --yes 2>&1 | tee "$1"; }
 
 cmd_migrate() {
@@ -352,13 +377,13 @@ cmd_migrate() {
 	dc up -d db || die VP-DATABASE "The database did not start." "See the lines above." "Run:  $DC_TEXT logs db   and fix what it names."
 	# The server writes the event media as a normal user. A volume first used by an older image belongs to root.
 	dc run --rm --no-deps -T --user root tools chown node:node /event-media >/dev/null 2>&1 || true
-	if run_migrations "$log"; then rm -f "$log"; return 0; fi
+	if run_migrations "$log"; then rm -f "$log"; mark_prepared; return 0; fi
 	if grep -q 'P3009\|failed migrations' "$log" && database_unused; then
 		warn "An earlier install stopped while the database was being created. Nobody has an account yet, so the database is created again from empty."
 		dc rm -sf db >/dev/null 2>&1 || true
 		docker volume rm "$(project)_db-data" >/dev/null
 		dc up -d db
-		if run_migrations "$log"; then rm -f "$log"; return 0; fi
+		if run_migrations "$log"; then rm -f "$log"; mark_prepared; return 0; fi
 	fi
 	local text
 	text=$(cat "$log"); rm -f "$log"
@@ -419,9 +444,9 @@ start_stack() {
 	access_notes
 }
 
-cmd_start() { need_settings; one_copy; drop_unused; check_ports; start_stack; printf 'Open '; paint 36 "$(site_url)"; printf '\n'; }
+cmd_start() { need_settings; one_copy; drop_unused; check_ports; catch_up; start_stack; printf 'Open '; paint 36 "$(site_url)"; printf '\n'; }
 cmd_stop() { need_settings; dc "${ALL_WAYS[@]}" stop; ok "Stopped. Your data is kept. Start again with $(cmdline start)"; }
-cmd_restart() { need_settings; one_copy; drop_unused; check_ports; dc up -d --force-recreate; wait_healthy; access_notes; }
+cmd_restart() { need_settings; one_copy; drop_unused; check_ports; catch_up; dc up -d --force-recreate; wait_healthy; access_notes; }
 
 cmd_install() {
 	preflight
@@ -644,7 +669,7 @@ cmd_uninstall() {
 		docker network rm "${project}_default" >/dev/null 2>&1 || true
 	fi
 	docker image rm "vibeplace-app:$tag" "vibeplace-share:$tag" >/dev/null 2>&1 || true
-	rm -f "$ENV_FILE" "$APP_FILE"
+	rm -f "$ENV_FILE" "$APP_FILE" "$STAMP_FILE"
 	if [ "$INSTANCE" = default ]; then
 		echo "Removed. Delete this folder to remove the files too."
 	else
@@ -763,7 +788,7 @@ case "$command" in
 	restart) cmd_restart ;;
 	status) dc ps ;;
 	logs) dc logs -f --tail 100 app ;;
-	rebuild) need_settings; need_files; cmd_build; dc up -d; wait_healthy ;;
+	rebuild) need_settings; need_files; cmd_build; catch_up; dc up -d; wait_healthy ;;
 	update) cmd_update ;;
 	backup) cmd_backup ;;
 	restore) cmd_restore "$@" ;;

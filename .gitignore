@@ -1,5 +1,6 @@
 .env
 app.env
+.prepared
 backups/
 node_modules/
 dist/

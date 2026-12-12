@@ -67,7 +67,7 @@ function Test-Name($name) {
 function Select-Instance($name) {
 	$script:Instance = "$name"
 	if ($script:Instance -eq "default") {
-		$script:EnvFile = ".env"; $script:AppFile = "app.env"; $script:BackupDir = "backups"
+		$script:EnvFile = ".env"; $script:AppFile = "app.env"; $script:BackupDir = "backups"; $script:StampFile = ".prepared"
 		$script:NameArg = ""; $script:Dc = @(); $script:DcText = "docker compose"
 		return
 	}
@@ -75,6 +75,7 @@ function Select-Instance($name) {
 	$script:EnvFile = "instances\$name\.env"
 	$script:AppFile = "instances\$name\app.env"
 	$script:BackupDir = "instances\$name\backups"
+	$script:StampFile = "instances\$name\.prepared"
 	$script:NameArg = " --name $name"
 	$script:Dc = @("-p", "vibeplace-$name", "--env-file", "instances/$name/.env")
 	$script:DcText = "docker compose -p vibeplace-$name --env-file instances/$name/.env"
@@ -330,6 +331,36 @@ function Test-DatabaseUnused {
 	return ($out -eq "0" -or $out -match "doesn't exist")
 }
 
+# One server image serves every instance. Building it for one instance (new, update --name)
+# leaves the others with a server newer than their database, and that server fails on the
+# columns it misses. The stamp names the image an instance's database was last prepared for.
+function Get-ImageId {
+	$image = Read-Setting $script:EnvFile "APP_IMAGE"
+	if (-not $image) { $image = "vibeplace-app:local" }
+	$id = docker image inspect --format "{{.Id}}" $image 2>$null
+	if ($LASTEXITCODE -ne 0) { return "" }
+	return "$id".Trim()
+}
+function Set-Prepared {
+	$id = Get-ImageId
+	if ($id) { Set-Content -Path $script:StampFile -Value $id -Encoding ascii }
+}
+
+# Before a start: upgrade the database when the image is newer than the one it was prepared for.
+function Update-Behind {
+	$id = Get-ImageId
+	if (-not $id) { return }
+	$stamp = ""
+	if (Test-Path $script:StampFile) { $stamp = "$(Get-Content $script:StampFile -Raw)".Trim() }
+	if ($stamp -eq $id) { return }
+	Dc up -d db *> $null
+	cmd /c "$($script:DcText) run --rm -T tools npx prisma migrate status >nul 2>&1 <nul"
+	if ($LASTEXITCODE -eq 0) { Set-Prepared; return }
+	Say "The server is newer than this database: upgrading the database first"
+	if (-not (Test-DatabaseUnused)) { Do-Backup }
+	Do-Migrate
+}
+
 function Invoke-Migrations {
 	cmd /c "$($script:DcText) run --rm tools node dist/scripts/setup.js --yes 2>&1" | Tee-Object -Variable lines | Out-Host
 	$script:MigrationLog = $lines -join "`n"
@@ -381,13 +412,13 @@ function Do-Migrate {
 	if ($LASTEXITCODE -ne 0) { Stop-With "VP-DATABASE" "The database did not start." "See the lines above." "Run: $($script:DcText) logs db   and fix what it names." }
 	# The server writes the event media as a normal user. A volume first used by an older image belongs to root.
 	Dc run --rm --no-deps -T --user root tools chown node:node /event-media *> $null
-	if (Invoke-Migrations) { return }
+	if (Invoke-Migrations) { Set-Prepared; return }
 	if ($script:MigrationLog -match "P3009|failed migrations" -and (Test-DatabaseUnused)) {
 		Warn "An earlier install stopped while the database was being created. Nobody has an account yet, so the database is created again from empty."
 		Dc rm -sf db *> $null
 		docker volume rm "$(Project-Name)_db-data" *> $null
 		Dc up -d db
-		if (Invoke-Migrations) { return }
+		if (Invoke-Migrations) { Set-Prepared; return }
 	}
 	$text = $script:MigrationLog
 	if ($text -match "P3009|failed migrations") { Stop-With "VP-DATABASE-UPGRADE" "The database upgrade stopped half-way." "An earlier upgrade step failed, and the database takes no new steps until that is settled. The data of your players is still there." "Put the last backup back ($(Get-Cmdline 'restore') $($script:BackupDir)\<folder>), then run the update again. Help: docs\troubleshooting.md." }
@@ -397,8 +428,8 @@ function Do-Migrate {
 }
 
 function Do-Stop { Need-Settings; Dc @AllWays stop; Ok "Stopped. Your data is kept. Start again with: $(Get-Cmdline 'start')" }
-function Do-Restart { Need-Settings; Test-OneCopy; Remove-Unused; Test-Ports; Dc up -d --force-recreate; Check "Restart"; Wait-Healthy; Show-AccessNotes }
-function Do-Start { Need-Settings; Test-OneCopy; Remove-Unused; Test-Ports; Start-Stack; Write-Host "Open " -NoNewline; Write-Host (Site-Url) -ForegroundColor Cyan }
+function Do-Restart { Need-Settings; Test-OneCopy; Remove-Unused; Test-Ports; Update-Behind; Dc up -d --force-recreate; Check "Restart"; Wait-Healthy; Show-AccessNotes }
+function Do-Start { Need-Settings; Test-OneCopy; Remove-Unused; Test-Ports; Update-Behind; Start-Stack; Write-Host "Open " -NoNewline; Write-Host (Site-Url) -ForegroundColor Cyan }
 
 function Do-Install($extra) {
 	Test-Install
@@ -599,7 +630,7 @@ function Do-Uninstall {
 		docker network rm "${project}_default" *> $null
 	}
 	docker image rm "vibeplace-app:$tag" "vibeplace-share:$tag" *> $null
-	Remove-Item $script:EnvFile, $script:AppFile -ErrorAction SilentlyContinue
+	Remove-Item $script:EnvFile, $script:AppFile, $script:StampFile -ErrorAction SilentlyContinue
 	if ($named) {
 		$folder = "instances\$($script:Instance)"
 		if ((Test-Path $folder) -and -not (Get-ChildItem $folder -Force)) { Remove-Item $folder }
@@ -735,7 +766,7 @@ switch ($command) {
 	"restart" { Do-Restart }
 	"status" { Dc ps }
 	"logs" { Dc logs -f --tail 100 app }
-	"rebuild" { Need-Settings; Need-Files; Do-Build; Dc up -d; Check "Starting"; Wait-Healthy }
+	"rebuild" { Need-Settings; Need-Files; Do-Build; Update-Behind; Dc up -d; Check "Starting"; Wait-Healthy }
 	"update" { Do-Update }
 	# One instance of "update --all": the new version is already downloaded.
 	"update-one" { Need-Files; Update-One }

@@ -116,6 +116,19 @@ jobs:
           ./vibeplace.sh stop
           ./vibeplace.sh start
           curl -fsS -o /dev/null -w 'http %{http_code}\n' http://localhost:8080/
+      - name: A database older than the server is upgraded at the next start
+        run: |
+          ./vibeplace.sh stop
+          last=$(ls -d server/prisma/migrations/2*/ | tail -n 1)
+          docker compose up -d --wait db
+          docker compose exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot vibeplace' < "${last}rollback.sql"
+          rm -f .prepared
+          ./vibeplace.sh start | tee start.log
+          grep -q "upgrading the database first" start.log
+          test -s .prepared
+          curl -fsS -o /dev/null -w 'http %{http_code}\n' http://localhost:8080/
+          ./vibeplace.sh restart | tee restart.log
+          ! grep -q "upgrading the database first" restart.log
       - name: A second instance next to the first
         run: |
           ./vibeplace.sh new second --defaults
