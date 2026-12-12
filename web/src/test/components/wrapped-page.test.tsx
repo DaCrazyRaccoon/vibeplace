@@ -6,7 +6,7 @@ import { MemoryRouter } from "react-router";
 import WrappedPage from "@/pages/WrappedPage";
 import { ApiError } from "@/api";
 import { translate as t } from "@/i18n";
-import { maySeeWrapped, WRAPPED_AUDIENCE } from "@/lib/wrapped";
+import { latestWrappedYear, maySeeWrapped, WRAPPED_AUDIENCE } from "@/lib/wrapped";
 import { wrappedSlides, wrappedSummary } from "@/lib/wrapped-cards";
 import { weekGrid } from "@/lib/wrapped-facts";
 import { drawWrappedSummary, WRAPPED_IMAGE, type SummaryContext } from "@/lib/wrapped-image";
@@ -46,6 +46,13 @@ beforeEach(() => {
   save.fn.mockReset().mockResolvedValue(true);
 });
 
+describe("which year is open", () => {
+  it("opens a year on December 1 (UTC) and never goes before the first year", () => {
+    const at = (iso: string) => latestWrappedYear(new Date(iso));
+    expect([at("2026-11-30T23:59:59Z"), at("2026-12-01T00:00:00Z"), at("2027-06-15T12:00:00Z"), at("2027-12-01T00:00:00Z"), at("2025-02-01T00:00:00Z")]).toEqual([2025, 2026, 2026, 2027, 2025]);
+  });
+});
+
 describe("wrap-up audience", () => {
   it("is every signed-in player", () => {
     expect(WRAPPED_AUDIENCE).toBe("everyone");
@@ -68,7 +75,7 @@ describe("WrappedPage", () => {
     apiMock.getWrapped.mockResolvedValue(makeWrapped());
     open();
     expect(await screen.findByText("Site Owner, your year on openplace")).toBeInTheDocument();
-    expect(apiMock.getWrapped).toHaveBeenCalledWith(new Date().getUTCFullYear());
+    expect(apiMock.getWrapped).toHaveBeenCalledWith(latestWrappedYear());
     const previous = screen.getByRole("button", { name: "Previous" });
     const next = screen.getByRole("button", { name: "Next" });
     expect(previous).toBeDisabled();
@@ -105,7 +112,7 @@ describe("WrappedPage", () => {
     await screen.findByText(/your year on/);
     const stage = () => document.querySelector<HTMLElement>('[aria-roledescription="slide"]')!.parentElement!;
     const next = screen.getByRole("button", { name: "Next" });
-    const now = wrappedPalette(new Date().getUTCFullYear());
+    const now = wrappedPalette(latestWrappedYear());
     const cover = stage().style.background;
     expect(cover).not.toBe("");
     await userEvent.click(next);
@@ -113,9 +120,9 @@ describe("WrappedPage", () => {
     expect(first).not.toBe(cover);
     while (!next.hasAttribute("disabled")) await userEvent.click(next);
     expect(stage().style.background).toBe(cover);
-    await userEvent.click(screen.getByRole("radio", { name: String(new Date().getUTCFullYear() - 1) }));
+    await userEvent.click(screen.getByRole("radio", { name: String(latestWrappedYear() - 1) }));
     await screen.findByText(/your year on/);
-    expect(wrappedPalette(new Date().getUTCFullYear() - 1)).not.toBe(now);
+    expect(wrappedPalette(latestWrappedYear() - 1)).not.toBe(now);
     expect(stage().style.background).not.toBe(cover);
   });
 

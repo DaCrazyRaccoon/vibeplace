@@ -31,7 +31,7 @@ const SHOWCASE_MIN_SIDE = 16;
 const SHOWCASE_MAX_SIDE = 512;
 const SHOWCASE_TITLE_MAX = 40;
 const MY_REPORTS_PAGE = 20;
-const WRAPPED_FIRST_YEAR = 2025;
+import { latestWrappedYear, WRAPPED_FIRST_YEAR } from "@/lib/wrapped";
 /** Server services/wrapped.ts WRAPPED_AUDIENCE. */
 const WRAPPED_AUDIENCE: "owner" | "everyone" = "owner";
 /** Server services/streak.ts STREAK_REWARDS. */
@@ -778,7 +778,7 @@ export function createSocialMock(world: SocialWorld): SocialApi {
       await world.delay();
       const me = world.me();
       if ((WRAPPED_AUDIENCE as string) !== "everyone" && me.role !== "owner") fail(404, "Not Found");
-      const current = new Date().getUTCFullYear();
+      const current = latestWrappedYear();
       const picked = year ?? current;
       if (!Number.isInteger(picked) || picked < WRAPPED_FIRST_YEAR || picked > current) fail(400, "Bad Request");
       return wrapped(world, me, picked);

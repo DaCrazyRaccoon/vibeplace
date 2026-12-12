@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { createMockClient, resetMockDB } from "@/api/mock";
 import type { OpenplaceApi } from "@/api/interface";
 import { ApiError, type PublicProfile } from "@/api/types";
+import { latestWrappedYear } from "@/lib/wrapped";
 
 let api: OpenplaceApi;
 
@@ -220,7 +221,7 @@ describe("mock: wrap-up", () => {
 
   it("gives the owner the year with twelve months that add up", async () => {
     await signIn("owner");
-    const year = new Date().getUTCFullYear();
+    const year = latestWrappedYear();
     const data = await api.getWrapped();
     expect(data.year).toBe(year);
     expect(data.months).toHaveLength(12);

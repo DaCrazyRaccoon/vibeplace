@@ -16,19 +16,18 @@ import { EmptyState, ErrorState } from "@/components/ui/state";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useT } from "@/i18n";
 import { useLatestRequest } from "@/lib/use-latest-request";
-import { WRAPPED_AUDIENCE } from "@/lib/wrapped";
+import { latestWrappedYear, WRAPPED_AUDIENCE, WRAPPED_FIRST_YEAR } from "@/lib/wrapped";
 import { wrappedSlides, wrappedSummary } from "@/lib/wrapped-cards";
 import { saveWrappedSummary } from "@/lib/wrapped-image";
 import { cn } from "@/lib/utils";
 import { STAGE_HEIGHT, WrappedStory } from "@/components/wrapped/WrappedStory";
 
-/** Server services/wrapped.ts WRAPPED_FIRST_YEAR. */
-const FIRST_YEAR = 2025;
+const FIRST_YEAR = WRAPPED_FIRST_YEAR;
 
 function Wrapped() {
   const t = useT();
   const latest = useLatestRequest();
-  const currentYear = new Date().getUTCFullYear();
+  const currentYear = latestWrappedYear();
   const years = useMemo(() => Array.from({ length: Math.max(1, currentYear - FIRST_YEAR + 1) }, (_, i) => currentYear - i), [currentYear]);
   const [year, setYear] = useState(currentYear);
   /** The answer (or failure) and the year it is for. */

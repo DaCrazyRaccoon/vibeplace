@@ -10,7 +10,7 @@ import { MAX_FRIENDS, MAX_OUTGOING_REQUESTS } from "../../src/services/friends.j
 import { resetProfileCaches } from "../../src/services/profile.js";
 import { advanceStreak, dayKey, longestRun, previousDay, resetStreakMemo, STREAK_REWARDS, streakReward } from "../../src/services/streak.js";
 import { MY_REPORTS_PAGE, reportStatus } from "../../src/services/ticket.js";
-import { maySeeWrapped, resetWrappedCache, WRAPPED_AUDIENCE, wrappedYear } from "../../src/services/wrapped.js";
+import { latestWrappedYear, maySeeWrapped, resetWrappedCache, WRAPPED_AUDIENCE, wrappedYear } from "../../src/services/wrapped.js";
 import { signedIn } from "./helpers.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -782,9 +782,16 @@ describe("GET /me/wrapped (one audience switch)", () => {
 			.toContain(WRAPPED_AUDIENCE);
 		expect([UserRole.Owner, UserRole.Admin, UserRole.Moderator, UserRole.User, undefined].map(role => maySeeWrapped(role)))
 			.toEqual([true, RECAP_OPEN, RECAP_OPEN, RECAP_OPEN, RECAP_OPEN]);
-		const now = new Date("2026-06-01T00:00:00Z");
-		expect([undefined, "", "2026", "2025", "2024", "2027", "abcd", "26", ["2026"]].map(raw => wrappedYear(raw, now)))
+		// A year opens on December 1 (UTC): before that the newest recap is last year's.
+		const values = [undefined, "", "2026", "2025", "2024", "2027", "abcd", "26", ["2026"]];
+		const december = new Date("2026-12-01T00:00:00Z");
+		expect(values.map(raw => wrappedYear(raw, december)))
 			.toEqual([2026, 2026, 2026, 2025, null, null, null, null, null]);
+		const november = new Date("2026-11-30T23:59:59Z");
+		expect(values.map(raw => wrappedYear(raw, november)))
+			.toEqual([2025, 2025, null, 2025, null, null, null, null, null]);
+		expect(["2027-01-01T00:00:00Z", "2027-11-30T23:59:59Z", "2027-12-01T00:00:00Z", "2025-03-01T00:00:00Z"].map(at => latestWrappedYear(new Date(at))))
+			.toEqual([2026, 2026, 2027, 2025]);
 	});
 
 	it("answers other roles by the audience switch: their year when open, else 404", async () => {
@@ -806,8 +813,7 @@ describe("GET /me/wrapped (one audience switch)", () => {
 	it("sums the owner's year from the day buckets", async () => {
 		const owner = await staffAgent(UserRole.Owner);
 		const other = await createUser();
-		const year = new Date()
-			.getUTCFullYear();
+		const year = latestWrappedYear();
 		await painted(owner.user.id, 100, `${year}-01-10`, 1, 1);
 		await painted(owner.user.id, 50, `${year}-01-11`, 1, 1);
 		await painted(owner.user.id, 400, `${year}-01-12`, 0, 0);

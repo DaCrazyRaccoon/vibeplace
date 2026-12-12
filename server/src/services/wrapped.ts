@@ -38,9 +38,18 @@ export const WRAPPED_FIRST_YEAR = 2025;
 /** How long the yearly totals of all players (for the rank) are kept. */
 const TOTALS_TTL_MS = 60 * 60_000;
 
-/** The year of a query value: a year from WRAPPED_FIRST_YEAR to now, the current year by default, or null. */
+/** The month (1 to 12, UTC) on whose first day a year's recap opens. */
+export const WRAPPED_OPENS_MONTH = 12;
+
+/** The newest year whose recap is open: this year from December 1 (UTC), last year before that. */
+export function latestWrappedYear(now: Date = new Date()): number {
+	const year = now.getUTCMonth() + 1 >= WRAPPED_OPENS_MONTH ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
+	return Math.max(WRAPPED_FIRST_YEAR, year);
+}
+
+/** The year of a query value: an open year from WRAPPED_FIRST_YEAR on, the newest open year by default, or null. */
 export function wrappedYear(raw: unknown, now: Date = new Date()): number | null {
-	const current = now.getUTCFullYear();
+	const current = latestWrappedYear(now);
 	if (raw === undefined || raw === "") return current;
 	if (typeof raw !== "string" || !/^\d{4}$/.test(raw)) return null;
 	const year = Number(raw);
