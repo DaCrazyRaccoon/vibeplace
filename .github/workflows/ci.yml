@@ -133,6 +133,8 @@ jobs:
         run: |
           last=$(ls -d server/prisma/migrations/2*/ | tail -n 1)
           docker compose stop app
+          # The step before left the archive copy of the rolled-back tables; the rollback refuses to run over it.
+          docker compose exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot -e "DROP DATABASE IF EXISTS vibeplace_patch_archive"'
           docker compose exec -T db sh -c 'MYSQL_PWD=$MARIADB_ROOT_PASSWORD exec mariadb -uroot vibeplace' < "${last}rollback.sql"
           docker compose up -d --wait app
           docker compose logs app | grep -q "The database is up to date"
