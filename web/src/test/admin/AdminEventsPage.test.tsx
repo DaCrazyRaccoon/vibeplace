@@ -862,15 +862,17 @@ describe("AdminEventsPage events log", () => {
     act(async () => {
       fireEvent.change(screen.getByRole("searchbox", { name: "Search events" }), { target: { value: text } });
     });
+  // Ids that no clock time can contain: the search also reads the shown dates,
+  // and "12:00 AM" would match an id of 12 in some time zones.
   const LOG = [
-    makeEvent({ id: 12, title: "Été à Montréal", message: "Paint the big lake", endsAt: "2026-09-10T00:00:00.000Z" }),
+    makeEvent({ id: 47, title: "Été à Montréal", message: "Paint the big lake", endsAt: "2026-09-10T00:00:00.000Z" }),
     makeEvent({
-      id: 123,
+      id: 478,
       title: "Harbour clash",
       type: "clash",
       endsAt: "2026-09-03T00:00:00.000Z",
       endedAt: "2026-09-03T00:00:01.000Z",
-      templateCode: "ABC123XYZ0",
+      templateCode: "ABC478XYZ0",
       config: { teams: [{ colorId: 1, name: "Red Foxes" }, { colorId: 2, name: "Blue Jays" }], prize: 1, participation: 1, minPixels: 1 },
       payouts: { totalPixels: 10, participants: [{ userId: 77, name: "Zoé", pixels: 10, droplets: 5 }] },
     }),
@@ -976,7 +978,7 @@ describe("AdminEventsPage events log", () => {
     const ended = toggle("Harbour clash");
     expect(ended).toHaveAttribute("aria-expanded", "false");
     expect(ended).toHaveTextContent("Ended");
-    expect(ended).toHaveTextContent("#123");
+    expect(ended).toHaveTextContent("#478");
     expect(ended).toHaveTextContent(new Date("2026-09-03T00:00:00.000Z").toLocaleDateString(undefined, { dateStyle: "medium" }));
     expect(within(rowOf("Harbour clash")).queryByText(/Payout:/)).toBeNull();
     fireEvent.click(ended);
@@ -1023,7 +1025,7 @@ describe("AdminEventsPage events log", () => {
     expect(visibleTitles()).toEqual(["Harbour clash"]);
     expect(screen.getByRole("status")).toHaveTextContent("1 of 3");
     // The counts follow the text search; the chosen chip stays.
-    await search("12");
+    await search("47");
     expect(chips.getAllByRole("button").map((button) => button.textContent)).toEqual(["All2", "Active1", "Settling…0", "Ended1"]);
     expect(visibleTitles()).toEqual(["Harbour clash"]);
     await act(async () => {
@@ -1052,12 +1054,12 @@ describe("AdminEventsPage events log", () => {
     expect(screen.getByRole("status")).toHaveTextContent("1 of 3");
   });
 
-  it("finds by id: #12 is that event alone, 12 is found anywhere", async () => {
+  it("finds by id: #47 is that event alone, 47 is found anywhere", async () => {
     renderPage(LOG);
     await screen.findByText("Overdue");
-    await search("#12");
+    await search("#47");
     expect(visibleTitles()).toEqual(["Été à Montréal"]);
-    await search("12");
+    await search("47");
     expect(visibleTitles()).toEqual(["Été à Montréal", "Harbour clash"]);
   });
 
@@ -1069,7 +1071,7 @@ describe("AdminEventsPage events log", () => {
     ["team name", "red foxes", ["Harbour clash"]],
     ["player name", "zoe", ["Harbour clash"]],
     ["player id", "#77", ["Harbour clash"]],
-    ["template code", "abc123", ["Harbour clash"]],
+    ["template code", "abc478", ["Harbour clash"]],
     ["the date as shown", new Date("2026-09-10T00:00:00.000Z").toLocaleString(), ["Été à Montréal"]],
   ])("finds by %s", async (_what, text, expected) => {
     renderPage(LOG);
