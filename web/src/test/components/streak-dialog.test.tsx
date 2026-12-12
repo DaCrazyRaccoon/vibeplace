@@ -111,10 +111,10 @@ describe("StreakDialog", () => {
 });
 
 describe("account menu entries", () => {
-  it("a player gets My profile, Friends, Daily streak and My reports, not Wrapped", async () => {
+  it("a player gets My profile, Friends, Daily streak, My reports and Recap", async () => {
     const navigate = menu(makeUser({ id: 42, streak: makeStreak() }));
     expect(screen.getByRole("menuitem", { name: /Daily streak/ })).toHaveTextContent("3 day streak");
-    expect(screen.queryByRole("menuitem", { name: "Recap" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Recap" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("menuitem", { name: "My profile" }));
     expect(navigate).toHaveBeenCalledWith("/u/42");
   });
@@ -139,9 +139,9 @@ describe("account menu entries", () => {
     expect(await screen.findByText("No friends yet")).toBeInTheDocument();
   });
 
-  it.each(["moderator", "admin"] as const)("a %s does not see Wrapped", (role) => {
+  it.each(["moderator", "admin"] as const)("a %s sees Recap", (role) => {
     menu(makeUserWithRole(role));
-    expect(screen.queryByRole("menuitem", { name: "Recap" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Recap" })).toBeInTheDocument();
     // No streak from the server: no streak entry.
     expect(screen.queryByRole("menuitem", { name: /Daily streak/ })).not.toBeInTheDocument();
   });

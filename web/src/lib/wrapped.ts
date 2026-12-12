@@ -3,7 +3,7 @@
  * The server has the same switch: backend src/services/wrapped.ts
  * WRAPPED_AUDIENCE. Change both lines to open it to every player.
  */
-export const WRAPPED_AUDIENCE: "owner" | "everyone" = "owner";
+export const WRAPPED_AUDIENCE: "owner" | "everyone" = "everyone";
 
 export function maySeeWrapped(role: string | null | undefined): boolean {
   return (WRAPPED_AUDIENCE as string) === "everyone" || role === "owner";

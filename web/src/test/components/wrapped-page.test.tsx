@@ -10,6 +10,7 @@ import { maySeeWrapped, WRAPPED_AUDIENCE } from "@/lib/wrapped";
 import { wrappedSlides, wrappedSummary } from "@/lib/wrapped-cards";
 import { weekGrid } from "@/lib/wrapped-facts";
 import { drawWrappedSummary, WRAPPED_IMAGE, type SummaryContext } from "@/lib/wrapped-image";
+import { wrappedPalette } from "@/lib/wrapped-palettes";
 import { apiMock, resetApiMock } from "./helpers/api-mock";
 import { installPointerPolyfills } from "./helpers/dom";
 import { makeUserWithRole } from "./helpers/fixtures";
@@ -46,17 +47,17 @@ beforeEach(() => {
 });
 
 describe("wrap-up audience", () => {
-  it("is the owner alone", () => {
-    expect(WRAPPED_AUDIENCE).toBe("owner");
-    expect(maySeeWrapped("owner")).toBe(true);
-    for (const role of ["user", "moderator", "admin", null, undefined]) expect(maySeeWrapped(role)).toBe(false);
+  it("is every signed-in player", () => {
+    expect(WRAPPED_AUDIENCE).toBe("everyone");
+    for (const role of ["owner", "user", "moderator", "admin", null, undefined]) expect(maySeeWrapped(role)).toBe(true);
   });
 
-  it.each(["user", "moderator", "admin"] as const)("a %s gets the forbidden page and no request is made", (role) => {
+  it.each(["user", "moderator", "admin"] as const)("a %s gets their own recap", async (role) => {
+    apiMock.getWrapped.mockResolvedValue(makeWrapped());
     signIn(makeUserWithRole(role));
     open();
-    expect(screen.getByText(t("guards.forbidden.title"))).toBeInTheDocument();
-    expect(apiMock.getWrapped).not.toHaveBeenCalled();
+    await waitFor(() => expect(apiMock.getWrapped).toHaveBeenCalled());
+    expect(screen.queryByText(t("guards.forbidden.title"))).not.toBeInTheDocument();
   });
 });
 
@@ -96,6 +97,26 @@ describe("WrappedPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save as PNG" }));
     await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Picture saved."));
     expect(save.fn).toHaveBeenCalledWith(wrappedSummary(makeWrapped(), t), "recap-2026.png");
+  });
+
+  it("each year has its own colours: the intro and the summary share the cover, and another year looks different", async () => {
+    apiMock.getWrapped.mockImplementation((year?: number) => Promise.resolve(makeWrapped({ year: year ?? 2026 })));
+    open();
+    await screen.findByText(/your year on/);
+    const stage = () => document.querySelector<HTMLElement>('[aria-roledescription="slide"]')!.parentElement!;
+    const next = screen.getByRole("button", { name: "Next" });
+    const now = wrappedPalette(new Date().getUTCFullYear());
+    const cover = stage().style.background;
+    expect(cover).not.toBe("");
+    await userEvent.click(next);
+    const first = stage().style.background;
+    expect(first).not.toBe(cover);
+    while (!next.hasAttribute("disabled")) await userEvent.click(next);
+    expect(stage().style.background).toBe(cover);
+    await userEvent.click(screen.getByRole("radio", { name: String(new Date().getUTCFullYear() - 1) }));
+    await screen.findByText(/your year on/);
+    expect(wrappedPalette(new Date().getUTCFullYear() - 1)).not.toBe(now);
+    expect(stage().style.background).not.toBe(cover);
   });
 
   it("says when the picture could not be saved", async () => {
@@ -262,9 +283,10 @@ describe("the saved picture of the wrapped summary", () => {
       textBaseline: "alphabetic",
       globalAlpha: 1,
     } as unknown as SummaryContext;
-    const summary = { title: "Recap 2026", subtitle: "Owner", lines: [{ label: "Pixels", value: "7,000" }, { label: "x".repeat(200), value: "1" }], footer: "site" };
+    const summary = { title: "Recap 2026", subtitle: "Owner", lines: [{ label: "Pixels", value: "7,000" }, { label: "x".repeat(200), value: "1" }], footer: "site", theme: wrappedPalette(2026).cover };
     drawWrappedSummary(ctx, summary);
     expect(ctx.fillRect).toHaveBeenCalledWith(0, 0, WRAPPED_IMAGE.width, WRAPPED_IMAGE.height);
+    expect(ctx.font).toContain("Mona Sans Variable");
     expect(texts).toEqual(expect.arrayContaining(["Recap 2026", "Owner", "Pixels", "7,000", "1", "site"]));
     // A label that is too wide is cut, not drawn over the value.
     expect(texts.some((text) => text.endsWith("...") && text.length < 200)).toBe(true);

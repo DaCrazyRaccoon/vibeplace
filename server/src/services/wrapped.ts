@@ -26,7 +26,7 @@ import { longestRun } from "./streak.js";
  * event) and how many pixels survived.
  */
 
-export const WRAPPED_AUDIENCE: "owner" | "everyone" = "owner";
+export const WRAPPED_AUDIENCE: "owner" | "everyone" = "everyone";
 
 /** May this role open the wrap-up? The only audience check of the feature. */
 export function maySeeWrapped(role: string | null | undefined): boolean {

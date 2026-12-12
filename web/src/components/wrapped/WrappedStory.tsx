@@ -2,7 +2,8 @@
  * The yearly wrap-up as a story: an intro, a few slides that each group
  * related numbers (a sentence, one big number, smaller ones, one fact and a
  * chart or picture), then the summary. A progress bar per slide and a
- * backdrop of moving pixels. A tap on the right goes on, a tap on the left
+ * backdrop of moving pixels, in the colours of the year
+ * (lib/wrapped-palettes.ts). A tap on the right goes on, a tap on the left
  * goes back, a swipe does the same, holding pauses. With motion allowed the
  * slides advance on their own; the summary stays.
  */
@@ -23,12 +24,14 @@ import { useT } from "@/i18n";
 import type { WrappedSlide } from "@/lib/wrapped-cards";
 import { daysIn, monthGrid } from "@/lib/wrapped-facts";
 import type { WrappedSummary } from "@/lib/wrapped-image";
+import { wrappedPalette, wrappedSlideTheme } from "@/lib/wrapped-palettes";
 import { regionPicture } from "@/lib/wrapped-picture";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/stores/auth";
 import { CountUp } from "./CountUp";
 import { PixelField } from "./PixelField";
-import { useMotionOk, WRAPPED_THEMES, type WrappedTheme } from "./motion";
+import { useMotionOk, type WrappedTheme } from "./motion";
+import { useWrappedStyle, WrappedStyleProvider, wrappedStyle } from "./styles";
 import {
   CountryFlags,
   DaysRing,
@@ -152,6 +155,7 @@ function StatSlide({
   theme: WrappedTheme;
 }) {
   const isName = !slide.number;
+  const look = useWrappedStyle();
   const line = `color-mix(in srgb, ${theme.ink} 22%, transparent)`;
   let visual: ReactNode = (
     <SlideVisual slide={slide} data={data} theme={theme} />
@@ -166,7 +170,8 @@ function StatSlide({
       <div className="flex w-full flex-col gap-1">
         <p
           className={cn(
-            "relative w-fit max-w-full font-black tracking-tight tabular-nums",
+            "relative w-fit max-w-full tabular-nums",
+            look.hero,
             isName
               ? "wr-rise line-clamp-2 break-words leading-[1.1]"
               : slide.key === "rank"
@@ -178,6 +183,7 @@ function StatSlide({
               ? fitted(Math.min(slide.hero.length, 16), 3.25)
               : fitted(slide.hero.length, 5)),
             color: theme.a2,
+            ...look.heroStyle(theme),
             ...delay(120),
           }}
           title={isName ? slide.hero : undefined}
@@ -223,7 +229,7 @@ function StatSlide({
         >
           <span
             aria-hidden
-            className="mt-[0.3em] size-2.5 shrink-0"
+            className={cn("mt-[0.3em] shrink-0", look.bullet)}
             style={{ background: theme.a2 }}
           />
           <span className="min-w-0 text-pretty">{slide.fact}</span>
@@ -233,9 +239,15 @@ function StatSlide({
   );
 }
 
-function IntroSlide({ data }: { data: WrappedYear }) {
+function IntroSlide({
+  data,
+  theme,
+}: {
+  data: WrappedYear;
+  theme: WrappedTheme;
+}) {
   const t = useT();
-  const theme = WRAPPED_THEMES[0]!;
+  const look = useWrappedStyle();
   const picture = useAuthStore((state) => state.user?.picture);
   const [broken, setBroken] = useState(false);
   const initial = Array.from(data.name.trim())[0]?.toUpperCase() ?? "";
@@ -264,8 +276,8 @@ function IntroSlide({ data }: { data: WrappedYear }) {
           )}
         </div>
         <p
-          className="flex font-black leading-none tracking-tighter"
-          style={{ ...fitted(4, 8), color: theme.a2 }}
+          className={cn("flex leading-none", look.hero, "tracking-tighter")}
+          style={{ ...fitted(4, 8), color: theme.a2, ...look.heroStyle(theme) }}
           aria-label={String(data.year)}
         >
           {String(data.year)
@@ -314,12 +326,18 @@ function SummarySlide({
   onReplay: () => void;
 }) {
   const t = useT();
+  const look = useWrappedStyle();
+  const tile = look.tile(theme);
   return (
     <div className="flex w-full flex-col gap-3">
       <div>
         <h2
-          className="wr-rise whitespace-nowrap font-black tracking-tight"
-          style={{ ...fitted(summary.title.length, 2.25), color: theme.a2 }}
+          className={cn("wr-rise whitespace-nowrap", look.hero)}
+          style={{
+            ...fitted(summary.title.length, 2.25),
+            color: theme.a2,
+            ...look.heroStyle(theme),
+          }}
         >
           {summary.title}
         </h2>
@@ -342,12 +360,10 @@ function SummarySlide({
             key={line.label}
             className={cn(
               "wr-pop flex min-w-0 flex-col px-3 py-1.5",
+              tile.className,
               i === 0 && "col-span-2",
             )}
-            style={{
-              background: `color-mix(in srgb, ${theme.ink} 12%, transparent)`,
-              ...delay(180 + i * 70),
-            }}
+            style={{ ...tile.style, ...delay(180 + i * 70) }}
           >
             <dt className="truncate text-xs font-semibold uppercase tracking-wide opacity-75">
               {line.label}
@@ -430,7 +446,9 @@ export function WrappedStory({
 
   const go = (step: number) =>
     onIndex(Math.min(total - 1, Math.max(0, index + step)));
-  const theme = WRAPPED_THEMES[index % WRAPPED_THEMES.length]!;
+  // Each year has its own colours; the intro and the summary share the year's cover.
+  const theme = wrappedSlideTheme(wrappedPalette(data.year), index, total);
+  const look = wrappedStyle(data.year);
   const slide =
     index >= 1 && index <= slides.length ? slides[index - 1] : undefined;
 
@@ -470,98 +488,102 @@ export function WrappedStory({
   };
 
   return (
-    <div
-      className={cn(
-        "relative mx-auto flex w-full max-w-[26rem] cursor-pointer touch-pan-y select-none flex-col overflow-hidden rounded-3xl shadow-xl transition-colors duration-500 [container-type:inline-size]",
-        STAGE_HEIGHT,
-        stopped && "wr-paused",
-      )}
-      style={{ background: theme.bg, color: theme.ink }}
-      onPointerDown={onPointerDown}
-      onPointerUp={(event) => endPress(event, true)}
-      onPointerCancel={(event) => endPress(event, false)}
-      onPointerLeave={(event) => endPress(event, false)}
-    >
-      <PixelField
-        key={`field-${index}`}
-        seed={index + data.year}
-        theme={theme}
-        dense={slide?.key === "pixels"}
-        calm={last}
-        edge={slide !== undefined}
-      />
-
-      <div className="relative z-10 flex items-center gap-2 px-4 pt-4">
-        <div className="flex flex-1 gap-1" aria-hidden>
-          {Array.from({ length: total }, (_, i) => (
-            <span
-              key={i}
-              className="h-1 flex-1 overflow-hidden rounded-full"
-              style={{
-                background: `color-mix(in srgb, ${theme.ink} 28%, transparent)`,
-              }}
-            >
-              {i < index || (i === index && !autoplay) ? (
-                <span
-                  className="block size-full"
-                  style={{ background: theme.ink }}
-                />
-              ) : i === index ? (
-                <span
-                  key={index}
-                  className="wr-progress block size-full"
-                  style={
-                    {
-                      background: theme.ink,
-                      "--wt": `${SLIDE_MS}ms`,
-                    } as CSSProperties
-                  }
-                  onAnimationEnd={() => go(1)}
-                />
-              ) : null}
-            </span>
-          ))}
-        </div>
-        {autoplay ? (
-          <button
-            type="button"
-            className="-my-2 -mr-2 flex size-10 shrink-0 touch-manipulation items-center justify-center rounded-full outline-none transition-transform duration-150 ease-out focus-visible:ring-[3px] focus-visible:ring-current active:scale-95"
-            aria-label={paused ? t("wrapped.play") : t("wrapped.pause")}
-            title={paused ? t("wrapped.play") : t("wrapped.pause")}
-            onClick={() => setPaused((value) => !value)}
-          >
-            {paused ? (
-              <Play className="size-4" aria-hidden />
-            ) : (
-              <Pause className="size-4" aria-hidden />
-            )}
-          </button>
-        ) : (
-          <span className="size-6 shrink-0" aria-hidden />
+    <WrappedStyleProvider value={look}>
+      <div
+        data-wr-style={look.name}
+        className={cn(
+          "relative mx-auto flex w-full max-w-[26rem] cursor-pointer touch-pan-y select-none flex-col overflow-hidden shadow-xl transition-colors duration-500 [container-type:inline-size]",
+          look.stage,
+          STAGE_HEIGHT,
+          stopped && "wr-paused",
         )}
-      </div>
-
-      <section
-        key={index}
-        aria-roledescription="slide"
-        aria-label={t("wrapped.position", { index: index + 1, total })}
-        className="relative z-10 flex min-h-0 flex-1 flex-col items-start justify-end gap-3.5 p-6 pb-7 pt-4 text-left"
+        style={{ background: theme.bg, color: theme.ink }}
+        onPointerDown={onPointerDown}
+        onPointerUp={(event) => endPress(event, true)}
+        onPointerCancel={(event) => endPress(event, false)}
+        onPointerLeave={(event) => endPress(event, false)}
       >
-        {index === 0 ? (
-          <IntroSlide data={data} />
-        ) : slide ? (
-          <StatSlide slide={slide} data={data} theme={theme} />
-        ) : (
-          <SummarySlide
-            data={data}
-            summary={summary}
-            theme={theme}
-            saving={saving}
-            onSave={onSave}
-            onReplay={() => onIndex(0)}
-          />
-        )}
-      </section>
-    </div>
+        <PixelField
+          key={`field-${index}`}
+          seed={index + data.year}
+          theme={theme}
+          dense={slide?.key === "pixels"}
+          calm={last}
+          edge={slide !== undefined}
+        />
+
+        <div className="relative z-10 flex items-center gap-2 px-4 pt-4">
+          <div className={cn("flex flex-1", look.progress.row)} aria-hidden>
+            {Array.from({ length: total }, (_, i) => (
+              <span
+                key={i}
+                className={cn("overflow-hidden", look.progress.segment)}
+                style={{
+                  background: `color-mix(in srgb, ${theme.ink} 28%, transparent)`,
+                }}
+              >
+                {i < index || (i === index && !autoplay) ? (
+                  <span
+                    className="block size-full"
+                    style={{ background: theme.ink }}
+                  />
+                ) : i === index ? (
+                  <span
+                    key={index}
+                    className="wr-progress block size-full"
+                    style={
+                      {
+                        background: theme.ink,
+                        "--wt": `${SLIDE_MS}ms`,
+                      } as CSSProperties
+                    }
+                    onAnimationEnd={() => go(1)}
+                  />
+                ) : null}
+              </span>
+            ))}
+          </div>
+          {autoplay ? (
+            <button
+              type="button"
+              className="-my-2 -mr-2 flex size-10 shrink-0 touch-manipulation items-center justify-center rounded-full outline-none transition-transform duration-150 ease-out focus-visible:ring-[3px] focus-visible:ring-current active:scale-95"
+              aria-label={paused ? t("wrapped.play") : t("wrapped.pause")}
+              title={paused ? t("wrapped.play") : t("wrapped.pause")}
+              onClick={() => setPaused((value) => !value)}
+            >
+              {paused ? (
+                <Play className="size-4" aria-hidden />
+              ) : (
+                <Pause className="size-4" aria-hidden />
+              )}
+            </button>
+          ) : (
+            <span className="size-6 shrink-0" aria-hidden />
+          )}
+        </div>
+
+        <section
+          key={index}
+          aria-roledescription="slide"
+          aria-label={t("wrapped.position", { index: index + 1, total })}
+          className="relative z-10 flex min-h-0 flex-1 flex-col items-start justify-end gap-3.5 p-6 pb-7 pt-4 text-left"
+        >
+          {index === 0 ? (
+            <IntroSlide data={data} theme={theme} />
+          ) : slide ? (
+            <StatSlide slide={slide} data={data} theme={theme} />
+          ) : (
+            <SummarySlide
+              data={data}
+              summary={summary}
+              theme={theme}
+              saving={saving}
+              onSave={onSave}
+              onReplay={() => onIndex(0)}
+            />
+          )}
+        </section>
+      </div>
+    </WrappedStyleProvider>
   );
 }

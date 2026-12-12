@@ -774,25 +774,32 @@ describe("daily streak", () => {
 	});
 });
 
-describe("GET /me/wrapped (owner only for now)", () => {
+const RECAP_OPEN = (WRAPPED_AUDIENCE as string) === "everyone";
+
+describe("GET /me/wrapped (one audience switch)", () => {
 	it("has one audience switch", () => {
-		expect(WRAPPED_AUDIENCE)
-			.toBe("owner");
+		expect(["owner", "everyone"])
+			.toContain(WRAPPED_AUDIENCE);
 		expect([UserRole.Owner, UserRole.Admin, UserRole.Moderator, UserRole.User, undefined].map(role => maySeeWrapped(role)))
-			.toEqual([true, false, false, false, false]);
+			.toEqual([true, RECAP_OPEN, RECAP_OPEN, RECAP_OPEN, RECAP_OPEN]);
 		const now = new Date("2026-06-01T00:00:00Z");
 		expect([undefined, "", "2026", "2025", "2024", "2027", "abcd", "26", ["2026"]].map(raw => wrappedYear(raw, now)))
 			.toEqual([2026, 2026, 2026, 2025, null, null, null, null, null]);
 	});
 
-	it("answers 404 to everyone but the owner", async () => {
+	it("answers other roles by the audience switch: their year when open, else 404", async () => {
 		for (const role of [UserRole.User, UserRole.Moderator, UserRole.Admin]) {
 			const { agent: a } = await staffAgent(role);
 			const res = await a.get("/me/wrapped");
 			expect(res.status, role)
-				.toBe(404);
-			expect(res.body, role)
-				.toEqual({ error: "Not Found", status: 404 });
+				.toBe(RECAP_OPEN ? 200 : 404);
+			if (RECAP_OPEN) {
+				expect(res.body, role)
+					.toMatchObject({ pixels: 0, days: [] });
+			} else {
+				expect(res.body, role)
+					.toEqual({ error: "Not Found", status: 404 });
+			}
 		}
 	});
 

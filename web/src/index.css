@@ -307,3 +307,24 @@
 .wr-ring { animation: wrapped-ring 1400ms cubic-bezier(0.23, 1, 0.32, 1) var(--wd, 0ms) both; }
 .wr-progress { transform-origin: left; animation: wrapped-progress var(--wt, 6500ms) linear both; }
 .wr-paused, .wr-paused * { animation-play-state: paused !important; }
+/* The styles of a year (components/wrapped/styles.ts): other entrances for the same classes, other shapes. */
+@keyframes wrapped-slide { from { opacity: 0; transform: translateX(-1.75rem); } }
+@keyframes wrapped-bloom { from { opacity: 0; transform: scale(0.6); } }
+@keyframes wrapped-swing { from { opacity: 0; transform: translateX(-2.5rem) skewX(-10deg); } }
+@keyframes wrapped-drop { from { opacity: 0; transform: translateY(-1.5rem); } }
+@keyframes wrapped-land { from { opacity: 0; transform: translateY(-0.875rem); } }
+@keyframes wrapped-slam { from { opacity: 0; transform: translateY(-2.5rem) scale(1.12); } }
+@keyframes wrapped-pan { to { transform: translate3d(-3rem, -3rem, 0); } }
+@keyframes wrapped-float { to { transform: translate3d(0, -0.75rem, 0); } }
+@keyframes wrapped-fall { to { transform: translate3d(0, 56rem, 0); } }
+[data-wr-style="blueprint"] .wr-rise { animation-name: wrapped-slide; animation-duration: 550ms; }
+[data-wr-style="blueprint"] .wr-pop { animation-name: wrapped-bloom; }
+[data-wr-style="blueprint"] .wr-stamp { animation-name: wrapped-swing; animation-duration: 600ms; }
+[data-wr-style="blueprint"] .wr-cell { border-radius: 9999px; }
+[data-wr-style="blueprint"] .wr-bar { border-radius: 9999px 9999px 0 0; }
+[data-wr-style="cascade"] .wr-rise { animation-name: wrapped-drop; animation-duration: 450ms; }
+[data-wr-style="cascade"] .wr-pop { animation-name: wrapped-land; animation-duration: 350ms; }
+[data-wr-style="cascade"] .wr-stamp { animation-name: wrapped-slam; animation-duration: 420ms; }
+.wr-pan { animation: wrapped-pan 16s linear infinite; }
+.wr-float { animation: wrapped-float var(--wt, 5s) ease-in-out var(--wd, 0ms) infinite alternate; }
+.wr-fall { animation: wrapped-fall var(--wt, 9s) linear var(--wd, 0ms) infinite; }

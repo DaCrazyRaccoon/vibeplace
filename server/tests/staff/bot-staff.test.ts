@@ -7,6 +7,7 @@ import { resetMaintenanceCache } from "../../src/services/maintenance.js";
 import { detectRaids } from "../../src/services/raid.js";
 import { BOT_STAFF_LIMITS, TIMEOUT_MINUTES } from "../../src/routes/bot-staff.js";
 import { clearSystemNotifications, createTicket, createUser, DAY_MS, findLog, paintPixels, prisma, setupDb, staffAgent, UserRole, waitForLog } from "./helpers.js";
+import { maySeeWrapped } from "../../src/services/wrapped.js";
 
 /**
  * Staff features of the outside Discord bot (routes/bot-staff.ts) and the
@@ -244,9 +245,13 @@ describe("Discord bot staff routes", () => {
 			expect(res.body).toMatchObject({ year: 2026, name: user.name, pixels: 0, days: [], rank: null });
 		});
 
-		it("answers 403 for a player outside the audience, 404 for an unknown or deleted one, 400 for a bad year or id", async () => {
+		it("answers other players by the audience switch, 404 for an unknown or deleted one, 400 for a bad year or id", async () => {
 			for (const user of [player, admin.user, mod.user]) {
 				const res = await botGet(`/bot/recap/${user.id}`);
+				if (maySeeWrapped(user.role)) {
+					expect(res.status).toBe(200);
+					continue;
+				}
 				expect(res.status).toBe(403);
 				expect(res.body).toEqual({ error: "The recap is not open to this player yet", status: 403 });
 			}

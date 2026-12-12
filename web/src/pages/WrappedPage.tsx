@@ -2,7 +2,7 @@
  * `/wrapped`: the player's year as a story (components/wrapped), a few
  * slides of grouped numbers, and a summary that can be saved as a picture.
  *
- * Audience: lib/wrapped.ts WRAPPED_AUDIENCE (the owner only, for now). The
+ * Audience: lib/wrapped.ts WRAPPED_AUDIENCE (every signed-in player). The
  * server has the same switch and answers 404 to everyone else.
  */
 import { useCallback, useEffect, useMemo, useState } from "react";

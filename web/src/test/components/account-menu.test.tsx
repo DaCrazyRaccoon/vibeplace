@@ -258,6 +258,7 @@ describe("AccountMenu items", () => {
       "My profile",
       "Friends",
       "My reports",
+      "Recap",
       "Sign out",
     ]);
     expect(within(menu).getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument();
@@ -279,11 +280,11 @@ describe("AccountMenu items", () => {
   });
 
   it.each([
-    ["moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports","Moderation", "Sign out"]],
+    ["moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports", "Recap", "Moderation", "Sign out"]],
     // A role string that is not on the staff list gets no staff entry.
-    ["global_moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports","Sign out"]],
-    ["admin", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports","Moderation", "Admin area", "Sign out"]],
-    ["deleted", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports","Sign out"]],
+    ["global_moderator", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports", "Recap", "Sign out"]],
+    ["admin", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports", "Recap", "Moderation", "Admin area", "Sign out"]],
+    ["deleted", ["Notifications", "Favourite locations0", "Store", "Account & security", "My profile", "Friends", "My reports", "Recap", "Sign out"]],
   ] as const)("shows the staff entries for role %s", async (role, expected) => {
     const user = userEvent.setup();
     apiMock.getNotificationCount.mockResolvedValue({ count: 0 });

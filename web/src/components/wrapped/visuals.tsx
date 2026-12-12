@@ -5,6 +5,7 @@ import { flagUrl } from "@/game/countries";
 import { regionPicture } from "@/lib/wrapped-picture";
 import { cn } from "@/lib/utils";
 import type { WrappedTheme } from "./motion";
+import { useWrappedStyle } from "./styles";
 
 const delay = (ms: number) => ({ "--wd": `${ms}ms` }) as CSSProperties;
 
@@ -65,7 +66,7 @@ export function MonthBars({
       {months.map((pixels, i) => (
         <div key={i} className="flex h-full flex-1 flex-col justify-end gap-1">
           <div
-            className="wr-grow w-full"
+            className="wr-grow wr-bar w-full"
             style={{
               height: `${Math.max(3, (pixels / max) * 100)}%`,
               background: i + 1 === busiest ? theme.a2 : theme.a1,
@@ -231,6 +232,7 @@ export function PixelGlyph({
   className?: string;
 }) {
   const rows = GLYPHS[name];
+  const { emblemDelay } = useWrappedStyle();
   return (
     <div aria-hidden className={cn("grid shrink-0 grid-cols-8 gap-[3%]", className)}>
       {rows.flatMap((row, y) =>
@@ -240,14 +242,14 @@ export function PixelGlyph({
             <span
               key={`${x}-${y}`}
               className={
-                cell === "." ? "aspect-square" : "wr-pop aspect-square"
+                cell === "." ? "aspect-square" : "wr-pop wr-cell aspect-square"
               }
               style={
                 cell === "."
                   ? undefined
                   : {
                       background: cell === "#" ? theme.a1 : theme.a2,
-                      ...delay(100 + (x + y) * 45),
+                      ...delay(emblemDelay(x, y)),
                     }
               }
             />
@@ -296,7 +298,7 @@ export function YearHeatmap({
           {row.map((level, day) => (
             <span
               key={day}
-              className="aspect-square w-full"
+              className="wr-cell aspect-square w-full"
               style={heatStyle(level, theme)}
             />
           ))}
@@ -324,7 +326,7 @@ export function WeekStrip({
         week.map((level, y) => (
           <span
             key={`${x}-${y}`}
-            className="aspect-square w-full"
+            className="wr-cell aspect-square w-full"
             style={heatStyle(level, theme)}
           />
         )),

@@ -24,6 +24,7 @@ import {
   weekGrid,
 } from "@/lib/wrapped-facts";
 import type { WrappedSummary } from "@/lib/wrapped-image";
+import { wrappedPalette } from "@/lib/wrapped-palettes";
 
 export type SlideKey = "pixels" | "days" | "month" | "region" | "rank" | "community";
 
@@ -219,5 +220,6 @@ export function wrappedSummary(data: WrappedYear, t: TFunction): WrappedSummary 
     lines: lines.slice(0, 7),
     calendar: days.length > 1 ? weekGrid(days, data.year) : null,
     footer: BRAND_NAME,
+    theme: wrappedPalette(data.year).cover,
   };
 }
