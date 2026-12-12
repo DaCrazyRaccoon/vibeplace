@@ -59,6 +59,9 @@ A number that is empty, not a number or below its minimum uses the default.
 | `COOLDOWN_MS` | `30000` | Time for one charge. Applies to accounts created after you change it. |
 | `COOLDOWN_APPLY_TO_ALL` | `false` | `true` = at every start, existing accounts get `COOLDOWN_MS` too (not those on a Discord role cooldown). |
 | `EMAIL_VERIFIED_COOLDOWN_MS`, `DISCORD_LINKED_COOLDOWN_MS` | `0`, `0` | Faster charge time for accounts with a verified email or a linked Discord. `0` = off. |
+| `QUIET_BOOST_PLAYERS`, `QUIET_BOOST_FACTOR` | `0`, `0.5` | Quiet-server boost: the fewer players online, the faster everyone's charges come back. `QUIET_BOOST_PLAYERS` is the count of players online at which the boost is gone (`0` = off); alone on the server the charge time is multiplied by `QUIET_BOOST_FACTOR`. |
+| `STREAK_BOOST_PERCENT`, `STREAK_BOOST_MAX_DAYS` | `0`, `6` | Percent off the charge time per day of a player's daily streak (`0` = off), for at most that many days. |
+| `BOOST_FLOOR_MS` | `5000` | The two boosts together never bring a charge time under this. |
 | `ACTIVE_COOLDOWN_MS`, `BOOSTER_COOLDOWN_MS`, `SPECIAL_COOLDOWN_MS` | `15000`, `10000`, `5000` | Cooldowns for Discord active members, boosters, special. |
 | `COOLDOWN_OVERRIDE_FOR_SPECIAL` | `false` | `true` = everyone gets `SPECIAL_COOLDOWN_MS`. |
 | `LEVEL_BASE_PIXEL`, `LEVEL_EXPONENT` | `30`, `0.65` | Level formula. |

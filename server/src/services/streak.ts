@@ -130,6 +130,21 @@ export async function syncStreak(db: Db, userId: number, now: Date = new Date(),
 	return next;
 }
 
+/**
+ * SQL for the live streak of the User row in scope, as shownStreak counts it
+ * from the stored row (0 once a day was missed). For the recharge interval
+ * (config/cooldown.ts): the row is as fresh as the player's last GET /me.
+ */
+export function liveStreakSql(now: Date = new Date()): Prisma.Sql {
+	return Prisma.sql`COALESCE((SELECT UserStreak.current FROM UserStreak WHERE UserStreak.userId = User.id AND UserStreak.lastDay >= ${previousDay(dayKey(now))}), 0)`;
+}
+
+/** The same number for one player, from the stored row. */
+export async function liveStreakDays(db: Db, userId: number, now: Date = new Date()): Promise<number> {
+	const row = await db.userStreak.findUnique({ where: { userId } });
+	return row ? shownStreak(row, now).current : 0;
+}
+
 /** The streak as other players see it: a run that ended before yesterday is over. */
 export function shownStreak(state: StreakState, now: Date = new Date()): { current: number; best: number } {
 	const today = dayKey(now);

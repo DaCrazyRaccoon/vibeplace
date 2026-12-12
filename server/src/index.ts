@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 import { ONLINE_SAMPLE_INTERVAL_MS, recordOnlineSample } from "./services/activity.js";
+import { startQuietBoost } from "./services/quiet-boost.js";
 import { startUptimeSampler } from "./services/uptime.js";
 import { createApp } from "./app.js";
 import { leaderboardService } from "./services/leaderboard.js";
@@ -152,7 +153,7 @@ const server = app.listen(port, async () => {
 	timers.push(setInterval(() => {
 		recordOnlineSample(prisma)
 			.catch(error => console.error("Online sample error:", error));
-	}, ONLINE_SAMPLE_INTERVAL_MS), startUptimeSampler(prisma));
+	}, ONLINE_SAMPLE_INTERVAL_MS), startUptimeSampler(prisma), startQuietBoost(prisma));
 
 	// Canvas archive (services/archive.ts): one snapshot per period of
 	// ARCHIVE_INTERVAL_HOURS. The check is cheap; the snapshot itself runs

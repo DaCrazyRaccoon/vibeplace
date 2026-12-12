@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/database.js";
-import { accountCooldownMs, verifiedCooldownCapMs } from "../config/cooldown.js";
+import { accountCooldownMs, BOOST_FLOOR_MS, currentQuietFactor, verifiedCooldownCapMs } from "../config/cooldown.js";
 import { UserRole } from "../types/index.js";
 import { calculateChargeRecharge } from "../utils/charges.js";
 import { botLinkEnabled } from "./bot-link.js";
@@ -112,7 +112,13 @@ export async function claimChargesFull(limit: number): Promise<ChargesFullPlayer
 	const linkedCap = Math.min(cap, verifiedCooldownCapMs(false, true));
 	const emailCap = Math.min(cap, verifiedCooldownCapMs(true, true));
 	const capSql = (value: number) => (Number.isFinite(value) ? Prisma.sql`LEAST(chargesCooldownMs, ${value})` : Prisma.sql`chargesCooldownMs`);
-	const cooldown = Prisma.sql`(CASE WHEN emailVerified THEN ${capSql(emailCap)} ELSE ${capSql(linkedCap)} END)`;
+	const plain = Prisma.sql`(CASE WHEN emailVerified THEN ${capSql(emailCap)} ELSE ${capSql(linkedCap)} END)`;
+	// The quiet-server boost, as boostedCooldownMs applies it (the streak
+	// boost is left out here: such a player's DM comes a little late).
+	const quiet = currentQuietFactor();
+	const cooldown = quiet < 1 && Number.isFinite(cap) === false
+		? Prisma.sql`GREATEST(LEAST(${plain}, ${BOOST_FLOOR_MS}), ${plain} * ${quiet})`
+		: plain;
 	const blocked = [UserRole.Deleted, UserRole.Disabled] as string[];
 
 	// The fullness test here only narrows the read; calculateChargeRecharge decides below.

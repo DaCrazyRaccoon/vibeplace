@@ -17,6 +17,7 @@ import { UserService } from "./user.js";
 import { WplaceBitMap } from "../utils/bitmap.js";
 import { prisma as sharedPrisma } from "../config/database.js";
 import { accountCooldownMs } from "../config/cooldown.js";
+import { liveStreakSql } from "./streak.js";
 import { dayBucket } from "../utils/day-bucket.js";
 import { bookHqCashback, countHqBonusPixels, hqPixelOf } from "./alliance-additions.js";
 
@@ -1073,7 +1074,7 @@ export class PixelService {
 		// The user row is the first lock of every paint (the alliance comes last).
 		const rows = await tx.$queryRaw<{ id: number; currentCharges: number; maxCharges: number; pixelsPainted: number; level: number; droplets: number; chargesLastUpdatedAt: Date; chargesCooldownMs: number; emailVerified: boolean | number; discordUserId: string | null; extraColorsBitmap: number; allianceId: number | null; formLinked: bigint | number }[]>(
 			// formLinked: an approved link form (services/link.ts) recharges like a verified email. The subquery takes no lock.
-			Prisma.sql`SELECT id, currentCharges, maxCharges, pixelsPainted, level, droplets, chargesLastUpdatedAt, timeoutUntil, banned, chargesCooldownMs, emailVerified, discordUserId, extraColorsBitmap, allianceId, EXISTS (SELECT 1 FROM UserLink WHERE UserLink.userId = User.id) AS formLinked FROM User WHERE id = ${userId} LIMIT 1 FOR UPDATE`
+			Prisma.sql`SELECT id, currentCharges, maxCharges, pixelsPainted, level, droplets, chargesLastUpdatedAt, timeoutUntil, banned, chargesCooldownMs, emailVerified, discordUserId, extraColorsBitmap, allianceId, EXISTS (SELECT 1 FROM UserLink WHERE UserLink.userId = User.id) AS formLinked, ${liveStreakSql()} AS streakDays FROM User WHERE id = ${userId} LIMIT 1 FOR UPDATE`
 		);
 		const u = rows[0];
 		if (!u) {
@@ -1086,7 +1087,7 @@ export class PixelService {
 			u.currentCharges,
 			u.maxCharges,
 			u.chargesLastUpdatedAt || new Date(),
-			Math.min(cooldownCapMs, accountCooldownMs(u.chargesCooldownMs, Boolean(Number(u.emailVerified)) || Boolean(Number(u.formLinked)), u.discordUserId != null)),
+			Math.min(cooldownCapMs, accountCooldownMs(u.chargesCooldownMs, Boolean(Number(u.emailVerified)) || Boolean(Number(u.formLinked)), u.discordUserId != null, Number((u as unknown as { streakDays: number | bigint }).streakDays))),
 			u as unknown as ChargeSuspension
 		);
 

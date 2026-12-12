@@ -8,6 +8,7 @@ import { AuthenticatedRequest } from "../types/index.js";
 import { Prisma, User } from "@prisma/client";
 import { effectiveCooldownMs } from "../services/game-event.js";
 import { isFormLinked } from "../services/link.js";
+import { liveStreakDays } from "../services/streak.js";
 import { COLOR_PALETTE, colorUsesBitmap } from "../utils/colors.js";
 
 const STORE_ITEMS = {
@@ -143,7 +144,7 @@ export default function (app: App) {
 						user.currentCharges,
 						user.maxCharges,
 						user.chargesLastUpdatedAt || new Date(),
-						await effectiveCooldownMs(prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified || await isFormLinked(tx, user.id), user.discordUserId != null)),
+						await effectiveCooldownMs(prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified || await isFormLinked(tx, user.id), user.discordUserId != null, await liveStreakDays(tx, user.id))),
 						user
 					);
 					updateData.currentCharges = currentCharges + (30 * amount);

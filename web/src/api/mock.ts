@@ -1700,7 +1700,13 @@ function toMeProfile(user: MockUser): MeProfile {
     suspensionReason: user.suspensionReason,
     timeoutUntil: user.timeoutUntil,
     charges: {
-      cooldownMs: user.chargesCooldownMs,
+      // Preview of the recharge boosts: localStorage "mock-boost" = "1".
+      ...(mockBoost()
+        ? {
+            boosts: { baseMs: user.chargesCooldownMs, quietPercent: 50, streakPercent: 20, streakDays: 4, streakStepPercent: 5, streakMaxDays: 6 },
+          }
+        : {}),
+      cooldownMs: mockBoost() ? Math.round(user.chargesCooldownMs * 0.4) : user.chargesCooldownMs,
       count: Math.floor(user.currentCharges * 100) / 100,
       max: user.maxCharges,
       boost:
@@ -5989,4 +5995,12 @@ if (import.meta.env.DEV && import.meta.env.MODE !== "test" && typeof document !=
     window.location.replace(url);
   });
   document.body.append(select);
+}
+
+function mockBoost(): boolean {
+  try {
+    return typeof localStorage !== "undefined" && localStorage.getItem("mock-boost") === "1";
+  } catch {
+    return false;
+  }
 }

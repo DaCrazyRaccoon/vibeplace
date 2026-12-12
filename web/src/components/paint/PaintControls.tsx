@@ -52,6 +52,7 @@ import { PalettePanel } from "./PalettePanel";
 import { BrushSizePicker } from "./BrushSizePicker";
 import { ShapeTools } from "./ShapeTools";
 import { setEasyPaint, useEasyPaint } from "@/components/map/easy-paint";
+import { RechargeBoost } from "./RechargeBoost";
 import { formatCountdown, formatWait, useCharges } from "./use-charges";
 import { HumanCheckDialog } from "./HumanCheckDialog";
 import { useToolHotkeys } from "./use-tool-hotkeys";
@@ -355,6 +356,7 @@ export function PaintControls() {
           <div className={cn("flex h-10 flex-col justify-center px-2.5 text-sm leading-tight", CONTROL_BG)}>
             <div className="flex items-center gap-3">
               {chargesCount}
+              <RechargeBoost />
               {queueCount}
             </div>
             <div className="flex items-center gap-2 text-xs leading-tight text-text-muted">
@@ -365,6 +367,7 @@ export function PaintControls() {
         ) : (
           <div className={cn("flex items-center gap-3 px-3 py-2 text-sm", CONTROL_BG)}>
             {chargesCount}
+            <RechargeBoost />
             {dropletsCount}
             {queueCount}
             {/* Last: it comes and goes, and nothing after it moves. */}

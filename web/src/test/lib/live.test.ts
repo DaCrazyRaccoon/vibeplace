@@ -153,6 +153,8 @@ describe("connection", () => {
       "link-request",
       // The maintenance banner was switched or reworded.
       "maintenance",
+      // The recharge interval changed for everyone (quiet-server boost).
+      "cooldown",
       // Batch 7 (B-66): an open stream resets the back-off.
       "open",
       // Batch 4 (BUG-35): the error listener drives the reconnect.

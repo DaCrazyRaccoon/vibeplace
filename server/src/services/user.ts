@@ -1,6 +1,6 @@
 import { PrismaClient } from "@prisma/client";
 import { badgeFields, topPainterId } from "./badges.js";
-import { meSocialFields } from "./streak.js";
+import { liveStreakDays, meSocialFields } from "./streak.js";
 import { deleteLinkRows, meLinkFields } from "./link.js";
 import { envNumber } from "../config/env.js";
 import { calculateChargeRecharge } from "../utils/charges.js";
@@ -11,7 +11,7 @@ import { AuthService } from "./auth.js";
 import { ValidationError } from "../utils/error.js";
 import { escapeHtmlAndTrim } from "../utils/html.js";
 import { decryptEmail } from "./account-security.js";
-import { accountCooldownMs } from "../config/cooldown.js";
+import { accountCooldownMs, currentQuietFactor, STREAK_BOOST_MAX_DAYS, STREAK_BOOST_PERCENT, streakFactorFor, verifiedCooldownCapMs } from "../config/cooldown.js";
 import { effectiveCooldownMs } from "./game-event.js";
 import { settleCharges } from "./charge-freeze.js";
 import { emitToUser } from "./live.js";
@@ -198,7 +198,9 @@ export class UserService {
 		// Lower-cooldown events drop everyone's effective recharge to 2s.
 		// Linking (services/link.ts): an approved form recharges like a verified email.
 		const link = await meLinkFields(this.prisma, user);
-		const cooldownMs = await effectiveCooldownMs(this.prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified || link.linkMethods.form, user.discordUserId != null));
+		const streakDays = await liveStreakDays(this.prisma, user.id);
+		const plainCooldownMs = Math.min(user.chargesCooldownMs, verifiedCooldownCapMs(user.emailVerified || link.linkMethods.form, user.discordUserId != null));
+		const cooldownMs = await effectiveCooldownMs(this.prisma, accountCooldownMs(user.chargesCooldownMs, user.emailVerified || link.linkMethods.form, user.discordUserId != null, streakDays));
 		const updatedCharges = calculateChargeRecharge(
 			user.currentCharges,
 			user.maxCharges,
@@ -250,7 +252,17 @@ export class UserService {
 				cooldownMs,
 				count: user.currentCharges,
 				max: user.maxCharges,
-				boost: cooldownBoost
+				boost: cooldownBoost,
+				/** Why the interval is shorter than the account's own (config/cooldown.ts); percent off, 0 = none. */
+				boosts: {
+					baseMs: plainCooldownMs,
+					quietPercent: Math.round((1 - currentQuietFactor()) * 100),
+					streakPercent: Math.round((1 - streakFactorFor(streakDays)) * 100),
+					streakDays,
+					/** The streak rule, for the hint: percent off per day and the days that count; 0 = no streak boost. */
+					streakStepPercent: STREAK_BOOST_PERCENT,
+					streakMaxDays: STREAK_BOOST_MAX_DAYS
+				}
 			},
 			droplets: user.droplets,
 			equippedFlag: user.equippedFlag,

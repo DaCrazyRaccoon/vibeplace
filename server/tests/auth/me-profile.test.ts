@@ -52,7 +52,7 @@ describe("GET /me", () => {
 			verified: false,
 			suspensionReason: null,
 			timeoutUntil: user.timeoutUntil.toISOString(),
-			charges: { cooldownMs: 30_000, count: 30, max: 30, boost: null },
+			charges: { cooldownMs: 30_000, count: 30, max: 30, boost: null, boosts: { baseMs: 30_000, quietPercent: 0, streakPercent: 0, streakDays: 0, streakStepPercent: 0, streakMaxDays: 6 } },
 			droplets: 42,
 			equippedFlag: 0,
 			extraColorsBitmap: 0,
@@ -101,7 +101,7 @@ describe("GET /me", () => {
 		for (const [chargesCooldownMs, boost] of cases) {
 			await prisma.user.update({ where: { id: user.id }, data: { chargesCooldownMs } });
 			const res = await a.get("/me");
-			expect(res.body.charges).toEqual({ cooldownMs: chargesCooldownMs, count: 30, max: 30, boost });
+			expect(res.body.charges).toEqual({ cooldownMs: chargesCooldownMs, count: 30, max: 30, boost, boosts: { baseMs: chargesCooldownMs, quietPercent: 0, streakPercent: 0, streakDays: 0, streakStepPercent: 0, streakMaxDays: 6 } });
 		}
 	});
 
@@ -114,7 +114,7 @@ describe("GET /me", () => {
 	
 		const res = await a.get("/me");
 		expect(res.status).toBe(200);
-		expect(res.body.charges).toEqual({ cooldownMs: 30_000, count: 12, max: 30, boost: null });
+		expect(res.body.charges).toEqual({ cooldownMs: 30_000, count: 12, max: 30, boost: null, boosts: { baseMs: 30_000, quietPercent: 0, streakPercent: 0, streakDays: 0, streakStepPercent: 0, streakMaxDays: 6 } });
 		const row = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
 		expect(row.currentCharges).toBe(10);
 		expect(row.chargesLastUpdatedAt.getTime()).toBe(now - 60_000);
@@ -165,7 +165,7 @@ describe("GET /me", () => {
 			await prisma.user.update({ where: { id: user.id }, data: { chargesLastUpdatedAt: new Date(now - 10_000) } });
 			const res = await a.get("/me");
 			expect(res.status).toBe(200);
-			expect(res.body.charges).toEqual({ cooldownMs: 2000, count: 15, max: 30, boost: null });
+			expect(res.body.charges).toEqual({ cooldownMs: 2000, count: 15, max: 30, boost: null, boosts: { baseMs: 30_000, quietPercent: 0, streakPercent: 0, streakDays: 0, streakStepPercent: 0, streakMaxDays: 6 } });
 			expect((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).currentCharges).toBe(10);
 		} finally {
 			vi.useRealTimers();

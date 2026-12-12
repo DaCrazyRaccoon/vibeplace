@@ -67,6 +67,22 @@ export interface Charges {
   max: number;
   /** null | "active"(15s) | "booster"(10s) | "special"(5s) cooldown. */
   boost: ChargeBoost | null;
+  /** Why the recharge is faster than the account's own interval; absent on older servers. */
+  boosts?: ChargeBoosts;
+}
+
+export interface ChargeBoosts {
+  /** The account's own interval in ms, before the boosts. */
+  baseMs: number;
+  /** Percent off because few players are online; 0 = none. */
+  quietPercent: number;
+  /** Percent off from the daily streak; 0 = none. */
+  streakPercent: number;
+  streakDays: number;
+  /** The streak rule: percent off per streak day, 0 = the server has no streak boost. */
+  streakStepPercent: number;
+  /** Streak days that count at most. */
+  streakMaxDays: number;
 }
 
 export interface FavoriteLocation {

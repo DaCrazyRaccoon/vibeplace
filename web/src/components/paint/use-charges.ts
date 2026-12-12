@@ -12,6 +12,7 @@
  * the HUD and freshly recharged charges "didn't count" until the next poll.
  */
 import { useEffect, useState } from "react";
+import { onLive } from "@/lib/live";
 import { useAuthStore } from "@/stores/auth";
 
 const POLL_MS = 60_000;
@@ -51,6 +52,12 @@ useAuthStore.subscribe((state, prev) => {
     return;
   }
   if (charges !== prev.user?.charges) anchor(charges);
+});
+
+// The server changed everyone's recharge interval (quiet-server boost):
+// read /me again so the clock above runs on the new one.
+onLive("cooldown", () => {
+  void useAuthStore.getState().refresh();
 });
 
 /** Live fractional charge value, or null when signed out. */

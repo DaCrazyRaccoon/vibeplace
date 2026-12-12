@@ -216,7 +216,8 @@ describe("API on the preview sample", () => {
 				cooldownMs: expect.any(Number),
 				count: staffadmin.maxCharges,
 				max: staffadmin.maxCharges,
-				boost: null
+				boost: null,
+				boosts: { baseMs: expect.any(Number), quietPercent: 0, streakPercent: 0, streakDays: 0, streakStepPercent: 0, streakMaxDays: 6 }
 			});
 		});
 
