@@ -9,7 +9,7 @@ import { TILE_COUNT, TILE_SIZE } from "@/game/coords";
 import { PALETTE } from "@/game/palette";
 import { nativeTileUrl } from "@/map/constants";
 import { ASE_MAX_FILE_BYTES, AsepriteError, asepriteToCanvas, isAsepriteName } from "./aseprite";
-import { TEMPLATE_LIMITS, fitSize, type Template } from "./model";
+import { TEMPLATE_LIMITS, fitSize, type OutlineMode, type Template } from "./model";
 import { indicesFromRgba } from "./progress";
 
 /** The largest picture the app will draw (the old template tool took up to 16 M pixels). */
@@ -78,13 +78,31 @@ export async function quantizeTemplate(t: Pick<Template, "image" | "w" | "h">): 
 }
 
 /** The palette grid as a canvas: one opaque palette colour per wanted pixel. */
-export function gridCanvas(indices: Int16Array, w: number, h: number, onlyColor: number | null = null): HTMLCanvasElement {
+/**
+ * Is the pixel on an edge? "outer": it touches a transparent pixel or the
+ * image border (corners count). "all": it also touches another colour.
+ */
+export function isEdgePixel(indices: Int16Array, w: number, h: number, x: number, y: number, mode: OutlineMode): boolean {
+  if (x === 0 || y === 0 || x === w - 1 || y === h - 1) return true;
+  const own = indices[y * w + x]!;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const other = indices[(y + dy) * w + x + dx]!;
+      if (other < 0 || (mode === "all" && other !== own)) return true;
+    }
+  }
+  return false;
+}
+
+export function gridCanvas(indices: Int16Array, w: number, h: number, onlyColor: number | null = null, outline: OutlineMode = "off"): HTMLCanvasElement {
   const { canvas, ctx } = context2d(w, h);
   const out = ctx.createImageData(w, h);
   const data = out.data;
   for (let p = 0, i = 0; p < indices.length; p++, i += 4) {
     const index = indices[p]!;
     if (index < 0 || (onlyColor != null && index !== onlyColor)) continue;
+    if (outline !== "off" && !isEdgePixel(indices, w, h, p % w, (p - (p % w)) / w, outline)) continue;
     const rgba = PALETTE[index]!.rgba;
     data[i] = rgba[0];
     data[i + 1] = rgba[1];

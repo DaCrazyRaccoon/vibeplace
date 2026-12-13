@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/api", async () => (await import("../components/helpers/api-mock")).apiModule());
 
-import { MAX_DECODE_PIXELS, MAX_DECODE_SIDE, loadImage } from "@/templates/raster";
+import { MAX_DECODE_PIXELS, MAX_DECODE_SIDE, isEdgePixel, loadImage } from "@/templates/raster";
 
 /** What the next decoded image reports: its size, or "error" when it cannot be decoded. */
 let next: { w: number; h: number } | "error";
@@ -76,5 +76,32 @@ describe("loadImage", () => {
 
   it("fails when the image cannot be decoded", async () => {
     await expect(decode("error")).rejects.toThrow("image could not be decoded");
+  });
+});
+
+describe("isEdgePixel", () => {
+  // 5 x 5: colour 1 everywhere, a 2 at (3, 2) and a hole at (1, 1).
+  const w = 5;
+  const h = 5;
+  const indices = new Int16Array(w * h).fill(1);
+  indices[2 * w + 3] = 2;
+  indices[1 * w + 1] = -1;
+  const kept = (mode: "all" | "outer") => {
+    const out: string[] = [];
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) if (indices[y * w + x]! >= 0 && isEdgePixel(indices, w, h, x, y, mode)) out.push(`${x},${y}`);
+    return out;
+  };
+
+  it("always keeps the image border", () => {
+    expect(isEdgePixel(indices, w, h, 0, 2, "outer")).toBe(true);
+    expect(isEdgePixel(indices, w, h, 4, 4, "all")).toBe(true);
+  });
+
+  it("outer keeps only pixels touching a transparent one, corners included", () => {
+    expect(kept("outer")).toEqual(["2,1", "1,2", "2,2"]);
+  });
+
+  it("all also keeps pixels touching another colour", () => {
+    expect(kept("all")).toEqual(["2,1", "3,1", "1,2", "2,2", "3,2", "2,3", "3,3"]);
   });
 });

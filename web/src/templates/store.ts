@@ -22,6 +22,8 @@ import {
   normalizeTemplate,
   type Template,
   type TemplateFields,
+  OUTLINE_MODES,
+  type OutlineMode,
 } from "./model";
 import type { ColorProgress } from "./progress";
 import { LEGACY_IMPORTED_KEY, memoryStorage, openTemplateStorage, readLegacy, type TemplateStorage } from "./storage";
@@ -61,6 +63,8 @@ export interface TemplateSettings {
   dots: boolean;
   /** Show only the pixels of the selected paint colour. */
   onlySelectedColor: boolean;
+  /** Draw every pixel ("off"), the edges of each colour area ("all") or only the outer edge ("outer"). */
+  outline: OutlineMode;
   /** Order of a template's colour list. */
   colorSort: ColorSort;
   /** Leave colours with nothing left out of a template's colour list. */
@@ -68,7 +72,7 @@ export interface TemplateSettings {
 }
 
 export const TEMPLATE_SETTINGS_KEY = "openplace:templates:settings";
-const DEFAULT_SETTINGS: TemplateSettings = { dots: true, onlySelectedColor: false, colorSort: "left", hideDone: false };
+const DEFAULT_SETTINGS: TemplateSettings = { dots: true, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false };
 
 function readSettings(): TemplateSettings {
   try {
@@ -79,6 +83,7 @@ function readSettings(): TemplateSettings {
         dots: typeof r.dots === "boolean" ? r.dots : DEFAULT_SETTINGS.dots,
         onlySelectedColor: typeof r.onlySelectedColor === "boolean" ? r.onlySelectedColor : DEFAULT_SETTINGS.onlySelectedColor,
         hideDone: typeof r.hideDone === "boolean" ? r.hideDone : DEFAULT_SETTINGS.hideDone,
+        outline: OUTLINE_MODES.includes(r.outline as OutlineMode) ? (r.outline as OutlineMode) : DEFAULT_SETTINGS.outline,
         colorSort: typeof r.colorSort === "string" && COLOR_SORTS.includes(r.colorSort) ? (r.colorSort as ColorSort) : DEFAULT_SETTINGS.colorSort,
       };
     }

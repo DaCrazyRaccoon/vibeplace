@@ -18,6 +18,7 @@ import { useAuthStore } from "@/stores/auth";
 import { dropRuntime, measureTemplate, targetOf, templateGrid } from "./analysis";
 import type { Template } from "./model";
 import { gridCanvas } from "./raster";
+import type { OutlineMode } from "./model";
 import { initTemplates, setTemplatesUser, useTemplates } from "./store";
 
 /** Below this zoom templates are not drawn (a template pixel is far smaller than a screen pixel). */
@@ -151,7 +152,7 @@ export class TemplateRenderer {
   }
 
   /** Bring the map in step with the list. */
-  sync(templates: readonly Template[], hiddenId: string | null, dots: boolean, onlyColor: number | null) {
+  sync(templates: readonly Template[], hiddenId: string | null, dots: boolean, onlyColor: number | null, outline: OutlineMode = "off") {
     const ids = new Set(templates.map((t) => t.id));
     const reordered = this.order.length !== templates.length || templates.some((t, i) => this.order[i] !== t.id);
     this.order = templates.map((t) => t.id);
@@ -169,7 +170,7 @@ export class TemplateRenderer {
         this.clear(t.id);
         continue;
       }
-      void this.render(t, entry, entry.version, dots && this.map.getZoom() >= DOT_ZOOM, onlyColor).catch(() => {});
+      void this.render(t, entry, entry.version, dots && this.map.getZoom() >= DOT_ZOOM, onlyColor, outline).catch(() => {});
     }
     if (reordered) {
       try {
@@ -199,13 +200,13 @@ export class TemplateRenderer {
     this.map.on("idle", again);
   }
 
-  private async render(t: Template, entry: Drawn, version: number, dots: boolean, onlyColor: number | null) {
-    const gridSig = `${t.w}x${t.h}|${t.disabled.join(",")}|${onlyColor ?? "all"}|${t.image.length}`;
+  private async render(t: Template, entry: Drawn, version: number, dots: boolean, onlyColor: number | null, outline: OutlineMode) {
+    const gridSig = `${t.w}x${t.h}|${t.disabled.join(",")}|${onlyColor ?? "all"}|${outline}|${t.image.length}`;
     if (entry.grid?.sig !== gridSig) {
       const grid = await templateGrid(t);
       if (entry.version !== version) return;
       if (entry.grid) entry.grid.canvas.width = 0;
-      entry.grid = { sig: gridSig, canvas: gridCanvas(targetOf(t, grid), t.w, t.h, onlyColor) };
+      entry.grid = { sig: gridSig, canvas: gridCanvas(targetOf(t, grid), t.w, t.h, onlyColor, outline) };
     }
     if (!isMapUsable(this.map)) return;
     // Drawn whether or not the map is still loading tiles: isStyleLoaded()
@@ -350,7 +351,7 @@ export function TemplateLayer() {
       const paint = usePaintQueue.getState();
       const onlyColor = settings.onlySelectedColor && paint.selectedColor > 0 ? paint.selectedColor : null;
       try {
-        renderer.sync(templates, placing?.id ?? null, settings.dots, onlyColor);
+        renderer.sync(templates, placing?.id ?? null, settings.dots, onlyColor, settings.outline);
       } catch {
         // The style is being swapped: "styledata" below runs this again.
       }

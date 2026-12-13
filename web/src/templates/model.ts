@@ -234,3 +234,7 @@ export function resizeFromCorner(
   ({ w, h } = fitSize(w, h));
   return { w, h, gx: west ? start.gx + start.w - w : start.gx, gy: north ? start.gy + start.h - h : start.gy };
 }
+
+/** Which template pixels are drawn: every one, the edges of each colour area, or only the outer edge. */
+export type OutlineMode = "off" | "all" | "outer";
+export const OUTLINE_MODES: readonly OutlineMode[] = ["off", "all", "outer"];

@@ -999,6 +999,21 @@ describe("TemplatesPanel account notes", () => {
 });
 
 describe("TemplatesPanel display options", () => {
+  it("picks which pixels are shown: all, inner outlines or the outline", async () => {
+    const user = userEvent.setup();
+    await seedTemplates([makeTemplate()]);
+    renderPanel();
+    const group = within(screen.getByRole("group", { name: "Pixels shown" }));
+    expect(group.getAllByRole("button").map((b) => b.textContent)).toEqual(["All pixels", "Inner outlines", "Outline"]);
+    expect(group.getByRole("button", { name: "All pixels" })).toHaveAttribute("aria-pressed", "true");
+    await user.click(group.getByRole("button", { name: "Inner outlines" }));
+    expect(state().settings.outline).toBe("all");
+    await user.click(group.getByRole("button", { name: "Outline" }));
+    expect(state().settings.outline).toBe("outer");
+    expect(group.getByRole("button", { name: "Outline" })).toHaveAttribute("aria-pressed", "true");
+    expect(JSON.parse(window.localStorage.getItem("openplace:templates:settings")!).outline).toBe("outer");
+  });
+
   it("switches the dots and 'my colour only' and remembers them in this browser", async () => {
     const user = userEvent.setup();
     await seedTemplates([makeTemplate()]);
@@ -1009,12 +1024,12 @@ describe("TemplatesPanel display options", () => {
     expect(dots).toHaveAttribute("aria-checked", "true");
     expect(onlyColor).toHaveAttribute("aria-checked", "false");
     await user.click(dots);
-    expect(state().settings).toEqual({ dots: false, onlySelectedColor: false, colorSort: "left", hideDone: false });
+    expect(state().settings).toEqual({ dots: false, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false });
     expect(dots).toHaveAttribute("aria-checked", "false");
     await user.click(onlyColor);
-    expect(state().settings).toEqual({ dots: false, onlySelectedColor: true, colorSort: "left", hideDone: false });
+    expect(state().settings).toEqual({ dots: false, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false });
     expect(onlyColor).toHaveAttribute("aria-checked", "true");
-    expect(JSON.parse(window.localStorage.getItem(TEMPLATE_SETTINGS_KEY)!)).toEqual({ dots: false, onlySelectedColor: true, colorSort: "left", hideDone: false });
+    expect(JSON.parse(window.localStorage.getItem(TEMPLATE_SETTINGS_KEY)!)).toEqual({ dots: false, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false });
   });
 });
 

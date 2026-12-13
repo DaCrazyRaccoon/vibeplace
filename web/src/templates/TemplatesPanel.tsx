@@ -25,7 +25,7 @@ import { roleSatisfies } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import { useMap, usePaintQueue } from "@/map";
 import { useAuthStore } from "@/stores/auth";
-import { TEMPLATE_LIMITS, type Template } from "./model";
+import { OUTLINE_MODES, TEMPLATE_LIMITS, type Template } from "./model";
 import { missingStepLimit, progressPercent } from "./progress";
 import { TEMPLATE_FILE_ACCEPT, useAddTemplateFile } from "./add-file";
 import { zoomToFit } from "./share";
@@ -576,6 +576,25 @@ function PanelBody() {
       {templates.length > 0 ? (
         <div className="space-y-1 border-t border-border pt-3">
           <p className="text-xs font-medium text-text-muted">{t("tpl.display")}</p>
+          <div className="space-y-1.5 py-1.5 text-sm">
+            <span id="template-display-outline" className="block">{t("tpl.display.outline")}</span>
+            <div role="group" aria-labelledby="template-display-outline" className="flex rounded-md border border-border bg-surface-sunken p-0.5">
+              {OUTLINE_MODES.map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={settings.outline === mode}
+                  onClick={() => setSettings({ outline: mode })}
+                  className={cn(
+                    "h-8 min-w-0 flex-1 whitespace-nowrap rounded-[5px] px-1.5 text-xs font-medium outline-none transition-colors duration-150 ease-out focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11",
+                    settings.outline === mode ? "bg-surface-raised text-text shadow-sm" : "text-text-muted",
+                  )}
+                >
+                  {t(`tpl.display.outline.${mode}`)}
+                </button>
+              ))}
+            </div>
+          </div>
           <label htmlFor="template-display-dots" className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm max-sm:min-h-11">
             {t("tpl.display.dots")}
             <Switch id="template-display-dots" checked={settings.dots} onCheckedChange={(dots) => setSettings({ dots })} />

@@ -101,6 +101,21 @@ describe("TemplateRenderer", () => {
     expect(map.layers()).toEqual(["op-template-lyr-near-500-500"]);
   });
 
+  it("draws with the chosen outline mode and redraws when it changes", async () => {
+    const { gridCanvas } = await import("@/templates/raster");
+    const map = fakeMap();
+    const renderer = new TemplateRenderer(map as never);
+    const list = [template("near", 500_000, 500_000)];
+    renderer.sync(list, null, true, null, "outer");
+    await settle();
+    expect(vi.mocked(gridCanvas).mock.lastCall?.[4]).toBe("outer");
+    const calls = vi.mocked(gridCanvas).mock.calls.length;
+    renderer.sync(list, null, true, null, "all");
+    await settle();
+    expect(vi.mocked(gridCanvas).mock.calls.length).toBe(calls + 1);
+    expect(vi.mocked(gridCanvas).mock.lastCall?.[4]).toBe("all");
+  });
+
   it("removes a template that left the list", async () => {
     const map = fakeMap();
     const renderer = new TemplateRenderer(map as never);
