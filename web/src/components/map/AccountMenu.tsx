@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ThemeSelector } from "@/components/ThemeSelector";
 import { useMapUi } from "./map-ui-store";
+import { useStaffInbox } from "@/lib/staff-inbox";
 import { useT } from "@/i18n";
 import { PlayerBadges } from "@/components/PlayerBadges";
 import { useStableNavigate } from "@/lib/use-stable-navigate";
@@ -68,6 +69,11 @@ export function AccountMenu() {
   // commit and /me poll produces a new object and used to re-fetch the count.
   const userId = user?.id;
   const hiddenCategories = useHiddenCategories(userId);
+  const staffInbox = useStaffInbox(user != null && roleSatisfies(user.role, "moderator"));
+  const staffWaiting =
+    staffInbox.total > 0
+      ? t("acct.staffWaiting", { tickets: staffInbox.tickets, flags: staffInbox.botFlags, appeals: staffInbox.appeals })
+      : null;
 
   // Unread badge: live push (SSE), plus a sparse poll as fallback and a
   // refresh when the panel closes.
@@ -128,9 +134,7 @@ export function AccountMenu() {
         <Button
           variant="ghost"
           className="relative h-11 gap-2 rounded-xl px-2"
-          aria-label={
-            unread > 0 ? `${t("acct.menu")}, ${t("acct.unread", { count: unread })}` : t("acct.menu")
-          }
+          aria-label={[t("acct.menu"), unread > 0 ? t("acct.unread", { count: unread }) : null, staffWaiting].filter(Boolean).join(", ")}
         >
           <span className="relative">
             <Avatar className="size-8">
@@ -155,6 +159,16 @@ export function AccountMenu() {
               className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white"
             >
               {unread > 9 ? "9+" : unread}
+            </span>
+          ) : null}
+          {staffInbox.total > 0 ? (
+            <span
+              aria-hidden
+              data-testid="staff-inbox-badge"
+              title={staffWaiting ?? undefined}
+              className="absolute -left-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground ring-2 ring-map-control-bg"
+            >
+              {staffInbox.total > 9 ? "9+" : staffInbox.total}
             </span>
           ) : null}
           <span className="hidden max-w-28 truncate text-sm font-medium md:inline">{user.name}</span>
@@ -206,6 +220,15 @@ export function AccountMenu() {
             <DropdownMenuItem onSelect={() => navigate("/moderation")}>
               <ShieldHalf className="size-4" aria-hidden />
               <span>{t("acct.moderation")}</span>
+              {staffInbox.total > 0 ? (
+                <span
+                  title={staffWaiting ?? undefined}
+                  className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold tabular-nums text-primary-foreground"
+                >
+                  <span className="sr-only">{staffWaiting}</span>
+                  <span aria-hidden>{staffInbox.total > 99 ? "99+" : staffInbox.total}</span>
+                </span>
+              ) : null}
             </DropdownMenuItem>
             {roleSatisfies(user.role, "admin") ? (
               <DropdownMenuItem onSelect={() => navigate("/admin")}>

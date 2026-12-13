@@ -6,10 +6,10 @@
  * human check before painting. Staff look at the account here, punish it
  * with the usual profile tools, then mark the flag handled, or clear it.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { ArrowLeft, Bot, Check, ShieldX, UserRoundSearch } from "lucide-react";
+import { ArrowLeft, Bot, Check, MapPin, ShieldX, UserRoundSearch } from "lucide-react";
 import { api, ApiError } from "@/api";
 import type { BotFlag, BotFlagList, BotFlagStatus } from "@/api/types";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,8 @@ import { StatusBadge, type StatusKind } from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
 import { UserProfileModeration } from "@/components/staff/UserProfileModeration";
 import { useT, type TFunction } from "@/i18n";
+import { groupBotFlags, groupSuspects } from "@/lib/bot-flag-groups";
+import { mapPath } from "@/lib/social-links";
 import { debounce, LIVE_REFETCH_DEBOUNCE_MS } from "@/lib/debounce";
 import { onLive } from "@/lib/live";
 import { useLatestRequest } from "@/lib/use-latest-request";
@@ -178,7 +180,9 @@ export default function BotFlagsPage() {
         <EmptyState title={t("antibot.flags.empty")} />
       ) : (
         <div className="flex flex-col gap-3">
-          {list.flags.map((flag) => (
+          {groupBotFlags(list.flags).map((group) => (
+            <FlagGroup key={group[0]!.id} group={group}>
+              {group.map((flag) => (
             <Card key={flag.id} data-testid="bot-flag">
               <CardContent className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-2">
@@ -219,6 +223,14 @@ export default function BotFlagsPage() {
                     <UserRoundSearch className="mr-2 size-4" aria-hidden />
                     {t("antibot.flags.lookup")}
                   </Button>
+                  {flag.location ? (
+                    <Button asChild variant="outline" size="sm" className="max-sm:h-11">
+                      <Link to={mapPath(flag.location.latitude, flag.location.longitude)} data-testid="bot-flag-location">
+                        <MapPin className="mr-2 size-4" aria-hidden />
+                        {t("antibot.flags.location")}
+                      </Link>
+                    </Button>
+                  ) : null}
                 </div>
                 {inspect === flag.user.id ? <UserProfileModeration key={flag.user.id} userId={flag.user.id} /> : null}
 
@@ -255,10 +267,39 @@ export default function BotFlagsPage() {
                 )}
               </CardContent>
             </Card>
+              ))}
+            </FlagGroup>
           ))}
           {totalPages > 1 ? <Pager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
         </div>
       )}
     </div>
+  );
+}
+
+/** Flags on linked accounts sit in one frame that names the suspects; a lone flag has no frame. */
+function FlagGroup({ group, children }: { group: BotFlag[]; children: ReactNode }) {
+  const t = useT();
+  if (group.length < 2) return <>{children}</>;
+  const suspects = groupSuspects(group);
+  return (
+    <section
+      data-testid="bot-flag-group"
+      aria-label={t("antibot.flags.group", { count: suspects.length })}
+      className="flex flex-col gap-3 rounded-xl border border-border bg-surface-sunken p-3"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="text-sm font-semibold">
+          {suspects.length > 1 ? t("antibot.flags.group", { count: suspects.length }) : t("antibot.flags.groupOne")}
+        </h2>
+        {suspects.map((suspect) => (
+          <span key={suspect.id} className="max-w-48 truncate rounded-full border border-border bg-surface-raised px-2 py-0.5 text-xs">
+            {suspect.name}
+          </span>
+        ))}
+        <span className="ml-auto text-xs tabular-nums text-text-muted">{t("antibot.flags.groupFlags", { count: group.length })}</span>
+      </div>
+      {children}
+    </section>
   );
 }

@@ -561,7 +561,7 @@ describe("5. the patched game reads the upgraded data", () => {
 		}
 	});
 
-	it("pixel info names the renamed painter and the stored region; a banned painter shows as Suspended Account", async () => {
+	it("pixel info names the renamed painter and the stored region; a banned painter shows as Banned", async () => {
 		const users = new Map(rows(afterBoot, "User")
 			.map(u => [u["id"]!, u]));
 		const regions = rows(before, "Region");
@@ -601,7 +601,7 @@ describe("5. the patched game reads the upgraded data", () => {
 		const banned = await request(handler!)
 			.get(`/s0/pixel/${bannedPixel["tileX"]}/${bannedPixel["tileY"]}`)
 			.query({ x: bannedPixel["x"], y: bannedPixel["y"] });
-		expect(banned.body.paintedBy).toEqual({ id: -1, name: "Suspended Account", paintedAt: iso(bannedPixel["paintedAt"]) });
+		expect(banned.body.paintedBy).toEqual({ id: -1, name: "Banned", paintedAt: iso(bannedPixel["paintedAt"]) });
 	});
 
 	it("leaderboards: player all-time from User and alliance all-time from Alliance as before; the view-based boards are empty until the warm-up, then show what it computed from the upgraded stats", async () => {

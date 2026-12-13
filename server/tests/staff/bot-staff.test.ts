@@ -520,8 +520,9 @@ describe("Discord bot staff routes", () => {
 				player: { id: player.id, name: "Clicky" },
 				detector: "ring",
 				hits: 3,
-				summary: "Takes turns on one tile with 1 other account(s) from one address or device: 12 handoffs in 24 h.",
-				partnerIds: [reporter.id]
+				summary: "Takes turns on one tile with 1 linked account(s): 12 handoffs in 24 h",
+				partnerIds: [reporter.id],
+				location: null
 			}]);
 			cursor = res.body.cursor;
 			expect((await botGet(`/bot/alerts?after=${cursor}`)).body.items).toEqual([]);

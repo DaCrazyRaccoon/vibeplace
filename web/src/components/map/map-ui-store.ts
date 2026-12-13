@@ -70,6 +70,8 @@ interface MapUiState {
   measureActive: boolean;
   measureA: MeasurePoint | null;
   measureB: MeasurePoint | null;
+  /** A handle of the measured area is being dragged: the area is not settled yet. */
+  measureResizing: boolean;
   reportTarget: ReportTarget | null;
   chatReportTarget: ChatReportTarget | null;
   /**
@@ -115,6 +117,9 @@ interface MapUiState {
   /** First call sets corner A, second sets corner B, third restarts at A. */
   placeMeasureCorner: (point: MeasurePoint) => void;
   clearMeasure: () => void;
+  /** Both corners at once: a handle of the area was dragged. */
+  setMeasureCorners: (a: MeasurePoint, b: MeasurePoint) => void;
+  setMeasureResizing: (resizing: boolean) => void;
   setReportTarget: (target: ReportTarget | null) => void;
   setChatReportTarget: (target: ChatReportTarget | null) => void;
   setCenterRegion: (region: RegionInfo | null) => void;
@@ -137,6 +142,7 @@ export const useMapUi = create<MapUiState>((set) => ({
   measureActive: false,
   measureA: null,
   measureB: null,
+  measureResizing: false,
   reportTarget: null,
   chatReportTarget: null,
   centerRegion: null,
@@ -175,7 +181,7 @@ export const useMapUi = create<MapUiState>((set) => ({
     set(
       active
         ? { measureActive: true, measureA: null, measureB: null, paintMode: false }
-        : { measureActive: false, measureA: null, measureB: null },
+        : { measureActive: false, measureA: null, measureB: null, measureResizing: false },
     ),
   placeMeasureCorner: (point) =>
     set((s) =>
@@ -183,7 +189,9 @@ export const useMapUi = create<MapUiState>((set) => ({
         ? { measureA: point, measureB: null }
         : { measureB: point },
     ),
-  clearMeasure: () => set({ measureA: null, measureB: null }),
+  clearMeasure: () => set({ measureA: null, measureB: null, measureResizing: false }),
+  setMeasureCorners: (a, b) => set((s) => (s.measureActive ? { measureA: a, measureB: b } : s)),
+  setMeasureResizing: (resizing) => set({ measureResizing: resizing }),
   setReportTarget: (target) => set({ reportTarget: target }),
   setChatReportTarget: (target) => set({ chatReportTarget: target }),
   setCenterRegion: (region) => set({ centerRegion: region }),

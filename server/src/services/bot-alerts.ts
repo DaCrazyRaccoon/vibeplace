@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { type LastPixel, lastPixelsOf } from "./last-pixel.js";
 import { TILE_SIZE } from "../config/pixel.js";
 import { worldPixelToLatLng } from "./game-event-types.js";
 import { parseRaidAlert } from "./raid.js";
@@ -76,17 +77,18 @@ const playerName = (user: { name: string; nickname: string | null }) => user.nic
 function flagSummary(kind: string, details: Record<string, unknown>): string {
 	const number = (key: string) => (typeof details[key] === "number" ? details[key] : null);
 	const count = (key: string) => (Array.isArray(details[key]) ? details[key].length : 0);
+	const gap = number("medianGapMs");
 	switch (kind) {
 	case "cadence":
-		return `Paints at a fixed rhythm: ${number("requests") ?? "many"} requests in ${number("windowSeconds") ?? 120} s, one every ${number("medianGapMs") ?? "?"} ms.`;
+		return `${number("requests") ?? "Many"} paints in ${number("windowSeconds") ?? 120} s, one every ${gap === null ? "?" : (gap / 1000).toFixed(1)} s`;
 	case "probe":
-		return `Paints one pixel, then all charges about 30 s later: ${number("probesToday") ?? "several"} times today.`;
+		return `1 test pixel, then all charges 30 s later: ${number("probesToday") ?? "several"} times today`;
 	case "ring":
-		return `Takes turns on one tile with ${count("partners")} other account(s) from one address or device: ${number("handoffs") ?? "several"} handoffs in 24 h.`;
+		return `Takes turns on one tile with ${count("partners")} linked account(s): ${number("handoffs") ?? "several"} handoffs in 24 h`;
 	case "farm":
-		return `Signed up in a burst with ${count("accounts")} other account(s) from one ${details["sameSignup"] === "device" ? "device" : "address"}.`;
+		return `Signed up in a burst with ${count("accounts")} account(s) on one ${details["sameSignup"] === "device" ? "device" : "address"}`;
 	default:
-		return "Flagged by a detector.";
+		return "Flagged";
 	}
 }
 
@@ -98,7 +100,7 @@ function flagPartners(details: Record<string, unknown>): number[] {
 }
 
 export type AlertItem =
-	| { kind: "antibot"; id: string; createdAt: string; player: { id: number; name: string }; detector: string; hits: number; summary: string; partnerIds: number[] }
+	| { kind: "antibot"; id: string; createdAt: string; player: { id: number; name: string }; detector: string; hits: number; summary: string; partnerIds: number[]; /** Where the player last painted. */ location: LastPixel | null }
 	| { kind: "same_address"; id: string; createdAt: string; player: { id: number; name: string }; matches: { id: number; name: string; state: "banned" | "timeout" }[]; matchCount: number }
 	| {
 		kind: "raid"; id: string; createdAt: string;
@@ -136,6 +138,7 @@ export async function alertsAfter(prisma: PrismaClient, after: AlertCursor, limi
 		? await prisma.user.findMany({ where: { id: { in: [...new Set(flagPage.map(flag => flag.userId))] } }, select: { id: true, name: true, nickname: true } })
 		: [];
 	const flaggedName = new Map(flagged.map(user => [user.id, playerName(user)]));
+	const flaggedAt = await lastPixelsOf(prisma, flagPage.map(flag => flag.userId));
 	for (const flag of flagPage) {
 		cursor.flag = flag.id;
 		let details: Record<string, unknown> = {};
@@ -150,7 +153,8 @@ export async function alertsAfter(prisma: PrismaClient, after: AlertCursor, limi
 			detector: flag.kind,
 			hits: flag.hits,
 			summary: flagSummary(flag.kind, details),
-			partnerIds: flagPartners(details)
+			partnerIds: flagPartners(details),
+			location: flaggedAt.get(flag.userId) ?? null
 		});
 	}
 

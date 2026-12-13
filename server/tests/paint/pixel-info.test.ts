@@ -77,9 +77,17 @@ describe("GET /:season/pixel/:tileX/:tileY", () => {
 		});
 	});
 
-	it("masks a banned painter as Suspended Account with only the paint time", async () => {
+	it("masks a banned painter as Banned with only the paint time", async () => {
 		const res = await (await agent()).get(`/s0/pixel/${tile.x}/${tile.y}?x=0&y=0`);
-		expect(res.body.paintedBy).toEqual({ id: -1, name: "Suspended Account", paintedAt: paintedAt.toISOString() });
+		expect(res.body.paintedBy).toEqual({ id: -1, name: "Banned", paintedAt: paintedAt.toISOString() });
+	});
+
+	it("masks a timed-out painter the same way, and names them again once the timeout is over", async () => {
+		const url = `/s0/pixel/${tile.x}/${tile.y}?x=1&y=1`;
+		await prisma.user.update({ where: { id: bob.user.id }, data: { timeoutUntil: new Date(Date.now() + 3_600_000) } });
+		expect((await (await agent()).get(url)).body.paintedBy).toEqual({ id: -1, name: "Banned", paintedAt: paintedAt.toISOString() });
+		await prisma.user.update({ where: { id: bob.user.id }, data: { timeoutUntil: new Date(Date.now() - 1000) } });
+		expect((await (await agent()).get(url)).body.paintedBy).toMatchObject({ id: bob.user.id, name: "Bobby" });
 	});
 
 	it("does not need a session", async () => {

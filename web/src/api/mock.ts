@@ -65,7 +65,7 @@ import {
 import type { TemplateLimits, TemplateMeta, TemplateWriteRequest } from "./types";
 import type { TemplateRestorePreview } from "./types";
 import type { PaletteColorPatch, PaletteEntry } from "./types";
-import type { ActivityHeatmap, HeatmapWindow } from "./types";
+import type { ActivityHeatmap, BotFlag, HeatmapWindow } from "./types";
 import type { OpenplaceApi } from "./interface";
 import { createSocialMock, mockMeSocialFields, seedSocialState, type MockSocialState, type SocialWorld } from "./mock-social";
 import { createLinkFormMock, mockFormLinked, mockLinkRequiredError, mockMeLinkFields, seedLinkState, type LinkWorld, type MockLinkState } from "./mock-link-form";
@@ -2029,12 +2029,21 @@ export function createMockClient(): OpenplaceApi {
     getBotFlags: async (_status, page = 1) => {
       await delay();
       requireStaff();
-      return { total: 0, page, limit: 50, flags: [] };
+      // A ring of two accounts with a second flag on one of them, and a lone account: the grouped view.
+      const at = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      const base = { status: "open" as const, resolvedBy: null, resolvedAt: null, note: null };
+      const here = { tileX: 1023, tileY: 681, x: 430, y: 512, latitude: 51.5072, longitude: -0.1276 };
+      const flags: BotFlag[] = [
+        { ...base, id: 1, kind: "ring", hits: 3, details: { handoffs: 12, sharedDeviceHandoffs: 4, hours: 24 }, partners: [{ id: 9102, name: "rowscanner_alt" }], createdAt: at(50), updatedAt: at(12), location: here, user: { id: 9101, name: "rowscanner", pixelsPainted: 5210, createdAt: at(4000) } },
+        { ...base, id: 2, kind: "cadence", hits: 1, details: { requests: 90, windowSeconds: 120, medianGapMs: 1100, sameSizeShare: 0.95, commonSize: 20 }, partners: [], createdAt: at(40), updatedAt: at(40), location: null, user: { id: 9200, name: "metronome", pixelsPainted: 880, createdAt: at(900) } },
+        { ...base, id: 3, kind: "probe", hits: 2, details: { probesToday: 7 }, partners: [], createdAt: at(30), updatedAt: at(30), location: here, user: { id: 9102, name: "rowscanner_alt", pixelsPainted: 310, createdAt: at(300), timedOut: true } },
+      ];
+      return { total: flags.length, page, limit: 50, flags: page === 1 ? flags : [] };
     },
     getBotFlagCount: async () => {
       await delay();
       requireStaff();
-      return { open: 0, enabled: false };
+      return { open: 3, enabled: true };
     },
     resolveBotFlag: async () => {
       await delay();
@@ -2258,7 +2267,7 @@ export function createMockClient(): OpenplaceApi {
       if (!painter || painter.banned) {
         return {
           region,
-          paintedBy: { id: -1, name: "Suspended Account", paintedAt: pixel.paintedAt },
+          paintedBy: { id: -1, name: "Banned", paintedAt: pixel.paintedAt },
         } satisfies PixelInfo;
       }
       const alliance = painter.allianceId != null ? db.alliances.find((a) => a.id === painter.allianceId) : undefined;

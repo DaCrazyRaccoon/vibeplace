@@ -172,7 +172,8 @@ describe("ModerationPage", () => {
       statsOk();
       mockApi.getPendingAppealCount.mockResolvedValue({ count: 0 });
       const view = renderAt(<ModerationPage />, "/moderation");
-      await screen.findByText("4");
+      // The open-ticket count: on its tile and on the All tickets button.
+      await waitFor(() => expect(screen.getByTestId("tickets-badge")).toHaveTextContent("4"));
       expect(within(screen.getByRole("link", { name: t("appeals.nav") })).queryByText(/\d/)).toBeNull();
       view.unmount();
 

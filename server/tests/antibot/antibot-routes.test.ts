@@ -354,7 +354,13 @@ describe("anti-bot layer (enabled)", () => {
 				.toBe(200);
 			const row = list.body.flags.find((f: { user: { id: number } }) => f.user.id === suspect.id);
 			expect(row)
-				.toMatchObject({ kind: "probe", status: "open", details: { probesToday: 7 }, user: { name: suspect.name, banned: false } });
+				.toMatchObject({ kind: "probe", status: "open", details: { probesToday: 7 }, location: null, user: { name: suspect.name, banned: false } });
+			// Once the account has painted, the flag says where its newest pixel is.
+			await prisma.tile.upsert({ where: { season_x_y: { season: 0, x: 1024, y: 1024 } }, update: {}, create: { season: 0, x: 1024, y: 1024 } });
+			await prisma.pixel.create({ data: { season: 0, tileX: 1024, tileY: 1024, x: 12, y: 34, colorId: 5, paintedBy: suspect.id } });
+			const placed = (await mod.get("/moderator/bot-flags?status=open")).body.flags.find((f: { user: { id: number } }) => f.user.id === suspect.id);
+			expect(placed.location)
+				.toMatchObject({ tileX: 1024, tileY: 1024, x: 12, y: 34, latitude: expect.any(Number), longitude: expect.any(Number) });
 			expect((await mod.get("/moderator/bot-flags/count")).body.open)
 				.toBeGreaterThanOrEqual(1);
 			expect((await mod.get("/moderator/bot-flags?status=weird")).status)

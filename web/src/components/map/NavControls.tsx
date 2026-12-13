@@ -32,9 +32,14 @@ import {
 } from "@/lib/rail-buttons";
 import { RailButtonsDialog } from "./RailButtonsDialog";
 import { useMyChatUnread } from "./alliance-chat-unread";
+import { useMyGoalsWaiting } from "./alliance-goals-waiting";
 
 /** New alliance chat messages: on the alliance button, and on More while it hides that button. */
 const UNREAD_DOT = "absolute right-1.5 top-1.5 size-2 rounded-full bg-primary ring-2 ring-map-control-bg";
+
+/** Alliance rewards to claim: a count on the other corner, so it and the chat dot can both show. */
+const REWARDS_BADGE =
+  "absolute -left-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold leading-none text-white tabular-nums";
 
 const BTN =
   "flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-map-control-bg text-map-control-text shadow-panel transition-colors hover:bg-surface-sunken";
@@ -77,6 +82,8 @@ export function NavControls() {
   const pinned = useRailPinned();
   const signedIn = useAuthStore((s) => s.user !== null);
   const chatUnread = useMyChatUnread();
+  const rewards = useMyGoalsWaiting();
+  const allianceLabel = chatUnread ? t("mapx.alliance.unread") : rewards > 0 ? t("mapx.alliance.rewards") : t("mapx.alliance");
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const rail = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -123,14 +130,19 @@ export function NavControls() {
       <button
         key="alliance"
         type="button"
-        // With unread messages the dialog opens on the chat.
-        onClick={() => setAllianceOpen(true, chatUnread ? "chat" : undefined)}
-        aria-label={chatUnread ? t("mapx.alliance.unread") : t("mapx.alliance")}
-        title={chatUnread ? t("mapx.alliance.unread") : t("mapx.alliance")}
+        // With unread messages the dialog opens on the chat; with rewards, on the goals.
+        onClick={() => setAllianceOpen(true, chatUnread ? "chat" : rewards > 0 ? "overview" : undefined)}
+        aria-label={allianceLabel}
+        title={allianceLabel}
         className={cn(BTN, "relative")}
       >
         <UsersRound className="size-5" aria-hidden />
         {chatUnread ? <span aria-hidden data-testid="rail-chat-unread" className={UNREAD_DOT} /> : null}
+        {rewards > 0 ? (
+          <span aria-hidden data-testid="rail-alliance-rewards" className={REWARDS_BADGE}>
+            {rewards > 9 ? "9+" : rewards}
+          </span>
+        ) : null}
       </button>
     ),
     archive: (
@@ -226,7 +238,9 @@ export function NavControls() {
   // More is there while it has something to reveal: hidden buttons, or the chooser.
   const hasMore = hidden.length > 0 || signedIn;
   // The alliance button is folded away: More carries its dot.
-  const moreUnread = chatUnread && !moreOpen && hidden.includes("alliance");
+  const allianceFolded = !moreOpen && hidden.includes("alliance");
+  const moreUnread = (chatUnread || rewards > 0) && allianceFolded;
+  const moreLabel = !moreUnread ? t("mapx.more") : chatUnread ? t("mapx.more.unread") : t("mapx.more.rewards");
   const names: Record<RailButton, { icon: ReactNode; label: string }> = {
     leaderboard: {
       icon: <Trophy className="size-5" aria-hidden />,
@@ -298,7 +312,7 @@ export function NavControls() {
           onClick={() => setMoreOpen(!moreOpen)}
           aria-expanded={moreOpen}
           aria-controls={moreOpen ? "nav-more" : undefined}
-          aria-label={moreUnread ? t("mapx.more.unread") : t("mapx.more")}
+          aria-label={moreLabel}
           title={t("mapx.more")}
           className={cn(BTN, "relative", moreOpen && "border-primary bg-surface-sunken")}
         >

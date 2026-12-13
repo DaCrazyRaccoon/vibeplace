@@ -79,6 +79,7 @@ import { AllianceTemplateSync } from "./AllianceTemplateSync";
 import { NotificationsPanel } from "./NotificationsPanel";
 import { LeaderboardDialog } from "./LeaderboardDialog";
 import { AllianceDialog } from "./AllianceDialog";
+import { MeasureHandles } from "./MeasureHandles";
 import { AboutDialog } from "./AboutDialog";
 import { MeasureTool } from "./MeasureTool";
 import { KeyboardPan } from "./KeyboardPan";
@@ -379,6 +380,7 @@ export default function MapChrome() {
       <TemplateShareDialog />
       <TemplateEditor />
       <MeasureTool />
+      <MeasureHandles />
       <HeatmapPanel />
       <ReportDialog />
       <FavoritesPanel />

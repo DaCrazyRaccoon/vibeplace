@@ -188,6 +188,8 @@ export type PixelInfoParams = {
 
 /** The painter shown for a pixel that a restore from template wrote: no account, no profile. */
 export const RESTORED_PAINTER = { id: -2, name: "Admin" } as const;
+/** What everyone sees as the painter while the real one is banned or timed out. */
+export const BANNED_PAINTER = { id: -1, name: "Banned" } as const;
 
 export interface PixelInfoResult {
 	paintedBy?: {
@@ -293,7 +295,7 @@ export class PixelService {
 				select: {
 					paintedAt: true,
 					user: {
-						select: { ...PAINTER_PROFILE_SELECT, banned: true, verified: true }
+						select: { ...PAINTER_PROFILE_SELECT, banned: true, timeoutUntil: true, verified: true }
 					}
 				}
 			});
@@ -304,12 +306,8 @@ export class PixelService {
 			})) {
 				paintedBy.push({ ...RESTORED_PAINTER, paintedAt: pixel.paintedAt });
 			} else if (pixel) {
-				if (pixel.user.banned) {
-					paintedBy.push({
-						id: -1,
-						name: "Suspended Account",
-						paintedAt: pixel.paintedAt
-					});
+				if (pixel.user.banned || pixel.user.timeoutUntil.getTime() > Date.now()) {
+					paintedBy.push({ ...BANNED_PAINTER, paintedAt: pixel.paintedAt });
 				} else {
 					paintedBy.push({
 						id: pixel.user.id,

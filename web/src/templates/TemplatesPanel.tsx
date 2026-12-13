@@ -165,7 +165,8 @@ function ColorList({ template, progress, leftOf }: { template: Template; progres
 
   // The count column is as wide as its widest text, so the buttons before it line up and stay put.
   const digits = rows.reduce((most, row) => Math.max(most, row.total.toLocaleString().length), t("tpl.color.off").length);
-  const countWidth = `${digits * 2 + 3}ch`;
+  // The two counts sit one above the other, so the colour name keeps the room.
+  const countWidth = `${digits + 2}ch`;
 
   const SMALL_BUTTON =
     "h-9 shrink-0 rounded-md border border-border bg-surface-raised px-2.5 text-xs font-medium outline-none transition-[border-color,transform] duration-150 ease-out hover:border-primary/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 max-sm:h-11";
@@ -236,14 +237,23 @@ function ColorList({ template, progress, leftOf }: { template: Template; progres
                 aria-pressed={selected}
                 aria-label={t("tpl.color.pick", { name: color.name })}
                 className={cn(
-                  "flex h-9 min-w-0 flex-1 items-center gap-2 rounded-md text-left text-xs outline-none transition-opacity duration-150 ease-out focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 max-sm:text-sm",
+                  "group/pick flex h-9 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-md text-left text-xs outline-none transition-opacity duration-150 ease-out focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 max-sm:text-sm",
                   isOff && "opacity-50",
                 )}
               >
-                <span aria-hidden className="relative size-5 shrink-0 rounded-[5px] border border-black/15" style={{ backgroundColor: color.hex }}>
+                <span
+                  aria-hidden
+                  className={cn(
+                    "relative size-5 shrink-0 rounded-[5px] border border-black/15 transition-[box-shadow,transform] duration-150 ease-out group-active/pick:scale-90 [@media(hover:hover)_and_(pointer:fine)]:group-hover/pick:ring-2 [@media(hover:hover)_and_(pointer:fine)]:group-hover/pick:ring-primary/60",
+                    selected && "ring-2 ring-primary",
+                  )}
+                  style={{ backgroundColor: color.hex }}
+                >
                   {locked ? <Lock className="absolute -bottom-1 -right-1 size-3 rounded-full bg-surface-raised p-px text-text-muted" /> : null}
                 </span>
-                <span className={cn("min-w-0 truncate", selected && "font-semibold")}>{color.name}</span>
+                <span className={cn("min-w-0 truncate", selected && "font-semibold")} title={color.name}>
+                  {color.name}
+                </span>
               </button>
               <button
                 type="button"
@@ -251,13 +261,16 @@ function ColorList({ template, progress, leftOf }: { template: Template; progres
                 onClick={(event) => goToMissing(row.index, event.shiftKey)}
                 aria-label={goTitle}
                 title={goTitle}
-                className="flex size-9 shrink-0 items-center justify-center rounded-md text-text-muted outline-none transition-[color,transform] duration-150 ease-out hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-25 max-sm:size-11"
+                className="flex h-9 w-7 shrink-0 items-center justify-center rounded-md text-text-muted outline-none transition-[color,transform] duration-150 ease-out hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.94] disabled:pointer-events-none disabled:opacity-25 max-sm:size-11"
               >
                 <MapPin className="size-4" aria-hidden />
               </button>
-              <span className={cn("shrink-0 whitespace-nowrap text-right text-xs tabular-nums", isOff && "opacity-50")} style={{ minWidth: countWidth }}>
-                {isOff ? t("tpl.color.off") : row.left == null ? "-" : row.left.toLocaleString()}
-                <span className="text-text-muted"> / {row.total.toLocaleString()}</span>
+              <span
+                className={cn("flex shrink-0 flex-col items-end whitespace-nowrap text-right text-xs leading-tight tabular-nums", isOff && "opacity-50")}
+                style={{ minWidth: countWidth }}
+              >
+                <span>{isOff ? t("tpl.color.off") : row.left == null ? "-" : row.left.toLocaleString()}</span>{" "}
+                <span className="text-[10px] text-text-muted">/ {row.total.toLocaleString()}</span>
               </span>
             </li>
           );
@@ -684,7 +697,7 @@ function DesktopPanel({ countText, onClose }: { countText: string | null; onClos
           <X className="size-4" aria-hidden />
         </button>
       </div>
-      <div className="space-y-3 overflow-y-auto overscroll-contain px-4 pb-4 pt-2 [scrollbar-gutter:stable]">
+      <div className="scroll-in-padding space-y-3 overflow-y-auto overscroll-contain pb-4 pl-4 pr-2 pt-2">
         <PanelBody />
       </div>
     </div>

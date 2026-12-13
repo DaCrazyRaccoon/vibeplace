@@ -261,6 +261,38 @@ describe("NavControls launchers", () => {
   });
 });
 
+describe("NavControls alliance rewards", () => {
+  const member = () => signIn(makeUser({ id: 2, allianceId: 4, railButtons: ["alliance"] }));
+  const goal = (done: boolean, claimed: boolean) => ({ key: `g${done}${claimed}`, kind: "pixels" as const, goal: 10, progress: done ? 10 : 3, reward: 5, done, claimed });
+  const progressSays = (achievements: ReturnType<typeof goal>[]) => vi.spyOn(api, "getAllianceProgress").mockResolvedValue({ achievements, missions: [] });
+
+  beforeEach(() => {
+    resetChatUnread();
+    vi.spyOn(api, "getMyAlliance").mockResolvedValue({ id: 4, chatLatestId: 0 } as Awaited<ReturnType<typeof api.getMyAlliance>>);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("counts the rewards that wait and opens the dialog on the goals", async () => {
+    progressSays([goal(true, false), goal(true, false), goal(true, true), goal(false, false)]);
+    member();
+    renderNav();
+    const button = await screen.findByRole("button", { name: "Alliance, rewards to claim" });
+    expect(within(button).getByTestId("rail-alliance-rewards")).toHaveTextContent("2");
+    fireEvent.click(button);
+    expect(useMapUi.getState()).toMatchObject({ allianceOpen: true, allianceSection: "overview" });
+  });
+
+  it("has no badge when nothing waits, and asks nothing without an alliance", async () => {
+    const read = progressSays([goal(true, true), goal(false, false)]);
+    member();
+    renderNav();
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId("rail-alliance-rewards")).toBeNull();
+    expect(screen.getByRole("button", { name: "Alliance" })).toBeInTheDocument();
+  });
+});
+
 describe("NavControls alliance chat", () => {
   const ALLIANCE_ID = 4;
   const member = () => signIn(makeUser({ id: 2, allianceId: ALLIANCE_ID, railButtons: ["alliance"] }));

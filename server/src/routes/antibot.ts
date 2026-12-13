@@ -13,6 +13,7 @@ import {
 	turnstileSiteKey,
 	verifyTurnstile
 } from "../services/antibot.js";
+import { lastPixelsOf } from "../services/last-pixel.js";
 import { emitToStaff } from "../services/live.js";
 import { logModAction } from "../services/moderation-log.js";
 import { rateLimiter } from "../services/rate-limiter.js";
@@ -99,6 +100,7 @@ export default function (app: App) {
 			})
 			: [];
 		const byId = new Map(users.map(user => [user.id, user]));
+		const lastPixels = await lastPixelsOf(prisma, rows.map(row => row.userId));
 		const brief = (id: number | null) => {
 			if (!id) return null;
 			const user = byId.get(id);
@@ -124,6 +126,7 @@ export default function (app: App) {
 					resolvedBy: brief(row.resolvedById),
 					resolvedAt: row.resolvedAt,
 					note: row.note,
+					location: lastPixels.get(row.userId) ?? null,
 					user: user
 						? {
 								id: user.id,

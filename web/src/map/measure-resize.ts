@@ -1,0 +1,66 @@
+/** Resizing a measured area by its eight handles: pure geometry, in global pixels. */
+import { WORLD_PIXELS } from "@/game/coords";
+
+export type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+export const RESIZE_HANDLES: readonly ResizeHandle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+/** The first and last pixel of each side, inclusive. */
+export interface PixelBox {
+  west: number;
+  north: number;
+  east: number;
+  south: number;
+}
+
+interface Pixel {
+  globalX: number;
+  globalY: number;
+}
+
+/** The box between two corners; null when it crosses the antimeridian (no handles there). */
+export function boxOf(a: Pixel, b: Pixel): PixelBox | null {
+  if (Math.abs(b.globalX - a.globalX) > WORLD_PIXELS / 2) return null;
+  return {
+    west: Math.min(a.globalX, b.globalX),
+    east: Math.max(a.globalX, b.globalX),
+    north: Math.min(a.globalY, b.globalY),
+    south: Math.max(a.globalY, b.globalY),
+  };
+}
+
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+
+/**
+ * `box` with the sides of `handle` moved to the pixel under the pointer. A
+ * side stops at the opposite one, so the area keeps at least one pixel and
+ * the handle in the hand stays the same handle.
+ */
+export function resizeBox(box: PixelBox, handle: ResizeHandle, pointer: Pixel): PixelBox {
+  const next = { ...box };
+  if (handle.includes("w")) next.west = clamp(pointer.globalX, 0, box.east);
+  if (handle.includes("e")) next.east = clamp(pointer.globalX, box.west, WORLD_PIXELS - 1);
+  if (handle.includes("n")) next.north = clamp(pointer.globalY, 0, box.south);
+  if (handle.includes("s")) next.south = clamp(pointer.globalY, box.north, WORLD_PIXELS - 1);
+  return next;
+}
+
+/** Where a handle sits: on the outer edge of the box, corners and side middles. */
+export function handleSpot(box: PixelBox, handle: ResizeHandle): { gx: number; gy: number } {
+  const midX = (box.west + box.east + 1) / 2;
+  const midY = (box.north + box.south + 1) / 2;
+  return {
+    gx: handle.includes("w") ? box.west : handle.includes("e") ? box.east + 1 : midX,
+    gy: handle.includes("n") ? box.north : handle.includes("s") ? box.south + 1 : midY,
+  };
+}
+
+export const HANDLE_CURSOR: Record<ResizeHandle, string> = {
+  nw: "nwse-resize",
+  se: "nwse-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+  n: "ns-resize",
+  s: "ns-resize",
+  e: "ew-resize",
+  w: "ew-resize",
+};

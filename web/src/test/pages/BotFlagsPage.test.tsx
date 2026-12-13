@@ -68,6 +68,37 @@ describe("BotFlagsPage", () => {
     expect(screen.queryByText(t("antibot.flags.off"))).not.toBeInTheDocument();
   });
 
+  it("links to where the flagged account last painted, and has no link without a pixel", async () => {
+    mockApi.getBotFlags.mockResolvedValue(
+      list([
+        flag({ location: { tileX: 1024, tileY: 1024, x: 12, y: 34, latitude: 45.50169, longitude: -73.56726 } }),
+        flag({ id: 12, user: { id: 43, name: "nopixels" }, location: null }),
+      ]),
+    );
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    const cards = await screen.findAllByTestId("bot-flag");
+    const link = within(cards[0]!).getByRole("link", { name: t("antibot.flags.location") });
+    expect(link.getAttribute("href")).toMatch(/^\/\?lat=45\.50169&lng=-73\.56726&zoom=\d+$/);
+    expect(within(cards[1]!).queryByTestId("bot-flag-location")).toBeNull();
+  });
+
+  it("frames the flags of linked accounts together and leaves a lone flag alone", async () => {
+    mockApi.getBotFlags.mockResolvedValue(
+      list([
+        flag({ id: 1, kind: "ring", user: { id: 50, name: "ringa" }, partners: [{ id: 51, name: "ringb" }] }),
+        flag({ id: 2, user: { id: 70, name: "loner" } }),
+        flag({ id: 3, kind: "probe", details: { probesToday: 6 }, user: { id: 51, name: "ringb" } }),
+      ]),
+    );
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    const group = await screen.findByTestId("bot-flag-group");
+    expect(group).toHaveAccessibleName("2 linked accounts");
+    expect(within(group).getAllByTestId("bot-flag")).toHaveLength(2);
+    expect(within(group).queryByText("loner")).toBeNull();
+    expect(screen.getAllByTestId("bot-flag")).toHaveLength(3);
+    expect(screen.getAllByTestId("bot-flag-group")).toHaveLength(1);
+  });
+
   it("lists the linked accounts of a ring flag", async () => {
     mockApi.getBotFlags.mockResolvedValue(
       list([flag({ kind: "ring", details: { handoffs: 12 }, partners: [{ id: 43, name: "alt1" }, null, { id: 44, name: "alt2" }] })]),

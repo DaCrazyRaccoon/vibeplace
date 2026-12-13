@@ -69,6 +69,10 @@ beforeEach(() => {
   resetApiMock();
   resetToastMock();
   resetLiveMock();
+  // Staff accounts read what waits for them (lib/staff-inbox).
+  apiMock.getModeratorOpenTicketsCount.mockResolvedValue({ tickets: 0 });
+  apiMock.getBotFlagCount.mockResolvedValue({ open: 0, enabled: true });
+  apiMock.getPendingAppealCount.mockResolvedValue({ count: 0 });
 });
 
 afterEach(() => {
@@ -82,6 +86,39 @@ describe("AccountMenu signed out", () => {
     expect(container.querySelector("button")).toBeNull();
     expect(apiMock.getNotificationCount).not.toHaveBeenCalled();
     expect(liveHandlerCount("notification")).toBe(0);
+  });
+});
+
+describe("AccountMenu staff inbox", () => {
+  it("shows staff what waits: tickets, bot flags and appeals, on the avatar and on Moderation", async () => {
+    apiMock.getModeratorOpenTicketsCount.mockResolvedValue({ tickets: 4 });
+    apiMock.getBotFlagCount.mockResolvedValue({ open: 2, enabled: true });
+    apiMock.getPendingAppealCount.mockResolvedValue({ count: 1 });
+    signInWithCount(0, { role: "moderator" });
+    renderMenu();
+    await waitFor(() => expect(screen.getByTestId("staff-inbox-badge")).toHaveTextContent("7"));
+    expect(trigger()).toHaveAccessibleName("Account menu, waiting for staff: 4 tickets, 2 bot flags, 1 appeals");
+    const menu = await openMenu(userEvent.setup());
+    expect(within(menu).getByRole("menuitem", { name: /Moderation/ })).toHaveTextContent("7");
+  });
+
+  it("keeps the other counts when one of the routes fails, and shows no badge at zero", async () => {
+    apiMock.getModeratorOpenTicketsCount.mockResolvedValue({ tickets: 0 });
+    apiMock.getBotFlagCount.mockRejectedValue(new Error("no route"));
+    apiMock.getPendingAppealCount.mockResolvedValue({ count: 0 });
+    signInWithCount(0, { role: "moderator" });
+    renderMenu();
+    await waitFor(() => expect(apiMock.getPendingAppealCount).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByTestId("staff-inbox-badge")).toBeNull();
+  });
+
+  it("asks nothing for a player", async () => {
+    signInWithCount(0);
+    renderMenu();
+    await act(async () => {});
+    expect(apiMock.getModeratorOpenTicketsCount).not.toHaveBeenCalled();
+    expect(apiMock.getBotFlagCount).not.toHaveBeenCalled();
   });
 });
 

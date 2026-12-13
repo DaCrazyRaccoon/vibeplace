@@ -328,3 +328,22 @@
 .wr-pan { animation: wrapped-pan 16s linear infinite; }
 .wr-float { animation: wrapped-float var(--wt, 5s) ease-in-out var(--wd, 0ms) infinite alternate; }
 .wr-fall { animation: wrapped-fall var(--wt, 9s) linear var(--wd, 0ms) infinite; }
+
+/* A scroll area whose bar sits inside the right padding: an 8px bar that is
+   always reserved, so with pr-2 the right side equals a pl-4 left side and
+   nothing moves when the bar appears. */
+.scroll-in-padding {
+  scrollbar-gutter: stable;
+}
+.scroll-in-padding::-webkit-scrollbar {
+  width: 8px;
+}
+.scroll-in-padding::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: color-mix(in srgb, currentColor 28%, transparent);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .scroll-in-padding {
+    scrollbar-width: thin;
+  }
+}

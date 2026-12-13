@@ -256,7 +256,7 @@ export interface RegionInfo {
 }
 
 export interface PixelPainter {
-  /** 0 = never painted; -1 = banned painter ("Suspended Account"); -2 = written by a staff restore ("Admin"). */
+  /** 0 = never painted; -1 = banned or timed-out painter ("Banned"); -2 = written by a staff restore ("Admin"). */
   id: number;
   name?: string;
   allianceId?: number;
@@ -314,6 +314,8 @@ export interface BotFlag {
   resolvedBy: { id: number; name: string } | null;
   resolvedAt: string | null;
   note: string | null;
+  /** Where the flagged account last painted; null when it has no pixel (or on an older server). */
+  location?: { tileX: number; tileY: number; x: number; y: number; latitude: number; longitude: number } | null;
   user: {
     id: number;
     name: string;

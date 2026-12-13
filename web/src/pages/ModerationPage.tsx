@@ -214,10 +214,18 @@ export default function ModerationPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{t("moderation.title")}</h1>
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" className="relative">
             <Link to="/moderation/tickets">
               <Inbox className="mr-2 size-4" aria-hidden />
               {t("moderation.allTickets")}
+              {stats.open != null && stats.open > 0 ? (
+                <span
+                  data-testid="tickets-badge"
+                  className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground"
+                >
+                  {stats.open > 9 ? "9+" : stats.open}
+                </span>
+              ) : null}
             </Link>
           </Button>
           <Button asChild variant="outline">

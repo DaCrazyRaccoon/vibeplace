@@ -11,6 +11,7 @@ import { ChevronDown, ChevronUp, Download, ImagePlus, LayoutTemplate, Loader2, T
 import { toast } from "sonner";
 import { api, SEASON, type AreaPainter } from "@/api";
 import { useMap } from "@/map";
+import { enableMiddleButtonPan } from "@/map/middle-pan";
 import { removeStyleLayers, useStyleLayers } from "@/map/style-layers";
 import { useAuthStore } from "@/stores/auth";
 import { roleSatisfies } from "@/lib/roles";
@@ -135,6 +136,8 @@ export function MeasureTool() {
   const cornerA = useMapUi((s) => s.measureA);
   const cornerB = useMapUi((s) => s.measureB);
   const placeMeasureCorner = useMapUi((s) => s.placeMeasureCorner);
+  /** A handle is being dragged: nothing is asked of the server until it is let go. */
+  const resizing = useMapUi((s) => s.measureResizing);
   const setMeasureActive = useMapUi((s) => s.setMeasureActive);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -168,7 +171,7 @@ export function MeasureTool() {
 
   // Staff: fetch the painter list whenever the rectangle settles.
   useEffect(() => {
-    if (!isStaff || !active || !cornerA || !cornerB || rectKey === null || tooLarge) return;
+    if (!isStaff || !active || !cornerA || !cornerB || rectKey === null || tooLarge || resizing) return;
     let stale = false;
     Promise.all(
       serverBoxes(cornerA, cornerB).map(([x0, y0, x1, y1]) => api.getAreaPainters(SEASON, x0, y0, x1, y1)),
@@ -185,7 +188,7 @@ export function MeasureTool() {
     return () => {
       stale = true;
     };
-  }, [isStaff, active, cornerA, cornerB, rectKey, reload, tooLarge]);
+  }, [isStaff, active, cornerA, cornerB, rectKey, reload, tooLarge, resizing]);
 
   const stats = useMemo(() => {
     if (!cornerA || !cornerB) return null;
@@ -210,8 +213,11 @@ export function MeasureTool() {
       placeMeasureCorner(lngLatToPixelIndex(event.lngLat.lng, event.lngLat.lat));
     };
     map.on("click", onClick);
+    // The left button places corners: the middle one moves the map.
+    const stopPan = enableMiddleButtonPan(map, "crosshair");
     return () => {
       map.off("click", onClick);
+      stopPan();
       canvas.style.cursor = "";
     };
   }, [map, active, placeMeasureCorner]);
@@ -459,7 +465,7 @@ export function MeasureTool() {
             <div className="space-y-2 border-t border-border pt-2">
               <AreaOutline
                 title={t("measure.painters.title")}
-                boxes={cornerA && cornerB ? serverBoxes(cornerA, cornerB) : []}
+                boxes={cornerA && cornerB && !resizing ? serverBoxes(cornerA, cornerB) : []}
                 painters={painters}
                 selected={selected}
               />

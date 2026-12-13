@@ -780,8 +780,8 @@ describe("TemplatesPanel colours", () => {
     const list = await openColors();
     const widths = () => within(list).getAllByRole("listitem").map((item) => (item.lastElementChild as HTMLElement).style.minWidth);
     const before = widths();
-    // Room for the largest count twice and the " / " between them.
-    expect(new Set(before)).toEqual(new Set([`${(2000).toLocaleString().length * 2 + 3}ch`]));
+    // Room for the largest count and the "/ " before it on the second line.
+    expect(new Set(before)).toEqual(new Set([`${(2000).toLocaleString().length + 2}ch`]));
     await user.click(screen.getByRole("button", { name: "None" }));
     expect(widths()).toEqual(before);
   });

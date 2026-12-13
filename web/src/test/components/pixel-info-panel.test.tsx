@@ -249,7 +249,7 @@ describe("PixelInfoPanel region and painter", () => {
     apiMock.getPixelInfo.mockResolvedValue(makePixelInfo({ paintedBy: { id: -1, paintedAt } }));
     openPanel();
     render(<PixelInfoPanel />);
-    expect(await screen.findByText("Suspended Account")).toBeInTheDocument();
+    expect(await screen.findByText("Banned")).toBeInTheDocument();
     expect(screen.getByText(formatDateTime(new Date(paintedAt)))).toBeInTheDocument();
     const report = screen.getByRole("button", { name: "Report" });
     expect(report).toBeDisabled();
