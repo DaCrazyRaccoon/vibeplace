@@ -72,6 +72,14 @@ describe("POST /alliance/chat/:id/report", () => {
 		const alliance = await prisma.alliance.findUniqueOrThrow({ where: { id: allianceId } });
 		expect(chatReportContext({ notes: ticket.notes, hasImage: false }))
 			.toEqual({ messageId, allianceId, allianceName: alliance.name, body: "a \"quoted\" line of the leader", notes: "not okay" });
+		// The chat as it was, with the reported message marked, and the author's name: no canvas picture.
+		const evidence = JSON.parse(ticket.evidence!);
+		expect(evidence.name)
+			.toBe(leader.user.name);
+		expect(evidence.area)
+			.toBeUndefined();
+		expect(evidence.chat)
+			.toEqual([expect.objectContaining({ id: messageId, userId: leader.user.id, name: leader.user.name, body: "a \"quoted\" line of the leader", reported: true })]);
 	});
 
 	it("marks the message as reported for the reporter only, and refuses a second report with 409", async () => {

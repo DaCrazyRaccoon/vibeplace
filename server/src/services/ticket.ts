@@ -5,6 +5,7 @@ import { NotificationService } from "./notification.js";
 import { emitToStaff } from "./live.js";
 import { logModAction } from "./moderation-log.js";
 import sharp, { type Metadata } from "sharp";
+import { collectEvidence } from "./ticket-evidence.js";
 
 interface ReportUserInput {
 	reportingUserId: number;
@@ -16,6 +17,10 @@ interface ReportUserInput {
 	notes: string;
 	/** Left out by a report with nothing to show (a chat message: its text is in the notes). */
 	image?: Express.Multer.File;
+	/** A report of an alliance chat message: the chat around it is kept as evidence. */
+	chat?: { messageId: number; allianceId: number };
+	/** False when the report has no place on the canvas (a gallery entry). */
+	place?: boolean;
 }
 
 interface ReportOptions {
@@ -197,7 +202,8 @@ export class TicketService {
 				zoom: input.zoom,
 				reason: input.reason,
 				notes: input.notes,
-				image: image ? new Uint8Array(image) : null
+				image: image ? new Uint8Array(image) : null,
+				evidence: await collectEvidence(this.prisma, input)
 			}
 		});
 		// Staff dashboards pick the new report up without a reload.

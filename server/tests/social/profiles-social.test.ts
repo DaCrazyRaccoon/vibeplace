@@ -489,7 +489,7 @@ describe("profile showcase", () => {
 			{ ...good, x: -1 },
 			{ ...good, x: 1.5 },
 			{ ...good, x: "0" },
-			{ ...good, x: 2_048_000 - 15 },
+			{ ...good, x: 2_048_000 },
 			{ ...good, y: 2_048_000 }
 		];
 		for (const body of bad) {

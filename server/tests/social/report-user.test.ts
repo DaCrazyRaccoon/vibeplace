@@ -74,6 +74,11 @@ describe("POST /report-user", () => {
 		const image = Buffer.from(ticket.image!);
 		expect(image.length).toBeGreaterThan(0);
 		expect([image[0], image[1]]).toEqual([0xFF, 0xD8]); // JPEG SOI marker
+		// The server's own evidence: the name at that moment and a PNG of the canvas around the place.
+		const evidence = JSON.parse(ticket.evidence!);
+		expect(evidence).toMatchObject({ name: target.name, areaSize: 96 });
+		expect(Buffer.from(evidence.area, "base64").subarray(1, 4).toString()).toBe("PNG");
+		expect(evidence.chat).toBeUndefined();
 	});
 
 	it("answers 400 Parameters missing when reason is absent", async () => {

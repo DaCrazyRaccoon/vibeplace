@@ -203,7 +203,8 @@ export async function setShowcase(prisma: PrismaClient, userId: number, slot: nu
 	if (w < SHOWCASE_MIN_SIDE || h < SHOWCASE_MIN_SIDE || w > SHOWCASE_MAX_SIDE || h > SHOWCASE_MAX_SIDE) {
 		throw new SocialError(`Each side must be ${SHOWCASE_MIN_SIDE} to ${SHOWCASE_MAX_SIDE} pixels`, 400);
 	}
-	if (x < 0 || y < 0 || x + w > WORLD_PIXELS || y + h > WORLD_PIXELS) {
+	// X goes round the world: an area may start before its edge and end after it.
+	if (x < 0 || y < 0 || x >= WORLD_PIXELS || y + h > WORLD_PIXELS) {
 		throw new SocialError("The area is outside the canvas", 400);
 	}
 	const data = { title, x, y, w, h, createdAt: new Date() };
@@ -227,7 +228,7 @@ async function renderArea(area: { x: number; y: number; w: number; h: number }):
 	// pixel.ts imports user.ts, which this file imports.
 	const { pixelService } = await import("./pixel.js");
 	const pieces: OverlayOptions[] = [];
-	const x1 = Math.min(TILE_COUNT - 1, Math.floor((area.x + area.w - 1) / TILE_SIZE));
+	const x1 = Math.floor((area.x + area.w - 1) / TILE_SIZE);
 	const y1 = Math.min(TILE_COUNT - 1, Math.floor((area.y + area.h - 1) / TILE_SIZE));
 	for (let ty = Math.floor(area.y / TILE_SIZE); ty <= y1; ty++) {
 		for (let tx = Math.floor(area.x / TILE_SIZE); tx <= x1; tx++) {
@@ -236,7 +237,8 @@ async function renderArea(area: { x: number; y: number; w: number; h: number }):
 			const right = Math.min(area.x + area.w, (tx + 1) * TILE_SIZE);
 			const bottom = Math.min(area.y + area.h, (ty + 1) * TILE_SIZE);
 			if (right <= left || bottom <= top) continue;
-			const tile = await pixelService.getTileImage(tx, ty);
+			// Past tile 2047 the world starts again at tile 0.
+			const tile = await pixelService.getTileImage(tx % TILE_COUNT, ty);
 			const input = await sharp(tile.buffer)
 				.ensureAlpha()
 				.extract({ left: left - tx * TILE_SIZE, top: top - ty * TILE_SIZE, width: right - left, height: bottom - top })

@@ -99,12 +99,12 @@ describe("TicketBrowserPage", () => {
   describe("filters from the URL", () => {
     it("loads all tickets, page 1, limit 15 by default and subscribes to 'ticket'", () => {
       renderAt(<TicketBrowserPage />, PATH);
-      expect(mockApi.browseTickets).toHaveBeenCalledWith({ status: "all", page: 1, limit: 15 });
+      expect(mockApi.browseTickets).toHaveBeenCalledWith({ status: "open", page: 1, limit: 15 });
       expect(onLiveMock).toHaveBeenCalledWith("ticket", expect.any(Function));
       expect(screen.getByText(t("common.loading"))).toBeInTheDocument();
       expect(screen.getByRole("heading", { name: t("tickets.title") })).toBeInTheDocument();
       expect(screen.getByRole("link", { name: t("common.back") })).toHaveAttribute("href", "/moderation");
-      expect(screen.getByRole("combobox", { name: t("tickets.filter.status") })).toHaveTextContent(t("tickets.status.all"));
+      expect(screen.getByRole("combobox", { name: t("tickets.filter.status") })).toHaveTextContent(t("tickets.status.open"));
       expect(screen.getByRole("combobox", { name: t("common.reason") })).toHaveTextContent(t("tickets.reason.all"));
     });
 
@@ -126,20 +126,20 @@ describe("TicketBrowserPage", () => {
       expect(mockApi.browseTickets).toHaveBeenCalledWith(expect.objectContaining({ page: expected }));
     });
 
-    it("falls back to 'all' for an unknown ?status= value (Batch 4, BUG-50)", () => {
+    it("falls back to open for an unknown ?status= value (Batch 4, BUG-50)", () => {
       renderAt(<TicketBrowserPage />, `${PATH}?status=bogus`);
-      expect(mockApi.browseTickets).toHaveBeenCalledWith({ status: "all", page: 1, limit: 15 });
+      expect(mockApi.browseTickets).toHaveBeenCalledWith({ status: "open", page: 1, limit: 15 });
     });
 
 
     it("omits the reason filter when ?reason= is empty", () => {
       renderAt(<TicketBrowserPage />, `${PATH}?reason=`);
-      expect(mockApi.browseTickets).toHaveBeenCalledWith({ status: "all", page: 1, limit: 15 });
+      expect(mockApi.browseTickets).toHaveBeenCalledWith({ status: "open", page: 1, limit: 15 });
     });
 
     it("B-72: treats an unknown ?reason= as 'all' (never sent to the API, no empty select)", () => {
       renderAt(<TicketBrowserPage />, `${PATH}?reason=bogus`);
-      expect(mockApi.browseTickets).toHaveBeenCalledWith({ status: "all", page: 1, limit: 15 });
+      expect(mockApi.browseTickets).toHaveBeenCalledWith({ status: "open", page: 1, limit: 15 });
       expect(screen.getByRole("combobox", { name: t("common.reason") })).toHaveTextContent(t("tickets.reason.all"));
     });
   });
@@ -327,21 +327,21 @@ describe("TicketBrowserPage", () => {
       await screen.findByText(t("tickets.empty"));
       const trigger = screen.getByRole("combobox", { name: t("tickets.filter.status") });
       fireEvent.keyDown(trigger, { key: "ArrowDown" });
-      fireEvent.click(await screen.findByRole("option", { name: t("tickets.status.open") }));
-      await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`${PATH}?reason=bot&status=open`));
+      fireEvent.click(await screen.findByRole("option", { name: t("tickets.status.closed") }));
+      await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`${PATH}?reason=bot&status=closed`));
       await waitFor(() =>
-        expect(mockApi.browseTickets).toHaveBeenLastCalledWith({ status: "open", page: 1, limit: 15, reason: "bot" }),
+        expect(mockApi.browseTickets).toHaveBeenLastCalledWith({ status: "closed", page: 1, limit: 15, reason: "bot" }),
       );
     });
 
-    it("removes the status param when 'All' is chosen", async () => {
+    it("keeps 'All' in the address, since Open is the default", async () => {
       mockApi.browseTickets.mockResolvedValue(page([]));
       renderAt(<TicketBrowserPage />, `${PATH}?status=closed`);
       await screen.findByText(t("tickets.empty"));
       const trigger = screen.getByRole("combobox", { name: t("tickets.filter.status") });
       fireEvent.keyDown(trigger, { key: "ArrowDown" });
       fireEvent.click(await screen.findByRole("option", { name: t("tickets.status.all") }));
-      await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(PATH));
+      await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`${PATH}?status=all`));
     });
 
     it("writes the reason into the URL and offers the seven staff reasons", async () => {
@@ -364,7 +364,7 @@ describe("TicketBrowserPage", () => {
       fireEvent.click(screen.getByRole("option", { name: BAN_REASON_MESSAGES.doxxing }));
       await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`${PATH}?reason=doxxing`));
       await waitFor(() =>
-        expect(mockApi.browseTickets).toHaveBeenLastCalledWith({ status: "all", page: 1, limit: 15, reason: "doxxing" }),
+        expect(mockApi.browseTickets).toHaveBeenLastCalledWith({ status: "open", page: 1, limit: 15, reason: "doxxing" }),
       );
     });
   });
@@ -503,7 +503,7 @@ describe("TicketBrowserPage", () => {
       const slowAll = deferred<BrowseTicketsResponse>();
       const fastOpen = deferred<BrowseTicketsResponse>();
       mockApi.browseTickets.mockReturnValueOnce(slowAll.promise).mockReturnValueOnce(fastOpen.promise);
-      renderAt(<TicketBrowserPage />, PATH);
+      renderAt(<TicketBrowserPage />, `${PATH}?status=all`);
       const trigger = screen.getByRole("combobox", { name: t("tickets.filter.status") });
       fireEvent.keyDown(trigger, { key: "ArrowDown" });
       fireEvent.click(await screen.findByRole("option", { name: t("tickets.status.open") }));
@@ -527,7 +527,7 @@ describe("TicketBrowserPage", () => {
       // The stale answer for the previous filter is ignored (Batch 4, BUG-40).
       expect(screen.getByText("open-user #1")).toBeInTheDocument();
       expect(screen.queryByText("stale-user #2")).not.toBeInTheDocument();
-      expect(screen.getByTestId("location").textContent).toBe(`${PATH}?status=open`);
+      expect(screen.getByTestId("location").textContent).toBe(PATH);
     });
 
   });

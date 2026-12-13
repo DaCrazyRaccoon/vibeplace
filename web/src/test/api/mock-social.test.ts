@@ -165,7 +165,7 @@ describe("mock: showcase", () => {
     ["a side of 15", 0, { ...AREA, w: 15 }],
     ["a side of 513", 0, { ...AREA, h: 513 }],
     ["a fraction", 0, { ...AREA, x: 1.5 }],
-    ["an area outside the canvas", 0, { ...AREA, x: 2_047_990 }],
+    ["an area outside the canvas", 0, { ...AREA, x: 2_048_000 }],
   ])("answers 400 to %s", async (_name, slot, req) => {
     await signIn("demo");
     expect((await failure(api.setShowcase(slot, req))).status).toBe(400);

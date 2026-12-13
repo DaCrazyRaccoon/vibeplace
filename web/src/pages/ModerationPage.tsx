@@ -7,6 +7,7 @@
  * POST /moderator/assign-new-tickets, POST /moderator/set-ticket-status
  * {ticketId, status: ignore|timeout|ban, assignedReason? (ban only)}.
  */
+import { TicketEvidenceView } from "@/components/TicketEvidenceView";
 import { ChatReportQuote } from "@/components/ChatReportQuote";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
@@ -376,6 +377,13 @@ export default function ModerationPage() {
                         src={report.imageUrl}
                         alt={t("moderation.ticket.evidence")}
                         className="mt-2 max-h-48 rounded-md border border-border object-contain"
+                      />
+                    ) : null}
+                    {report.evidence ? (
+                      <TicketEvidenceView
+                        evidence={report.evidence}
+                        currentName={ticket.reportedUser?.name}
+                        className="mt-2"
                       />
                     ) : null}
                   </div>

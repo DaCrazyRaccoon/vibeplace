@@ -318,6 +318,7 @@ export async function chatReportTarget(prisma: PrismaClient, userId: number, mes
 	}
 	return {
 		reportedUserId: row.userId,
+		chat: { messageId, allianceId },
 		// The ticket needs a place: the headquarters, when the alliance has one.
 		latitude: alliance.hqLatitude ?? 0,
 		longitude: alliance.hqLongitude ?? 0,

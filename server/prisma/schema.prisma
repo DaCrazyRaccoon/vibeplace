@@ -517,6 +517,8 @@ model Ticket {
   reason          String
   notes           String   @db.Text
   image           Bytes?
+  /// What the server saw when the report was made (services/ticket-evidence.ts), JSON.
+  evidence        String?  @db.MediumText
   resolution      String?
   severe          Boolean  @default(false)
   createdAt       DateTime @default(now())

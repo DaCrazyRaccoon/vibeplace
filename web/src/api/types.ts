@@ -876,6 +876,18 @@ export interface TicketUserSummary {
   pixelsPainted?: number;
 }
 
+/** What the server kept when a report was made. */
+export interface TicketEvidence {
+  /** The reported player's name at that moment. */
+  name: string;
+  /** PNG of the canvas around the reported place, base64. */
+  area?: string;
+  /** Side of that picture in canvas pixels. */
+  areaSize?: number;
+  /** The reported chat message with the messages around it, oldest first. */
+  chat?: { id: number; userId: number; name: string; body: string; at: string; reported: boolean }[];
+}
+
 export interface TicketReport {
   id: string;
   reportedLatitude: number;
@@ -885,6 +897,8 @@ export interface TicketReport {
   notes: string;
   /** Only on the report of an alliance chat message. */
   chat?: ChatReportContext;
+  /** Only on reports made since the server keeps evidence. */
+  evidence?: TicketEvidence;
   /** data URL; "" when none */
   imageUrl: string;
   createdAt: string;

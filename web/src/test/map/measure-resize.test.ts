@@ -11,9 +11,6 @@ describe("measure resize", () => {
     expect(boxOf(at(100, 229), at(149, 200))).toEqual(box);
   });
 
-  it("has no box across the antimeridian", () => {
-    expect(boxOf(at(10, 5), at(WORLD_PIXELS - 10, 9))).toBeNull();
-  });
 
   it("a corner handle moves its two sides, a side handle only its own", () => {
     expect(resizeBox(box, "se", at(180, 260))).toEqual({ ...box, east: 180, south: 260 });
@@ -22,11 +19,11 @@ describe("measure resize", () => {
     expect(resizeBox(box, "n", at(-50, 210))).toEqual({ ...box, north: 210 });
   });
 
-  it("a side stops at the opposite side and at the edge of the world", () => {
+  it("a side stops at the opposite side, and top and bottom at the edge of the world", () => {
     expect(resizeBox(box, "w", at(400, 0))).toEqual({ ...box, west: 149 });
     expect(resizeBox(box, "s", at(0, 10))).toEqual({ ...box, south: 200 });
-    expect(resizeBox(box, "nw", at(-5, -5))).toEqual({ ...box, west: 0, north: 0 });
-    expect(resizeBox(box, "se", at(WORLD_PIXELS + 5, WORLD_PIXELS + 5))).toEqual({ ...box, east: WORLD_PIXELS - 1, south: WORLD_PIXELS - 1 });
+    expect(resizeBox(box, "n", at(0, -5))).toEqual({ ...box, north: 0 });
+    expect(resizeBox(box, "s", at(0, WORLD_PIXELS + 5))).toEqual({ ...box, south: WORLD_PIXELS - 1 });
   });
 
   it("puts the handles on the outer edge: corners and side middles", () => {
@@ -35,5 +32,27 @@ describe("measure resize", () => {
     expect(handleSpot(box, "n")).toEqual({ gx: 125, gy: 200 });
     expect(handleSpot(box, "e")).toEqual({ gx: 150, gy: 215 });
     expect(new Set(RESIZE_HANDLES.map((handle) => JSON.stringify(handleSpot(box, handle)))).size).toBe(8);
+  });
+
+  describe("across the edge of the world", () => {
+    const W = 2_048_000;
+    it("reads two corners on either side as one narrow box", () => {
+      expect(boxOf({ globalX: W - 10, globalY: 5 }, { globalX: 20, globalY: 9 })).toEqual({ west: W - 10, east: W + 20, north: 5, south: 9 });
+    });
+    it("pulls the east side over the edge and back", () => {
+      const box = { west: W - 10, east: W - 5, north: 0, south: 4 };
+      const over = resizeBox(box, "e", { globalX: 30, globalY: 2 });
+      expect(over).toEqual({ ...box, east: W + 30 });
+      expect(resizeBox(over, "e", { globalX: W - 3, globalY: 2 })).toEqual({ ...box, east: W - 3 });
+    });
+    it("pulls the west side over the edge, keeping west inside the world", () => {
+      const box = { west: 5, east: 40, north: 0, south: 4 };
+      expect(resizeBox(box, "w", { globalX: W - 20, globalY: 2 })).toEqual({ west: W - 20, east: W + 40, north: 0, south: 4 });
+    });
+    it("puts the handles of a crossing box on its own sides", () => {
+      const box = boxOf({ globalX: W - 10, globalY: 0 }, { globalX: 20, globalY: 9 });
+      expect(handleSpot(box, "e").gx).toBe(W + 21);
+      expect(handleSpot(box, "w").gx).toBe(W - 10);
+    });
   });
 });

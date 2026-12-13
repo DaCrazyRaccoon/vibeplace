@@ -4,7 +4,7 @@
  * The share service asks for a short human check per code, shown in its own
  * frame; nothing here can skip it.
  */
-import { TILE_SIZE } from "@/game/coords";
+import { TILE_COUNT, TILE_SIZE } from "@/game/coords";
 import type { TemplateTile } from "@/game/event-template";
 import { PALETTE, paletteDerived } from "@/game/palette";
 import { SHARE_SERVICE_ORIGIN } from "@/lib/template-preview";
@@ -22,18 +22,25 @@ export interface ShareBounds {
   h: number;
 }
 
+const WORLD = TILE_COUNT * TILE_SIZE;
+
 /** The smallest box around every target pixel of the tiles; null when there is none. */
 export function templateBounds(tiles: TemplateTile[]): ShareBounds | null {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
+  // Tiles on both sides of the world's edge (2047 and 0): the low side counts
+  // as the columns after 2047, so the box is narrow, not as wide as the world.
+  const columns = tiles.map((tile) => tile.tileX);
+  const across = columns.length > 0 && Math.max(...columns) - Math.min(...columns) > TILE_COUNT / 2;
   for (const tile of tiles) {
+    const column = across && tile.tileX < TILE_COUNT / 2 ? tile.tileX + TILE_COUNT : tile.tileX;
     for (let y = 0; y < TILE_SIZE; y++) {
       const row = y * TILE_SIZE;
       for (let x = 0; x < TILE_SIZE; x++) {
         if (tile.grid[row + x] === 0) continue;
-        const gx = tile.tileX * TILE_SIZE + x;
+        const gx = column * TILE_SIZE + x;
         const gy = tile.tileY * TILE_SIZE + y;
         if (gx < minX) minX = gx;
         if (gx > maxX) maxX = gx;
@@ -58,7 +65,8 @@ export function templateRgba(tiles: TemplateTile[], bounds: ShareBounds): Uint8C
       for (let x = 0; x < TILE_SIZE; x++) {
         const colorId = tile.grid[y * TILE_SIZE + x];
         if (colorId === 0) continue;
-        const px = tile.tileX * TILE_SIZE + x - bounds.gx;
+        // Round the world: a tile at its start may lie after the bounds' west side.
+        const px = (((tile.tileX * TILE_SIZE + x - bounds.gx) % WORLD) + WORLD) % WORLD;
         const color = rgbOf().get(colorId);
         if (px < 0 || px >= bounds.w || !color) continue;
         const offset = (py * bounds.w + px) * 4;

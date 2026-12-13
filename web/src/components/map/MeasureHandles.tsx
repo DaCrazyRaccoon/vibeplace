@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef } from "react";
 import * as maplibregl from "maplibre-gl";
-import { globalPixelToLngLat, lngLatToPixelIndex } from "@/game/coords";
+import { globalPixelToLngLat, lngLatToPixelIndex, wrapGlobalX } from "@/game/coords";
 import { useMap } from "@/map";
 import { HANDLE_CURSOR, RESIZE_HANDLES, boxOf, handleSpot, resizeBox, type PixelBox, type ResizeHandle } from "@/map/measure-resize";
 import { useT } from "@/i18n";
@@ -71,7 +71,7 @@ export function MeasureHandles() {
         const next = resizeBox(start, handle, pixelAt(event));
         const now = boxRef.current;
         if (now && now.west === next.west && now.east === next.east && now.north === next.north && now.south === next.south) return;
-        useMapUi.getState().setMeasureCorners({ globalX: next.west, globalY: next.north }, { globalX: next.east, globalY: next.south });
+        useMapUi.getState().setMeasureCorners({ globalX: next.west, globalY: next.north }, { globalX: wrapGlobalX(next.east), globalY: next.south });
       };
       const onUp = () => {
         if (!start) return;

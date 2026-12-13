@@ -45,9 +45,10 @@ const PAGE_SIZE = 15;
 export default function TicketBrowserPage() {
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
-  // Only the known values reach the API; anything else is "all" (audit BUG-50/F4-10).
+  // Only the known values reach the API; anything else is "open", what staff
+  // come here for. "All" and "Closed" are a choice, kept in the address.
   const statusParam = searchParams.get("status");
-  const status: "all" | "open" | "closed" = statusParam === "open" || statusParam === "closed" ? statusParam : "all";
+  const status: "all" | "open" | "closed" = statusParam === "all" || statusParam === "closed" ? statusParam : "open";
   // Same rule for ?reason=: an unknown value is "all", so the API never gets
   // it and the select never shows an empty trigger (audit B-72).
   const reasonParam = searchParams.get("reason") ?? "";
@@ -64,7 +65,7 @@ export default function TicketBrowserPage() {
   const setFilter = (patch: Record<string, string>) => {
     const next = new URLSearchParams(searchParams);
     for (const [key, value] of Object.entries(patch)) {
-      if (value === "" || value === "all") next.delete(key);
+      if (key === "status" ? value === "open" : value === "" || value === "all") next.delete(key);
       else next.set(key, value);
     }
     next.delete("page");

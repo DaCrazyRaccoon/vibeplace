@@ -13,5 +13,5 @@ export interface MeasuredRect {
 
 export function fitsShowcase(rect: MeasuredRect): boolean {
   const side = (n: number) => n >= SHOWCASE_MIN_SIDE && n <= SHOWCASE_MAX_SIDE;
-  return side(rect.width) && side(rect.height) && rect.x0 >= 0 && rect.y0 >= 0 && rect.x0 + rect.width <= WORLD_PIXELS && rect.y0 + rect.height <= WORLD_PIXELS;
+  return side(rect.width) && side(rect.height) && rect.x0 >= 0 && rect.x0 < WORLD_PIXELS && rect.y0 >= 0 && rect.y0 + rect.height <= WORLD_PIXELS;
 }

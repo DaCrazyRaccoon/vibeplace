@@ -216,6 +216,7 @@ export default function (app: App) {
 				reportedUserId: entry.author.id,
 				...galleryEntryLocation(entry),
 				zoom: 15,
+				place: false,
 				reason: reason as BanReason,
 				notes: `Gallery template #${entry.id} "${entry.title}"${notes === "" ? "" : `: ${notes}`}`,
 				image: { buffer: Buffer.from(picture.image) } as Express.Multer.File

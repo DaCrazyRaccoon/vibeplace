@@ -47,7 +47,8 @@ describe("fitsShowcase", () => {
     [{ ...RECT, width: 15 }, false],
     [{ ...RECT, height: 513 }, false],
     // Across the antimeridian: past the east edge of the world.
-    [{ ...RECT, x0: 2_047_990 }, false],
+    [{ ...RECT, x0: 2_047_990 }, true],
+    [{ ...RECT, x0: 2_048_000 }, false],
   ])("%o → %s", (rect, fits) => {
     expect(fitsShowcase(rect)).toBe(fits);
   });

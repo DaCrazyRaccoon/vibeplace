@@ -635,7 +635,7 @@ export function createSocialMock(world: SocialWorld): SocialApi {
       if (w < SHOWCASE_MIN_SIDE || h < SHOWCASE_MIN_SIDE || w > SHOWCASE_MAX_SIDE || h > SHOWCASE_MAX_SIDE) {
         fail(400, `Each side must be ${SHOWCASE_MIN_SIDE} to ${SHOWCASE_MAX_SIDE} pixels`);
       }
-      if (x < 0 || y < 0 || x + w > WORLD_PIXELS || y + h > WORLD_PIXELS) fail(400, "The area is outside the canvas");
+      if (x < 0 || y < 0 || x >= WORLD_PIXELS || y + h > WORLD_PIXELS) fail(400, "The area is outside the canvas");
       const centre = globalPixelToLngLat(x + w / 2, y + h / 2);
       const entry: ShowcaseEntry = { slot, title, x, y, w, h, latitude: centre.lat, longitude: centre.lng, version: Date.now() };
       const state = world.state();

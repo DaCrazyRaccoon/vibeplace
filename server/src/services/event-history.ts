@@ -154,11 +154,13 @@ export async function renderArea(prisma: PrismaClient, box: Box): Promise<{ png:
 	const top = Math.floor(box.top / scale);
 	const width = Math.max(1, Math.min(COMPOSE_EDGE, Math.ceil((box.left + box.width) / scale) - left));
 	const height = Math.max(1, Math.min(COMPOSE_EDGE, Math.ceil((box.top + box.height) / scale) - top));
-	const lastTile = Math.ceil(TILE_COUNT / scale) - 1;
+	const columns = Math.ceil(TILE_COUNT / scale);
+	const lastTile = columns - 1;
 	const pieces: OverlayOptions[] = [];
 	for (let ty = Math.floor(top / TILE_SIZE); ty <= Math.min(lastTile, Math.floor((top + height - 1) / TILE_SIZE)); ty++) {
-		for (let tx = Math.floor(left / TILE_SIZE); tx <= Math.min(lastTile, Math.floor((left + width - 1) / TILE_SIZE)); tx++) {
-			const png = await tileImage(prisma, level, tx, ty);
+		// X goes round the world: a box past tile 2047 continues at tile 0.
+		for (let tx = Math.floor(left / TILE_SIZE); tx <= Math.floor((left + width - 1) / TILE_SIZE); tx++) {
+			const png = await tileImage(prisma, level, ((tx % columns) + columns) % columns, ty);
 			if (!png) continue;
 			const l = Math.max(left, tx * TILE_SIZE);
 			const t = Math.max(top, ty * TILE_SIZE);

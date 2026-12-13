@@ -12,6 +12,7 @@ import { batchPreviewBounds, logModAction, renderBinPreview } from "../services/
 import { UserService } from "../services/user.js";
 import { Prisma } from "@prisma/client";
 import { assignNewTickets, chatField, openTicketsCount, severeOpenTicketsCount, ticketListReport, ticketListUser } from "./staff-tickets.js";
+import { evidenceField } from "../services/ticket-evidence.js";
 import {
 	listAreaPainters,
 	listAreaPixels,
@@ -147,6 +148,7 @@ export default function (app: App) {
 					reason: true,
 					notes: true,
 					image: true,
+					evidence: true,
 					resolution: true,
 					severe: true,
 					createdAt: true,
@@ -313,6 +315,7 @@ export default function (app: App) {
 							notes: ticket.notes,
 							// Only on the report of an alliance chat message.
 							...chatField(ticket.notes, ticket.image !== null),
+							...evidenceField(ticket.evidence),
 							imageUrl: ticket.image
 								? `data:image/jpeg;base64,${Buffer.from(ticket.image)
 									.toString("base64")}`

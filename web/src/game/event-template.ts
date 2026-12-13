@@ -69,8 +69,8 @@ export function sliceImage(image: TemplateImage, originX: number, originY: numbe
     for (let x = 0; x < image.width; x++) {
       const offset = (y * image.width + x) * 4;
       if (image.rgba[offset + 3] <= 128) continue;
-      const gx = originX + x;
-      if (gx < 0 || gx >= world) continue;
+      // X goes round the world: a picture across its edge continues at tile 0.
+      const gx = (((originX + x) % world) + world) % world;
       const tileX = Math.floor(gx / TILE_SIZE);
       const key = `${tileX},${tileY}`;
       let tile = tiles.get(key);

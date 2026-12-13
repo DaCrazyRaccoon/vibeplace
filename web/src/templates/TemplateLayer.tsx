@@ -266,7 +266,10 @@ export class TemplateRenderer {
           else ctx.drawImage(source, x0 - t.gx, y0 - t.gy, ow, oh, 0, 0, cw, ch);
           piece.sig = sig;
         }
-        const coordinates = pieceCoordinates(x0, x1, y0, y1);
+        // A template across the world's edge: its pieces past tile 2047 sit
+        // at the start of the world (tile 0), where the map draws them.
+        const turn = tx >= TILE_COUNT ? WORLD_PIXELS : 0;
+        const coordinates = pieceCoordinates(x0 - turn, x1 - turn, y0, y1);
         const existing = this.map.getSource(piece.sourceId) as maplibregl.CanvasSource | undefined;
         if (fresh || !existing) {
           if (this.map.getLayer(piece.layerId)) this.map.removeLayer(piece.layerId);
