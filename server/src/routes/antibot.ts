@@ -17,10 +17,12 @@ import { lastPixelsOf } from "../services/last-pixel.js";
 import { emitToStaff } from "../services/live.js";
 import { logModAction } from "../services/moderation-log.js";
 import { rateLimiter } from "../services/rate-limiter.js";
-import { AuthenticatedRequest } from "../types/index.js";
-import { isStaffRole } from "../utils/roles.js";
+import { UserService } from "../services/user.js";
+import { AuthenticatedRequest, BanReason } from "../types/index.js";
+import { isAdminRole, isStaffRole, mayActOn } from "../utils/roles.js";
 
 const staffMiddleware = requireRole(isStaffRole);
+const userService = new UserService(prisma);
 const FLAG_STATUSES = new Set(["open", "cleared", "actioned"]);
 
 // A new flag reaches the staff pages live (the review queue badge).
@@ -149,7 +151,11 @@ export default function (app: App) {
 
 	/**
 	 * Staff decision on a flag: "cleared" (not a bot; the step-up stops) or
-	 * "actioned" (staff punished with the usual tools). Never bans here.
+	 * "actioned" (a bot). A confirmed bot gets the regular staff ban, reason
+	 * "bot": the ban moves the account's pixels to the recycle bin, and an
+	 * unban brings back what has not expired or been painted over. Its other
+	 * open flags close with this one. Only a staff decision bans; a detector
+	 * never does.
 	 */
 	app.post("/moderator/bot-flags/:id/resolve", authMiddleware, staffMiddleware, async (req: AuthenticatedRequest, res) => {
 		const id = Number.parseInt(req.params["id"] as string);
@@ -162,6 +168,29 @@ export default function (app: App) {
 			return res.status(400)
 				.json({ error: "Bad Request" });
 		}
+		if (status === "actioned") {
+			const flag = await prisma.botFlag.findUnique({ where: { id }, select: { userId: true, status: true } });
+			if (!flag) {
+				return res.status(404)
+					.json({ error: "Not Found" });
+			}
+			if (flag.status !== "open") {
+				return res.status(409)
+					.json({ error: "This flag was already resolved" });
+			}
+			const target = await prisma.user.findUnique({ where: { id: flag.userId }, select: { role: true } });
+			if (target && isAdminRole(target.role)) {
+				return res.status(403)
+					.json({ error: "Administrators cannot be banned or timed out" });
+			}
+			if (target && !mayActOn(req.user!.role, target.role)) {
+				return res.status(403)
+					.json({ error: "Only admins can punish staff" });
+			}
+			if (target) {
+				await userService.ban(flag.userId, true, BanReason.Bot, false, req.user!.id);
+			}
+		}
 		const updated = await prisma.botFlag.updateMany({
 			where: { id, status: "open" },
 			data: { status, resolvedById: req.user!.id, resolvedAt: new Date(), note: note || null }
@@ -173,6 +202,13 @@ export default function (app: App) {
 		}
 		const row = await prisma.botFlag.findUnique({ where: { id }, select: { userId: true, kind: true } });
 		if (row) {
+			if (status === "actioned") {
+				// The account is banned: its other open flags are settled too.
+				await prisma.botFlag.updateMany({
+					where: { userId: row.userId, status: "open" },
+					data: { status, resolvedById: req.user!.id, resolvedAt: new Date(), note: note || null }
+				});
+			}
 			forgetFlagCache(row.userId);
 			await logModAction(prisma, {
 				actorId: req.user!.id,
@@ -182,7 +218,7 @@ export default function (app: App) {
 			});
 		}
 		void emitToStaff("botflag", { id, status });
-		return res.json({ success: true });
+		return res.json({ success: true, banned: status === "actioned" });
 	});
 }
 

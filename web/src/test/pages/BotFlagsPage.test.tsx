@@ -64,7 +64,8 @@ describe("BotFlagsPage", () => {
     expect(within(card).getByText("rowscanner")).toBeInTheDocument();
     expect(within(card).getByText(t("antibot.flags.kind.cadence"))).toBeInTheDocument();
     expect(card).toHaveTextContent("90 paints in 120 s");
-    expect(card).toHaveTextContent("95% the same size (20 px)");
+    // The row is short; the full sentence is its tooltip.
+    expect(within(card).getByTitle(/95% the same size \(20 px\)/)).toHaveTextContent("90 paints in 120 s, one every");
     expect(screen.queryByText(t("antibot.flags.off"))).not.toBeInTheDocument();
   });
 
@@ -122,7 +123,10 @@ describe("BotFlagsPage", () => {
     mockApi.resolveBotFlag.mockResolvedValue({ success: true });
     renderAt(<BotFlagsPage />, "/moderation/bot-flags");
     await screen.findByTestId("bot-flag");
-    await userEvent.type(screen.getByLabelText(t("antibot.flags.note")), "  school network  ");
+    // The note field opens from its button, so a row stays short.
+    expect(screen.queryByRole("textbox", { name: t("antibot.flags.note") })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: t("antibot.flags.note") }));
+    await userEvent.type(screen.getByRole("textbox", { name: t("antibot.flags.note") }), "  school network  ");
     await userEvent.click(screen.getByRole("button", { name: t("antibot.flags.clear") }));
     await waitFor(() => expect(mockApi.resolveBotFlag).toHaveBeenCalledWith(11, "cleared", "school network"));
     expect(await screen.findByText(t("antibot.flags.empty"))).toBeInTheDocument();
@@ -135,6 +139,11 @@ describe("BotFlagsPage", () => {
     renderAt(<BotFlagsPage />, "/moderation/bot-flags");
     await screen.findByTestId("bot-flag");
     await userEvent.click(screen.getByRole("button", { name: t("antibot.flags.action") }));
+    // Confirming bans the account, so it asks first.
+    expect(mockApi.resolveBotFlag).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(t("antibot.flags.confirm.body"));
+    await userEvent.click(within(dialog).getByRole("button", { name: t("antibot.flags.confirm.yes") }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This flag is already resolved."));
     expect(mockApi.resolveBotFlag).toHaveBeenCalledWith(11, "actioned", undefined);
     expect(screen.getByRole("button", { name: t("antibot.flags.action") })).toBeEnabled();

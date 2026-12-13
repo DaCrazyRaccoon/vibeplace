@@ -9,11 +9,20 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { ArrowLeft, Bot, Check, MapPin, ShieldX, UserRoundSearch } from "lucide-react";
+import {
+  ArrowLeft,
+  Bot,
+  Check,
+  MapPin,
+  MessageSquare,
+  ShieldX,
+  UserRoundSearch,
+} from "lucide-react";
 import { api, ApiError } from "@/api";
 import type { BotFlag, BotFlagList, BotFlagStatus } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Label } from "@/components/ui/label";
 import { Pager } from "@/components/ui/pager";
 import {
@@ -36,7 +45,11 @@ import { useLatestRequest } from "@/lib/use-latest-request";
 
 type Filter = BotFlagStatus | "all";
 
-const STATUS_KIND: Record<BotFlagStatus, StatusKind> = { open: "pending", cleared: "success", actioned: "danger" };
+const STATUS_KIND: Record<BotFlagStatus, StatusKind> = {
+  open: "pending",
+  cleared: "success",
+  actioned: "danger",
+};
 
 function num(details: Record<string, unknown> | null, key: string): string {
   const value = details?.[key];
@@ -52,7 +65,10 @@ function explain(flag: BotFlag, t: TFunction): string {
         requests: num(d, "requests"),
         seconds: num(d, "windowSeconds"),
         gap: num(d, "medianGapMs"),
-        share: typeof d?.["sameSizeShare"] === "number" ? Math.round((d["sameSizeShare"] as number) * 100) : "?",
+        share:
+          typeof d?.["sameSizeShare"] === "number"
+            ? Math.round((d["sameSizeShare"] as number) * 100)
+            : "?",
         size: num(d, "commonSize"),
       });
     case "probe":
@@ -61,6 +77,30 @@ function explain(flag: BotFlag, t: TFunction): string {
       return t("antibot.flags.explain.ring", { handoffs: num(d, "handoffs") });
     case "farm":
       return t("antibot.flags.explain.farm", {
+        source: d?.["sameSignup"] === "device" ? "device" : "connection",
+      });
+  }
+}
+
+/** The same finding in a few words, for the row; the full sentence is its tooltip. */
+function brief(flag: BotFlag, t: TFunction): string {
+  const d = flag.details;
+  switch (flag.kind) {
+    case "cadence":
+      return t("antibot.flags.brief.cadence", {
+        requests: num(d, "requests"),
+        seconds: num(d, "windowSeconds"),
+        gap:
+          typeof d?.["medianGapMs"] === "number"
+            ? ((d["medianGapMs"] as number) / 1000).toFixed(1)
+            : "?",
+      });
+    case "probe":
+      return t("antibot.flags.brief.probe", { count: num(d, "probesToday") });
+    case "ring":
+      return t("antibot.flags.brief.ring", { handoffs: num(d, "handoffs") });
+    case "farm":
+      return t("antibot.flags.brief.farm", {
         source: d?.["sameSignup"] === "device" ? "device" : "connection",
       });
   }
@@ -76,7 +116,10 @@ export default function BotFlagsPage() {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [notes, setNotes] = useState<Record<number, string>>({});
   const [busyId, setBusyId] = useState<number | null>(null);
+  /** The flag whose profile moderation is open under its row. */
   const [inspect, setInspect] = useState<number | null>(null);
+  /** The flag whose note field is open. */
+  const [noteOpen, setNoteOpen] = useState<number | null>(null);
 
   const latest = useLatestRequest();
   const load = useCallback(() => {
@@ -117,19 +160,39 @@ export default function BotFlagsPage() {
     api
       .resolveBotFlag(flag.id, status, notes[flag.id]?.trim() || undefined)
       .then(() => {
-        toast.success(t(status === "cleared" ? "antibot.flags.cleared" : "antibot.flags.actioned"));
+        toast.success(
+          t(
+            status === "cleared"
+              ? "antibot.flags.cleared"
+              : "antibot.flags.actioned",
+          ),
+        );
         load();
       })
-      .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
+      .catch((e: unknown) =>
+        toast.error(
+          e instanceof ApiError ? e.message : t("common.error.title"),
+        ),
+      )
       .finally(() => setBusyId(null));
   };
+
+  /** The flag whose "Confirm bot" waits for a yes: it bans the account. */
+  const [confirming, setConfirming] = useState<BotFlag | null>(null);
+  /** Apart from the flag, so the name stays in the title while the dialog closes. */
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   const totalPages = list ? Math.max(1, Math.ceil(list.total / list.limit)) : 1;
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <Button asChild variant="ghost" size="icon" aria-label={t("common.back")}>
+        <Button
+          asChild
+          variant="ghost"
+          size="icon"
+          aria-label={t("common.back")}
+        >
           <Link to="/moderation">
             <ArrowLeft className="size-4" aria-hidden />
           </Link>
@@ -156,11 +219,13 @@ export default function BotFlagsPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(["open", "cleared", "actioned", "all"] as const).map((status) => (
-                  <SelectItem key={status} value={status}>
-                    {t(`antibot.flags.status.${status}`)}
-                  </SelectItem>
-                ))}
+                {(["open", "cleared", "actioned", "all"] as const).map(
+                  (status) => (
+                    <SelectItem key={status} value={status}>
+                      {t(`antibot.flags.status.${status}`)}
+                    </SelectItem>
+                  ),
+                )}
               </SelectContent>
             </Select>
           </div>
@@ -169,7 +234,9 @@ export default function BotFlagsPage() {
 
       {/* Shown with the list: on its own it arrived late and pushed rows down. */}
       {enabled === false && list !== null ? (
-        <p className="rounded-lg bg-warning-bg px-3 py-2 text-sm">{t("antibot.flags.off")}</p>
+        <p className="rounded-lg bg-warning-bg px-3 py-2 text-sm">
+          {t("antibot.flags.off")}
+        </p>
       ) : null}
 
       {failed ? (
@@ -182,124 +249,251 @@ export default function BotFlagsPage() {
         <div className="flex flex-col gap-3">
           {groupBotFlags(list.flags).map((group) => (
             <FlagGroup key={group[0]!.id} group={group}>
-              {group.map((flag) => (
-            <Card key={flag.id} data-testid="bot-flag">
-              <CardContent className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-base font-semibold">{flag.user.name}</span>
-                  <StatusBadge kind="info">{t(`antibot.flags.kind.${flag.kind}`)}</StatusBadge>
-                  <StatusBadge kind={STATUS_KIND[flag.status]}>{t(`antibot.flags.status.${flag.status}`)}</StatusBadge>
-                  {flag.user.banned ? <StatusBadge kind="banned">{t("common.banned")}</StatusBadge> : null}
-                  {flag.user.timedOut ? <StatusBadge kind="timeout">{t("common.timedOut")}</StatusBadge> : null}
-                  <span className="ml-auto text-xs text-text-muted">{new Date(flag.updatedAt).toLocaleString()}</span>
-                </div>
-                <p className="text-xs text-text-muted">
-                  {t("antibot.flags.account", {
-                    id: flag.user.id,
-                    pixels: (flag.user.pixelsPainted ?? 0).toLocaleString(),
-                    date: flag.user.createdAt ? new Date(flag.user.createdAt).toLocaleDateString() : "?",
-                  })}
-                  {" · "}
-                  {t("antibot.flags.hits", { count: flag.hits })}
-                </p>
-                <p className="text-sm">{explain(flag, t)}</p>
-                {flag.partners.length > 0 ? (
-                  <p className="text-sm">
-                    <span className="text-text-muted">{t("antibot.flags.partners")}: </span>
-                    {flag.partners
-                      .filter((partner): partner is { id: number; name: string } => partner !== null)
-                      .map((partner) => `${partner.name} (#${partner.id})`)
-                      .join(", ")}
-                  </p>
-                ) : null}
-
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="max-sm:h-11"
-                    onClick={() => setInspect(inspect === flag.user.id ? null : flag.user.id)}
+              {group.map((flag) => {
+                const inGroup = new Set(group.map((row) => row.user.id));
+                // A linked account with a row of its own in this group is not named twice.
+                const others = flag.partners.filter(
+                  (partner): partner is { id: number; name: string } =>
+                    partner !== null && !inGroup.has(partner.id),
+                );
+                const noteShown = noteOpen === flag.id || !!notes[flag.id];
+                return (
+                  <li
+                    key={flag.id}
+                    data-testid="bot-flag"
+                    className="flex flex-col gap-2 px-3 py-2.5"
                   >
-                    <UserRoundSearch className="mr-2 size-4" aria-hidden />
-                    {t("antibot.flags.lookup")}
-                  </Button>
-                  {flag.location ? (
-                    <Button asChild variant="outline" size="sm" className="max-sm:h-11">
-                      <Link to={mapPath(flag.location.latitude, flag.location.longitude)} data-testid="bot-flag-location">
-                        <MapPin className="mr-2 size-4" aria-hidden />
-                        {t("antibot.flags.location")}
-                      </Link>
-                    </Button>
-                  ) : null}
-                </div>
-                {inspect === flag.user.id ? <UserProfileModeration key={flag.user.id} userId={flag.user.id} /> : null}
-
-                {flag.status === "open" ? (
-                  <div className="flex flex-col gap-2 border-t border-border pt-3">
-                    <Label htmlFor={`botflag-note-${flag.id}`}>{t("antibot.flags.note")}</Label>
-                    <Textarea
-                      id={`botflag-note-${flag.id}`}
-                      maxLength={500}
-                      rows={2}
-                      value={notes[flag.id] ?? ""}
-                      onChange={(event) => setNotes((all) => ({ ...all, [flag.id]: event.target.value }))}
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <Button size="sm" variant="outline" className="max-sm:h-11" disabled={busyId === flag.id} onClick={() => resolve(flag, "cleared")}>
-                        <Check className="mr-2 size-4" aria-hidden />
-                        {t("antibot.flags.clear")}
-                      </Button>
-                      <Button size="sm" variant="destructive" className="max-sm:h-11" disabled={busyId === flag.id} onClick={() => resolve(flag, "actioned")}>
-                        <ShieldX className="mr-2 size-4" aria-hidden />
-                        {t("antibot.flags.action")}
-                      </Button>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                      <div className="min-w-0 flex-1 basis-64">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="min-w-0 truncate text-sm font-semibold">
+                            {flag.user.name}
+                          </span>
+                          <StatusBadge kind="info">
+                            {t(`antibot.flags.kind.${flag.kind}`)}
+                          </StatusBadge>
+                          {flag.status === "open" ? null : (
+                            <StatusBadge kind={STATUS_KIND[flag.status]}>
+                              {t(`antibot.flags.status.${flag.status}`)}
+                            </StatusBadge>
+                          )}
+                          {flag.user.banned ? (
+                            <StatusBadge kind="banned">
+                              {t("common.banned")}
+                            </StatusBadge>
+                          ) : null}
+                          {flag.user.timedOut ? (
+                            <StatusBadge kind="timeout">
+                              {t("common.timedOut")}
+                            </StatusBadge>
+                          ) : null}
+                        </div>
+                        <p className="text-sm" title={explain(flag, t)}>
+                          {brief(flag, t)}
+                          {others.length > 0 ? (
+                            <span className="text-text-muted">
+                              {" · "}
+                              {t("antibot.flags.partners")}:{" "}
+                              {others
+                                .map(
+                                  (partner) =>
+                                    `${partner.name} (#${partner.id})`,
+                                )
+                                .join(", ")}
+                            </span>
+                          ) : null}
+                        </p>
+                        <p className="text-xs text-text-muted">
+                          {t("antibot.flags.account", {
+                            id: flag.user.id,
+                            pixels: (
+                              flag.user.pixelsPainted ?? 0
+                            ).toLocaleString(),
+                            date: flag.user.createdAt
+                              ? new Date(
+                                  flag.user.createdAt,
+                                ).toLocaleDateString()
+                              : "?",
+                          })}
+                          {" · "}
+                          {t("antibot.flags.hits", { count: flag.hits })}
+                          {" · "}
+                          {new Date(flag.updatedAt).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          variant="outline"
+                          size="icon-sm"
+                          className="max-sm:size-11"
+                          aria-label={t("antibot.flags.lookup")}
+                          title={t("antibot.flags.lookup")}
+                          aria-expanded={inspect === flag.id}
+                          onClick={() =>
+                            setInspect(inspect === flag.id ? null : flag.id)
+                          }
+                        >
+                          <UserRoundSearch className="size-4" aria-hidden />
+                        </Button>
+                        {flag.location ? (
+                          <Button
+                            asChild
+                            variant="outline"
+                            size="icon-sm"
+                            className="max-sm:size-11"
+                          >
+                            <Link
+                              to={mapPath(
+                                flag.location.latitude,
+                                flag.location.longitude,
+                              )}
+                              data-testid="bot-flag-location"
+                              aria-label={t("antibot.flags.location")}
+                              title={t("antibot.flags.location")}
+                            >
+                              <MapPin className="size-4" aria-hidden />
+                            </Link>
+                          </Button>
+                        ) : null}
+                        {flag.status === "open" ? (
+                          <>
+                            <Button
+                              variant="outline"
+                              size="icon-sm"
+                              className="max-sm:size-11"
+                              aria-label={t("antibot.flags.note")}
+                              title={t("antibot.flags.note")}
+                              aria-expanded={noteShown}
+                              onClick={() =>
+                                setNoteOpen(
+                                  noteOpen === flag.id ? null : flag.id,
+                                )
+                              }
+                            >
+                              <MessageSquare className="size-4" aria-hidden />
+                            </Button>
+                            <div className="flex gap-1.5 max-sm:w-full">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="max-sm:h-11 max-sm:flex-1"
+                                disabled={busyId === flag.id}
+                                onClick={() => resolve(flag, "cleared")}
+                              >
+                                <Check className="mr-1.5 size-4" aria-hidden />
+                                {t("antibot.flags.clear")}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="destructive"
+                                className="max-sm:h-11 max-sm:flex-1"
+                                disabled={busyId === flag.id}
+                                onClick={() => {
+                                  setConfirming(flag);
+                                  setConfirmOpen(true);
+                                }}
+                              >
+                                <ShieldX
+                                  className="mr-1.5 size-4"
+                                  aria-hidden
+                                />
+                                {t("antibot.flags.action")}
+                              </Button>
+                            </div>
+                          </>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <p className="text-xs text-text-muted">
-                    {t("antibot.flags.resolvedBy", {
-                      status: t(`antibot.flags.status.${flag.status}`),
-                      name: flag.resolvedBy?.name ?? "?",
-                    })}
-                    {flag.resolvedAt ? ` · ${new Date(flag.resolvedAt).toLocaleString()}` : ""}
-                    {flag.note ? ` · “${flag.note}”` : ""}
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-              ))}
+                    {flag.status === "open" ? null : (
+                      <p className="text-xs text-text-muted">
+                        {t("antibot.flags.resolvedBy", {
+                          status: t(`antibot.flags.status.${flag.status}`),
+                          name: flag.resolvedBy?.name ?? "?",
+                        })}
+                        {flag.resolvedAt
+                          ? ` · ${new Date(flag.resolvedAt).toLocaleString()}`
+                          : ""}
+                        {flag.note ? ` · “${flag.note}”` : ""}
+                      </p>
+                    )}
+                    {flag.status === "open" && noteShown ? (
+                      <Textarea
+                        aria-label={t("antibot.flags.note")}
+                        placeholder={t("antibot.flags.note")}
+                        maxLength={500}
+                        rows={2}
+                        value={notes[flag.id] ?? ""}
+                        onChange={(event) =>
+                          setNotes((all) => ({
+                            ...all,
+                            [flag.id]: event.target.value,
+                          }))
+                        }
+                      />
+                    ) : null}
+                    {inspect === flag.id ? (
+                      <UserProfileModeration
+                        key={flag.user.id}
+                        userId={flag.user.id}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
             </FlagGroup>
           ))}
-          {totalPages > 1 ? <Pager page={page} totalPages={totalPages} onPageChange={setPage} /> : null}
+          {totalPages > 1 ? (
+            <Pager page={page} totalPages={totalPages} onPageChange={setPage} />
+          ) : null}
         </div>
       )}
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={t("antibot.flags.confirm.title", {
+          name: confirming?.user.name ?? "",
+        })}
+        description={t("antibot.flags.confirm.body")}
+        confirmLabel={t("antibot.flags.confirm.yes")}
+        destructive
+        onConfirm={() => {
+          if (confirming) resolve(confirming, "actioned");
+          setConfirmOpen(false);
+        }}
+      />
     </div>
   );
 }
 
-/** Flags on linked accounts sit in one frame that names the suspects; a lone flag has no frame. */
-function FlagGroup({ group, children }: { group: BotFlag[]; children: ReactNode }) {
+/** One card per set of linked accounts, a compact row per flag; the heading shows only when the set has more than one flag. */
+function FlagGroup({
+  group,
+  children,
+}: {
+  group: BotFlag[];
+  children: ReactNode;
+}) {
   const t = useT();
-  if (group.length < 2) return <>{children}</>;
   const suspects = groupSuspects(group);
+  const title =
+    suspects.length > 1
+      ? t("antibot.flags.group", { count: suspects.length })
+      : t("antibot.flags.groupOne");
   return (
     <section
-      data-testid="bot-flag-group"
-      aria-label={t("antibot.flags.group", { count: suspects.length })}
-      className="flex flex-col gap-3 rounded-xl border border-border bg-surface-sunken p-3"
+      data-testid={group.length > 1 ? "bot-flag-group" : undefined}
+      aria-label={group.length > 1 ? title : undefined}
+      className="overflow-hidden rounded-xl border border-border bg-surface-raised"
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 className="text-sm font-semibold">
-          {suspects.length > 1 ? t("antibot.flags.group", { count: suspects.length }) : t("antibot.flags.groupOne")}
-        </h2>
-        {suspects.map((suspect) => (
-          <span key={suspect.id} className="max-w-48 truncate rounded-full border border-border bg-surface-raised px-2 py-0.5 text-xs">
-            {suspect.name}
+      {group.length > 1 ? (
+        <div className="flex items-center gap-2 border-b border-border bg-surface-sunken px-3 py-1.5">
+          <h2 className="text-xs font-semibold">{title}</h2>
+          <span className="ml-auto text-xs tabular-nums text-text-muted">
+            {t("antibot.flags.groupFlags", { count: group.length })}
           </span>
-        ))}
-        <span className="ml-auto text-xs tabular-nums text-text-muted">{t("antibot.flags.groupFlags", { count: group.length })}</span>
-      </div>
-      {children}
+        </div>
+      ) : null}
+      <ul className="divide-y divide-border">{children}</ul>
     </section>
   );
 }

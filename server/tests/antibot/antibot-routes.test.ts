@@ -393,6 +393,91 @@ describe("anti-bot layer (enabled)", () => {
 		});
 	});
 
+	describe("confirming a bot", () => {
+		it("bans the account, bins its pixels and closes its other flags", async () => {
+			const bot = await createUser();
+			const tile = nextTile();
+			await prisma.tile.upsert({ where: { season_x_y: { season: 0, x: tile.x, y: tile.y } }, update: {}, create: { season: 0, x: tile.x, y: tile.y } });
+			await prisma.pixel.createMany({ data: [1, 2, 3].map(x => ({ season: 0, tileX: tile.x, tileY: tile.y, x, y: 1, colorId: 5, paintedBy: bot.id })) });
+			await raiseFlag(prisma, bot.id, "cadence", { requests: 64 });
+			await raiseFlag(prisma, bot.id, "probe", { probesToday: 7 });
+			const flags = await prisma.botFlag.findMany({ where: { userId: bot.id }, orderBy: { id: "asc" } });
+			const { agent: mod, user: moderator } = await signedIn({ role: UserRole.Moderator });
+
+			const resolved = await mod.post(`/moderator/bot-flags/${flags[0]!.id}/resolve`)
+				.send({ status: "actioned", note: "Fixed rhythm for hours" });
+			expect(resolved.status)
+				.toBe(200);
+			expect(resolved.body)
+				.toMatchObject({ success: true, banned: true });
+			expect(await prisma.user.findUniqueOrThrow({ where: { id: bot.id } }))
+				.toMatchObject({ banned: true, suspensionReason: "bot" });
+			expect((await prisma.botFlag.findMany({ where: { userId: bot.id } })).map(flag => flag.status))
+				.toEqual(["actioned", "actioned"]);
+			expect((await prisma.moderationLog.findFirst({ where: { action: "ban", targetUserId: bot.id } }))?.actorId)
+				.toBe(moderator.id);
+			await vi.waitFor(async () => {
+				expect(await prisma.pixel.count({ where: { paintedBy: bot.id } }))
+					.toBe(0);
+				expect(await prisma.deletedPixel.count({ where: { paintedBy: bot.id } }))
+					.toBe(3);
+			}, { timeout: 10_000 });
+			// The second flag was closed with the first: nothing is left to confirm.
+			expect((await mod.post(`/moderator/bot-flags/${flags[1]!.id}/resolve`)
+				.send({ status: "actioned" })).status)
+				.toBe(409);
+		});
+
+		it("refuses staff targets and leaves their flag open", async () => {
+			const { user: admin } = await signedIn({ role: UserRole.Admin });
+			const { user: otherMod } = await signedIn({ role: UserRole.Moderator });
+			await raiseFlag(prisma, admin.id, "cadence", { requests: 64 });
+			await raiseFlag(prisma, otherMod.id, "cadence", { requests: 64 });
+			const { agent: mod } = await signedIn({ role: UserRole.Moderator });
+			for (const target of [admin, otherMod]) {
+				const flag = await prisma.botFlag.findFirstOrThrow({ where: { userId: target.id } });
+				expect((await mod.post(`/moderator/bot-flags/${flag.id}/resolve`)
+					.send({ status: "actioned" })).status)
+					.toBe(403);
+				expect((await prisma.botFlag.findUniqueOrThrow({ where: { id: flag.id } })).status)
+					.toBe("open");
+				expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).banned)
+					.toBe(false);
+			}
+		});
+
+		it("the one-time script bans accounts confirmed earlier, once", async () => {
+			const { banConfirmedBots } = await import("../../scripts/ban-confirmed-bots.js");
+			const bot = await createUser();
+			const tile = nextTile();
+			await prisma.tile.upsert({ where: { season_x_y: { season: 0, x: tile.x, y: tile.y } }, update: {}, create: { season: 0, x: tile.x, y: tile.y } });
+			await prisma.pixel.createMany({ data: [1, 2].map(x => ({ season: 0, tileX: tile.x, tileY: tile.y, x, y: 1, colorId: 5, paintedBy: bot.id })) });
+			const { user: moderator } = await signedIn({ role: UserRole.Moderator });
+			await prisma.botFlag.create({ data: { userId: bot.id, kind: "cadence", status: "actioned", resolvedById: moderator.id, resolvedAt: new Date() } });
+			await prisma.botFlag.create({ data: { userId: moderator.id, kind: "cadence", status: "actioned", resolvedById: moderator.id, resolvedAt: new Date() } });
+			const lines: string[] = [];
+			const quiet = { log: (line: string) => void lines.push(line) };
+
+			const dry = await banConfirmedBots(prisma, { apply: false, ...quiet });
+			expect(dry.banned)
+				.toBe(0);
+			expect((await prisma.user.findUniqueOrThrow({ where: { id: bot.id } })).banned)
+				.toBe(false);
+
+			await banConfirmedBots(prisma, { apply: true, ...quiet });
+			expect(await prisma.user.findUniqueOrThrow({ where: { id: bot.id } }))
+				.toMatchObject({ banned: true, suspensionReason: "bot" });
+			expect(await prisma.pixel.count({ where: { paintedBy: bot.id } }))
+				.toBe(0);
+			expect(await prisma.deletedPixel.count({ where: { paintedBy: bot.id } }))
+				.toBe(2);
+			expect((await prisma.user.findUniqueOrThrow({ where: { id: moderator.id } })).banned)
+				.toBe(false);
+			expect((await prisma.moderationLog.findFirst({ where: { action: "ban", targetUserId: bot.id } }))?.actorId)
+				.toBe(moderator.id);
+		}, 90_000);
+	});
+
 	it("keeps an existing email address usable (hash lookups unchanged)", async () => {
 		const user = await createUser();
 		await prisma.user.update({ where: { id: user.id }, data: { email: encryptEmail("keep@example.org"), emailHash: hashEmail("keep@example.org") } });

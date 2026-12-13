@@ -51,7 +51,7 @@ import { TRANSPARENT_INDEX } from "@/game/palette";
 import { useMapUi } from "@/components/map/map-ui-store";
 import { easyPaintPixels } from "@/components/map/easy-paint";
 import { brushPoints, effectiveBrushSize, useBrush } from "@/map/brush";
-import { BucketFill, readBucketRegion } from "@/map/bucket-fill";
+import { BucketFill, nextSelected, readBucketRegion } from "@/map/bucket-fill";
 import { constrainShape, shapePixels, type ShapeKind } from "@/map/shapes";
 import { useAuthStore } from "@/stores/auth";
 import { translate } from "@/i18n";
@@ -366,17 +366,24 @@ export function PaintInputLayer() {
       const hold = bucket;
       if (!hold?.fill) return;
       hold.rate = Math.min(hold.rate + BUCKET_RATE_STEP, BUCKET_MAX_RATE);
-      const points = hold.fill.next(Math.max(1, Math.round(hold.rate)));
-      if (points.length === 0) {
+      const want = Math.max(1, Math.round(hold.rate));
+      const { selectedColor, enqueueMany, eraseMany } = usePaintQueue.getState();
+      const erasing = selectedColor === TRANSPARENT_INDEX;
+      // Easy paint keeps only the pixels the template wants in this colour:
+      // the step reads past the others, so they do not slow the fill down.
+      const { picked, scanned } = erasing
+        ? { picked: [], scanned: 0 }
+        : nextSelected(hold.fill, want, (points) => strokePixels(points, selectedColor));
+      const erased = erasing ? hold.fill.next(want) : [];
+      if (scanned + erased.length === 0) {
         // The whole area is selected: nothing more until release.
         window.clearInterval(hold.timer);
         return;
       }
-      const { selectedColor, enqueueMany, eraseMany } = usePaintQueue.getState();
-      const { rejected } =
-        selectedColor === TRANSPARENT_INDEX
-          ? eraseMany(points.map((p) => ({ globalX: p.gx, globalY: p.gy })), strokeErased)
-          : enqueueMany(strokePixels(points, selectedColor));
+      if (!erasing && picked.length === 0) return;
+      const { rejected } = erasing
+        ? eraseMany(erased.map((p) => ({ globalX: p.gx, globalY: p.gy })), strokeErased)
+        : enqueueMany(picked);
       if (rejected > 0) {
         hintCapReached();
         window.clearInterval(hold.timer);

@@ -32,6 +32,32 @@ export async function readBucketRegion(origin: { gx: number; gy: number }, radiu
   return { gx0, gy0, w, h, indices: indicesFromRgba(await readCanvasRegion(gx0, gy0, w, h)) };
 }
 
+/** The most pixels one step reads from the fill while it looks for pixels to paint. */
+export const BUCKET_SCAN_MAX = 4096;
+
+/**
+ * The next pixels of the fill that `select` keeps, up to `want` of them.
+ * With Easy paint on, `select` drops the pixels the template does not want in
+ * this colour: the step reads on past them, so the fill paints at its full
+ * pace and does not spend its steps on pixels it skips. One step reads at
+ * most `scanMax` pixels, which bounds its work.
+ */
+export function nextSelected<T>(
+  fill: BucketFill,
+  want: number,
+  select: (points: Array<{ gx: number; gy: number }>) => T[],
+  scanMax = BUCKET_SCAN_MAX,
+): { picked: T[]; scanned: number } {
+  const picked: T[] = [];
+  let scanned = 0;
+  while (picked.length < want && scanned < scanMax && !fill.done) {
+    const points = fill.next(Math.min(want - picked.length, scanMax - scanned));
+    scanned += points.length;
+    for (const pixel of select(points)) picked.push(pixel);
+  }
+  return { picked, scanned };
+}
+
 export class BucketFill {
   /** The colour the fill spreads through (-1: unpainted pixels). */
   readonly source: number;
