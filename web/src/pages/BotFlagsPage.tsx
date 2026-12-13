@@ -179,6 +179,34 @@ export default function BotFlagsPage() {
 
   /** The flag whose "Confirm bot" waits for a yes: it bans the account. */
   const [confirming, setConfirming] = useState<BotFlag | null>(null);
+  /** "Ban all" of a group waits for a yes: one open flag per account of the group. */
+  const [confirmingAll, setConfirmingAll] = useState<BotFlag[] | null>(null);
+  const [banAllOpen, setBanAllOpen] = useState(false);
+  const [banningAll, setBanningAll] = useState(false);
+
+  /** Confirms one flag per account, one after the other; the server closes each account's other flags. */
+  const banAll = async (flags: BotFlag[]) => {
+    setBanningAll(true);
+    let banned = 0;
+    let problem: string | null = null;
+    for (const flag of flags) {
+      try {
+        await api.resolveBotFlag(
+          flag.id,
+          "actioned",
+          notes[flag.id]?.trim() || undefined,
+        );
+        banned++;
+      } catch (e: unknown) {
+        problem = e instanceof ApiError ? e.message : t("common.error.title");
+      }
+    }
+    if (banned > 0)
+      toast.success(t("antibot.flags.banAll.done", { count: banned }));
+    if (problem) toast.error(problem);
+    setBanningAll(false);
+    load();
+  };
   /** Apart from the flag, so the name stays in the title while the dialog closes. */
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -248,7 +276,15 @@ export default function BotFlagsPage() {
       ) : (
         <div className="flex flex-col gap-3">
           {groupBotFlags(list.flags).map((group) => (
-            <FlagGroup key={group[0]!.id} group={group}>
+            <FlagGroup
+              key={group[0]!.id}
+              group={group}
+              busy={banningAll}
+              onBanAll={(flags) => {
+                setConfirmingAll(flags);
+                setBanAllOpen(true);
+              }}
+            >
               {group.map((flag) => {
                 const inGroup = new Set(group.map((row) => row.user.id));
                 // A linked account with a row of its own in this group is not named twice.
@@ -461,6 +497,27 @@ export default function BotFlagsPage() {
           setConfirmOpen(false);
         }}
       />
+      <ConfirmDialog
+        open={banAllOpen}
+        onOpenChange={setBanAllOpen}
+        title={t("antibot.flags.banAll.title", {
+          count: confirmingAll?.length ?? 0,
+        })}
+        description={
+          <>
+            <span className="block break-words font-medium text-text">
+              {(confirmingAll ?? []).map((flag) => flag.user.name).join(", ")}
+            </span>
+            {t("antibot.flags.confirm.body")}
+          </>
+        }
+        confirmLabel={t("antibot.flags.banAll.yes")}
+        destructive
+        onConfirm={() => {
+          if (confirmingAll) void banAll(confirmingAll);
+          setBanAllOpen(false);
+        }}
+      />
     </div>
   );
 }
@@ -468,13 +525,27 @@ export default function BotFlagsPage() {
 /** One card per set of linked accounts, a compact row per flag; the heading shows only when the set has more than one flag. */
 function FlagGroup({
   group,
+  busy,
+  onBanAll,
   children,
 }: {
   group: BotFlag[];
+  busy: boolean;
+  onBanAll: (flags: BotFlag[]) => void;
   children: ReactNode;
 }) {
   const t = useT();
   const suspects = groupSuspects(group);
+  // One open flag per account that is not banned yet: confirming it bans the account.
+  const toBan: BotFlag[] = [];
+  for (const flag of group) {
+    if (
+      flag.status === "open" &&
+      !flag.user.banned &&
+      !toBan.some((kept) => kept.user.id === flag.user.id)
+    )
+      toBan.push(flag);
+  }
   const title =
     suspects.length > 1
       ? t("antibot.flags.group", { count: suspects.length })
@@ -491,6 +562,18 @@ function FlagGroup({
           <span className="ml-auto text-xs tabular-nums text-text-muted">
             {t("antibot.flags.groupFlags", { count: group.length })}
           </span>
+          {toBan.length > 1 ? (
+            <Button
+              size="sm"
+              variant="destructive"
+              className="h-7 px-2.5 text-xs max-sm:h-11"
+              disabled={busy}
+              onClick={() => onBanAll(toBan)}
+            >
+              <ShieldX className="mr-1.5 size-3.5" aria-hidden />
+              {t("antibot.flags.banAll")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       <ul className="divide-y divide-border">{children}</ul>

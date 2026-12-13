@@ -80,6 +80,7 @@ import { NotificationsPanel } from "./NotificationsPanel";
 import { LeaderboardDialog } from "./LeaderboardDialog";
 import { AllianceDialog } from "./AllianceDialog";
 import { MeasureHandles } from "./MeasureHandles";
+import { enableMiddleButtonPan } from "@/map/middle-pan";
 import { AboutDialog } from "./AboutDialog";
 import { MeasureTool } from "./MeasureTool";
 import { KeyboardPan } from "./KeyboardPan";
@@ -142,6 +143,22 @@ function useEscapePrecedence() {
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [isMobile]);
+}
+
+/**
+ * A middle-button drag moves the map, with or without a tool. Paint mode and
+ * the area tool bring their own (they own the left button), so this one
+ * stands down while either is on.
+ */
+function MiddleButtonPan() {
+  const { map } = useMap();
+  const paintMode = useMapUi((s) => s.paintMode);
+  const measureActive = useMapUi((s) => s.measureActive);
+  useEffect(() => {
+    if (!map || paintMode || measureActive) return;
+    return enableMiddleButtonPan(map);
+  }, [map, paintMode, measureActive]);
+  return null;
 }
 
 /**
@@ -381,6 +398,7 @@ export default function MapChrome() {
       <TemplateEditor />
       <MeasureTool />
       <MeasureHandles />
+      <MiddleButtonPan />
       <HeatmapPanel />
       <ReportDialog />
       <FavoritesPanel />

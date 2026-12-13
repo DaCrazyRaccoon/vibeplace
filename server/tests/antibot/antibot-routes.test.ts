@@ -422,6 +422,10 @@ describe("anti-bot layer (enabled)", () => {
 				expect(await prisma.deletedPixel.count({ where: { paintedBy: bot.id } }))
 					.toBe(3);
 			}, { timeout: 10_000 });
+			// Its pixels are in the bin: the flag still says where it painted.
+			const closed = (await mod.get("/moderator/bot-flags?status=actioned")).body.flags.find((f: { user: { id: number } }) => f.user.id === bot.id);
+			expect(closed.location)
+				.toMatchObject({ tileX: tile.x, tileY: tile.y, y: 1 });
 			// The second flag was closed with the first: nothing is left to confirm.
 			expect((await mod.post(`/moderator/bot-flags/${flags[1]!.id}/resolve`)
 				.send({ status: "actioned" })).status)

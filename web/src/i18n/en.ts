@@ -161,6 +161,10 @@ export const en = {
   "antibot.flags.confirm.title": "Ban {name} as a bot?",
   "antibot.flags.confirm.body": "Their pixels move to the recycle bin. An unban brings them back.",
   "antibot.flags.confirm.yes": "Ban",
+  "antibot.flags.banAll": "Ban all",
+  "antibot.flags.banAll.title": "Ban these {count} accounts as bots?",
+  "antibot.flags.banAll.yes": "Ban all",
+  "antibot.flags.banAll.done": "Banned {count} accounts. Their pixels are moving to the recycle bin.",
 
   "auth.reset.body":
     "Enter your email. A verified account gets a reset link and its username.",

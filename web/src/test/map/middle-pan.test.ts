@@ -25,6 +25,17 @@ describe("middle-button pan", () => {
     expect(panBy).toHaveBeenCalledTimes(1);
   });
 
+  it("without a tool cursor it gives back the cursor that was there", () => {
+    const canvas = document.createElement("canvas");
+    canvas.style.cursor = "pointer";
+    const map = { getCanvas: () => canvas, panBy: vi.fn() } as unknown as maplibregl.Map;
+    enableMiddleButtonPan(map);
+    press(canvas, 1);
+    expect(canvas.style.cursor).toBe("grabbing");
+    window.dispatchEvent(new MouseEvent("mouseup", { button: 1 }));
+    expect(canvas.style.cursor).toBe("pointer");
+  });
+
   it("leaves the left button alone", () => {
     const { canvas, panBy } = setup();
     press(canvas, 0);

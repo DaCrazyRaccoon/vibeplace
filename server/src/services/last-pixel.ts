@@ -10,7 +10,7 @@ export interface LastPixel {
 	longitude: number;
 }
 
-/** The newest pixel of each account that has one: one backward index read per account. */
+/** The newest pixel of each account that has one, on the canvas or else in the recycle bin: one backward index read per account. */
 export async function lastPixelsOf(prisma: PrismaClient, userIds: number[]): Promise<Map<number, LastPixel>> {
 	const found = new Map<number, LastPixel>();
 	const ids = [...new Set(userIds.filter(id => Number.isInteger(id) && id > 0))];
@@ -19,6 +19,16 @@ export async function lastPixelsOf(prisma: PrismaClient, userIds: number[]): Pro
 		ids.map(id => Prisma.sql`(SELECT paintedBy, tileX, tileY, x, y FROM Pixel WHERE paintedBy = ${id} ORDER BY paintedAt DESC, id DESC LIMIT 1)`),
 		" UNION ALL "
 	));
+	// An account whose pixels were all removed (a ban moves them to the recycle
+	// bin) still shows where it painted: a pixel of its newest removal.
+	const live = new Set(rows.map(row => Number(row.paintedBy)));
+	const binned = ids.filter(id => !live.has(id));
+	if (binned.length > 0) {
+		rows.push(...await prisma.$queryRaw<typeof rows>(Prisma.join(
+			binned.map(id => Prisma.sql`(SELECT paintedBy, tileX, tileY, x, y FROM DeletedPixel WHERE paintedBy = ${id} ORDER BY deletedAt DESC, id DESC LIMIT 1)`),
+			" UNION ALL "
+		)));
+	}
 	for (const row of rows) {
 		found.set(Number(row.paintedBy), {
 			tileX: row.tileX,

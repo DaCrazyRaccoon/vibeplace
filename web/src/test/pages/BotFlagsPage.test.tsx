@@ -189,4 +189,32 @@ describe("BotFlagsPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: t("common.retry") }));
     expect(await screen.findByText(t("antibot.flags.empty"))).toBeInTheDocument();
   });
+
+  it("bans every account of a group in one go, one flag per account", async () => {
+    mockApi.getBotFlags.mockResolvedValue(
+      list([
+        flag({ id: 21, kind: "ring", user: { id: 51, name: "alpha" }, partners: [{ id: 52, name: "beta" }] }),
+        flag({ id: 22, kind: "ring", user: { id: 52, name: "beta" }, partners: [{ id: 51, name: "alpha" }] }),
+        flag({ id: 23, kind: "probe", user: { id: 51, name: "alpha" }, partners: [] }),
+      ]),
+    );
+    mockApi.resolveBotFlag.mockResolvedValue({ success: true });
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    const group = await screen.findByTestId("bot-flag-group");
+    await userEvent.click(within(group).getByRole("button", { name: t("antibot.flags.banAll") }));
+    expect(mockApi.resolveBotFlag).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(t("antibot.flags.banAll.title", { count: 2 }));
+    expect(dialog).toHaveTextContent("alpha, beta");
+    await userEvent.click(within(dialog).getByRole("button", { name: t("antibot.flags.banAll.yes") }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("antibot.flags.banAll.done", { count: 2 })));
+    expect(mockApi.resolveBotFlag.mock.calls.map((call) => call[0])).toEqual([21, 22]);
+  });
+
+  it("has no Ban all on a lone flag", async () => {
+    mockApi.getBotFlags.mockResolvedValue(list([flag()]));
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    await screen.findByTestId("bot-flag");
+    expect(screen.queryByRole("button", { name: t("antibot.flags.banAll") })).not.toBeInTheDocument();
+  });
 });
