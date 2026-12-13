@@ -122,7 +122,8 @@ interface Plan {
 }
 
 async function targetOf(template: RestoreTemplate): Promise<TemplateTarget> {
-	if (template.gx < 0 || template.gy < 0 || template.gx + template.w > WORLD_PIXELS || template.gy + template.h > WORLD_PIXELS) {
+	// X goes round the world: a template may start before its edge and end after it.
+	if (template.gx < 0 || template.gy < 0 || template.gx >= WORLD_PIXELS || template.gy + template.h > WORLD_PIXELS) {
 		throw new TemplateRestoreError("This template crosses the edge of the map");
 	}
 	const tiles = (Math.floor((template.gx + template.w - 1) / TILE_SIZE) - Math.floor(template.gx / TILE_SIZE) + 1) *
@@ -185,8 +186,10 @@ async function plan(prisma: PrismaClient, template: RestoreTemplate, actor: Rest
 	let kept = 0;
 	if (protectedIds.length > 0) {
 		for (const tile of byTile.values()) {
-			const lx0 = Math.max(0, template.gx - tile.tileX * TILE_SIZE);
-			const lx1 = Math.min(TILE_SIZE - 1, template.gx + template.w - 1 - tile.tileX * TILE_SIZE);
+			// A tile at the start of the world that the template reaches past its edge.
+			const tileLeft = tile.tileX * TILE_SIZE + ((tile.tileX + 1) * TILE_SIZE <= template.gx ? WORLD_PIXELS : 0);
+			const lx0 = Math.max(0, template.gx - tileLeft);
+			const lx1 = Math.min(TILE_SIZE - 1, template.gx + template.w - 1 - tileLeft);
 			const ly0 = Math.max(0, template.gy - tile.tileY * TILE_SIZE);
 			const ly1 = Math.min(TILE_SIZE - 1, template.gy + template.h - 1 - tile.tileY * TILE_SIZE);
 			const rows = await prisma.$queryRaw<{ x: number; y: number }[]>(Prisma.sql`

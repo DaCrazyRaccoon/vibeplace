@@ -1,4 +1,4 @@
-import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
+import { TILE_COUNT, TILE_SIZE, aroundTheEdge } from "../config/pixel.js";
 import { isPaintableColor } from "../utils/colors.js";
 
 /**
@@ -340,11 +340,12 @@ export function worldPixelToLatLng(gx: number, gy: number): { lat: number; lng: 
 /** Geographic centre of a tile set (for the player-facing location link). */
 export function tilesCenter(tiles: EventTile[]): { lat: number; lng: number } {
 	if (tiles.length === 0) return { lat: 0, lng: 0 };
-	const minX = Math.min(...tiles.map(t => t.x));
-	const maxX = Math.max(...tiles.map(t => t.x));
+	const xs = aroundTheEdge(tiles.map(t => t.x));
+	const minX = Math.min(...xs);
+	const maxX = Math.max(...xs);
 	const minY = Math.min(...tiles.map(t => t.y));
 	const maxY = Math.max(...tiles.map(t => t.y));
-	return worldPixelToLatLng(((minX + maxX + 1) / 2) * TILE_SIZE, ((minY + maxY + 1) / 2) * TILE_SIZE);
+	return worldPixelToLatLng((((minX + maxX + 1) / 2) * TILE_SIZE) % WORLD_PIXELS, ((minY + maxY + 1) / 2) * TILE_SIZE);
 }
 
 interface ViewInput {

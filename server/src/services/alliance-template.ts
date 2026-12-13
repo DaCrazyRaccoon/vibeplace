@@ -169,10 +169,11 @@ async function targetOf(prisma: PrismaClient, allianceId: number, stamp: string)
 async function countStanding(prisma: PrismaClient, target: TemplateTarget): Promise<Standing> {
 	const points = new Map<number, number>();
 	let correct = 0;
-	// Outside the world nothing is painted.
+	// Above and below the world nothing is painted. X goes round it: past
+	// tile 2047 the target continues at tile 0.
 	const left = Math.max(0, target.gx);
 	const top = Math.max(0, target.gy);
-	const right = Math.min(WORLD_PIXELS, target.gx + target.w);
+	const right = target.gx + target.w;
 	const bottom = Math.min(WORLD_PIXELS, target.gy + target.h);
 	for (let ty = Math.floor(top / TILE_SIZE); ty * TILE_SIZE < bottom; ty++) {
 		for (let tx = Math.floor(left / TILE_SIZE); tx * TILE_SIZE < right; tx++) {
@@ -184,7 +185,7 @@ async function countStanding(prisma: PrismaClient, target: TemplateTarget): Prom
 			for (let from = x0; from < x1; from += strip) {
 				const to = Math.min(x1, from + strip) - 1;
 				const rows = await prisma.$queryRaw<{ x: number; y: number; colorId: number; paintedBy: number }[]>(
-					Prisma.sql`SELECT x, y, colorId, paintedBy FROM Pixel WHERE season = 0 AND tileX = ${tx} AND tileY = ${ty} AND x BETWEEN ${from} AND ${to} AND y BETWEEN ${y0} AND ${y1 - 1}`
+					Prisma.sql`SELECT x, y, colorId, paintedBy FROM Pixel WHERE season = 0 AND tileX = ${tx % TILE_COUNT} AND tileY = ${ty} AND x BETWEEN ${from} AND ${to} AND y BETWEEN ${y0} AND ${y1 - 1}`
 				);
 				for (const row of rows) {
 					const wanted = target.grid[(ty * TILE_SIZE + row.y - target.gy) * target.w + (tx * TILE_SIZE + row.x - target.gx)]!;

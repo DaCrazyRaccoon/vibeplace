@@ -410,7 +410,8 @@ export async function deleteGalleryOfUser(tx: Prisma.TransactionClient, userId: 
 
 /** The centre of an entry as latitude and longitude (Web Mercator, the canvas projection). */
 export function galleryEntryLocation(entry: { gx: number; gy: number; width: number; height: number }): { latitude: number; longitude: number } {
-	const x = Math.min(Math.max(entry.gx + entry.width / 2, 0), WORLD_PIXELS);
+	// X goes round the world: the centre of an entry across its edge is on the other side.
+	const x = (((entry.gx + entry.width / 2) % WORLD_PIXELS) + WORLD_PIXELS) % WORLD_PIXELS;
 	const y = Math.min(Math.max(entry.gy + entry.height / 2, 0), WORLD_PIXELS);
 	const longitude = (x / WORLD_PIXELS) * 360 - 180;
 	const latitude = Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / WORLD_PIXELS))) * (180 / Math.PI);

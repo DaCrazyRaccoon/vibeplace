@@ -4,7 +4,7 @@ import path from "node:path";
 import { inflateSync } from "node:zlib";
 import { PrismaClient } from "@prisma/client";
 import sharp, { OverlayOptions } from "sharp";
-import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
+import { TILE_COUNT, TILE_SIZE, aroundTheEdge } from "../config/pixel.js";
 import { EventPayout, getActiveEvents, liveStandings, rankParticipants, serialize, SerializedEvent } from "./game-event.js";
 import { ClashConfig, ClashState, MosaicState, StopsConfig, StopsState, teamName, TreasureConfig, TreasureState, usesTargets } from "./game-event-types.js";
 import { eventSpot } from "./link-preview.js";
@@ -86,7 +86,7 @@ interface Box {
 function boxOfTiles(tiles: { x: number; y: number }[]): Box | null {
 	const valid = tiles.filter(tile => Number.isInteger(tile.x) && Number.isInteger(tile.y) && tile.x >= 0 && tile.y >= 0 && tile.x < TILE_COUNT && tile.y < TILE_COUNT);
 	if (valid.length === 0) return null;
-	const xs = valid.map(tile => tile.x);
+	const xs = aroundTheEdge(valid.map(tile => tile.x));
 	const ys = valid.map(tile => tile.y);
 	const left = Math.min(...xs) * TILE_SIZE;
 	const top = Math.min(...ys) * TILE_SIZE;
@@ -100,10 +100,14 @@ async function boxOfTargets(prisma: PrismaClient, eventId: number): Promise<Box 
 	let minY = Infinity;
 	let maxX = -Infinity;
 	let maxY = -Infinity;
+	// Tiles on both sides of the world's edge: the low side comes after the high one.
+	const columns = await prisma.gameEventTarget.findMany({ where: { eventId }, select: { tileX: true } });
+	const across = aroundTheEdge(columns.map(row => row.tileX)).some(column => column >= TILE_COUNT);
 	// One tile at a time: a template of 100 tiles never sits in memory at once.
 	for (const { id } of ids) {
 		const target = await prisma.gameEventTarget.findUnique({ where: { id }, select: { tileX: true, tileY: true, data: true } });
 		if (!target) continue;
+		if (across && target.tileX < TILE_COUNT / 2) target.tileX += TILE_COUNT;
 		const grid = inflateSync(target.data, { maxOutputLength: TILE_SIZE * TILE_SIZE });
 		for (let y = 0; y < TILE_SIZE; y++) {
 			const row = y * TILE_SIZE;

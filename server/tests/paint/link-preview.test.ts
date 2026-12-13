@@ -87,6 +87,14 @@ describe("services/link-preview (pure)", () => {
 			.toBeNull();
 	});
 
+	it("centres an event on both sides of the world's edge on that edge, not on the other side of the world", () => {
+		const spot = eventSpot({ tiles: [{ x: 2047, y: 1024 }, { x: 0, y: 1024 }], locationLat: 0, locationLng: 0 });
+		expect(Math.abs(spot.lng))
+			.toBeCloseTo(180, 3);
+		expect(spot.zoom)
+			.toBeGreaterThan(5);
+	});
+
 	it("frames a running event: all its tiles, or its location when it names none", () => {
 		const none = eventSpot({ tiles: [], locationLat: 12, locationLng: 34 });
 		expect(none)

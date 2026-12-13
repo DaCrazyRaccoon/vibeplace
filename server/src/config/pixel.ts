@@ -19,3 +19,14 @@ export const TILE_COUNT = 2048;
 export const MAX_PIXELS_PER_REQUEST = envNumber("MAX_PIXELS_PER_REQUEST", 10_000, 1);
 /** Largest colour id there can be; which ids exist is the live palette (utils/colors.ts). */
 export { MAX_COLOR_ID } from "../utils/colors.js";
+
+/**
+ * Tile columns (or world X values, with `size` the width of the world) of
+ * one area, for min and max: X goes round the world, so when the values sit
+ * on both sides of its edge the low side counts as coming after the high
+ * one. The area is then narrow, not as wide as the world.
+ */
+export function aroundTheEdge(values: number[], size: number = TILE_COUNT): number[] {
+	if (values.length === 0 || Math.max(...values) - Math.min(...values) <= size / 2) return values;
+	return values.map(value => (value < size / 2 ? value + size : value));
+}

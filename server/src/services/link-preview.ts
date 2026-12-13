@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import sharp, { type OverlayOptions } from "sharp";
 import { brandName } from "../config/env.js";
-import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
+import { TILE_COUNT, TILE_SIZE, aroundTheEdge } from "../config/pixel.js";
 import { COUNTRIES } from "../utils/country.js";
 import { escapeHtmlAndTrim } from "../utils/html.js";
 import { getActiveEvents } from "./game-event.js";
@@ -302,7 +302,7 @@ export function worldToLngLat(x: number, y: number): { lat: number; lng: number 
 export function eventSpot(event: { tiles: { x: number; y: number }[]; locationLat: number; locationLng: number }): { lat: number; lng: number; zoom: number } {
 	const tiles = event.tiles.filter(tile => Number.isFinite(tile.x) && Number.isFinite(tile.y));
 	if (tiles.length === 0) return { lat: event.locationLat, lng: event.locationLng, zoom: EVENT_ZOOM };
-	const xs = tiles.map(tile => tile.x);
+	const xs = aroundTheEdge(tiles.map(tile => tile.x));
 	const ys = tiles.map(tile => tile.y);
 	const left = Math.min(...xs) * TILE_SIZE;
 	const top = Math.min(...ys) * TILE_SIZE;
@@ -311,7 +311,7 @@ export function eventSpot(event: { tiles: { x: number; y: number }[]; locationLa
 	// World pixels per picture pixel that shows the whole area plus a tenth around it.
 	const worldPerPixel = Math.max(width / PREVIEW_WIDTH, height / PREVIEW_HEIGHT) * 1.1;
 	const zoom = Math.min(EVENT_ZOOM, Math.max(MIN_EVENT_ZOOM, Math.floor(Math.log2(WORLD_PIXELS / (512 * worldPerPixel)))));
-	return { ...worldToLngLat(left + width / 2, top + height / 2), zoom };
+	return { ...worldToLngLat((left + width / 2) % WORLD_PIXELS, top + height / 2), zoom };
 }
 
 /**

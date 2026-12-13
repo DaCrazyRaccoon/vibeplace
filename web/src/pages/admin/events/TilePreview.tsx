@@ -4,7 +4,7 @@
  */
 import { useEffect, useRef, type ReactNode } from "react";
 import { API_MODE } from "@/api";
-import { TILE_SIZE } from "@/game/coords";
+import { TILE_COUNT, TILE_SIZE } from "@/game/coords";
 import { gridThumbnail, type TemplateTile } from "@/game/event-template";
 import { cn } from "@/lib/utils";
 import { useT } from "@/i18n";
@@ -100,9 +100,14 @@ function GridCanvas({ grid }: { grid: Uint8Array }) {
 export function TemplatePreview({ tiles, ordered = false }: { tiles: TemplateTile[]; ordered?: boolean }) {
   const t = useT();
   if (tiles.length === 0) return null;
-  const minX = Math.min(...tiles.map((tile) => tile.tileX));
+  // Tiles on both sides of the world's edge (2047 and 0): the low side is
+  // laid out after the high one, as on the map.
+  const raw = tiles.map((tile) => tile.tileX);
+  const across = Math.max(...raw) - Math.min(...raw) > TILE_COUNT / 2;
+  const columnOf = (tileX: number) => (across && tileX < TILE_COUNT / 2 ? tileX + TILE_COUNT : tileX);
+  const minX = Math.min(...raw.map(columnOf));
   const minY = Math.min(...tiles.map((tile) => tile.tileY));
-  const columns = Math.max(...tiles.map((tile) => tile.tileX)) - minX + 1;
+  const columns = Math.max(...raw.map(columnOf)) - minX + 1;
   return (
     <div className="max-w-full overflow-x-auto overscroll-x-contain">
       <div
@@ -114,7 +119,7 @@ export function TemplatePreview({ tiles, ordered = false }: { tiles: TemplateTil
         {tiles.map((tile, index) => (
           <div
             key={`${tile.tileX},${tile.tileY}`}
-            style={{ gridColumn: tile.tileX - minX + 1, gridRow: tile.tileY - minY + 1 }}
+            style={{ gridColumn: columnOf(tile.tileX) - minX + 1, gridRow: tile.tileY - minY + 1 }}
           >
             <TileThumb tileX={tile.tileX} tileY={tile.tileY} dimCanvas>
               <GridCanvas grid={tile.grid} />

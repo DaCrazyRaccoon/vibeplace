@@ -176,6 +176,23 @@ describe("services/template-progress (the canvas)", () => {
 			.toBe(2);
 	});
 
+	it("goes round the edge of the world: a template from tile 2047 continues at tile 0", async () => {
+		const painter = await createUser();
+		await ensureTileRow(2047, 10);
+		await ensureTileRow(0, 10);
+		const pixel = (tileX: number, x: number, colorId: number) => ({ season: 0, tileX, tileY: 10, x, y: 0, colorId, paintedBy: painter.id });
+		await prisma.pixel.createMany({ data: [pixel(2047, 999, 5), pixel(0, 0, 7), pixel(0, 1, 1)] });
+		const service = new PixelService(prisma);
+		await service.updatePixelTile(2047, 10);
+		await service.updatePixelTile(0, 10);
+		// 3 x 1 from the last pixel of the world: wanted 5, 7, 5; painted 5, 7, 1.
+		const target = await templateTarget(await share({ w: 3, h: 1, p: [2_047_999, 10_000], pixels: [paletteRgba(5), paletteRgba(7), paletteRgba(5)] }));
+		expect(target!.total)
+			.toBe(3);
+		expect(await countCorrect(prisma, target!))
+			.toBe(2);
+	});
+
 	it("answers by share code, and keeps the answer for the next asker", async () => {
 		const payload = await template();
 		let asked = 0;

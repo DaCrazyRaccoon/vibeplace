@@ -178,17 +178,20 @@ export type CanvasState = typeof CANVAS_MISSING | typeof CANVAS_CORRECT | typeof
  */
 export async function scanCanvas(prisma: PrismaClient, target: TemplateTarget, visit: (x: number, y: number, wanted: number, state: CanvasState) => void): Promise<void> {
 	const { pixelService } = await import("./pixel.js");
-	// Outside the world nothing is painted.
+	// Above and below the world nothing is painted. X goes round it: past
+	// tile 2047 the target continues at tile 0 (`tx` keeps counting, `column`
+	// is the stored tile).
 	const left = Math.max(0, target.gx);
 	const top = Math.max(0, target.gy);
-	const right = Math.min(WORLD_PIXELS, target.gx + target.w);
+	const right = target.gx + target.w;
 	const bottom = Math.min(WORLD_PIXELS, target.gy + target.h);
 	for (let ty = Math.floor(top / TILE_SIZE); ty * TILE_SIZE < bottom; ty++) {
 		for (let tx = Math.floor(left / TILE_SIZE); tx * TILE_SIZE < right; tx++) {
-			const row = await prisma.tile.findFirst({ where: { season: 0, x: tx, y: ty }, select: { id: true } });
+			const column = tx % TILE_COUNT;
+			const row = await prisma.tile.findFirst({ where: { season: 0, x: column, y: ty }, select: { id: true } });
 			let data: Buffer | null = null;
 			if (row) {
-				const png = (await pixelService.getTileImage(tx, ty)).buffer;
+				const png = (await pixelService.getTileImage(column, ty)).buffer;
 				const decoded = await sharp(png)
 					.ensureAlpha()
 					.raw()
@@ -205,8 +208,8 @@ export async function scanCanvas(prisma: PrismaClient, target: TemplateTarget, v
 				for (let x = x0; x < x1; x++, t++, i += 4) {
 					const wanted = target.grid[t]!;
 					if (wanted === 0) continue;
-					if (!data || data[i + 3] === 0) visit(x, y, wanted, CANVAS_MISSING);
-					else visit(x, y, wanted, pack(data[i]!, data[i + 1]!, data[i + 2]!) === PACKED[wanted] ? CANVAS_CORRECT : CANVAS_WRONG);
+					if (!data || data[i + 3] === 0) visit(x % WORLD_PIXELS, y, wanted, CANVAS_MISSING);
+					else visit(x % WORLD_PIXELS, y, wanted, pack(data[i]!, data[i + 1]!, data[i + 2]!) === PACKED[wanted] ? CANVAS_CORRECT : CANVAS_WRONG);
 				}
 			}
 		}
