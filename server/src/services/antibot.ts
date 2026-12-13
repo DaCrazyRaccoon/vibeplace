@@ -315,6 +315,18 @@ export type FlagKind = "cadence" | "probe" | "ring" | "farm";
 /** Live listeners of new flags (the staff stream); set by routes/antibot.ts. */
 export const flagListeners: ((flag: { userId: number; kind: FlagKind }) => void)[] = [];
 
+/** Closes the open flags of banned accounts: whatever banned them, nothing is left to review. Returns how many. */
+export async function closeFlagsOfBanned(prisma: PrismaClient, now = Date.now()): Promise<number> {
+	try {
+		const count = await prisma.$executeRaw`UPDATE BotFlag f JOIN User u ON u.id = f.userId SET f.status = 'actioned', f.resolvedAt = ${new Date(now)} WHERE f.status = 'open' AND u.banned = 1`;
+		if (count > 0) openFlagCache.clear();
+		return count;
+	} catch (error) {
+		console.warn("[antibot] closing flags of banned accounts failed:", error);
+		return 0;
+	}
+}
+
 /** userId:kind -> last write; a detector writes one hit per minute at most. */
 const lastFlagWrite = new Map<string, number>();
 
@@ -328,6 +340,10 @@ export async function raiseFlag(prisma: PrismaClient, userId: number, kind: Flag
 	if (last !== undefined && now - last < 60_000) return;
 	lastFlagWrite.set(key, now);
 	try {
+		// A banned account is already dealt with: the paint log still holds its
+		// last day, which would open a new flag at every detector pass.
+		const account = await prisma.user.findUnique({ where: { id: userId }, select: { banned: true } });
+		if (!account || account.banned) return;
 		const open = await prisma.botFlag.findFirst({ where: { userId, kind, status: "open" }, select: { id: true } });
 		const text = JSON.stringify(details)
 			.slice(0, 60_000);
@@ -646,6 +662,7 @@ async function flaggableUsers(prisma: PrismaClient, ids: number[]): Promise<Set<
  */
 export async function runBatchDetectors(prisma: PrismaClient, now = Date.now()): Promise<{ rings: number; farms: number }> {
 	if (!antibotEnabled()) return { rings: 0, farms: 0 };
+	await closeFlagsOfBanned(prisma, now);
 	const since = new Date(now - 24 * 60 * 60 * 1000);
 
 	// Rings: consecutive paints on one tile by two accounts that share an

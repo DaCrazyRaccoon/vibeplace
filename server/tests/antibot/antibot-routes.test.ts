@@ -12,6 +12,7 @@ import { agent } from "../helpers/app.js";
 import { createUser, ensureRegion, ensureSystemUsers, prisma, resetDb } from "../helpers/db.js";
 import { nextTile, paint } from "../paint/helpers.js";
 import {
+	closeFlagsOfBanned,
 	forgetFlagCache,
 	ipKey,
 	purgePaintLog,
@@ -426,6 +427,13 @@ describe("anti-bot layer (enabled)", () => {
 			const closed = (await mod.get("/moderator/bot-flags?status=actioned")).body.flags.find((f: { user: { id: number } }) => f.user.id === bot.id);
 			expect(closed.location)
 				.toMatchObject({ tileX: tile.x, tileY: tile.y, y: 1 });
+			// A banned account is not flagged again, and a flag left open on one is closed.
+			await raiseFlag(prisma, bot.id, "farm", { test: true }, Date.now() + 120_000);
+			expect(await prisma.botFlag.count({ where: { userId: bot.id, status: "open" } }))
+				.toBe(0);
+			await prisma.botFlag.create({ data: { userId: bot.id, kind: "farm", details: "{}" } });
+			expect(await closeFlagsOfBanned(prisma))
+				.toBe(1);
 			// The second flag was closed with the first: nothing is left to confirm.
 			expect((await mod.post(`/moderator/bot-flags/${flags[1]!.id}/resolve`)
 				.send({ status: "actioned" })).status)
