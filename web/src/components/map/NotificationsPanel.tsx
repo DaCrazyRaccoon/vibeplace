@@ -219,7 +219,7 @@ function CategoryFilter({ userId, hidden }: { userId: number; hidden: HiddenCate
           {count > 0 ? (
             <span
               aria-hidden
-              className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground"
+              className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground"
             >
               {count}
             </span>
@@ -231,7 +231,7 @@ function CategoryFilter({ userId, hidden }: { userId: number; hidden: HiddenCate
         collisionPadding={12}
         className="w-64 max-w-[calc(100vw-1.5rem)] p-2"
       >
-        <p className="px-2 pb-1 pt-1 text-xs font-semibold uppercase tracking-wide text-text-muted">
+        <p className="px-2 pb-1 pt-1 text-xs font-medium text-text-muted">
           {t("notif.filter.title")}
         </p>
         <ul>

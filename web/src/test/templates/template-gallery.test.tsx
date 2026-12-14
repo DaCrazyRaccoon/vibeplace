@@ -177,7 +177,7 @@ describe("gallery entry", () => {
     const [template] = useTemplates.getState().templates;
     expect(template).toMatchObject({ name: "Red mushroom", image: PNG, gx: 1_037_300, gy: 704_300, w: 14, h: 11, naturalW: 14, naturalH: 11, locked: true });
     expect(apiMock.importGalleryTemplate).toHaveBeenCalledWith(1);
-    expect(toastMock.success).toHaveBeenCalledWith("Red mushroom imported.");
+    expect(toastMock.success).toHaveBeenCalledWith("Red mushroom imported");
     expect(mapContext.flyTo).toHaveBeenCalledTimes(1);
     expect(useGallery.getState().open).toBe(false);
     expect(useTemplates.getState()).toMatchObject({ panelOpen: true, expandedId: template!.id });
@@ -211,7 +211,7 @@ describe("gallery entry", () => {
     await user.click(screen.getByRole("button", { name: "Report" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Report this template?" });
     await user.click(within(dialog).getByRole("button", { name: "Report" }));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Report sent."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Report sent"));
     expect(apiMock.reportGalleryTemplate).toHaveBeenCalledWith(1);
     await user.click(screen.getByRole("button", { name: "Back" }));
     expect(screen.getByRole("button", { name: "Red mushroom" })).toBeInTheDocument();
@@ -285,7 +285,7 @@ describe("gallery mine", () => {
     await user.type(form.getByRole("textbox", { name: /Tags/ }), "l");
     apiMock.getMyGallery.mockResolvedValue({ entries: [entry({ id: 9, title: "Castle", author: { id: 7, name: "Alice" } })], limits: LIMITS });
     await user.click(form.getByRole("button", { name: "Publish" }));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Published."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Published"));
     expect(apiMock.publishGalleryTemplate).toHaveBeenCalledWith({ templateId: 12, title: "Castle", description: "A big one", tags: ["fort", "xl"] });
     expect(await screen.findByText("1 of 10")).toBeInTheDocument();
   });

@@ -451,7 +451,7 @@ describe("join requests of a leader", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Decline Newbie" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Decline Newbie" }));
     await waitFor(() => expect(apiMock.declineAllianceJoinRequest).toHaveBeenCalledWith(9));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Request declined."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Request declined"));
   });
 
   it("says why an approval failed and reads the list again", async () => {
@@ -501,7 +501,7 @@ describe("invite link controls", () => {
     expect(screen.getByRole("radio", { name: "10" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "7 days" }));
     await waitFor(() => expect(apiMock.updateAllianceInvite).toHaveBeenCalledWith({ expiresInDays: 7, maxUses: 10 }));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Invite link updated."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Invite link updated"));
     await waitFor(() => expect(screen.getByRole("radio", { name: "No limit" })).toBeEnabled());
     await user.click(screen.getByRole("radio", { name: "No limit" }));
     await waitFor(() => expect(apiMock.updateAllianceInvite).toHaveBeenLastCalledWith({ expiresInDays: 7, maxUses: null }));
@@ -588,7 +588,7 @@ describe("public alliance page", () => {
     apiMock.getMyAllianceJoinRequests.mockResolvedValueOnce({ requests: [{ allianceId: 4, name: "Night Owls", message: "hi", createdAt: NOW }], max: 3 });
     await user.click(screen.getByRole("button", { name: "Send request" }));
     await waitFor(() => expect(apiMock.requestToJoinAlliance).toHaveBeenCalledWith(4, "hi"));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Request sent."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Request sent"));
     apiMock.getMyAllianceJoinRequests.mockResolvedValueOnce({ requests: [], max: 3 });
     await user.click(await screen.findByRole("button", { name: "Withdraw request" }));
     await waitFor(() => expect(apiMock.withdrawAllianceJoinRequest).toHaveBeenCalledWith(4));

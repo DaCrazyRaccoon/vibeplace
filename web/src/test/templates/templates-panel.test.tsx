@@ -427,7 +427,7 @@ describe("TemplatesPanel row actions", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(templateById("t1")).toBeUndefined();
     expect(state().progress).toEqual({});
-    expect(toastMock.success).toHaveBeenCalledWith("Template deleted.");
+    expect(toastMock.success).toHaveBeenCalledWith("Template deleted");
     expect(screen.queryByRole("button", { name: /^Castle/ })).toBeNull();
     expect(summary("Dragon")).toBeInTheDocument();
   });

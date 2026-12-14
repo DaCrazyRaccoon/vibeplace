@@ -87,7 +87,7 @@ describe("EventLeaderboard", () => {
   it("says when nobody painted yet", async () => {
     apiMock.getEventLeaderboard.mockResolvedValue(board(0));
     show();
-    expect(await screen.findByText("No pixels yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No pixels yet")).toBeInTheDocument();
   });
 
   it("offers a retry after a failure", async () => {
@@ -179,7 +179,7 @@ describe("EventPolls", () => {
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("button", { name: "Vote for Pine tree" }));
     expect(apiMock.voteEventPoll).toHaveBeenCalledWith(1, 12);
-    expect(toast.success).toHaveBeenCalledWith("Voted for Pine tree.");
+    expect(toast.success).toHaveBeenCalledWith("Voted for Pine tree");
     expect(await within(dialog).findByText("Your vote")).toBeInTheDocument();
     expect(dialog).toHaveTextContent("3 votes, 75%");
     expect(dialog).toHaveTextContent("1 vote, 25%");

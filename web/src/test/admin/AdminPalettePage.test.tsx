@@ -184,7 +184,7 @@ describe("AdminPalettePage: adding a colour", () => {
     expect(mockApi.addPaletteColor).toHaveBeenCalledTimes(1);
     expect(mockApi.addPaletteColor).toHaveBeenCalledWith({ name: "Rose", hex: "#FF0077", paid: true, price: 750 });
     expect(await screen.findByText("Custom colours (1)")).toBeInTheDocument();
-    expect(toast.success).toHaveBeenCalledWith("Rose added.");
+    expect(toast.success).toHaveBeenCalledWith("Rose added");
     expect(toast.error).not.toHaveBeenCalled();
     // Once for the first load, once for this list, once for the palette the app paints with.
     await waitFor(() => expect(mockApi.getPalette).toHaveBeenCalledTimes(3));
@@ -368,7 +368,7 @@ describe("AdminPalettePage: editing a built-in colour", () => {
     expect(mockApi.updatePaletteColor).toHaveBeenCalledTimes(1);
     expect(mockApi.updatePaletteColor).toHaveBeenCalledWith(32, { paid: false });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(toast.success).toHaveBeenCalledWith("Medium Gray saved.");
+    expect(toast.success).toHaveBeenCalledWith("Medium Gray saved");
     await waitFor(() => expect(mockApi.getPalette).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(screen.getByText("Medium Gray").closest("li")).toHaveTextContent("#AAAAAA · Free"));
     await waitFor(() => expect(PALETTE[32].access).toBe("default"));
@@ -403,7 +403,7 @@ describe("AdminPalettePage: editing a built-in colour", () => {
     mockApi.updatePaletteColor.mockResolvedValue({ color: builtInColors({ 5: { name: "Snow" } })[4] });
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
     expect(mockApi.updatePaletteColor).toHaveBeenCalledWith(5, { name: "Snow" });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Snow saved."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Snow saved"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 

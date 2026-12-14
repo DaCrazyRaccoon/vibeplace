@@ -151,7 +151,7 @@ describe("MeasureTool Download PNG", () => {
     expect(toBlob).toHaveBeenCalledWith(expect.any(Function), "image/png");
     expect(saved[0]).toEqual({ name: "area-1234-5678-120x80.png", href: "blob:test/1" });
     expect(blobs[0]!.type).toBe("image/png");
-    expect(toastMock.success).toHaveBeenCalledWith("Saved area-1234-5678-120x80.png.");
+    expect(toastMock.success).toHaveBeenCalledWith("Saved area-1234-5678-120x80.png");
     // The selection stays, and no template is made.
     expect(useMapUi.getState().measureActive).toBe(true);
     expect(useTemplates.getState().templates).toHaveLength(0);

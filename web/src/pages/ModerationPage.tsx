@@ -222,7 +222,7 @@ export default function ModerationPage() {
               {stats.open != null && stats.open > 0 ? (
                 <span
                   data-testid="tickets-badge"
-                  className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground"
+                  className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground"
                 >
                   {stats.open > 9 ? "9+" : stats.open}
                 </span>
@@ -240,7 +240,7 @@ export default function ModerationPage() {
               <Bot className="mr-2 size-4" aria-hidden />
               {t("antibot.flags.nav")}
               {botFlags > 0 ? (
-                <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
                   {botFlags > 9 ? "9+" : botFlags}
                 </span>
               ) : null}
@@ -251,7 +251,7 @@ export default function ModerationPage() {
               <Scale className="mr-2 size-4" aria-hidden />
               {t("appeals.nav")}
               {stats.appeals != null && stats.appeals > 0 ? (
-                <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
                   {stats.appeals > 9 ? "9+" : stats.appeals}
                 </span>
               ) : null}

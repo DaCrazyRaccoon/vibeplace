@@ -70,7 +70,7 @@ function StreakBody({ streak }: { streak: StreakView }) {
   return (
     <div className="space-y-4">
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <span className="text-3xl font-bold tabular-nums">{t("streak.days", { count: streak.current })}</span>
+        <span className="text-3xl font-semibold tabular-nums">{t("streak.days", { count: streak.current })}</span>
         <span className="text-sm text-text-muted">{t("streak.best", { count: streak.best })}</span>
       </p>
       <ol className="grid grid-cols-7 gap-1" aria-label={t("streak.ladder")}>

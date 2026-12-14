@@ -167,7 +167,7 @@ describe("FavoritesPanel delete", () => {
     expect(screen.getByRole("button", { name: "Rename favourite Home" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Delete favourite Saved location" })).toBeEnabled();
     pending.resolve({ success: true });
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Favourite removed."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Favourite removed"));
     expect(refresh).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Delete favourite Home" })).toBeEnabled();
   });
@@ -211,7 +211,7 @@ describe("FavoritesPanel rename", () => {
     expect(apiMock.renameFavoriteLocation).toHaveBeenCalledTimes(1);
     expect(apiMock.renameFavoriteLocation).toHaveBeenCalledWith(1, "Office");
     expect(screen.queryByRole("textbox")).toBeNull();
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Favourite renamed."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Favourite renamed"));
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 

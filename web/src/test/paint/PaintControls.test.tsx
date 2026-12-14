@@ -668,7 +668,7 @@ describe("submit", () => {
     fireEvent.click(screen.getByRole("button", { name: "Paint 3 px" }));
     await flushPromises();
     expect(commit).toHaveBeenCalledTimes(1);
-    expect(toastMock.success).toHaveBeenCalledWith("Painted 3 px!");
+    expect(toastMock.success).toHaveBeenCalledWith("Painted 3 px");
   });
 
   it("stays silent when nothing was painted", async () => {
@@ -762,7 +762,7 @@ describe("submit", () => {
       expect(commit).toHaveBeenCalledTimes(2);
       // One toast only: the paint's own confirmation (a second one covered the toolbar).
       expect(toastMock.success).toHaveBeenCalledTimes(1);
-      expect(toastMock.success).toHaveBeenCalledWith("Painted 1 px!");
+      expect(toastMock.success).toHaveBeenCalledWith("Painted 1 px");
       expect(screen.queryByRole("dialog", { name: "Quick human check" })).not.toBeInTheDocument();
     });
 

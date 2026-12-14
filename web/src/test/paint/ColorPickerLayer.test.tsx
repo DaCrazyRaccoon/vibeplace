@@ -315,7 +315,7 @@ describe("picking", () => {
     await waitFor(() => expect(useMapUi.getState().colorPickerActive).toBe(false));
     expect(templateColorAt).toHaveBeenCalledWith(1024500, 1024000);
     expect(usePaintQueue.getState().selectedColor).toBe(7);
-    expect(toastMock.success).toHaveBeenCalledWith("Picked Red.");
+    expect(toastMock.success).toHaveBeenCalledWith("Picked Red");
     // The template answered: the canvas tile is not read.
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -340,7 +340,7 @@ describe("picking", () => {
     const fake = armedLayer();
     fake.click(0, 0);
     await waitFor(() => expect(usePaintQueue.getState().selectedColor).toBe(32));
-    expect(toastMock.success).toHaveBeenCalledWith("Picked Medium Gray.");
+    expect(toastMock.success).toHaveBeenCalledWith("Picked Medium Gray");
   });
 
   it("falls back to the native tile PNG when no template has a colour there", async () => {
@@ -353,7 +353,7 @@ describe("picking", () => {
     // cross-origin API base cannot taint the canvas. P-53: no HTTP cache.
     expect(fetchMock).toHaveBeenCalledWith(`${PIXEL_TILES.httpUrl}/1024/1024.png`, { cache: "no-store" });
     expect(drawImage).toHaveBeenCalledWith(TILE_BITMAP, 500, 0, 1, 1, 0, 0, 1, 1);
-    expect(toastMock.success).toHaveBeenCalledWith("Picked Blue.");
+    expect(toastMock.success).toHaveBeenCalledWith("Picked Blue");
   });
 
   it("falls back to the tile when reading the template fails", async () => {
@@ -372,7 +372,7 @@ describe("picking", () => {
     fake.click(0, 0);
     await waitFor(() => expect(useMapUi.getState().colorPickerActive).toBe(false));
     expect(usePaintQueue.getState()).toMatchObject({ selectedColor: 0, eraser: true });
-    expect(toastMock.success).toHaveBeenCalledWith("Picked Transparent.");
+    expect(toastMock.success).toHaveBeenCalledWith("Picked Transparent");
   });
 
   it("a missing tile (404) selects the eraser", async () => {

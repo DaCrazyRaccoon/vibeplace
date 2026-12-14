@@ -60,13 +60,13 @@
   :root[data-theme="dark"] {
     color-scheme: dark;
 
-    /* Semantic tokens — deep blue/slate family, no pure black large surfaces */
-    --surface: 222 24% 29%; /* #38435C — dark app canvas */
-    --surface-raised: 222 24% 34%; /* #424E6B — panels, cards, sheets */
-    --surface-sunken: 224 27% 19%; /* #232A3D — wells, table zebra */
+    /* Semantic tokens — quiet slate with a little blue, no pure black large surfaces: the canvas and the art carry the colour */
+    --surface: 222 13% 29%; /* #404654 — dark app canvas */
+    --surface-raised: 222 13% 34%; /* #4B5262 — panels, cards, sheets */
+    --surface-sunken: 224 15% 19%; /* #292D38 — wells, table zebra */
     --text: 220 43% 96%; /* #F0F3F9 — near-white */
-    --text-muted: 221 21% 72%; /* #AAB3C7 */
-    --border: 223 20% 42%; /* #556180 — muted but legible */
+    --text-muted: 221 12% 72%; /* #AFB4C0 */
+    --border: 223 11% 42%; /* #5F6677 — muted but legible */
     --primary: 227 79% 66%; /* #6684ED — #4169E1 lightened for contrast */
     --primary-foreground: 0 0% 100%;
     --focus: 225 80% 75%; /* #8CA5F2 */
@@ -78,9 +78,9 @@
     --danger-bg: 350 33% 18%;
     --info-bg: 221 40% 22%;
     --overlay: 226 27% 10%; /* #12151F scrim — used with alpha */
-    --map-control-bg: 224 25% 23%; /* #2C344A */
+    --map-control-bg: 224 14% 23%; /* #323743 */
     --map-control-text: 220 43% 96%;
-    --table-row-hover: 222 24% 32%;
+    --table-row-hover: 222 13% 32%; /* #474D5C */
 
     /* shadcn/ui aliases → semantic tokens */
     --background: var(--surface);

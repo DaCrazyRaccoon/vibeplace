@@ -65,7 +65,7 @@ export function NotificationBody({ html }: { html: string }) {
           <dl key={index} className="divide-y divide-border rounded-lg border border-border bg-surface-sunken/60">
             {part.fields.map((field, i) => (
               <div key={i} className="px-3 py-2">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-text-muted">{field.label}</dt>
+                <dt className="text-xs font-medium text-text-muted">{field.label}</dt>
                 <dd>
                   {field.value}
                   {field.rows.length > 0 ? (

@@ -398,7 +398,7 @@ describe("AdminUsersPage detail card", () => {
     }
     expect(await within(card("Pixel recycle bin")).findByText("Something went wrong")).toBeInTheDocument();
     expect(screen.queryByText("No notes on this user yet.")).toBeNull();
-    expect(screen.queryByText("No purchase records.")).toBeNull();
+    expect(screen.queryByText("No purchase records")).toBeNull();
     expect(screen.queryByText("No deleted pixels in the bin.")).toBeNull();
     expect(screen.getByText(/\(90 days\)/)).toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
@@ -410,7 +410,7 @@ describe("AdminUsersPage detail card", () => {
     fireEvent.click(within(card("Staff notes")).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No notes on this user yet.")).toBeInTheDocument();
     fireEvent.click(within(card("Purchases")).getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("No purchase records.")).toBeInTheDocument();
+    expect(await screen.findByText("No purchase records")).toBeInTheDocument();
     fireEvent.click(within(card("Pixel recycle bin")).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("No deleted pixels in the bin.")).toBeInTheDocument();
     expect(mockApi.getAdminUser).toHaveBeenCalledTimes(1);
@@ -433,7 +433,7 @@ describe("AdminUsersPage detail card", () => {
     mockApi.getAdminUserPurchases.mockResolvedValue({});
     renderPage();
     search("42");
-    expect(await screen.findByText("No purchase records.")).toBeInTheDocument();
+    expect(await screen.findByText("No purchase records")).toBeInTheDocument();
   });
 });
 
@@ -455,7 +455,7 @@ describe("AdminUsersPage droplets", () => {
     fireEvent.change(screen.getByLabelText("Adjust droplets"), { target: { value: "+250" } });
     fireEvent.click(applyButton());
     expect(mockApi.setAdminUserDroplets).toHaveBeenCalledWith(42, 250);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Droplets updated."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Droplets updated"));
     await waitFor(() => expect(mockApi.getAdminUser).toHaveBeenCalledTimes(2));
     await screen.findByText("Alice");
     expect(screen.getByLabelText("Adjust droplets")).toHaveValue("");
@@ -534,7 +534,7 @@ describe("AdminUsersPage reload after a mutation", () => {
     mockApi.setAdminUserDroplets.mockResolvedValue({ success: true });
     fireEvent.change(screen.getByLabelText("Adjust droplets"), { target: { value: "5" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Droplets updated."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Droplets updated"));
     expect(mockApi.getAdminUser).toHaveBeenCalledTimes(2);
     // Every card is gone while the re-fetch is in flight — not just the facts.
     await waitFor(() => expect(screen.queryByText("Alice")).toBeNull());
@@ -745,7 +745,7 @@ describe("AdminUsersPage suspensions", () => {
     expect(dialog).toHaveTextContent("Remove the ban on Alice?");
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     expect(mockApi.removeBan).toHaveBeenCalledWith(42, UUID);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Done."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Done"));
     expect(trackPixelOpProgress).toHaveBeenCalledWith(
       "Restoring pixels",
       UUID,
@@ -773,7 +773,7 @@ describe("AdminUsersPage suspensions", () => {
     expect(dialog).toHaveTextContent("Remove the active timeout on Alice?");
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     expect(mockApi.removeTimeout).toHaveBeenCalledWith(42);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Done."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Done"));
     expect(trackPixelOpProgress).not.toHaveBeenCalled();
     expect(mockApi.removeBan).not.toHaveBeenCalled();
   });
@@ -798,7 +798,7 @@ describe("AdminUsersPage suspensions", () => {
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
     pending.resolve({});
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Done."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Done"));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
@@ -821,7 +821,7 @@ describe("AdminUsersPage suspensions", () => {
     expect(dialog).toHaveTextContent("The reported user will be unable to paint for 3 days.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Timeout (3 days)" }));
     expect(mockApi.staffPunish).toHaveBeenCalledWith(42, "timeout", "inappropriate-content", undefined);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Done."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Done"));
     expect(trackPixelOpProgress).not.toHaveBeenCalled();
     await waitFor(() => expect(mockApi.getAdminUser).toHaveBeenCalledTimes(2));
   });
@@ -835,7 +835,7 @@ describe("AdminUsersPage suspensions", () => {
     expect(dialog).toHaveTextContent("Ban Alice?");
     fireEvent.click(within(dialog).getByRole("button", { name: "Ban" }));
     expect(mockApi.staffPunish).toHaveBeenCalledWith(42, "ban", "bot", UUID);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Done."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Done"));
     expect(trackPixelOpProgress).toHaveBeenCalledWith(
       "Erasing pixels",
       UUID,
@@ -1032,7 +1032,7 @@ describe("AdminUsersPage role", () => {
     expect(dialog).toHaveTextContent("Moderators can review reports");
     fireEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
     expect(mockApi.setAdminUserRole).toHaveBeenCalledWith(42, "moderator");
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Role updated."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Role updated"));
     await waitFor(() => expect(mockApi.getAdminUser).toHaveBeenCalledTimes(2));
   });
 
@@ -1264,7 +1264,7 @@ describe("AdminUsersPage password reset", () => {
     expect(toast.success).not.toHaveBeenCalled();
     fireEvent.click(within(manual).getByRole("button", { name: "Copy link" }));
     expect(writeText).toHaveBeenCalledWith("https://x.test/reset?token=abc");
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Link copied."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Link copied"));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 

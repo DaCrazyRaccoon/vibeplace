@@ -155,7 +155,7 @@ describe("alliance template: none set", () => {
 
     expect(apiMock.setAllianceTemplate).toHaveBeenCalledWith(7);
     expect(await screen.findByText("Owl banner")).toBeInTheDocument();
-    expect(toastMock.success).toHaveBeenCalledWith("Alliance template set.");
+    expect(toastMock.success).toHaveBeenCalledWith("Alliance template set");
     // The alliance view is read again: it now carries the template.
     await waitFor(() => expect(apiMock.getMyAlliance).toHaveBeenCalledTimes(2));
   });
@@ -266,7 +266,7 @@ describe("alliance template: set", () => {
     expect(apiMock.removeAllianceTemplate).toHaveBeenCalledTimes(1);
     expect(await screen.findByText("No alliance template yet")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose template" })).toBeInTheDocument();
-    expect(toastMock.success).toHaveBeenCalledWith("Alliance template removed.");
+    expect(toastMock.success).toHaveBeenCalledWith("Alliance template removed");
   });
 });
 

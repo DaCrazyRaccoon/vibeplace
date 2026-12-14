@@ -160,7 +160,7 @@ describe("alliance header", () => {
     await user.click(within(dialog).getByRole("button", { name: "Pay 5,000 droplets" }));
     await waitFor(() => expect(apiMock.setAllianceImage).toHaveBeenCalledWith("avatar", IMAGE));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Change avatar" })).toBeNull());
-    expect(toastMock.success).toHaveBeenCalledWith("Avatar changed.");
+    expect(toastMock.success).toHaveBeenCalledWith("Avatar changed");
     expect(refresh).toHaveBeenCalled();
     expect(apiMock.getMyAlliance).toHaveBeenCalledTimes(2);
   });
@@ -217,7 +217,7 @@ describe("alliance header", () => {
     expect(apiMock.removeAllianceImage).not.toHaveBeenCalled();
     await user.click(within(question).getByRole("button", { name: "Remove banner" }));
     await waitFor(() => expect(apiMock.removeAllianceImage).toHaveBeenCalledWith("banner"));
-    expect(toastMock.success).toHaveBeenCalledWith("Banner removed.");
+    expect(toastMock.success).toHaveBeenCalledWith("Banner removed");
   });
 });
 
@@ -295,7 +295,7 @@ describe("alliance treasury tab", () => {
     apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, treasury: 12900 });
     await user.click(within(question).getByRole("button", { name: "Give" }));
     await waitFor(() => expect(apiMock.donateToAllianceTreasury).toHaveBeenCalledWith(900));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("900 droplets given."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("900 droplets given"));
     expect(refresh).toHaveBeenCalled();
     // The new balance arrives with the alliance and the list is read again.
     await waitFor(() => expect(apiMock.getAllianceTreasury).toHaveBeenCalledTimes(2));
@@ -351,7 +351,7 @@ describe("alliance goals tab", () => {
     apiMock.getAllianceProgress.mockResolvedValue(progress({ claimed: true }));
     await user.click(button);
     await waitFor(() => expect(apiMock.claimAllianceReward).toHaveBeenCalledWith("daily-2k"));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("50 droplets claimed."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("50 droplets claimed"));
     expect(refresh).toHaveBeenCalled();
     expect(apiMock.getMyAlliance).toHaveBeenCalledTimes(2);
     await waitFor(() =>

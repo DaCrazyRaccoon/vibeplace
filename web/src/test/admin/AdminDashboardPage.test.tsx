@@ -372,7 +372,7 @@ describe("NotificationComposer", () => {
       title: "Hi",
       message: "There",
     });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Notification sent."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Notification sent"));
   });
 
   it("keeps the target, user id and icon after a successful send — only title and message clear", async () => {
@@ -383,7 +383,7 @@ describe("NotificationComposer", () => {
     fireEvent.change(screen.getByLabelText("User ID"), { target: { value: "42" } });
     fill("Hi", "There");
     fireEvent.click(sendButton());
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Notification sent."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Notification sent"));
     expect(screen.getByLabelText("User ID")).toHaveValue("42");
     expect(screen.getByRole("combobox", { name: "Send to" })).toHaveTextContent("One player");
     expect(screen.getByRole("combobox", { name: "Icon" })).toHaveTextContent("Warning");
@@ -512,7 +512,7 @@ describe("AdminDashboardPage maintenance banner", () => {
     expect(screen.queryByRole("button", { name: "Update text" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Text (optional)"), { target: { value: "Ten more minutes" } });
     fireEvent.click(screen.getByRole("button", { name: "Update text" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Banner text updated."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Banner text updated"));
     expect(mockApi.setMaintenance).toHaveBeenCalledWith({ on: true, message: "Ten more minutes", endsAt: ON.endsAt });
     expect(screen.queryByRole("button", { name: "Update text" })).toBeNull();
   });

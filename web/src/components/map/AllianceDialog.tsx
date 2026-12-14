@@ -496,7 +496,7 @@ const SECTIONS: readonly AllianceSection[] = ["overview", "chat", "members", "ma
 type MembersView = "ranking" | "contrib" | "activity" | "roster";
 type ManageView = "treasury" | "template" | "settings";
 
-const SECTION_HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
+const SECTION_HEADING = "text-xs font-medium text-text-muted";
 
 /** On a phone a count or the unread dot sits in the tab's corner: beside the label it cut "Overview" short. */
 const TAB_MARK = "max-sm:absolute max-sm:right-0.5 max-sm:top-0.5";

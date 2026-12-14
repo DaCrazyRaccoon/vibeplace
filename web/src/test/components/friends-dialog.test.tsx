@@ -96,7 +96,7 @@ describe("FriendsDialog", () => {
     expect(apiMock.removeFriend).not.toHaveBeenCalled();
     await userEvent.click(within(confirm).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(apiMock.removeFriend).toHaveBeenCalledWith(7));
-    expect(toastMock.success).toHaveBeenCalledWith("Friend removed.");
+    expect(toastMock.success).toHaveBeenCalledWith("Friend removed");
   });
 
   it("adds by ID, refusing text that is not an ID and showing the server's reason", async () => {
@@ -117,7 +117,7 @@ describe("FriendsDialog", () => {
     expect(apiMock.requestFriend).toHaveBeenCalledWith(8);
     apiMock.requestFriend.mockResolvedValue({ success: true, state: "outgoing" });
     await userEvent.click(send);
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Friend request sent."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Friend request sent"));
     expect(input).toHaveValue("");
   });
 

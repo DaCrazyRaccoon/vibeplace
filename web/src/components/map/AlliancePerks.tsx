@@ -45,7 +45,7 @@ import {
 } from "@/game/alliance-image";
 
 const ROW = "rounded-lg border border-border bg-surface-sunken px-3 py-2";
-const HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
+const HEADING = "text-xs font-medium text-text-muted";
 
 const count = (value: number) => value.toLocaleString();
 

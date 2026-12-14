@@ -144,7 +144,7 @@ describe("Restore on canvas: count, confirm, run", () => {
 
     await act(async () => run.resolve({ restored: 12_345, replaced: 12_000, kept: 2, batchId: "b1" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(toastMock.success).toHaveBeenCalledWith("12,345 pixels repainted.");
+    expect(toastMock.success).toHaveBeenCalledWith("12,345 pixels repainted");
     expect(mapContext.refreshPixelTiles).toHaveBeenCalledTimes(1);
     expect(measureTemplate).toHaveBeenCalledWith("t1");
     expect(button()).toBeEnabled();
@@ -216,7 +216,7 @@ describe("Restore on canvas: count, confirm, run", () => {
     expect(mapContext.refreshPixelTiles).not.toHaveBeenCalled();
 
     await user.click(box.getByRole("button", { name: "Restore 24 px" }));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("24 pixels repainted."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("24 pixels repainted"));
     expect(apiMock.restoreFromTemplate).toHaveBeenLastCalledWith(7, 24);
   });
 

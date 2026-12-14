@@ -59,7 +59,7 @@ import { cn } from "@/lib/utils";
 import { useMapUi } from "./map-ui-store";
 
 const ROW = "flex items-center gap-2.5 rounded-lg border border-border bg-surface-sunken px-3 py-2";
-const SECTION_HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
+const SECTION_HEADING = "text-xs font-medium text-text-muted";
 /** The small round count beside a label (requests that wait, rewards to claim). */
 export const COUNT_BADGE =
   "flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground";

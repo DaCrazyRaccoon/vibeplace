@@ -390,7 +390,7 @@ describe("StorePage", () => {
         mockApi.purchase.mockResolvedValue({ success: true });
         renderAt(<StorePage />, "/store?tab=colours");
         await userEvent.click(rowFor("Rose").getByRole("button"));
-        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Rose bought."));
+        await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Rose bought"));
       });
 
       it("a colour owned through ownedColors shows Owned and no button", () => {

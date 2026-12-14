@@ -109,7 +109,7 @@ describe("PixelInfoPanel coordinates copy", () => {
     render(<PixelInfoPanel />);
     fireEvent.click(screen.getByRole("button", { name: /^Copy coordinates/ }));
     expect(writeText).toHaveBeenCalledWith("[1463, 854] · 214, 55");
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Coordinates copied."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Coordinates copied"));
   });
 
   it("says so when the clipboard write fails", async () => {
@@ -237,7 +237,7 @@ describe("PixelInfoPanel region and painter", () => {
     openPanel();
     render(<PixelInfoPanel />);
     expect(await screen.findByRole("status")).toHaveTextContent("Nothing painted here yet");
-    expect(screen.getByText("This pixel is blank. Be the first to paint it!")).toBeInTheDocument();
+    expect(screen.getByText("This pixel is blank. Be the first to paint it.")).toBeInTheDocument();
     const report = screen.getByRole("button", { name: "Report" });
     expect(report).toBeDisabled();
     expect(report).toHaveAttribute("title", "Only painted pixels can be reported.");
@@ -335,7 +335,7 @@ describe("PixelInfoPanel actions", () => {
     expect(fav).toHaveAttribute("aria-pressed", "true");
     await user.click(fav);
     expect(apiMock.deleteFavoriteLocation).toHaveBeenCalledWith(8);
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Favourite removed."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Favourite removed"));
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 

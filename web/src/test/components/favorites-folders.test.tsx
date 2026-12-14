@@ -117,7 +117,7 @@ describe("FavoritesPanel folders", () => {
     expect(apiMock.deleteFavoriteFolder).not.toHaveBeenCalled();
     await user.click(within(confirm).getByRole("button", { name: "Delete folder" }));
     await waitFor(() => expect(apiMock.deleteFavoriteFolder).toHaveBeenCalledWith(6));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Folder deleted."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Folder deleted"));
   });
 
   it("Cancel in the delete question keeps the folder", async () => {

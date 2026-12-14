@@ -212,7 +212,7 @@ describe("TemplateEditor", () => {
 
     expect(templateById("t1")).toMatchObject({ image: RESULT, naturalW: 20, naturalH: 10, w: 20, h: 10, gx: 5000, gy: 6000, imageDirty: true });
     expect(state().templates).toHaveLength(1);
-    expect(toastMock.success).toHaveBeenCalledWith("Image replaced.");
+    expect(toastMock.success).toHaveBeenCalledWith("Image replaced");
     expect(state().editing).toBeNull();
   });
 

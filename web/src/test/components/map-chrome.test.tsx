@@ -589,7 +589,7 @@ describe("MapChrome suspension transitions", () => {
 
     act(() => useAuthStore.getState().patchUser({ banned: false }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    expect(toastMock.success).toHaveBeenCalledWith("Your suspension has been lifted. Welcome back!");
+    expect(toastMock.success).toHaveBeenCalledWith("Your suspension has been lifted. Welcome back.");
   });
 
   it("does not prompt on first render for an already suspended player, nor on a same-standing refresh", async () => {

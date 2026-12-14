@@ -358,7 +358,7 @@ describe("TemplateImportDialog", () => {
     });
     expect(state().importCode).toBeNull();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(toastMock.success).toHaveBeenCalledWith("Castle imported.");
+    expect(toastMock.success).toHaveBeenCalledWith("Castle imported");
     expect(mapContext.flyTo).toHaveBeenCalledWith(globalPixelToLngLat(5020, 6010), zoomToFit(40, 20));
     expect(state()).toMatchObject({ panelOpen: true, expandedId: template!.id, placing: null });
   });
@@ -383,7 +383,7 @@ describe("TemplateImportDialog", () => {
     // Placing needs the pointer: paint mode is left.
     expect(useMapUi.getState().paintMode).toBe(false);
     expect(mapContext.flyTo).not.toHaveBeenCalled();
-    expect(toastMock.success).toHaveBeenCalledWith("Castle imported.");
+    expect(toastMock.success).toHaveBeenCalledWith("Castle imported");
   });
 
   it("an unnamed share is imported as 'Shared template'", async () => {
@@ -393,7 +393,7 @@ describe("TemplateImportDialog", () => {
     await within(dialog()).findByText("Shared template");
     await user.click(importButton());
     expect(state().templates[0]!.name).toBe("Shared template");
-    expect(toastMock.success).toHaveBeenCalledWith("Shared template imported.");
+    expect(toastMock.success).toHaveBeenCalledWith("Shared template imported");
   });
 
   it("Enter in the field imports once the preview is there, and does nothing before", async () => {
@@ -517,10 +517,10 @@ describe("TemplateShareDialog", () => {
     );
 
     await user.click(codeButton);
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Template code copied."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Template code copied"));
     expect(writeText).toHaveBeenLastCalledWith("CODE123456");
     await user.click(linkButton);
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Template link copied."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Template link copied"));
     expect(writeText).toHaveBeenLastCalledWith(link);
   });
 

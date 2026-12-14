@@ -27,7 +27,7 @@ import { useLatestRequest } from "@/lib/use-latest-request";
 import { cn } from "@/lib/utils";
 import { useAuthReady, useAuthStore } from "@/stores/auth";
 
-const HEADING = "text-xs font-semibold uppercase tracking-wide text-text-muted";
+const HEADING = "text-xs font-medium text-text-muted";
 /** Every state of the join part is one row of this height: nothing under it moves when the answer comes. */
 const JOIN_ROW = "flex min-h-11 flex-wrap items-center gap-x-3 gap-y-2";
 

@@ -33,7 +33,7 @@ function renderPage(events: AdminGameEvent[] | null = []) {
 /** Renders the page with no events, waits until the empty list has loaded and opens the new-event form. */
 async function renderLoadedPage() {
   const view = renderPage();
-  await screen.findByText("No events yet.");
+  await screen.findByText("No events yet");
   fireEvent.click(screen.getByRole("button", { name: "New event" }));
   return view;
 }
@@ -102,12 +102,12 @@ describe("AdminEventsPage list", () => {
     expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Loading…")).toHaveTextContent("Loading…");
     // The polls section has its own list.
-    expect(await screen.findByText("No polls yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No polls yet")).toBeInTheDocument();
   });
 
   it("shows the empty state", async () => {
     renderPage([]);
-    expect(await screen.findByText("No events yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No events yet")).toBeInTheDocument();
   });
 
   it("shows the error state and retries", async () => {
@@ -120,7 +120,7 @@ describe("AdminEventsPage list", () => {
     const alert = await screen.findByRole("alert");
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
     expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(2);
-    expect(await screen.findByText("No events yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No events yet")).toBeInTheDocument();
   });
 
   it("derives Active / Settling… / Ended from endedAt and endsAt", async () => {
@@ -311,7 +311,7 @@ describe("AdminEventsPage end now", () => {
     expect(mockApi.deleteGameEvent).not.toHaveBeenCalled();
     await act(async () => void (await confirmDialog("Delete")));
     expect(mockApi.deleteGameEvent).toHaveBeenCalledWith(5);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Event deleted."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Event deleted"));
     expect(mockApi.getAdminGameEvents).toHaveBeenCalledTimes(2);
   });
 
@@ -609,7 +609,7 @@ describe("AdminEventsPage event types", () => {
         <AdminEventsPage />
       </MemoryRouter>,
     );
-    await screen.findByText("No events yet.");
+    await screen.findByText("No events yet");
     fireEvent.click(screen.getByRole("button", { name: "New event" }));
     pick(/Treasure hunt/);
     basics();
@@ -1032,7 +1032,7 @@ describe("AdminEventsPage events log", () => {
       fireEvent.click(chip("Settling"));
     });
     expect(visibleTitles()).toEqual([]);
-    expect(screen.getByText("No event matches.")).toBeInTheDocument();
+    expect(screen.getByText("No event matches")).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(chip("All"));
     });
@@ -1087,7 +1087,7 @@ describe("AdminEventsPage events log", () => {
     expect(visibleTitles()).toEqual(["Harbour clash"]);
     await search("harbour active");
     expect(visibleTitles()).toEqual([]);
-    expect(screen.getByText("No event matches.")).toBeInTheDocument();
+    expect(screen.getByText("No event matches")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("0 of 3");
   });
 

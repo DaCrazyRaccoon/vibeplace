@@ -39,7 +39,7 @@ const UNREAD_DOT = "absolute right-1.5 top-1.5 size-2 rounded-full bg-primary ri
 
 /** Alliance rewards to claim: a count on the other corner, so it and the chat dot can both show. */
 const REWARDS_BADGE =
-  "absolute -left-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold leading-none text-white tabular-nums";
+  "absolute -left-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-none text-white tabular-nums";
 
 const BTN =
   "flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-map-control-bg text-map-control-text shadow-panel transition-colors hover:bg-surface-sunken";

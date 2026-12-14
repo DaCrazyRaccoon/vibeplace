@@ -117,7 +117,7 @@ const SWATCH =
 /** Swatch height: the desktop pop-up is compact so it covers little of the map; the phone sheet has finger-sized swatches (44 px). */
 const swatchSize = (compact: boolean) => (compact ? "h-6" : "h-11");
 /** Not selected: a little larger under the mouse, a little smaller while pressed. */
-const SWATCH_IDLE = "border-text/20 hover:scale-105 active:scale-95";
+const SWATCH_IDLE = "border-text/20 hover:border-text/60 active:scale-95";
 const SWATCH_SELECTED = "z-10 scale-110 border-focus ring-2 ring-focus ring-offset-2 ring-offset-surface-raised";
 
 /**
@@ -238,7 +238,7 @@ function SwatchGrid({
 }) {
   return (
     <section aria-label={title} className={compact ? "space-y-1" : "space-y-1.5"}>
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{title}</h4>
+      <h4 className="text-xs font-medium text-text-muted">{title}</h4>
       {/* Pop-up: eight columns. Phone sheet: as many 44 px columns as fit (six at 320 px, seven at 390 px). */}
       <div className={cn("grid gap-1", compact ? "grid-cols-8" : "grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))]")}>
         {indices.map((index) => (

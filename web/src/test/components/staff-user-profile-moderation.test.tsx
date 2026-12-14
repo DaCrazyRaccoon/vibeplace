@@ -125,7 +125,7 @@ describe("UserProfileModeration actions", () => {
     expect(dialog).toHaveTextContent(title);
     await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
     expect(apiMock[method]).toHaveBeenCalledWith(...args);
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Done."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Done"));
     expect(apiMock.getStaffUserProfile).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(progress.trackPixelOpProgress).not.toHaveBeenCalled();
@@ -147,7 +147,7 @@ describe("UserProfileModeration actions", () => {
     await user.click(screen.getByRole("option", { name: "Hate speech" }));
     await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
     expect(apiMock.staffPunish).toHaveBeenCalledWith(77, "timeout", "hate-speech", undefined);
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Done."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Done"));
     expect(progress.trackPixelOpProgress).not.toHaveBeenCalled();
   });
 
@@ -167,7 +167,7 @@ describe("UserProfileModeration actions", () => {
         "The banned user's pixels are in the recycle bin.",
       ),
     );
-    expect(toastMock.success).toHaveBeenCalledWith("Done.");
+    expect(toastMock.success).toHaveBeenCalledWith("Done");
   });
 
   it("disables the confirm and the action buttons while the request is pending", async () => {

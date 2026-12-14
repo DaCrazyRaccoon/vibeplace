@@ -115,17 +115,17 @@ describe("AdminAlliancesPage search", () => {
     mockApi.searchAdminAlliances.mockResolvedValue({ results: [] });
     renderPage();
     search("zzz");
-    expect(await screen.findByText("No alliances match.")).toBeInTheDocument();
+    expect(await screen.findByText("No alliances match")).toBeInTheDocument();
   });
 
   it("hides the empty state while a new search is loading", async () => {
     mockApi.searchAdminAlliances.mockResolvedValueOnce({ results: [] });
     renderPage();
     search("zzz");
-    await screen.findByText("No alliances match.");
+    await screen.findByText("No alliances match");
     mockApi.searchAdminAlliances.mockReturnValueOnce(new Promise(() => {}));
     search("yyy");
-    expect(screen.queryByText("No alliances match.")).toBeNull();
+    expect(screen.queryByText("No alliances match")).toBeNull();
     expect(screen.getByText("Loading…")).toBeInTheDocument();
   });
 
@@ -197,7 +197,7 @@ describe("AdminAlliancesPage detail", () => {
     renderPage();
     search("x");
     fireEvent.click(await screen.findByRole("button", { name: /Foo/ }));
-    expect(await screen.findByText("No description set.")).toBeInTheDocument();
+    expect(await screen.findByText("No description set")).toBeInTheDocument();
     expect(screen.getByText("Owner").nextElementSibling).toHaveTextContent("#5");
     expect(screen.getByText("Created").nextElementSibling).toHaveTextContent("-");
     expect(screen.queryByText(/Headquarters/)).toBeNull();
@@ -210,7 +210,7 @@ describe("AdminAlliancesPage detail", () => {
     renderPage();
     search("x");
     fireEvent.click(await screen.findByRole("button", { name: /Foo/ }));
-    await screen.findByText("No description set.");
+    await screen.findByText("No description set");
     expect(screen.getByText("Owner").nextElementSibling).toHaveTextContent("-");
   });
 
@@ -378,7 +378,7 @@ describe("AdminAlliancesPage ban all", () => {
     expect(dialog).toHaveTextContent("Staff accounts are skipped.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Ban all members" }));
     expect(mockApi.banAllianceMembers).toHaveBeenCalledWith(7);
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("3 members banned."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("3 members banned"));
     await waitFor(() => expect(mockApi.getAdminAllianceFull).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
@@ -395,7 +395,7 @@ describe("AdminAlliancesPage ban all", () => {
     expect(screen.getByRole("button", { name: "Make owner" })).toBeDisabled();
     expect(mockApi.getAdminAllianceFull).toHaveBeenCalledTimes(1);
     pending.resolve({ success: true, banned: 1, skipped: 0 });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 members banned."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("1 members banned"));
     await waitFor(() => expect(mockApi.getAdminAllianceFull).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByRole("button", { name: "Ban all members" })).toBeEnabled());
   });
@@ -405,7 +405,7 @@ describe("AdminAlliancesPage ban all", () => {
     mockApi.banAllianceMembers.mockResolvedValue({ success: false, banned: 2, skipped: 0, failed: [31, 32] });
     fireEvent.click(screen.getByRole("button", { name: "Ban all members" }));
     await confirmDialog("Ban all members");
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("2 members banned."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("2 members banned"));
     expect(toast.warning).toHaveBeenCalledWith("2 bans failed (#31, #32). Try again or ban them one by one.");
   });
 
@@ -414,7 +414,7 @@ describe("AdminAlliancesPage ban all", () => {
     mockApi.banAllianceMembers.mockResolvedValue({ success: true, banned: 2, skipped: 0, failed: [] });
     fireEvent.click(screen.getByRole("button", { name: "Ban all members" }));
     await confirmDialog("Ban all members");
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("2 members banned."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("2 members banned"));
     expect(toast.warning).not.toHaveBeenCalled();
   });
 
@@ -471,7 +471,7 @@ describe("AdminAlliancesPage alliance images", () => {
     expect(mockApi.deleteAllianceImage).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete avatar" }));
     expect(mockApi.deleteAllianceImage).toHaveBeenCalledWith(7, "avatar");
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Avatar deleted."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Avatar deleted"));
     await waitFor(() => expect(mockApi.getAdminAllianceFull).toHaveBeenCalledTimes(2));
   });
 

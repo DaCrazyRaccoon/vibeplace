@@ -93,7 +93,7 @@ describe("EventsPage", () => {
     const hunt = screen.getByRole("link", { name: /Hunt/ });
     expect(hunt).toHaveTextContent("No picture");
     expect(hunt).toHaveTextContent("1 of 3 treasures found");
-    expect(hunt).toHaveTextContent("Nobody took part.");
+    expect(hunt).toHaveTextContent("Nobody took part");
   });
 
   it("loads the next page under the first", async () => {
@@ -169,7 +169,7 @@ describe("EventDetailPage", () => {
     expect(screen.getByText("Ended without the final rewards.")).toBeInTheDocument();
     expect(screen.queryByText("Reward pool")).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
-    expect(screen.getByText("Nobody took part.")).toBeInTheDocument();
+    expect(screen.getByText("Nobody took part")).toBeInTheDocument();
   });
 
   it("names the teams of a colour clash with the winner", async () => {

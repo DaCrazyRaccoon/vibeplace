@@ -362,17 +362,17 @@ describe("AccountMenu items", () => {
     renderMenu();
     await user.click(within(await openMenu(user)).getByRole("menuitem", { name: "Sign out" }));
     expect(apiMock.logout).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Signed out."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Signed out"));
     expect(useAuthStore.getState().user).toBeNull();
   });
 
-  it("still reports 'Signed out.' when the logout request fails", async () => {
+  it("still reports 'Signed out' when the logout request fails", async () => {
     const user = userEvent.setup();
     apiMock.logout.mockRejectedValue(new Error("network"));
     signInWithCount(0);
     renderMenu();
     await user.click(within(await openMenu(user)).getByRole("menuitem", { name: "Sign out" }));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Signed out."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Signed out"));
     expect(toastMock.error).not.toHaveBeenCalled();
     expect(useAuthStore.getState().status).toBe("unauthenticated");
   });

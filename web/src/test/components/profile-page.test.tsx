@@ -81,7 +81,7 @@ describe("ProfilePage", () => {
     await userEvent.click(add);
     expect(apiMock.requestFriend).toHaveBeenCalledWith(7);
     expect(await screen.findByText("Pending")).toBeInTheDocument();
-    expect(toastMock.success).toHaveBeenCalledWith("Friend request sent.");
+    expect(toastMock.success).toHaveBeenCalledWith("Friend request sent");
     expect(screen.getByRole("button", { name: "Cancel request" })).toBeInTheDocument();
   });
 
@@ -133,14 +133,14 @@ describe("ProfilePage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove Red fox from the showcase" }));
     await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(apiMock.removeShowcase).toHaveBeenCalledWith(0));
-    expect(toastMock.success).toHaveBeenCalledWith("Artwork removed.");
+    expect(toastMock.success).toHaveBeenCalledWith("Artwork removed");
     await waitFor(() => expect(apiMock.getUserProfile).toHaveBeenCalledTimes(2));
   });
 
   it("an empty showcase says so, differently to the owner", async () => {
     apiMock.getUserProfile.mockResolvedValue(makeProfile({ showcase: [] }));
     open();
-    expect(await screen.findByText("No artworks yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No artworks yet")).toBeInTheDocument();
   });
 
   it("shows a skeleton while loading, then not found for a 404", async () => {

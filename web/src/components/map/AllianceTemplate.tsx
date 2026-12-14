@@ -119,7 +119,7 @@ function Board({ view, myId }: { view: LoadedView; myId: number }) {
   const { board, me, others, progress } = view;
   return (
     <section aria-label={t("alliance.tpl.board")} className="space-y-2">
-      <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{t("alliance.tpl.board")}</h3>
+      <h3 className="text-xs font-medium text-text-muted">{t("alliance.tpl.board")}</h3>
       {board.length === 0 && !me && others === 0 ? (
         <EmptyState title={t("alliance.tpl.board.empty")} />
       ) : (
@@ -153,7 +153,7 @@ function Picker({ myId, busy, onPick, onCancel }: { myId: number; busy: boolean;
   return (
     <section aria-label={t("alliance.tpl.choose.title")} className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-text-muted">{t("alliance.tpl.choose.title")}</h3>
+        <h3 className="text-xs font-medium text-text-muted">{t("alliance.tpl.choose.title")}</h3>
         <Button variant="outline" size="sm" className="max-sm:h-11" onClick={onCancel} disabled={busy}>
           {t("common.cancel")}
         </Button>

@@ -102,7 +102,7 @@ describe("WrappedPage", () => {
     expect(screen.getByRole("heading", { name: "Recap 2026" })).toBeInTheDocument();
     expect(screen.getByText(`${slides.length + 2} of ${slides.length + 2}`)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Save as PNG" }));
-    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Picture saved."));
+    await waitFor(() => expect(toastMock.success).toHaveBeenCalledWith("Picture saved"));
     expect(save.fn).toHaveBeenCalledWith(wrappedSummary(makeWrapped(), t), "recap-2026.png");
   });
 

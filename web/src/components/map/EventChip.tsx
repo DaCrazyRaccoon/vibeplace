@@ -216,7 +216,7 @@ function ClashBody({
       ) : null}
       {myTeam ? (
         <div className="flex flex-col gap-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-text-muted">{t("event.clash.colors")}</p>
+          <p className="text-xs font-medium text-text-muted">{t("event.clash.colors")}</p>
           <ul className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
             {clashTeamColors(myTeam).map((colorId) => (
               <li key={colorId} className="flex items-center gap-1.5">

@@ -146,7 +146,7 @@ export function AccountMenu() {
             <LevelRing progress={progress.progress} label={levelLabel} />
             {/* The level, on the avatar's lower right corner. */}
             <span
-              className="absolute -bottom-2 left-1/2 flex h-4 min-w-4 -translate-x-1/2 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-none tabular-nums text-primary-foreground ring-2 ring-map-control-bg"
+              className="absolute -bottom-2 left-1/2 flex h-4 min-w-4 -translate-x-1/2 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none tabular-nums text-primary-foreground ring-2 ring-map-control-bg"
               title={levelText}
             >
               <span className="sr-only">{levelText}</span>
@@ -156,7 +156,7 @@ export function AccountMenu() {
           {unread > 0 ? (
             <span
               aria-hidden
-              className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white"
+              className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold text-white"
             >
               {unread > 9 ? "9+" : unread}
             </span>
@@ -166,7 +166,7 @@ export function AccountMenu() {
               aria-hidden
               data-testid="staff-inbox-badge"
               title={staffWaiting ?? undefined}
-              className="absolute -left-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground ring-2 ring-map-control-bg"
+              className="absolute -left-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground ring-2 ring-map-control-bg"
             >
               {staffInbox.total > 9 ? "9+" : staffInbox.total}
             </span>
@@ -194,7 +194,7 @@ export function AccountMenu() {
           <Bell className="size-4" aria-hidden />
           <span className="flex-1">{t("acct.notifications")}</span>
           {unread > 0 ? (
-            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">
+            <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold text-white">
               <span className="sr-only">{t("acct.unread", { count: unread })}</span>
               <span aria-hidden>{unread > 9 ? "9+" : unread}</span>
             </span>
@@ -223,7 +223,7 @@ export function AccountMenu() {
               {staffInbox.total > 0 ? (
                 <span
                   title={staffWaiting ?? undefined}
-                  className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold tabular-nums text-primary-foreground"
+                  className="ml-auto flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold tabular-nums text-primary-foreground"
                 >
                   <span className="sr-only">{staffWaiting}</span>
                   <span aria-hidden>{staffInbox.total > 99 ? "99+" : staffInbox.total}</span>

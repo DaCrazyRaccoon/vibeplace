@@ -60,14 +60,14 @@ beforeEach(() => {
 /** Renders the section, waits for the empty list and opens the form behind "New poll". */
 async function renderWithForm() {
   render(<PollsSection />);
-  await screen.findByText("No polls yet.");
+  await screen.findByText("No polls yet");
   fireEvent.click(screen.getByRole("button", { name: "New poll" }));
 }
 
 describe("PollsSection", () => {
   it("keeps the form behind New poll, and what was typed when it is closed", async () => {
     render(<PollsSection />);
-    await screen.findByText("No polls yet.");
+    await screen.findByText("No polls yet");
     const button = screen.getByRole("button", { name: "New poll" });
     expect(button).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByLabelText("Question")).toBeNull();
@@ -90,7 +90,7 @@ describe("PollsSection", () => {
     first.unmount();
     mockApi.getAdminEventPolls.mockResolvedValue({ polls: [] });
     render(<PollsSection />);
-    expect(await screen.findByText("No polls yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No polls yet")).toBeInTheDocument();
   });
 
   it("keeps between two and six options", async () => {
@@ -145,7 +145,7 @@ describe("PollsSection", () => {
       closesAt: new Date(closes).toISOString(),
       options: [{ title: "Fox", imageId: 21 }, { title: "Tree", imageId: 22 }],
     });
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Poll started."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Poll started"));
     expect(await screen.findByText("Next mosaic")).toBeInTheDocument();
     expect(screen.getByLabelText("Question")).toHaveValue("");
     // The emptied form closes behind its button.
@@ -178,7 +178,7 @@ describe("PollsSection", () => {
     expect(mockApi.closeEventPoll).not.toHaveBeenCalled();
     await act(async () => void (await confirmDialog("Close now")));
     await waitFor(() => expect(mockApi.closeEventPoll).toHaveBeenCalledWith(4));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Poll closed."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Poll closed"));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     // The list was asked again: let that answer land.
     await act(async () => {});
@@ -200,7 +200,7 @@ describe("PollsSection", () => {
     expect(await screen.findByRole("alertdialog")).toHaveTextContent('Delete "Autumn"?');
     await act(async () => void (await confirmDialog("Delete")));
     await waitFor(() => expect(mockApi.deleteEventPoll).toHaveBeenCalledWith(3));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Poll deleted."));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Poll deleted"));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     // The list was asked again: let that answer land.
     await act(async () => {});
@@ -211,6 +211,6 @@ describe("PollsSection", () => {
     render(<PollsSection />);
     expect(await screen.findByText("Couldn't load the polls.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-    expect(await screen.findByText("No polls yet.")).toBeInTheDocument();
+    expect(await screen.findByText("No polls yet")).toBeInTheDocument();
   });
 });

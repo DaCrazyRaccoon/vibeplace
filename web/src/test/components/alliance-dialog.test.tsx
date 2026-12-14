@@ -124,7 +124,7 @@ describe("AllianceDialog without an alliance", () => {
     await waitFor(() => expect(apiMock.joinAlliance).toHaveBeenCalledWith("abc-123"));
     expect(await screen.findByRole("heading", { name: "Night Owls" })).toBeInTheDocument();
     expect(refresh).toHaveBeenCalled();
-    expect(toastMock.success).toHaveBeenCalledWith("Welcome to the alliance!");
+    expect(toastMock.success).toHaveBeenCalledWith("Welcome to the alliance");
   });
 
   it("says why a join was refused", async () => {
