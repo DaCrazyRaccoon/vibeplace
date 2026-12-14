@@ -17,7 +17,9 @@ import { Pager } from "@/components/ui/pager";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -27,58 +29,28 @@ import { useT } from "@/i18n";
 import { parsePositiveId } from "@/lib/parse";
 import { useLatestRequest } from "@/lib/use-latest-request";
 
-// Every action the backend logs (services/moderation-log.ts callers), in
-// the order the filter shows them (audit BUG-44/F5-12).
-const ACTIONS = [
-  "wipe-user",
-  "area-wipe",
-  "area-rollback",
-  "template-restore",
-  "erase",
-  "restore-batch",
-  "restore-user",
-  "purge",
-  "ban",
-  "unban",
-  "ticket-ignore",
-  "ticket-timeout",
-  "ticket-ban",
-  "remove-timeout",
-  "timeout",
-  "set-droplets",
-  "set-role",
-  "notify",
-  "event-create",
-  "event-edit",
-  "event-end",
-  "event-payout",
-  "event-delete",
-  "event-poll",
-  "gallery-remove",
-  "appeal-approve",
-  "appeal-reject",
-  "pfp-delete",
-  "pfp-restore",
-  "pfp-reset",
-  "name-reset",
-  "name-set",
-  "login-name-set",
-  "email-set",
-  "password-reset",
-  "recovery-code-check",
-  "alliance-ban-all",
-  "alliance-rename",
-  "alliance-set-owner",
-  "alliance-image-delete",
-  "palette-add",
-  "palette-edit",
-  "link-approve",
-  "link-decline",
-  "link-remove",
-  "ticket-claim",
-  "maintenance",
-  "raid-alert",
-] as const;
+// Every action the backend logs (services/moderation-log.ts callers), by
+// subject (audit BUG-44/F5-12). The filter shows the groups, and the actions
+// inside each, in alphabetical order of their shown names.
+const ACTION_GROUPS = {
+  accounts: [
+    "email-set", "login-name-set", "name-reset", "name-set", "password-reset", "recovery-code-check",
+    "set-droplets", "set-role", "link-approve", "link-decline", "link-remove",
+  ],
+  alliances: ["alliance-ban-all", "alliance-image-delete", "alliance-rename", "alliance-set-owner"],
+  bans: ["ban", "unban", "timeout", "remove-timeout", "appeal-approve", "appeal-reject"],
+  events: ["event-create", "event-edit", "event-end", "event-payout", "event-delete", "event-poll"],
+  pixels: [
+    "wipe-user", "area-wipe", "area-rollback", "template-restore",
+    "erase", "restore-batch", "restore-user", "purge",
+  ],
+  pictures: ["pfp-delete", "pfp-restore", "pfp-reset"],
+  site: ["notify", "maintenance", "raid-alert", "palette-add", "palette-edit", "gallery-remove"],
+  tickets: ["ticket-ban", "ticket-claim", "ticket-ignore", "ticket-timeout"],
+} as const;
+
+type ActionGroup = keyof typeof ACTION_GROUPS;
+type LoggedAction = (typeof ACTION_GROUPS)[ActionGroup][number];
 
 function actionKind(action: string): StatusKind {
   if (["ban", "ticket-ban", "wipe-user", "area-wipe", "area-rollback", "erase", "purge", "appeal-reject"].includes(action)) return "danger";
@@ -155,6 +127,20 @@ export default function AdminModerationLogsPage() {
     });
   };
 
+  const groups = (Object.keys(ACTION_GROUPS) as ActionGroup[])
+    .map((id) => ({
+      id,
+      label: t(`modlog.group.${id}`),
+      actions: (ACTION_GROUPS[id] as readonly LoggedAction[])
+        .map((value) => ({ value, label: t(`modlog.action.${value}`) }))
+        .sort((x, y) => x.label.localeCompare(y.label)),
+    }))
+    .sort((x, y) => x.label.localeCompare(y.label));
+  // The same names on the entries; an action this page does not know keeps its code.
+  const names = new Map<string, string>(
+    groups.flatMap((group) => group.actions.map((entry) => [entry.value, entry.label] as [string, string])),
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <Card>
@@ -169,15 +155,20 @@ export default function AdminModerationLogsPage() {
                   setAction(value);
                 }}
               >
-                <SelectTrigger id="log-action" className="w-44">
+                <SelectTrigger id="log-action" className="w-56">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">{t("modlog.filter.allActions")}</SelectItem>
-                  {ACTIONS.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {value}
-                    </SelectItem>
+                  {groups.map((group) => (
+                    <SelectGroup key={group.id}>
+                      <SelectLabel>{group.label}</SelectLabel>
+                      {group.actions.map((entry) => (
+                        <SelectItem key={entry.value} value={entry.value}>
+                          {entry.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
                   ))}
                 </SelectContent>
               </Select>
@@ -229,7 +220,7 @@ export default function AdminModerationLogsPage() {
               <Card key={entry.id}>
                 <CardContent className="flex flex-col gap-2 py-3">
                   <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <StatusBadge kind={actionKind(entry.action)}>{entry.action}</StatusBadge>
+                    <StatusBadge kind={actionKind(entry.action)}>{names.get(entry.action) ?? entry.action}</StatusBadge>
                     <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
                       {entry.actorId > 0
                         ? `${entry.actorName ?? "?"} #${entry.actorId}`

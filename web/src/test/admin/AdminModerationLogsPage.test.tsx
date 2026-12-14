@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/api";
 import type { ModerationLogsResponse } from "@/api/types";
 import AdminModerationLogsPage from "@/pages/admin/AdminModerationLogsPage";
+import { type TranslationKey, translate as t } from "@/i18n";
 import {
   type ApiMock,
   chooseOption,
@@ -90,8 +91,8 @@ describe("AdminModerationLogsPage entries", () => {
     expect(screen.getByText("→ ? #10")).toBeInTheDocument();
     // The action filter (inside the form) renders a hidden native <select>
     // whose <option>s repeat the action names — scope to the badge span.
-    expect(screen.getByText("ban", { selector: "span" })).toBeInTheDocument();
-    expect(screen.getByText("purge", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("Ban", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("Recycle bin purged", { selector: "span" })).toBeInTheDocument();
     expect(screen.getAllByText(new Date("2026-09-01T10:00:00.000Z").toLocaleString())).toHaveLength(3);
     expect(screen.getByText("3 entries")).toBeInTheDocument();
   });
@@ -110,10 +111,11 @@ describe("AdminModerationLogsPage entries", () => {
     await screen.findByText("something-new");
     const badgeOf = (action: string) =>
       screen.getByText(action, { selector: "span" }).parentElement as HTMLElement;
-    expect(badgeOf("ban").className).toContain("bg-danger-bg");
-    expect(badgeOf("timeout").className).toContain("bg-warning-bg");
-    expect(badgeOf("unban").className).toContain("bg-success-bg");
-    expect(badgeOf("notify").className).toContain("bg-info-bg");
+    expect(badgeOf("Ban").className).toContain("bg-danger-bg");
+    expect(badgeOf("Timeout").className).toContain("bg-warning-bg");
+    expect(badgeOf("Unban").className).toContain("bg-success-bg");
+    expect(badgeOf("Announcement").className).toContain("bg-info-bg");
+    // An action this page does not know keeps its code.
     expect(badgeOf("something-new").className).toContain("bg-info-bg");
   });
 
@@ -150,9 +152,10 @@ describe("AdminModerationLogsPage entries", () => {
       page(actions.map((action, index) => makeLogEntry({ id: index + 1, action }))),
     );
     renderPage();
-    await screen.findByText("appeal-reject", { selector: "span" });
+    await screen.findByText(t("modlog.action.appeal-reject"), { selector: "span" });
     for (const [action, kind] of Object.entries(expected)) {
-      const badge = screen.getByText(action, { selector: "span" }).parentElement as HTMLElement;
+      const badge = screen.getByText(t(`modlog.action.${action}` as TranslationKey), { selector: "span" })
+        .parentElement as HTMLElement;
       expect(badge.className, action).toContain(`bg-${kind}-bg`);
     }
   });
@@ -294,57 +297,68 @@ describe("AdminModerationLogsPage filters", () => {
     // Every backend action (Batch 4, BUG-44/F5-12; Batch 7, B-69: the appeal decisions).
     expect(options).toHaveLength(49);
     expect(options[0]).toHaveTextContent("All actions");
+    // Groups in alphabetical order, and the actions inside each one too.
     expect(options.slice(1).map((option) => option.textContent)).toEqual([
-      "wipe-user",
-      "area-wipe",
-      "area-rollback",
-      "template-restore",
-      "erase",
-      "restore-batch",
-      "restore-user",
-      "purge",
-      "ban",
-      "unban",
-      "ticket-ignore",
-      "ticket-timeout",
-      "ticket-ban",
-      "remove-timeout",
-      "timeout",
-      "set-droplets",
-      "set-role",
-      "notify",
-      "event-create",
-      "event-edit",
-      "event-end",
-      "event-payout",
-      "event-delete",
-      "event-poll",
-      "gallery-remove",
-      "appeal-approve",
-      "appeal-reject",
-      "pfp-delete",
-      "pfp-restore",
-      "pfp-reset",
-      "name-reset",
-      "name-set",
-      "login-name-set",
-      "email-set",
-      "password-reset",
-      "recovery-code-check",
-      "alliance-ban-all",
-      "alliance-rename",
-      "alliance-set-owner",
-      "alliance-image-delete",
-      "palette-add",
-      "palette-edit",
-      "link-approve",
-      "link-decline",
-      "link-remove",
-      "ticket-claim",
-      "maintenance",
-      "raid-alert",
+      "Display name changed",
+      "Display name reset",
+      "Droplets changed",
+      "Email changed",
+      "Link removed",
+      "Link request approved",
+      "Link request declined",
+      "Password reset",
+      "Recovery code checked",
+      "Role changed",
+      "Username changed",
+      "All members banned",
+      "Image deleted",
+      "Owner changed",
+      "Renamed",
+      "Appeal approved",
+      "Appeal rejected",
+      "Ban",
+      "Timeout",
+      "Timeout removed",
+      "Unban",
+      "Event created",
+      "Event deleted",
+      "Event edited",
+      "Event ended",
+      "Event payout",
+      "Event poll",
+      "Area cleared",
+      "Area rolled back",
+      "Pixels erased",
+      "Player's pixels removed",
+      "Player's pixels restored",
+      "Recycle bin purged",
+      "Removal restored",
+      "Restored from template",
+      "Picture deleted",
+      "Picture reset",
+      "Picture restored",
+      "Announcement",
+      "Colour added",
+      "Colour edited",
+      "Gallery entry removed",
+      "Maintenance banner",
+      "Raid alert",
+      "Ticket claimed",
+      "Ticket ignored",
+      "Ticket: ban",
+      "Ticket: timeout",
     ]);
-    fireEvent.click(screen.getByRole("option", { name: "ban" }));
+    expect(screen.getAllByRole("group").map((group) => group.getAttribute("aria-labelledby") && document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent)).toEqual([
+      "Accounts",
+      "Alliances",
+      "Bans and timeouts",
+      "Events",
+      "Pixels",
+      "Profile pictures",
+      "Site",
+      "Tickets",
+    ]);
+    fireEvent.click(screen.getByRole("option", { name: "Ban" }));
     await waitFor(() =>
       expect(mockApi.getModerationLogs).toHaveBeenLastCalledWith({ page: 1, limit: 25, action: "ban" }),
     );
@@ -358,7 +372,7 @@ describe("AdminModerationLogsPage filters", () => {
     renderPage();
     await screen.findByText("0 entries");
     applyFilters("7", "9");
-    await chooseOption(screen.getByRole("combobox", { name: "Action" }), "timeout");
+    await chooseOption(screen.getByRole("combobox", { name: "Action" }), "Timeout");
     await waitFor(() =>
       expect(mockApi.getModerationLogs).toHaveBeenLastCalledWith({
         page: 1,
@@ -377,7 +391,7 @@ describe("AdminModerationLogsPage filters", () => {
     fireEvent.click(screen.getByText("2"));
     await waitFor(() => expect(mockApi.getModerationLogs).toHaveBeenLastCalledWith({ page: 2, limit: 25 }));
     await screen.findByText("Mod #3");
-    await chooseOption(screen.getByRole("combobox", { name: "Action" }), "unban");
+    await chooseOption(screen.getByRole("combobox", { name: "Action" }), "Unban");
     await waitFor(() =>
       expect(mockApi.getModerationLogs).toHaveBeenLastCalledWith({ page: 1, limit: 25, action: "unban" }),
     );
