@@ -105,7 +105,7 @@ beforeEach(() => {
   resetApiMock();
   resetStores();
   vi.clearAllMocks();
-  useEventGhost.setState({ shown: true });
+  useEventGhost.setState({ hidden: [] });
   // Every panel carries the event's leaderboard (its own tests: event-extras.test.tsx).
   apiMock.getEventLeaderboard.mockResolvedValue({ id: 0, type: "classic", updatedAt: "2026-12-09T00:00:00.000Z", totalPixels: 0, participants: 0, counts: "pixels", players: [], me: null });
 });
@@ -180,7 +180,11 @@ describe("EventChips", () => {
     const toggle = within(panel).getByRole("checkbox", { name: "Show template on the map" });
     expect(toggle).toBeChecked();
     await user.click(toggle);
-    expect(useEventGhost.getState().shown).toBe(false);
+    // Only this event: another running event keeps its template.
+    expect(useEventGhost.getState().hidden).toEqual([mosaic.id]);
+    await user.click(toggle);
+    expect(useEventGhost.getState().hidden).toEqual([]);
+    await user.click(toggle);
     await user.click(within(panel).getByRole("button", { name: "Open location" }));
     expect(screen.getByTestId("where")).toHaveTextContent("/?lat=10&lng=20&zoom=12");
   });

@@ -14,6 +14,7 @@ vi.mock("@/map/MapProvider", async () => (await import("../components/helpers/ma
 
 import { api } from "@/api";
 import type { ActiveGameEvent } from "@/api/types";
+import { useEventGhost } from "@/map/event-ghost";
 import { EventOutlineLayer } from "@/map/EventOutlineLayer";
 import { createFakeMap, resetMapContext, type FakeMap } from "../components/helpers/map-mock";
 
@@ -128,6 +129,23 @@ describe("EventOutlineLayer templates", () => {
     await settle();
     expect(ghostIds()).toEqual(["openplace-event-ghost-4-1-2-1"]);
     expect(map.sources.has("openplace-event-ghost-4-0-1-1")).toBe(false);
+  });
+
+  it("switching one event's template off leaves the other event's template on", async () => {
+    useEventGhost.setState({ hidden: [] });
+    const other = { ...typed(0, { x: 5, y: 5 }), id: 7, title: "Mosaic", tiles: [{ x: 5, y: 5 }] } as ActiveGameEvent;
+    getEvents.mockResolvedValue({ events: [typed(0, { x: 1, y: 1 }), other] });
+    render(<EventOutlineLayer />);
+    await settle();
+    await settle();
+    expect(ghostIds()).toEqual(["openplace-event-ghost-4-0-1-1", "openplace-event-ghost-7-0-5-5"]);
+
+    const setLayoutProperty = vi.fn();
+    Object.assign(map, { setLayoutProperty });
+    act(() => useEventGhost.getState().setShown(4, false));
+    expect(setLayoutProperty).toHaveBeenCalledWith("openplace-event-ghost-4-0-1-1", "visibility", "none");
+    expect(setLayoutProperty).toHaveBeenLastCalledWith("openplace-event-ghost-7-0-5-5", "visibility", "visible");
+    useEventGhost.setState({ hidden: [] });
   });
 
   it("leaves a tile without a template image alone", async () => {

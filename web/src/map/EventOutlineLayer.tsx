@@ -18,7 +18,7 @@ import { removeStyleLayers, watchStyleLayers } from "./style-layers";
 import { api } from "@/api";
 import type { ActiveGameEvent } from "@/api/types";
 import { TILE_SIZE, edgeLat, edgeLng } from "@/game/coords";
-import { useEventGhost } from "./event-ghost";
+import { eventGhostShown, useEventGhost } from "./event-ghost";
 
 const SOURCE_ID = "openplace-event-outline";
 const LAYER_ID = "openplace-event-outline-line";
@@ -102,6 +102,9 @@ function eventsToGeoJSON(events: ActiveGameEvent[]): GeoJSON.FeatureCollection {
   };
 }
 
+/** One template image of a running event, and the event it belongs to. */
+type Ghost = { url: string; coordinates: Corners; eventId: number };
+
 export function EventOutlineLayer() {
   const { map } = useMap();
 
@@ -113,7 +116,7 @@ export function EventOutlineLayer() {
     let latestKey = "[]";
     let latestActive: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
     /** Template images wanted on the map: source id to image and place. */
-    let ghosts = new Map<string, { url: string; coordinates: Corners }>();
+    let ghosts = new Map<string, Ghost>();
     let ghostKey = "";
 
     // A (re-)added source starts with `latest`; an existing one already
@@ -153,8 +156,9 @@ export function EventOutlineLayer() {
           LAYER_ID,
         );
       }
-      const shown = useEventGhost.getState().shown;
+      const hidden = useEventGhost.getState().hidden;
       for (const [id, ghost] of ghosts) {
+        const shown = eventGhostShown(hidden, ghost.eventId);
         if (!map.getSource(id)) {
           map.addSource(id, { type: "image", url: ghost.url, coordinates: ghost.coordinates } as never);
         }
@@ -180,10 +184,10 @@ export function EventOutlineLayer() {
       );
       const key = JSON.stringify(wanted.map((w) => [w.event.id, w.stop, w.tile.x, w.tile.y]));
       if (key === ghostKey) return;
-      const next = new Map<string, { url: string; coordinates: Corners }>();
+      const next = new Map<string, Ghost>();
       for (const { event, stop, tile } of wanted) {
         const url = await api.getGameEventTemplateImage(event.id, stop, tile.x, tile.y).catch(() => null);
-        if (url) next.set(`${GHOST_PREFIX}${event.id}-${stop}-${tile.x}-${tile.y}`, { url, coordinates: tileCorners(tile.x, tile.y) });
+        if (url) next.set(`${GHOST_PREFIX}${event.id}-${stop}-${tile.x}-${tile.y}`, { url, coordinates: tileCorners(tile.x, tile.y), eventId: event.id });
       }
       if (disposed || !isMapUsable(map)) return;
       removeStyleLayers(
@@ -233,8 +237,8 @@ export function EventOutlineLayer() {
     window.addEventListener(EVENTS_CHANGED, refresh);
     const unwatchGhost = useEventGhost.subscribe((state) => {
       if (!isMapUsable(map)) return;
-      for (const id of ghosts.keys()) {
-        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", state.shown ? "visible" : "none");
+      for (const [id, ghost] of ghosts) {
+        if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", eventGhostShown(state.hidden, ghost.eventId) ? "visible" : "none");
       }
     });
 

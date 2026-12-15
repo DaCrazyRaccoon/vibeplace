@@ -23,7 +23,7 @@ import { clashTeamColors, clashTeamLabel } from "@/game/clash";
 import { useClashTeam } from "@/stores/clash-team";
 import { NATIVE_ZOOM } from "@/game/coords";
 import { EVENTS_CHANGED } from "@/map/EventOutlineLayer";
-import { useEventGhost } from "@/map/event-ghost";
+import { eventGhostShown, useEventGhost } from "@/map/event-ghost";
 import { useAuthStore } from "@/stores/auth";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -279,7 +279,7 @@ export function EventChips() {
   const t = useT();
   const navigate = useNavigate();
   const signedIn = useAuthStore((state) => !!state.user);
-  const ghostShown = useEventGhost((state) => state.shown);
+  const ghostHidden = useEventGhost((state) => state.hidden);
   const setGhostShown = useEventGhost((state) => state.setShown);
   const chipStatus = useChipStatus();
   const [events, setEvents] = useState<TypedEvent[]>([]);
@@ -384,7 +384,7 @@ export function EventChips() {
               ) : null}
               {hasTemplate ? (
                 <div className="flex items-center gap-2">
-                  <Checkbox id={ghostId} checked={ghostShown} onCheckedChange={(checked) => setGhostShown(checked === true)} />
+                  <Checkbox id={ghostId} checked={eventGhostShown(ghostHidden, event.id)} onCheckedChange={(checked) => setGhostShown(event.id, checked === true)} />
                   <Label htmlFor={ghostId} className="text-sm font-normal">
                     {t("event.showTemplate")}
                   </Label>
