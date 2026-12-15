@@ -19,6 +19,7 @@ import { api } from "@/api";
 import type { ActiveGameEvent } from "@/api/types";
 import { TILE_SIZE, edgeLat, edgeLng } from "@/game/coords";
 import { eventGhostShown, useEventGhost } from "./event-ghost";
+import { useEventTargets } from "./event-targets";
 
 const SOURCE_ID = "openplace-event-outline";
 const LAYER_ID = "openplace-event-outline-line";
@@ -103,7 +104,7 @@ function eventsToGeoJSON(events: ActiveGameEvent[]): GeoJSON.FeatureCollection {
 }
 
 /** One template image of a running event, and the event it belongs to. */
-type Ghost = { url: string; coordinates: Corners; eventId: number };
+type Ghost = { url: string; coordinates: Corners; eventId: number; tileX: number; tileY: number };
 
 export function EventOutlineLayer() {
   const { map } = useMap();
@@ -187,7 +188,7 @@ export function EventOutlineLayer() {
       const next = new Map<string, Ghost>();
       for (const { event, stop, tile } of wanted) {
         const url = await api.getGameEventTemplateImage(event.id, stop, tile.x, tile.y).catch(() => null);
-        if (url) next.set(`${GHOST_PREFIX}${event.id}-${stop}-${tile.x}-${tile.y}`, { url, coordinates: tileCorners(tile.x, tile.y), eventId: event.id });
+        if (url) next.set(`${GHOST_PREFIX}${event.id}-${stop}-${tile.x}-${tile.y}`, { url, coordinates: tileCorners(tile.x, tile.y), eventId: event.id, tileX: tile.x, tileY: tile.y });
       }
       if (disposed || !isMapUsable(map)) return;
       removeStyleLayers(
@@ -197,6 +198,8 @@ export function EventOutlineLayer() {
       );
       ghosts = next;
       ghostKey = key;
+      // Easy paint reads the same images (event-targets.ts).
+      useEventTargets.getState().setTiles([...next.values()].map(({ eventId, tileX, tileY, url }) => ({ eventId, tileX, tileY, url })));
       ensure();
     };
 
@@ -249,6 +252,7 @@ export function EventOutlineLayer() {
       window.removeEventListener(EVENTS_CHANGED, refresh);
       unwatchGhost();
       unwatchStyle();
+      useEventTargets.getState().setTiles([]);
       removeStyleLayers(map, [LAYER_ID, ACTIVE_LAYER_ID, ...ghosts.keys()], [SOURCE_ID, ACTIVE_SOURCE_ID, ...ghosts.keys()]);
     };
   }, [map]);

@@ -9,10 +9,16 @@
  * player paints one colour at a time and never spends charges on a colour
  * they did not pick. The queue count, the charge cost and Undo see only
  * those pixels.
+ *
+ * The template of a running event counts too, while it is shown on the map:
+ * the wand button turns Easy paint on for it, with nothing to add to the
+ * player's own templates. A player's template lying over it decides first.
  */
 import { pixelKey, usePaintQueue, type QueuedPixel } from "@/map/paint-queue";
 import { templateTargetAt } from "@/templates/analysis";
 import { useTemplates } from "@/templates/store";
+import { useEventGhost } from "@/map/event-ghost";
+import { eventTargetAt, eventTemplateShown, prepareEventTargets, useEventTargets } from "@/map/event-targets";
 
 /** True while at least one shown template has Easy paint on. */
 export const easyPaintOn = (templates: ReadonlyArray<{ easyPaint: boolean; visible: boolean }>) =>
@@ -20,7 +26,16 @@ export const easyPaintOn = (templates: ReadonlyArray<{ easyPaint: boolean; visib
 
 /** The toolbar button's state. */
 export function useEasyPaint(): boolean {
-  return useTemplates((s) => easyPaintOn(s.templates));
+  const own = useTemplates((s) => easyPaintOn(s.templates));
+  const hidden = useEventGhost((s) => s.hidden);
+  const events = useEventTargets((s) => s.easy && eventTemplateShown(s.tiles, hidden));
+  return own || events;
+}
+
+/** True while Easy paint follows a shown event template. */
+function eventEasyOn(): boolean {
+  const { easy, tiles } = useEventTargets.getState();
+  return easy && eventTemplateShown(tiles, useEventGhost.getState().hidden);
 }
 
 /**
@@ -49,13 +64,17 @@ usePaintQueue.subscribe((state, before) => {
 });
 
 /**
- * Turn Easy paint on for every shown template, or off everywhere. False
- * when it was asked on and there is no shown template to turn it on for.
+ * Turn Easy paint on for every shown template (the player's and those of
+ * running events), or off everywhere. False when it was asked on and there
+ * is no shown template to turn it on for.
  */
 export function setEasyPaint(enabled: boolean): boolean {
   const { templates, setEasyPaintAll } = useTemplates.getState();
-  if (enabled && !templates.some((t) => t.visible)) return false;
+  const events = eventTemplateShown(useEventTargets.getState().tiles, useEventGhost.getState().hidden);
+  if (enabled && !templates.some((t) => t.visible) && !events) return false;
   setEasyPaintAll(enabled);
+  useEventTargets.getState().setEasy(enabled);
+  if (enabled && events) prepareEventTargets();
   return true;
 }
 
@@ -73,11 +92,14 @@ export function easyPaintPixels(
   points: ReadonlyArray<{ gx: number; gy: number }>,
   colorIndex: number,
 ): EasyPaintPixel[] | null {
-  if (!easyPaintOn(useTemplates.getState().templates)) return null;
+  const own = easyPaintOn(useTemplates.getState().templates);
+  const events = eventEasyOn();
+  if (!own && !events) return null;
   const out: EasyPaintPixel[] = [];
   const now = Date.now();
   for (const p of points) {
-    const { target, correct } = templateTargetAt(p.gx, p.gy, true);
+    let { target, correct } = own ? templateTargetAt(p.gx, p.gy, true) : { target: -1, correct: false };
+    if (target < 0 && events) ({ target, correct } = eventTargetAt(p.gx, p.gy));
     if (target !== colorIndex || correct) continue;
     const fresh = justPainted.get(pixelKey(p.gx, p.gy));
     if (fresh && fresh.colorIndex === target && now - fresh.at <= JUST_PAINTED_MS) continue;
