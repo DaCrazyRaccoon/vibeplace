@@ -14,6 +14,8 @@ const TILE_SIZE_SQL = Prisma.raw(String(TILE_SIZE));
  */
 
 export type ModerationAction =
+	| "known-issue-add"
+	| "known-issue-remove"
 	| "wipe-user"
 	| "area-wipe"
 	| "erase"

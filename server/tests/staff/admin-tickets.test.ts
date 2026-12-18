@@ -187,6 +187,7 @@ describe("routes/admin — ticket dashboards, notifications, moderation log", ()
 				bot: 0,
 				other: 0,
 				griefing: 2,
+				copyright: 0,
 				custom_thing: 1,
 				total_open_tickets: 4
 			});
@@ -201,6 +202,7 @@ describe("routes/admin — ticket dashboards, notifications, moderation log", ()
 				bot: 0,
 				other: 0,
 				griefing: 2,
+				copyright: 0,
 				custom_thing: 1,
 				total_open_reports: 4
 			});

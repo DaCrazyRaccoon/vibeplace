@@ -150,7 +150,7 @@ describe("GET /status/summary", () => {
 		const res = await (await agent()).get("/status/summary");
 		expect(res.status).toBe(200);
 		expect(res.headers["cache-control"]).toBe("no-store");
-		expect(Object.keys(res.body).sort()).toEqual(["days", "incidents", "lastSnapshotAt", "now", "since", "state", "uptime"]);
+		expect(Object.keys(res.body).sort()).toEqual(["days", "incidents", "knownIssues", "lastSnapshotAt", "now", "since", "state", "uptime"]);
 		expect(res.body.state).toBe("operational");
 		expect(res.body.since).toBe(new Date((current - 12) * UPTIME_SLOT_MS).toISOString());
 		expect(Math.abs(Date.parse(res.body.now) - now)).toBeLessThan(60_000);

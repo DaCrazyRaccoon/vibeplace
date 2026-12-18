@@ -42,6 +42,8 @@ model User {
   needsPhoneVerification Boolean                @default(false)
   isCustomer             Boolean                @default(false)
   role                   String                 @default("user")
+  /// The owner asked to delete the account (services/account-deletion.ts); null: no request.
+  deletionRequestedAt    DateTime?
   pixelsPainted          Int                    @default(0)
   droplets               Int                    @default(0)
   maxCharges             Float                  @default(20)
@@ -91,6 +93,8 @@ model User {
   @@index([lastIP])
   @@index([role, pixelsPainted])
   @@index([pixelsPainted])
+
+  @@index([deletionRequestedAt])
 }
 
 model Alliance {
@@ -1182,4 +1186,11 @@ model AllianceClaim {
 model AllianceCashback {
   userId Int @id
   pixels Int @default(0)
+}
+
+/// A line on the public status page's "Known issues" (routes/status.ts).
+model KnownIssue {
+  id        Int      @id @default(autoincrement())
+  title     String   @db.VarChar(200)
+  createdAt DateTime @default(now())
 }

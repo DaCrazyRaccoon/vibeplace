@@ -1,6 +1,6 @@
 import { NextFunction, Request, Response } from "@tinyhttp/app";
 import multer from "multer";
-import { createErrorResponse, ERROR_MESSAGES, HTTP_STATUS } from "../utils/response.js";
+import { createErrorResponse, ERROR_MESSAGES, HTTP_STATUS, VPN_BLOCKED_CODE, VPN_BLOCKED_MESSAGE } from "../utils/response.js";
 import { ValidationError } from "../utils/error.js";
 
 const PAYLOAD_TOO_LARGE = 413;
@@ -73,6 +73,9 @@ function knownServiceError(error: Error): { status: number; body: unknown } | nu
 
 	case "banned":
 		return { status: HTTP_STATUS.UNAVAILABLE_FOR_LEGAL_REASONS, body: { err: "other", suspension: "ban" } };
+
+	case "vpn":
+		return { status: HTTP_STATUS.FORBIDDEN, body: { error: VPN_BLOCKED_MESSAGE, code: VPN_BLOCKED_CODE, status: HTTP_STATUS.FORBIDDEN } };
 
 	case "attempted to paint more pixels than there was charges.":
 		return { status: HTTP_STATUS.FORBIDDEN, body: createErrorResponse(error.message, HTTP_STATUS.FORBIDDEN) };

@@ -138,4 +138,15 @@ describe("security response headers (Batch 3, BUG-12a)", () => {
 		expect(res.headers["strict-transport-security"]).toBeUndefined();
 		expect(res.headers["x-powered-by"]).toBeUndefined();
 	});
+
+	it("only /embed may be framed by other sites", async () => {
+		const embed = await (await agent()).get("/embed").set("Accept", "text/html");
+		expect(embed.headers["x-frame-options"]).toBeUndefined();
+		expect(embed.headers["content-security-policy-report-only"]).toContain("frame-ancestors *");
+		for (const path of ["/", "/embed/x", "/profile/1", "/health"]) {
+			const res = await (await agent()).get(path).set("Accept", "text/html");
+			expect(res.headers["x-frame-options"]).toBe("SAMEORIGIN");
+			expect(res.headers["content-security-policy-report-only"]).toContain("frame-ancestors 'self'");
+		}
+	});
 });

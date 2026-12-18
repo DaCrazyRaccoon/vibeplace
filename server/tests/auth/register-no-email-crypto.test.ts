@@ -14,7 +14,7 @@ import { RECOVERY_CODE_RE, loggedIn } from "./helpers.js";
 let n = 0;
 function signup(over: Record<string, unknown> = {}) {
 	n += 1;
-	return { username: `nokey${n}x${process.pid % 10_000}`, password: "password123", rulesAccepted: true, ...over };
+	return { username: `nokey${n}x${process.pid % 10_000}`, password: "password123", rulesAccepted: true, ageConfirmed: true, ...over };
 }
 
 describe("accounts without EMAIL_ENCRYPTION_KEY", () => {

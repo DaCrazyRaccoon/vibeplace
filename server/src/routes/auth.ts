@@ -8,7 +8,9 @@ import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
 import jwt from "jsonwebtoken";
 import { COOLDOWN_MS, OFFENSIVE_USERNAME, UserService } from "../services/user.js";
-import { AuthenticatedRequest, UserRole } from "../types/index.js";
+import { AuthenticatedRequest, BanReason, UserRole } from "../types/index.js";
+import { VPN_BLOCKED_CODE, VPN_BLOCKED_MESSAGE } from "../utils/response.js";
+import { cancelAccountDeletion } from "../services/account-deletion.js";
 import { AuthService, AuthToken } from "../services/auth.js";
 import { rateLimiter, rateLimitKey } from "../services/rate-limiter.js";
 import { generateRecoveryCode, normalizeRecoveryCode } from "../utils/recovery-code.js";
@@ -135,6 +137,9 @@ function isTrustedLoginNetwork(user: { id: number; lastIP: string | null } | nul
 		?.includes(network) ?? false;
 }
 
+/** Youngest age allowed to hold an account. */
+export const MINIMUM_AGE = 13;
+
 export default function (app: App) {
 	app.post("/login", async (req, res) => {
 		try {
@@ -223,6 +228,9 @@ export default function (app: App) {
 			// Banned users MAY sign in: they see their suspension state and can
 			// appeal on the website (/appeal).
 
+			// Signing in during the grace period keeps the account.
+			await cancelAccountDeletion(prisma, user.id);
+
 			const session = await prisma.session.create({
 				data: {
 					userId: user.id,
@@ -309,6 +317,13 @@ export default function (app: App) {
 					.json({ error: "You must agree to the community rules to create an account" });
 			}
 
+			// The minimum age is confirmed by the person signing up, and checked
+			// here too so no other client can skip it. No birth date is stored.
+			if (req.body?.ageConfirmed !== true) {
+				return res.status(400)
+					.json({ error: `You must be ${MINIMUM_AGE} or older to create an account` });
+			}
+
 			// A valid email is part of signup now (verification + password
 			// resets + the recovery-code backup all ride on it). Servers
 			// without EMAIL_ENCRYPTION_KEY can't store addresses — they skip
@@ -386,6 +401,10 @@ export default function (app: App) {
 			const ban = await authService.getBan({ ip: req.ip!, country });
 			if (ban) {
 				console.log(`Banned IP ${req.ip} attempted to register as ${username}`);
+				if (ban.reason === BanReason.IPList) {
+					return res.status(403)
+						.json({ error: VPN_BLOCKED_MESSAGE, code: VPN_BLOCKED_CODE, status: 403 });
+				}
 				const reason = authService.messageForBanReason(ban.reason);
 				return res.status(403)
 					.json({ error: `You have been banned. Reason: ${reason}` });

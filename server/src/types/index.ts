@@ -53,6 +53,8 @@ export enum BanReason {
 	Bot = "bot",
 	Griefing = "griefing",
 	MultiAccounting = "multi-accounting",
+	/** Someone else's work used without permission (profile pictures, alliance images, shared templates). */
+	Copyright = "copyright",
 	Other = "other",
 	IPList = "ip-list"
 }

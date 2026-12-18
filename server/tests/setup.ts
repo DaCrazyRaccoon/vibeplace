@@ -17,7 +17,7 @@ vi.mock("dotenv", () => {
 
 /** Every variable that src/ and scripts/ read (grep `process.env` and `envNumber(`). */
 const APP_ENV_KEYS = [
-	"ACTIVE_COOLDOWN_MS", "ALLOW_BOTS", "ANTIBOT_ENABLED", "ANTIBOT_LOG_DAYS", "ANTIBOT_NEW_ACCOUNT_HOURS",
+	"ACCOUNT_DELETE_GRACE_DAYS", "ACTIVE_COOLDOWN_MS", "ALLOW_BOTS", "ANTIBOT_ENABLED", "ANTIBOT_LOG_DAYS", "ANTIBOT_NEW_ACCOUNT_HOURS",
 	"ANTIBOT_PAINT_TICKET", "ANTIBOT_SIGNUP_48_ATTEMPTS", "ANTIBOT_STEPUP", "ANTIBOT_VERIFY_MINUTES", "ALLOW_EXPLICIT_CONTENT", "ALLOW_GRIEFING", "ALLOW_KIND_GRIEFING",
 	"ALLOW_MULTI_ACCOUNT", "ALLOW_OFFENSIVE_CONTENT", "ALLOW_POLITICAL_GRIEFING", "ALLOW_VPN",
 	"BACKEND_PORT", "BAN_ON_BANNED_IP", "BLOCK_TOR", "BOT_API_KEY", "BOOSTER_COOLDOWN_MS", "COOLDOWN_MS",
@@ -60,5 +60,7 @@ Object.assign(process.env, {
 	// Overview renders are awaited in tests; a test of the stale answer passes its own wait.
 	OVERVIEW_WAIT_MS: "60000",
 	ALLOW_MULTI_ACCOUNT: "true",
-	BACKEND_PORT: "0"
+	BACKEND_PORT: "0",
+	// Older tests expect DELETE /me to delete at once; the grace period has its own tests.
+	ACCOUNT_DELETE_GRACE_DAYS: "0"
 });

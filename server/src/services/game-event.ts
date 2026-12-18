@@ -14,6 +14,9 @@ import {
 	EventState,
 	EventTile,
 	EventType,
+	HillAlliance,
+	HillConfig,
+	HillState,
 	isEventType,
 	isPaintColor,
 	MosaicConfig,
@@ -799,6 +802,7 @@ export async function onPaintCommitted(prisma: PrismaClient, userId: number, isA
 
 async function advanceEvent(prisma: PrismaClient, event: SerializedEvent): Promise<void> {
 	if (event.type === "clash") return refreshClash(prisma, event);
+	if (event.type === "hill") return refreshHill(prisma, event);
 	if (!usesTargets(event.type)) return;
 	const stopIndex = event.type === "mosaic" ? 0 : (event.state as StopsState).stop;
 	if (event.type !== "mosaic" && stopIndex >= (event.config as StopsConfig).stops.length) return;
@@ -849,6 +853,68 @@ export async function advanceEvents(prisma: PrismaClient): Promise<void> {
 	} catch (error) {
 		console.error("[GameEvent] upload cleanup failed:", error);
 	}
+}
+
+/* ---------------- King of the hill ------------------------------------ */
+
+/** The longest stretch one check credits: after a restart the gap is not all given to one alliance. */
+export const HILL_MAX_STEP_MS = 5 * 60 * 1000;
+
+function hillWhere(config: HillConfig): Prisma.Sql {
+	return Prisma.sql`p.season = 0 AND p.tileX = ${config.tileX} AND p.tileY = ${config.tileY}
+		AND p.x >= ${config.x} AND p.x < ${config.x + config.size}
+		AND p.y >= ${config.y} AND p.y < ${config.y + config.size} AND p.colorId <> 0`;
+}
+
+/** Standing pixels in the square, by the painter's alliance (players in no alliance don't count). */
+async function hillCounts(db: Db, config: HillConfig): Promise<{ id: number; name: string; n: number }[]> {
+	const rows = await db.$queryRaw<{ id: number; name: string; n: bigint }[]>(Prisma.sql`
+		SELECT a.id AS id, a.name AS name, COUNT(*) AS n FROM Pixel p
+		JOIN User u ON u.id = p.paintedBy JOIN Alliance a ON a.id = u.allianceId
+		WHERE ${hillWhere(config)}
+		GROUP BY a.id, a.name
+	`);
+	return rows.map(r => ({ id: Number(r.id), name: r.name, n: Number(r.n) }));
+}
+
+/**
+ * One check of the hill: the alliance that held it since the last check gets
+ * that time (at most HILL_MAX_STEP_MS), then the alliance with the most
+ * pixels now holds it. A tie, or no pixels, leaves it to nobody.
+ */
+export function hillStep(state: HillState, counts: { id: number; name: string; n: number }[], now: Date): HillState {
+	const alliances = (state.alliances ?? []).map(a => ({ ...a }));
+	if (state.holder !== null && state.checkedAt) {
+		const ms = Math.min(HILL_MAX_STEP_MS, Math.max(0, now.getTime() - Date.parse(state.checkedAt)));
+		const held = alliances.find(a => a.id === state.holder);
+		if (held) held.seconds += Math.round(ms / 1000);
+	}
+	const best = Math.max(0, ...counts.map(c => c.n));
+	const leaders = counts.filter(c => c.n === best);
+	const holder = best > 0 && leaders.length === 1 ? leaders[0]! : null;
+	if (holder && !alliances.some(a => a.id === holder.id)) alliances.push({ id: holder.id, name: holder.name, seconds: 0 });
+	for (const entry of alliances) entry.name = counts.find(c => c.id === entry.id)?.name ?? entry.name;
+	alliances.sort((a, b) => b.seconds - a.seconds || a.id - b.id);
+	return { holder: holder?.id ?? null, checkedAt: now.toISOString(), alliances };
+}
+
+/** The alliance that held the hill longest; null when nobody held it or two share the top. */
+export function hillWinner(state: HillState): HillAlliance | null {
+	const best = Math.max(0, ...state.alliances.map(a => a.seconds));
+	const top = state.alliances.filter(a => a.seconds === best);
+	return best > 0 && top.length === 1 ? top[0]! : null;
+}
+
+async function refreshHill(prisma: PrismaClient, event: SerializedEvent): Promise<void> {
+	const counts = await hillCounts(prisma, event.config as HillConfig);
+	const changed = await prisma.$transaction(async (tx) => {
+		const fresh = await lockRunningEvent(tx, event.id);
+		if (!fresh || fresh.type !== "hill") return false;
+		const next = hillStep(fresh.state as HillState, counts, new Date());
+		await tx.gameEvent.update({ where: { id: event.id }, data: { state: JSON.stringify(next) } });
+		return true;
+	}, PLAY_TX);
+	if (changed) invalidateEventCache();
 }
 
 /* ---------------- Settlement ----------------------------------------- */
@@ -917,6 +983,16 @@ export async function liveStandings(prisma: PrismaClient, event: SerializedEvent
 	case "treasure":
 		for (const award of await prisma.gameEventAward.findMany({ where: { eventId: event.id }, select: { userId: true, pixels: true } })) add(award.userId, award.pixels);
 		break;
+	case "hill": {
+		// Pixels painted in the square since the start that still stand.
+		const rows = await prisma.$queryRaw<{ userId: number; n: bigint }[]>(Prisma.sql`
+			SELECT p.paintedBy AS userId, COUNT(*) AS n FROM Pixel p
+			WHERE ${hillWhere(event.config as HillConfig)} AND p.paintedAt >= ${event.startsAt}
+			GROUP BY p.paintedBy
+		`);
+		for (const row of rows) add(Number(row.userId), Number(row.n));
+		break;
+	}
 	}
 	for (const [userId, n] of pixels) {
 		if (n <= 0) pixels.delete(userId);
@@ -932,6 +1008,8 @@ interface TypedOutcome {
 	pixels: Map<number, number>;
 	/** Clash only: the result for the end notices. */
 	clash?: { scores: number[]; winners: number[]; names: string[]; teamOf: Map<number, number> };
+	/** King of the hill only: the alliance that held it longest, null on a tie or when nobody held it. */
+	hill?: { winner: string | null };
 }
 
 /** The final payouts of a typed event, inside the settlement transaction. */
@@ -982,6 +1060,34 @@ async function settleTyped(tx: Prisma.TransactionClient, event: SerializedEvent)
 		await tx.gameEvent.update({ where: { id: event.id }, data: { state: JSON.stringify({ scores, sizes: await clashSizes(tx, event.id, scores.length) } satisfies ClashState) } });
 		return { pixels, clash: { scores, winners, names: config.teams.map(teamName), teamOf } };
 	}
+	if (event.type === "hill") {
+		const config = event.config as HillConfig;
+		// The last stretch up to the end time counts too.
+		const until = new Date(Math.min(Date.now(), event.endsAt.getTime()));
+		const final = hillStep(event.state as HillState, await hillCounts(tx, config), until);
+		await tx.gameEvent.update({ where: { id: event.id }, data: { state: JSON.stringify(final) } });
+		const winner = hillWinner(final);
+		// Only members who were in the alliance when the event started win:
+		// joining the leader in the last minute pays nothing.
+		const painters = await tx.$queryRaw<{ userId: number; allianceId: number | null; early: number; n: bigint }[]>(Prisma.sql`
+			SELECT p.paintedBy AS userId, u.allianceId AS allianceId,
+				(u.allianceJoinedAt IS NULL OR u.allianceJoinedAt <= ${event.startsAt}) AS early, COUNT(*) AS n
+			FROM Pixel p JOIN User u ON u.id = p.paintedBy
+			WHERE ${hillWhere(config)} AND p.paintedAt >= ${event.startsAt} AND p.paintedAt <= ${event.endsAt}
+			GROUP BY p.paintedBy, u.allianceId, early
+		`);
+		const awards: NewAward[] = [];
+		for (const row of painters) {
+			const n = Number(row.n);
+			pixels.set(Number(row.userId), n);
+			if (winner && row.allianceId === winner.id && Number(row.early) === 1 && n >= config.minPixels && config.prize > 0) {
+				awards.push({ userId: Number(row.userId), kind: "hill", refKey: "win", droplets: config.prize, pixels: n });
+			}
+		}
+		await payAwards(tx, event.id, awards);
+		return { pixels, hill: { winner: winner?.name ?? null } };
+	}
+	if (event.type !== "treasure") throw new Error(`settleTyped: no settlement for ${event.type satisfies "classic"}`);
 	// Treasure: every prize was paid when its spot was found.
 	const found = await tx.gameEventAward.findMany({ where: { eventId: event.id }, select: { userId: true, pixels: true } });
 	for (const award of found) pixels.set(award.userId, (pixels.get(award.userId) ?? 0) + award.pixels);
@@ -1028,7 +1134,7 @@ async function settleEvent(prisma: PrismaClient, eventId: number): Promise<void>
 			})
 				.sort((a, b) => b.droplets - a.droplets || b.pixels - a.pixels || a.userId - b.userId);
 			await tx.gameEvent.update({ where: { id: eventId }, data: { payouts: JSON.stringify({ totalPixels, participants }) } });
-			return { event, totalPixels, participants, clash: outcome.clash };
+			return { event, totalPixels, participants, clash: outcome.clash, hill: outcome.hill };
 		}
 
 		const contribs = await contributions(tx, event.tiles, event.startsAt, event.endsAt);
@@ -1057,21 +1163,28 @@ async function settleEvent(prisma: PrismaClient, eventId: number): Promise<void>
 			where: { id: eventId },
 			data: { payouts: JSON.stringify({ totalPixels, participants }) }
 		});
-		return { event, totalPixels, participants, clash: undefined };
+		return { event, totalPixels, participants, clash: undefined, hill: undefined };
 	}, { timeout: SETTLEMENT_TIMEOUT_MS, isolationLevel: "ReadCommitted" });
 	if (!settled) return;
 	invalidateEventCache();
-	const { event, totalPixels, participants, clash } = settled;
+	const { event, totalPixels, participants, clash, hill } = settled;
 
 	const notifications = new NotificationService(prisma);
 	const typed = event.type !== "classic";
-	const clashLine = !clash
-		? ""
-		: (clash.winners.length === 0
-				? " No team scored."
-				: ` ${clash.winners.map(team => clash.names[team] ?? `Team ${team + 1}`)
-					.join(" and ")} won with ${Math.max(...clash.scores)
-					.toLocaleString()} pixel(s).`);
+	let clashLine = "";
+	if (hill) {
+		clashLine = hill.winner
+			? ` ${hill.winner} held the hill longest.`
+			: " Nobody held the hill.";
+	} else if (clash) {
+		const names = clash.winners.map(team => clash.names[team] ?? `Team ${team + 1}`)
+			.join(" and ");
+		const best = Math.max(...clash.scores)
+			.toLocaleString();
+		clashLine = clash.winners.length === 0
+			? " No team scored."
+			: ` ${names} won with ${best} pixel(s).`;
+	}
 	// The recap under the sentence: one labelled line per personal number
 	// (lib/notification-body.ts lays "**Label** value" out as a field). Rank
 	// is by pixels, the order of the event page's leaderboard.

@@ -1,3 +1,4 @@
+import { BanReason } from "../types/index.js";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { badgeFields, topPainterId } from "./badges.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -800,9 +801,13 @@ export class PixelService {
 				// BannedIP rows for the painter's other addresses and starts no
 				// same-address cascade. The banned address already blocks painting.
 				await this.userService.ban(userId, true, ban.reason, true);
+				throw new Error("banned");
 			}
 
-			throw new Error("banned");
+			// A VPN or proxy address (the imported list, or Tor) is not a
+			// suspension of the account: the player is told to turn it off.
+			// The address of a banned player stays "banned".
+			throw new Error(ban.reason === BanReason.IPList ? "vpn" : "banned");
 		}
 
 		// Colour clash (services/game-event.ts): inside its area a player paints

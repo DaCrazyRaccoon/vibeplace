@@ -1,4 +1,4 @@
-import { TILE_COUNT, TILE_SIZE, aroundTheEdge } from "../config/pixel.js";
+import { aroundTheEdge, TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { isPaintableColor } from "../utils/colors.js";
 
 /**
@@ -12,12 +12,15 @@ import { isPaintableColor } from "../utils/colors.js";
  * - clash: teams with a palette of up to three colours each; the team whose
  *   colours hold most pixels wins.
  * - treasure: hidden spots; the first players to paint there win.
+ * - hill: king of the hill. One small square; every few minutes the alliance
+ *   whose members hold most of its pixels holds the hill. The alliance that
+ *   held it longest wins.
  *
  * Treasure coordinates stay in `config` and are only shown once a spot is
  * found (publicEventView).
  */
 
-export const EVENT_TYPES = ["classic", "mosaic", "tour", "tilebuild", "clash", "treasure"] as const;
+export const EVENT_TYPES = ["classic", "mosaic", "tour", "tilebuild", "clash", "treasure", "hill"] as const;
 export type EventType = typeof EVENT_TYPES[number];
 
 export function isEventType(value: unknown): value is EventType {
@@ -133,7 +136,22 @@ export interface TreasureConfig {
 	spots: TreasureSpot[];
 }
 
-export type EventConfig = MosaicConfig | StopsConfig | ClashConfig | TreasureConfig | null;
+/** King of the hill: the square, inside one game tile. */
+export interface HillConfig {
+	tileX: number;
+	tileY: number;
+	/** Top-left pixel of the square in the tile. */
+	x: number;
+	y: number;
+	/** Side of the square, in pixels. */
+	size: number;
+	/** Droplets for each qualifying member of the winning alliance. */
+	prize: number;
+	/** Pixels in the square a member must hold to qualify. */
+	minPixels: number;
+}
+
+export type EventConfig = MosaicConfig | StopsConfig | ClashConfig | TreasureConfig | HillConfig | null;
 
 export interface MosaicState {
 	correct: number;
@@ -160,7 +178,23 @@ export interface TreasureState {
 	spots: { winners: { userId: number; name: string }[] }[];
 }
 
-export type EventState = MosaicState | StopsState | ClashState | TreasureState | null;
+export interface HillAlliance {
+	id: number;
+	name: string;
+	/** Seconds this alliance held the hill. */
+	seconds: number;
+}
+
+export interface HillState {
+	/** The alliance holding the hill at the last check; null: nobody leads. */
+	holder: number | null;
+	/** When the hill was last checked, ISO; null before the first check. */
+	checkedAt: string | null;
+	/** Every alliance that held the hill, most seconds first. */
+	alliances: HillAlliance[];
+}
+
+export type EventState = MosaicState | StopsState | ClashState | TreasureState | HillState | null;
 
 export const MAX_MILESTONES = 10;
 export const MAX_STOPS = 100;
@@ -168,6 +202,8 @@ export const MAX_TEAMS = 8;
 export const MAX_SPOTS = 20;
 export const MAX_SPOT_RADIUS = 50;
 export const MAX_SPOT_WINNERS = 100;
+export const MIN_HILL_SIZE = 5;
+export const MAX_HILL_SIZE = 200;
 export const MAX_DROPLETS = 100_000_000;
 
 function wholeNumber(value: unknown, min: number, max: number): number | null {
@@ -290,6 +326,27 @@ function validateTreasure(raw: Record<string, unknown>): Validated<TreasureConfi
 	return { config: { spots } };
 }
 
+function validateHill(raw: Record<string, unknown>): Validated<HillConfig> {
+	const tileX = wholeNumber(raw["tileX"], 0, TILE_COUNT - 1);
+	const tileY = wholeNumber(raw["tileY"], 0, TILE_COUNT - 1);
+	const x = wholeNumber(raw["x"], 0, TILE_SIZE - 1);
+	const y = wholeNumber(raw["y"], 0, TILE_SIZE - 1);
+	if (tileX === null || tileY === null || x === null || y === null) return { error: "The hill's corner is not a valid pixel" };
+	const size = wholeNumber(raw["size"] ?? 20, MIN_HILL_SIZE, MAX_HILL_SIZE);
+	if (size === null) return { error: `The hill is ${MIN_HILL_SIZE} to ${MAX_HILL_SIZE} pixels wide` };
+	if (x + size > TILE_SIZE || y + size > TILE_SIZE) return { error: "The hill must fit inside one tile" };
+	const prize = wholeNumber(raw["prize"], 0, MAX_DROPLETS);
+	if (prize === null) return { error: "Prizes must be between 0 and 100,000,000 droplets" };
+	const minPixels = wholeNumber(raw["minPixels"] ?? 1, 1, size * size);
+	if (minPixels === null) return { error: "Minimum pixels must be between 1 and the hill's pixel count" };
+	return { config: { tileX, tileY, x, y, size, prize, minPixels } };
+}
+
+/** World position of the hill's centre, for the location link. */
+export function hillCenter(config: HillConfig): { lat: number; lng: number } {
+	return worldPixelToLatLng(config.tileX * TILE_SIZE + config.x + config.size / 2, config.tileY * TILE_SIZE + config.y + config.size / 2);
+}
+
 /** Checks the settings of an event of `type`; `{ error }` names what is wrong. */
 export function validateEventConfig(type: EventType, raw: unknown): Validated<EventConfig> {
 	const object = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
@@ -300,6 +357,7 @@ export function validateEventConfig(type: EventType, raw: unknown): Validated<Ev
 	case "tilebuild": return validateStops(object);
 	case "clash": return validateClash(object);
 	case "treasure": return validateTreasure(object);
+	case "hill": return validateHill(object);
 	}
 }
 
@@ -315,6 +373,7 @@ export function initialState(type: EventType, config: EventConfig, firstStopTota
 		return { scores: Array.from({ length: teams }, () => 0), sizes: Array.from({ length: teams }, () => 0) };
 	}
 	case "treasure": return { spots: (config as TreasureConfig).spots.map(() => ({ winners: [] })) };
+	case "hill": return { holder: null, checkedAt: null, alliances: [] };
 	}
 }
 
@@ -426,6 +485,24 @@ export function publicEventView(event: ViewInput): { tiles: EventTile[]; activeT
 						location: found ? worldPixelToLatLng(spot.tileX * TILE_SIZE + spot.x + 0.5, spot.tileY * TILE_SIZE + spot.y + 0.5) : null
 					};
 				})
+			}
+		};
+	}
+	case "hill": {
+		const config = event.config as HillConfig;
+		const state = event.state as HillState;
+		const center = hillCenter(config);
+		const holder = state.alliances.find(a => a.id === state.holder) ?? null;
+		return {
+			...base,
+			locationLat: center.lat,
+			locationLng: center.lng,
+			play: {
+				square: { tileX: config.tileX, tileY: config.tileY, x: config.x, y: config.y, size: config.size },
+				holder: holder ? { id: holder.id, name: holder.name } : null,
+				alliances: state.alliances.slice(0, 10),
+				prize: config.prize,
+				minPixels: config.minPixels
 			}
 		};
 	}

@@ -35,6 +35,8 @@ import {
 	EventState,
 	EventTile,
 	EventType,
+	hillCenter,
+	HillConfig,
 	initialState,
 	isEventType,
 	MosaicConfig,
@@ -119,6 +121,13 @@ function startLines(type: EventType, config: EventConfig, reward: number): (stri
 	case "treasure": {
 		const spots = (config as TreasureConfig).spots;
 		return [`**Hidden spots** ${spots.length}. Read the clues in the event panel and paint there first.`];
+	}
+	case "hill": {
+		const hill = config as HillConfig;
+		return [
+			`**The hill** A ${hill.size} × ${hill.size} square. The alliance with the most pixels there holds it.`,
+			`**Prize** ${hill.prize.toLocaleString()} droplets per member of the alliance that held it longest, with ${hill.minPixels.toLocaleString()}+ pixels there. Members who joined after the start get nothing.`
+		];
 	}
 	}
 }
@@ -378,6 +387,11 @@ export default function (app: App) {
 					}
 				}
 				templateCenter = targetsCenter(targets.filter(t => t.stop === 0));
+			}
+			if (type === "hill") {
+				const hill = config as HillConfig;
+				validTiles = [{ x: hill.tileX, y: hill.tileY }];
+				templateCenter = hillCenter(hill);
 			}
 			const center = templateCenter ?? tilesCenter(validTiles);
 			const cooldown = lowerCooldown === true;

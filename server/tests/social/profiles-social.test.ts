@@ -661,6 +661,24 @@ describe("achievements", () => {
 		expect((await prisma.user.findUniqueOrThrow({ where: { id: a.user.id } })).droplets)
 			.toBe(0);
 	});
+
+	it("counts colours and the most used colour from the player's standing pixels", async () => {
+		const a = await signedIn();
+		const other = await createUser();
+		await prisma.tile.upsert({ where: { season_x_y: { season: 0, x: 900, y: 900 } }, update: {}, create: { season: 0, x: 900, y: 900 } });
+		const pixel = (x: number, colorId: number, paintedBy: number) => ({ season: 0, tileX: 900, tileY: 900, x, y: 7, colorId, paintedBy });
+		await prisma.pixel.createMany({
+			data: [
+				...Array.from({ length: 12 }, (_, i) => pixel(i, 3, a.user.id)),
+				pixel(20, 4, a.user.id),
+				pixel(21, 5, a.user.id),
+				pixel(22, 9, other.id)
+			]
+		});
+		const own = (await a.agent.get(`/users/${a.user.id}`)).body.achievements as { code: string; progress: number }[];
+		const of = (code: string) => own.find(entry => entry.code === code)!;
+		expect([of("colors").progress, of("color-master").progress]).toEqual([3, 12]);
+	});
 });
 
 describe("daily streak", () => {

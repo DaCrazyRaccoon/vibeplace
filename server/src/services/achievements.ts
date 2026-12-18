@@ -34,10 +34,15 @@ export const ACHIEVEMENTS: readonly AchievementKind[] = [
 	{ code: "event-wins", name: "Event wins", tiers: [1, 5, 15] },
 	{ code: "donations", name: "Alliance donor", tiers: [1000, 10_000, 50_000, 250_000] },
 	{ code: "friends", name: "Friends", tiers: [1, 5, 15, 50] },
-	{ code: "templates", name: "Template maker", tiers: [1, 3, 10] }
+	{ code: "templates", name: "Template maker", tiers: [1, 3, 10] },
+	{ code: "colors", name: "Palette", tiers: [8, 16, 32, 64] },
+	{ code: "color-master", name: "Colour master", tiers: [1000, 10_000, 100_000] }
 ];
 
 export type AchievementProgress = Record<string, number>;
+
+/** Standing pixels read for the two colour achievements, at most (a cost cap). */
+export const COLOR_SCAN_LIMIT = 100_000;
 
 /** How long an evaluation asked for by another player's visit is kept. */
 const VISIT_MEMO_MS = 60_000;
@@ -54,9 +59,12 @@ const VISIT_MEMO_MAX = 20_000;
  *   donations   droplets given to alliance treasuries (AllianceLedger)
  *   friends     accepted friendships
  *   templates   templates published to the gallery and not removed (TemplateGalleryEntry)
+ *   colors      different colours among the player's standing pixels
+ *   color-master the player's standing pixels in their most used colour
+ * The two colour numbers read at most COLOR_SCAN_LIMIT of the player's pixels.
  */
 export async function achievementProgress(prisma: PrismaClient, userId: number, now: Date = new Date()): Promise<AchievementProgress> {
-	const [user, streak, stats, awards, donated, friends, templates] = await Promise.all([
+	const [user, streak, stats, awards, donated, friends, templates, colors] = await Promise.all([
 		prisma.user.findUnique({ where: { id: userId }, select: { pixelsPainted: true } }),
 		syncStreak(prisma, userId, now),
 		prisma.$queryRaw<{ days: unknown; regions: unknown }[]>(Prisma.sql`
@@ -72,8 +80,13 @@ export async function achievementProgress(prisma: PrismaClient, userId: number, 
 			SELECT COALESCE(SUM(amount), 0) AS total FROM AllianceLedger WHERE userId = ${userId} AND kind = 'donate'
 		`),
 		prisma.friendship.count({ where: { status: "accepted", OR: [{ requesterId: userId }, { addresseeId: userId }] } }),
-		prisma.templateGalleryEntry.count({ where: { userId, removedAt: null } })
+		prisma.templateGalleryEntry.count({ where: { userId, removedAt: null } }),
+		prisma.$queryRaw<{ n: unknown }[]>(Prisma.sql`
+			SELECT COUNT(*) AS n FROM (SELECT colorId FROM Pixel WHERE paintedBy = ${userId} AND season = 0 LIMIT ${COLOR_SCAN_LIMIT}) AS mine
+			GROUP BY colorId
+		`)
 	]);
+	const perColor = colors.map(row => Number(row.n));
 	return {
 		pixels: Math.max(0, user?.pixelsPainted ?? 0),
 		streak: streak.best,
@@ -83,7 +96,9 @@ export async function achievementProgress(prisma: PrismaClient, userId: number, 
 		"event-wins": Number(awards[0]?.wins ?? 0),
 		donations: Math.max(0, Number(donated[0]?.total ?? 0)),
 		friends,
-		templates
+		templates,
+		colors: perColor.length,
+		"color-master": perColor.length > 0 ? Math.max(...perColor) : 0
 	};
 }
 

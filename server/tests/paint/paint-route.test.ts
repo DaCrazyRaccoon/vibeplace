@@ -138,7 +138,7 @@ describe("POST /:season/pixel/:tileX/:tileY", () => {
 			expect(res.body).toEqual(BAD_REQUEST);
 		});
 
-		it("refuses a paint from a banned IP range without banning the account", async () => {
+		it("refuses a paint from a VPN range with a VPN reminder, not a suspension, and without banning the account", async () => {
 			await prisma.bannedIP.create({
 				data: {
 					cidr: "10.1.2.0/24",
@@ -150,14 +150,29 @@ describe("POST /:season/pixel/:tileX/:tileY", () => {
 			const tile = nextTile();
 			const { agent: a, user } = await createPainter();
 			const blocked = await paint(a, tile, [5], [1, 1], { "cf-connecting-ip": "10.1.2.3" });
-			expect(blocked.status).toBe(451);
-			expect(blocked.body).toEqual({ err: "other", suspension: "ban" });
+			expect(blocked.status).toBe(403);
+			expect(blocked.body).toEqual({ error: "VPNs and proxies are not allowed here. Turn yours off to continue.", code: "vpn_blocked", status: 403 });
 			expect((await getUser(user.id)).banned).toBe(false);
 			expect(await prisma.pixel.count({ where: { paintedBy: user.id } })).toBe(0);
 
 			const allowed = await paint(a, tile, [5], [1, 1], { "cf-connecting-ip": "10.1.3.3" });
 			expect(allowed.status).toBe(200);
 			expect(allowed.body).toEqual({ painted: 1 });
+		});
+
+		it("still answers 451 for the address of a banned player (not a VPN)", async () => {
+			await prisma.bannedIP.create({
+				data: {
+					cidr: "10.9.2.0/24",
+					ipv4Min: ipv4ToNumber("10.9.2.0"),
+					ipv4Max: ipv4ToNumber("10.9.2.255"),
+					suspensionReason: "griefing"
+				}
+			});
+			const { agent: a } = await createPainter();
+			const blocked = await paint(a, nextTile(), [5], [1, 1], { "cf-connecting-ip": "10.9.2.3" });
+			expect(blocked.status).toBe(451);
+			expect(blocked.body).toEqual({ err: "other", suspension: "ban" });
 		});
 
 		it("answers 401 refresh when the session's user row no longer exists", async () => {

@@ -31,3 +31,7 @@ export const ERROR_MESSAGES = {
 export function createErrorResponse(message: string, status: number) {
 	return { error: message, status };
 }
+
+/** A paint or signup from a VPN, proxy or Tor address (the address list): not a suspension. */
+export const VPN_BLOCKED_CODE = "vpn_blocked";
+export const VPN_BLOCKED_MESSAGE = "VPNs and proxies are not allowed here. Turn yours off to continue.";

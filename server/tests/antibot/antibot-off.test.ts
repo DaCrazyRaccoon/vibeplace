@@ -20,7 +20,7 @@ describe("anti-bot layer (not configured)", () => {
 
 	it("signs up and in without a human check and sets no device cookie", async () => {
 		const res = await (await agent()).post("/register")
-			.send({ username: `off${process.pid % 10_000}`, password: "preview1234", rulesAccepted: true });
+			.send({ username: `off${process.pid % 10_000}`, password: "preview1234", rulesAccepted: true, ageConfirmed: true });
 		expect(res.status)
 			.toBe(200);
 		const cookies = [res.headers["set-cookie"] ?? []].flat();

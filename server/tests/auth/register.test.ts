@@ -20,7 +20,7 @@ function signup(over: Record<string, unknown> = {}) {
 		username: `reg${n}x${process.pid % 10_000}`,
 		password: "password123",
 		email: uniqueEmail(),
-		rulesAccepted: true,
+		rulesAccepted: true, ageConfirmed: true,
 		...over
 	};
 }
@@ -130,6 +130,14 @@ describe("POST /register (EMAIL_ENCRYPTION_KEY configured)", () => {
 		}
 	});
 
+	it("400 unless ageConfirmed is exactly boolean true", async () => {
+		for (const ageConfirmed of ["true", 1, undefined, false]) {
+			const { res } = await post(signup({ ageConfirmed }));
+			expect(res.status).toBe(400);
+			expect(res.body).toEqual({ error: "You must be 13 or older to create an account" });
+		}
+	});
+
 	it("400 when the email is missing or malformed — checked BEFORE the username", async () => {
 		for (const email of [undefined, "", "   ", "no-at-sign", "a@b", "a@b.c", "a b@c.de", 42]) {
 			// "x" is an invalid username too; the email error wins.
@@ -204,6 +212,15 @@ describe("POST /register (EMAIL_ENCRYPTION_KEY configured)", () => {
 		const { res } = await post(signup(), { "X-Forwarded-For": ip });
 		expect(res.status).toBe(403);
 		expect(res.body).toEqual({ error: "You have been banned. Reason: Botting" });
+	});
+
+	it("403 with the VPN reminder, not a ban, when the client IP is on the VPN list", async () => {
+		const ip = uniqueIp();
+		const num = ipv4ToNumber(ip);
+		await prisma.bannedIP.create({ data: { cidr: `${ip}/32`, ipv4Min: num, ipv4Max: num, suspensionReason: BanReason.IPList } });
+		const { res } = await post(signup(), { "X-Forwarded-For": ip });
+		expect(res.status).toBe(403);
+		expect(res.body).toEqual({ error: "VPNs and proxies are not allowed here. Turn yours off to continue.", code: "vpn_blocked", status: 403 });
 	});
 
 	it("the banned-IP check runs AFTER the duplicate-name check, so a banned address still learns whether a name is taken", async () => {

@@ -27,7 +27,8 @@ const REPORT_REASONS = [
 	{ key: "hate_speech", label: "Hate Speech" },
 	{ key: "bot", label: "Bot" },
 	{ key: "other", label: "Other" },
-	{ key: "griefing", label: "Griefing" }
+	{ key: "griefing", label: "Griefing" },
+	{ key: "copyright", label: "Copyright" }
 ];
 
 /** Rows of GET /admin/users/same-ip; the answer's total says when there are more. */

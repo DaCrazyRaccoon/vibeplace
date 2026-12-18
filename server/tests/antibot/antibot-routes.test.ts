@@ -104,7 +104,7 @@ describe("anti-bot layer (enabled)", () => {
 			username: uniqueName(),
 			password: "preview1234",
 			email: `${uniqueName()}@example.org`,
-			rulesAccepted: true,
+			rulesAccepted: true, ageConfirmed: true,
 			...extra
 		});
 
@@ -494,7 +494,7 @@ describe("anti-bot layer (enabled)", () => {
 		const user = await createUser();
 		await prisma.user.update({ where: { id: user.id }, data: { email: encryptEmail("keep@example.org"), emailHash: hashEmail("keep@example.org") } });
 		const res = await (await agent()).post("/register")
-			.send({ username: uniqueName(), password: "preview1234", email: "keep@example.org", rulesAccepted: true, turnstileToken: "pass" });
+			.send({ username: uniqueName(), password: "preview1234", email: "keep@example.org", rulesAccepted: true, ageConfirmed: true, turnstileToken: "pass" });
 		expect(res.status)
 			.toBe(409);
 	});

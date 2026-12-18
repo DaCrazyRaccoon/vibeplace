@@ -4,9 +4,9 @@ import path from "node:path";
 import { inflateSync } from "node:zlib";
 import { PrismaClient } from "@prisma/client";
 import sharp, { OverlayOptions } from "sharp";
-import { TILE_COUNT, TILE_SIZE, aroundTheEdge } from "../config/pixel.js";
+import { aroundTheEdge, TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { EventPayout, getActiveEvents, liveStandings, rankParticipants, serialize, SerializedEvent } from "./game-event.js";
-import { ClashConfig, ClashState, MosaicState, StopsConfig, StopsState, teamName, TreasureConfig, TreasureState, usesTargets } from "./game-event-types.js";
+import { ClashConfig, ClashState, HillState, MosaicState, StopsConfig, StopsState, teamName, TreasureConfig, TreasureState, usesTargets } from "./game-event-types.js";
 import { eventSpot } from "./link-preview.js";
 import { EMPTY_TILE_PNG, getOverviewTile, MAX_OVERVIEW_LEVEL } from "./overview.js";
 
@@ -102,7 +102,8 @@ async function boxOfTargets(prisma: PrismaClient, eventId: number): Promise<Box 
 	let maxY = -Infinity;
 	// Tiles on both sides of the world's edge: the low side comes after the high one.
 	const columns = await prisma.gameEventTarget.findMany({ where: { eventId }, select: { tileX: true } });
-	const across = aroundTheEdge(columns.map(row => row.tileX)).some(column => column >= TILE_COUNT);
+	const across = aroundTheEdge(columns.map(row => row.tileX))
+		.some(column => column >= TILE_COUNT);
 	// One tile at a time: a template of 100 tiles never sits in memory at once.
 	for (const { id } of ids) {
 		const target = await prisma.gameEventTarget.findUnique({ where: { id }, select: { tileX: true, tileY: true, data: true } });
@@ -239,6 +240,7 @@ export type HistoryResult =
 	| { kind: "mosaic"; percent: number; correct: number; total: number }
 	| { kind: "stops"; done: number; stops: number }
 	| { kind: "treasure"; found: number; spots: number }
+	| { kind: "hill"; winner: string | null; alliances: { name: string; seconds: number }[] }
 	| null;
 
 /** The outcome that belongs to the event type (team scores, template percent, stops, spots). */
@@ -265,6 +267,14 @@ export function historyResult(event: SerializedEvent): HistoryResult {
 	if (event.type === "tour" || event.type === "tilebuild") {
 		const stops = (event.config as StopsConfig).stops.length;
 		return { kind: "stops", done: Math.min(stops, Number((event.state as StopsState).stop) || 0), stops };
+	}
+	if (event.type === "hill") {
+		const state = event.state as HillState;
+		const alliances = (state.alliances ?? []).slice(0, 10)
+			.map(a => ({ name: a.name, seconds: a.seconds }));
+		const best = Math.max(0, ...alliances.map(a => a.seconds));
+		const top = alliances.filter(a => a.seconds === best);
+		return { kind: "hill", winner: best > 0 && top.length === 1 ? top[0]!.name : null, alliances };
 	}
 	if (event.type === "treasure") {
 		const config = event.config as TreasureConfig;

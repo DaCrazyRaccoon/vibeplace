@@ -85,6 +85,10 @@ export const CONTENT_SECURITY_POLICY = [
 	"frame-ancestors 'self'"
 ].join("; ");
 
+/** The SPA page that other sites may put in an iframe (see the headers below). */
+export const EMBED_PATH = "/embed";
+export const EMBED_CONTENT_SECURITY_POLICY = CONTENT_SECURITY_POLICY.replace("frame-ancestors 'self'", "frame-ancestors *");
+
 export interface CreateAppOptions {
 	/** Directory of the built SPA to serve statically; `null` skips static serving (tests). */
 	staticDir?: string | null;
@@ -213,12 +217,16 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	// Baseline security headers (audit BUG-12a). HSTS only where TLS is
 	// terminated for real. The CSP is report-only (audit X-26) until the map
 	// tiles and the template overlay are checked against it.
-	app.use((_req, res, next) => {
+	app.use((req, res, next) => {
+		// The live view for other sites' iframes (/embed, the SPA's EmbedPage)
+		// is the one page any site may frame. It shows public pixels only, and
+		// a framed page gets no session cookie (SameSite=Lax).
+		const embed = req.path === EMBED_PATH;
 		res.set("cache-control", "private, must-revalidate");
 		res.set("x-content-type-options", "nosniff");
-		res.set("x-frame-options", "SAMEORIGIN");
+		if (!embed) res.set("x-frame-options", "SAMEORIGIN");
 		res.set("referrer-policy", "strict-origin-when-cross-origin");
-		res.set("content-security-policy-report-only", CONTENT_SECURITY_POLICY);
+		res.set("content-security-policy-report-only", embed ? EMBED_CONTENT_SECURITY_POLICY : CONTENT_SECURITY_POLICY);
 		if (!isDev) {
 			res.set("strict-transport-security", "max-age=31536000");
 		}

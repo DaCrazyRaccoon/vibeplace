@@ -13,6 +13,8 @@ import { NotificationService } from "../services/notification.js";
 import { isFormLinked } from "../services/link.js";
 import { createErrorResponse, HTTP_STATUS } from "../utils/response.js";
 import { prisma } from "../config/database.js";
+import { deleteGraceDays, requestAccountDeletion } from "../services/account-deletion.js";
+import { buildDataExport } from "../services/data-export.js";
 import { AuthenticatedRequest } from "../types/index.js";
 
 /** The store upgrades that can be bought again and again: max charges (70) and paint charges (80). */
@@ -653,6 +655,25 @@ export default function (app: App) {
 		}
 	});
 
+	// Everything the account holds about its owner, as a JSON download.
+	// Three tries a day, wrong passwords included, then the password as for deletion.
+	app.post("/me/export", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const limit = rateLimiter.checkRateLimit(String(req.user!.id), 3, 24 * 60 * 60 * 1000, "me-export");
+			if (!limit.allowed) {
+				return res.status(429)
+					.json(createErrorResponse("You can download your data three times a day. Try again tomorrow.", 429));
+			}
+			if (!await confirmPassword(req, res, req.body?.password)) return;
+			const data = await buildDataExport(prisma, req.user!.id);
+			res.setHeader("Cache-Control", "no-store");
+			res.setHeader("Content-Disposition", `attachment; filename="account-${req.user!.id}.json"`);
+			return res.json(data);
+		} catch (error) {
+			return handleServiceError(error as Error, res);
+		}
+	});
+
 	app.delete("/me", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const { confirmText, password } = req.body ?? {};
@@ -666,6 +687,10 @@ export default function (app: App) {
 			if (!currentNickname || confirmText !== currentNickname) {
 				return res.status(HTTP_STATUS.BAD_REQUEST)
 					.json(createErrorResponse("Invalid confirm text", HTTP_STATUS.BAD_REQUEST));
+			}
+			if (deleteGraceDays() > 0) {
+				const deletesAt = await requestAccountDeletion(prisma, req.user!.id);
+				return res.json({ success: true, deletesAt: deletesAt.toISOString() });
 			}
 			const result = await userService.deleteAccount(req.user!.id);
 			return res.json(result);

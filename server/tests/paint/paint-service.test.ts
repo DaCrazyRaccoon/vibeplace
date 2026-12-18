@@ -415,7 +415,7 @@ describe("PixelService called directly", () => {
 			const fresh = await freshService({ BLOCK_TOR: "1" });
 			const user = await painterRow();
 			const t = tile();
-			await expect(fresh.paintPixels({ userId: user.id, ip: "203.0.113.62", country: "T1" }, { ...t, colors: [5], coords: [1, 1] })).rejects.toThrow("banned");
+			await expect(fresh.paintPixels({ userId: user.id, ip: "203.0.113.62", country: "T1" }, { ...t, colors: [5], coords: [1, 1] })).rejects.toThrow("vpn");
 			expect(await prisma.pixel.count({ where: { tileX: t.tileX, tileY: t.tileY } })).toBe(0);
 			expect((await getUser(user.id)).banned).toBe(false);
 			expect(await fresh.paintPixels({ userId: user.id, ip: "203.0.113.62", country: "FR" }, { ...t, colors: [5], coords: [1, 1] })).toEqual({ painted: 1 });
