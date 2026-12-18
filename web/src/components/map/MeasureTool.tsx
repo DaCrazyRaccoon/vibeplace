@@ -7,7 +7,7 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type * as maplibregl from "maplibre-gl";
-import { ChevronDown, ChevronUp, Download, ImagePlus, LayoutTemplate, Loader2, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, ImagePlus, LayoutTemplate, Loader2, Trash2, X, Code2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, SEASON, type AreaPainter } from "@/api";
 import { useMap } from "@/map";
@@ -439,6 +439,20 @@ export function MeasureTool() {
                   <Download aria-hidden />
                   {t("measure.download")}
                 </DropdownMenuItem>
+                {area ? (
+                  <DropdownMenuItem
+                    className={MENU_ROW}
+                    onSelect={() => {
+                      void navigator.clipboard
+                        .writeText(embedCode(area, t("embed.label")))
+                        .then(() => toast.success(t("measure.embed.copied")))
+                        .catch(() => toast.error(t("common.error.title")));
+                    }}
+                  >
+                    <Code2 aria-hidden />
+                    {t("measure.embed")}
+                  </DropdownMenuItem>
+                ) : null}
                 {showcaseOffered ? (
                   <DropdownMenuItem className={MENU_ROW} onSelect={() => setShowcaseOpen(true)}>
                     <ImagePlus aria-hidden />
@@ -579,4 +593,20 @@ export function MeasureTool() {
       />
     </div>
   );
+}
+
+/** The iframe the embed code asks for. */
+const EMBED_W = 600;
+const EMBED_H = 400;
+
+/** An iframe of /embed centred on the area, zoomed so the area fills most of it. */
+// eslint-disable-next-line react-refresh/only-export-components -- exported for unit tests
+export function embedCode(area: { x0: number; y0: number; width: number; height: number }, title: string): string {
+  const center = globalPixelToLngLat(area.x0 + (area.width - 1) / 2, area.y0 + (area.height - 1) / 2);
+  // At zoom z the world is 512 * 2^z CSS pixels wide.
+  const fit = Math.min((EMBED_W * 0.8) / area.width, (EMBED_H * 0.8) / area.height);
+  const zoom = Math.min(20, Math.max(4, Math.log2((fit * WORLD_PIXELS) / 512)));
+  const src = `${window.location.origin}/embed?lat=${center.lat.toFixed(5)}&lng=${center.lng.toFixed(5)}&zoom=${zoom.toFixed(2)}`;
+  const safeTitle = title.replace(/"/g, "&quot;");
+  return `<iframe src="${src}" width="${EMBED_W}" height="${EMBED_H}" style="border:0" loading="lazy" title="${safeTitle}"></iframe>`;
 }

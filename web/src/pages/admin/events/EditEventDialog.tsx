@@ -199,7 +199,7 @@ export function EditEventForm({
         value={draft}
         onChange={set}
         rewardLabel={
-          type === "clash" || type === "treasure"
+          type === "clash" || type === "treasure" || type === "hill"
             ? null
             : t(
                 type === "classic"

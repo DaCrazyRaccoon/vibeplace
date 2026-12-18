@@ -77,14 +77,13 @@ describe("sign-in and suspensions (routes/auth.ts, routes/pixel.ts, services/use
     await expectError(api.reportUser(report(8)), 403, "Banned accounts cannot report players");
   });
 
-  it("still refuses a deleted account with 403", async () => {
+  it("a delete request signs out and gives the deletion date; signing in again keeps the account", async () => {
     await signIn("demo");
-    await api.deleteMe("Demo Painter", "pw");
-    await expectError(
-      api.login({ username: "demo", password: "any-password" }),
-      403,
-      "Your account has been deleted. If you believe this is a mistake, please contact the admin for assistance.",
-    );
+    const result = await api.deleteMe("Demo Painter", "pw");
+    expect(Date.parse(result.deletesAt!) - Date.now()).toBeGreaterThan(6 * 24 * 60 * 60 * 1000);
+    await expect(api.getMe()).rejects.toBeInstanceOf(ApiError);
+    await api.login({ username: "demo", password: "any-password" });
+    expect((await api.getMe()).role).not.toBe("deleted");
   });
 
   it("takes the staff tools from suspended staff (middleware/auth.ts requireRole)", async () => {

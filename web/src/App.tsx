@@ -31,6 +31,8 @@ const mapPageImport = import("@/pages/MapPage");
 const MapPage = lazy(() => mapPageImport);
 const ArchivePage = lazy(() => import("@/pages/ArchivePage"));
 const StatusPage = lazy(() => import("@/pages/StatusPage"));
+const ChangelogPage = lazy(() => import("@/pages/ChangelogPage"));
+const EmbedPage = lazy(() => import("@/pages/EmbedPage"));
 const EventsPage = lazy(() => import("@/pages/EventsPage"));
 const EventDetailPage = lazy(() => import("@/pages/EventDetailPage"));
 const LoginPage = lazy(() => import("@/pages/auth/LoginPage"));
@@ -151,13 +153,18 @@ class AppErrorBoundary extends Component<
   }
 }
 
+/** The page is the embed view, inside another site's iframe (pages/EmbedPage.tsx). */
+const IS_EMBED = window.location.pathname === "/embed";
+
 export default function App() {
   const refresh = useAuthStore((s) => s.refresh);
   const signedIn = useAuthStore((s) => s.user != null);
   const isMobile = useIsMobile();
 
-  // Restore the session once on boot (cookie session / mock session).
+  // Restore the session once on boot (cookie session / mock session). The
+  // embed view (other sites' iframes) is anonymous: no session, no live stream.
   useEffect(() => {
+    if (IS_EMBED) return;
     void refresh();
   }, [refresh]);
 
@@ -177,13 +184,13 @@ export default function App() {
   }, [signedIn, refresh]);
 
   // Auto buy (store): buys the upgrades the player picked when the droplets are there.
-  useEffect(() => startAutoBuy(), []);
+  useEffect(() => (IS_EMBED ? undefined : startAutoBuy()), []);
 
   return (
     <AppErrorBoundary>
-    <PaletteSync />
+    {IS_EMBED ? null : <PaletteSync />}
     {/* Over every page, the map included; nothing is reserved while it is off. */}
-    <MaintenanceBanner />
+    {IS_EMBED ? null : <MaintenanceBanner />}
     <Routes>
       {/* Map experience — no chrome */}
       <Route
@@ -199,6 +206,14 @@ export default function App() {
         element={
           <Suspense fallback={<MapLoadingFallback />}>
             <ArchivePage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/embed"
+        element={
+          <Suspense fallback={<MapLoadingFallback />}>
+            <EmbedPage />
           </Suspense>
         }
       />
@@ -242,6 +257,7 @@ export default function App() {
         <Route path="/payment/success" element={page(PaymentSuccessPage)} />
         <Route path="/offline" element={page(OfflinePage)} />
         <Route path="/status" element={page(StatusPage)} />
+        <Route path="/changelog" element={page(ChangelogPage)} />
         <Route path="/events" element={page(EventsPage)} />
         <Route path="/events/:id" element={page(EventDetailPage)} />
         <Route path="/terms/code-of-conduct" element={page(CodeOfConductPage)} />

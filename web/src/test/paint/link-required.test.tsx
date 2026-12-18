@@ -105,6 +105,22 @@ describe("PaintControls on a server that requires a link", () => {
     expect(screen.getByRole("group", { name: "Paint controls" })).toBeInTheDocument();
   });
 
+  it("a paint from a VPN address gets a VPN reminder, not the suspension dialog, and the queue stays", async () => {
+    signIn();
+    usePaintQueue.getState().enqueueMany([{ globalX: 5000, globalY: 5000, colorIndex: 7 }]);
+    usePaintQueue.setState({
+      commit: vi.fn(async () => {
+        throw new ApiError(403, "VPNs and proxies are not allowed here. Turn yours off to continue.", { error: "VPNs and proxies are not allowed here. Turn yours off to continue.", code: "vpn_blocked", status: 403 });
+      }),
+    });
+    renderControls();
+    fireEvent.click(screen.getByRole("button", { name: "Paint 1 px" }));
+    await flushPromises();
+    expect(toast.error).toHaveBeenCalledWith(t("paint.vpn.title"), { id: "paint-vpn", description: t("paint.vpn.body") });
+    expect(screen.queryByText(t("paint.suspended.title"))).toBeNull();
+    expect(usePaintQueue.getState().queue).toHaveLength(1);
+  });
+
   it("explains a paint the server refused with link_required and reads the profile again", async () => {
     // The rule came on after the profile was read: the toolbar is still there.
     const refresh = signIn();

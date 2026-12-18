@@ -138,6 +138,13 @@ export function stepMissingPixel(t: Template, colorIndex: number, back = false):
   return { gx: (t.gx + (step.p % t.w)) % WORLD_PIXELS, gy: t.gy + Math.floor(step.p / t.w), at: step.at, count: step.count };
 }
 
+/** The last measurement's "already right" mask, when it fits the template as it is now; else null. */
+export function correctMaskFor(t: Template): Uint8Array | null {
+  const m = runtime(t.id).measured;
+  if (!m || m.gx !== t.gx || m.gy !== t.gy || m.w !== t.w || m.h !== t.h || m.disabledKey !== t.disabled.join(",")) return null;
+  return m.correctMask.length === t.w * t.h ? m.correctMask : null;
+}
+
 /** Index of world pixel (gx, gy) inside the template, or -1 when outside. X wraps around the world. */
 function indexIn(t: Pick<Template, "gx" | "gy" | "w" | "h">, gx: number, gy: number): number {
   const dx = (((gx - t.gx) % WORLD_PIXELS) + WORLD_PIXELS) % WORLD_PIXELS;

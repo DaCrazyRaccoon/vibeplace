@@ -17,6 +17,7 @@ import type {
   MyGameEvent,
   StopsPlay,
   TreasurePlay,
+  HillPlay,
 } from "@/api/types";
 import { getColor } from "@/game/palette";
 import { clashTeamColors, clashTeamLabel } from "@/game/clash";
@@ -68,6 +69,7 @@ function useChipStatus() {
       const spots = (event.play as TreasurePlay).spots;
       return `${spots.filter((spot) => spot.found).length}/${spots.length}`;
     }
+    if (event.type === "hill") return (event.play as HillPlay).holder?.name ?? "";
     return "";
   };
 }
@@ -275,6 +277,41 @@ function TreasureBody({ play, onOpen }: { play: TreasurePlay; onOpen: (lat: numb
   );
 }
 
+/** "1 h 5 min", "12 min", "40 s". */
+function heldText(t: ReturnType<typeof useT>, seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return t("event.hill.seconds", { n: Math.floor(seconds) });
+  if (minutes < 60) return t("event.hill.minutes", { n: minutes });
+  return t("event.hill.hours", { h: Math.floor(minutes / 60), m: minutes % 60 });
+}
+
+function HillBody({ play }: { play: HillPlay }) {
+  const t = useT();
+  return (
+    <>
+      <p className="text-sm">
+        {play.holder ? t("event.hill.holder", { name: play.holder.name }) : t("event.hill.nobody")}
+      </p>
+      {play.alliances.length > 0 ? (
+        <ol className="flex flex-col gap-1 text-sm">
+          {play.alliances.map((alliance, index) => (
+            <li key={alliance.id} className="flex items-center justify-between gap-3">
+              <span className="min-w-0 truncate">
+                <span className="mr-1.5 tabular-nums text-text-muted">{index + 1}</span>
+                {alliance.name}
+              </span>
+              <span className="shrink-0 tabular-nums text-text-muted">{heldText(t, alliance.seconds)}</span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      <p className="text-xs text-text-muted">
+        {t("event.hill.hint", { size: play.square.size, prize: play.prize.toLocaleString(), min: play.minPixels.toLocaleString() })}
+      </p>
+    </>
+  );
+}
+
 export function EventChips() {
   const t = useT();
   const navigate = useNavigate();
@@ -379,6 +416,7 @@ export function EventChips() {
                 />
               ) : null}
               {event.type === "treasure" ? <TreasureBody play={event.play as TreasurePlay} onOpen={openPlace} /> : null}
+              {event.type === "hill" ? <HillBody play={event.play as HillPlay} /> : null}
               {own && own.droplets > 0 ? (
                 <p className="text-sm">{t("event.earned", { droplets: own.droplets.toLocaleString() })}</p>
               ) : null}

@@ -145,6 +145,11 @@ export function PaintControls() {
             else void getAntibotConfig().then((config) => setHumanCheck(config.turnstileSiteKey));
             return;
           }
+          // A VPN address is not a suspension: a reminder, and the queue stays.
+          if (error.vpnBlocked) {
+            toast.error(t("paint.vpn.title"), { id: "paint-vpn", description: t("paint.vpn.body") });
+            return;
+          }
           // Group F: the server lets only linked accounts paint.
           if (error.needsLink) {
             showLinkRequired();

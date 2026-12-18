@@ -95,22 +95,68 @@ export function isEdgePixel(indices: Int16Array, w: number, h: number, x: number
   return false;
 }
 
-export function gridCanvas(indices: Int16Array, w: number, h: number, onlyColor: number | null = null, outline: OutlineMode = "off"): HTMLCanvasElement {
+/**
+ * `skip`: 1 for a pixel to leave out (the canvas already has it: "missing
+ * pixels only"). `grow`: also paint a square of this radius around each drawn
+ * pixel, half see-through, so a lone missing pixel can be found zoomed out.
+ * The pixel itself keeps its full colour.
+ */
+export function gridCanvas(
+  indices: Int16Array,
+  w: number,
+  h: number,
+  onlyColor: number | null = null,
+  outline: OutlineMode = "off",
+  skip: Uint8Array | null = null,
+  grow = 0,
+): HTMLCanvasElement {
   const { canvas, ctx } = context2d(w, h);
   const out = ctx.createImageData(w, h);
-  const data = out.data;
+  out.data.set(gridRgba(indices, w, h, onlyColor, outline, skip, grow));
+  ctx.putImageData(out, 0, 0);
+  return canvas;
+}
+
+/** The RGBA pixels gridCanvas draws (see there). */
+export function gridRgba(
+  indices: Int16Array,
+  w: number,
+  h: number,
+  onlyColor: number | null = null,
+  outline: OutlineMode = "off",
+  skip: Uint8Array | null = null,
+  grow = 0,
+): Uint8ClampedArray {
+  const data = new Uint8ClampedArray(w * h * 4);
+  const drawn: number[] = [];
   for (let p = 0, i = 0; p < indices.length; p++, i += 4) {
     const index = indices[p]!;
     if (index < 0 || (onlyColor != null && index !== onlyColor)) continue;
+    if (skip && skip[p] === 1) continue;
     if (outline !== "off" && !isEdgePixel(indices, w, h, p % w, (p - (p % w)) / w, outline)) continue;
     const rgba = PALETTE[index]!.rgba;
     data[i] = rgba[0];
     data[i + 1] = rgba[1];
     data[i + 2] = rgba[2];
     data[i + 3] = 255;
+    if (grow > 0) drawn.push(p);
   }
-  ctx.putImageData(out, 0, 0);
-  return canvas;
+  for (const p of drawn) {
+    const rgba = PALETTE[indices[p]!]!.rgba;
+    const px = p % w;
+    const py = (p - px) / w;
+    for (let y = Math.max(0, py - grow); y <= Math.min(h - 1, py + grow); y++) {
+      for (let x = Math.max(0, px - grow); x <= Math.min(w - 1, px + grow); x++) {
+        const i = (y * w + x) * 4;
+        if (data[i + 3] !== 0) continue;
+        data[i] = rgba[0];
+        data[i + 1] = rgba[1];
+        data[i + 2] = rgba[2];
+        data[i + 3] = 150;
+      }
+    }
+  }
+  return data;
 }
 
 /** A small PNG of the grid for share codes, at most 512 px on a side. */

@@ -23,6 +23,7 @@ export type PastEventResult =
   | { kind: "mosaic"; percent: number; correct: number; total: number }
   | { kind: "stops"; done: number; stops: number }
   | { kind: "treasure"; found: number; spots: number }
+  | { kind: "hill"; winner: string | null; alliances: Array<{ name: string; seconds: number }> }
   | null;
 
 /** An ended event in the list of GET /event/history. */

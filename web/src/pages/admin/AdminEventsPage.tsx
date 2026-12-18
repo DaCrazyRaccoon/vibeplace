@@ -35,6 +35,7 @@ import {
   TileBuildForm,
   TourForm,
   TreasureForm,
+  HillForm,
   buildTypedEvent,
   emptyDrafts,
   type BuiltEvent,
@@ -315,7 +316,7 @@ export default function AdminEventsPage() {
     setDrafts((current) => ({ ...current, [key]: value }));
   };
   const picksTiles = type === "classic" || type === "clash";
-  const hasReward = type !== "clash" && type !== "treasure";
+  const hasReward = type !== "clash" && type !== "treasure" && type !== "hill";
   // The types with an uploaded template get their share code made from it.
   const hasCode = type === "classic";
   const pools = poolsTotal(type, drafts);
@@ -517,7 +518,7 @@ export default function AdminEventsPage() {
       .then(({ shareCodes }) => {
         setConfirmCreate(null);
         if (shareCodes && shareCodes.made < shareCodes.wanted) toast.info(t("admin.events.share.partial"));
-        toast.success(t(type === "treasure" ? "admin.events.create.successPlain" : "admin.events.create.success"));
+        toast.success(t(type === "treasure" || type === "hill" ? "admin.events.create.successPlain" : "admin.events.create.success"));
         setBasics(emptyBasics());
         setSelected(new Map());
         setDrafts(emptyDrafts());
@@ -634,7 +635,7 @@ export default function AdminEventsPage() {
           {formMounted ? (
             <div hidden={editing} className={cn("flex-col gap-4", editing ? "hidden" : "flex")}>
               <EventTypePicker value={type} onChange={setType} />
-              {!botChecks && (type === "clash" || type === "treasure") ? (
+              {!botChecks && (type === "clash" || type === "treasure" || type === "hill") ? (
                 <p className="flex items-start gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-xs">
                   <TriangleAlert className="mt-0.5 size-3.5 shrink-0 text-warning" aria-hidden />
                   {t("admin.events.botChecksOff")}
@@ -667,6 +668,7 @@ export default function AdminEventsPage() {
               {type === "treasure" ? (
                 <TreasureForm value={drafts.treasure} onChange={(next) => setDraft("treasure", next)} />
               ) : null}
+              {type === "hill" ? <HillForm value={drafts.hill} onChange={(next) => setDraft("hill", next)} /> : null}
 
               {picksTiles ? (
                 <div className="flex flex-col gap-1.5">

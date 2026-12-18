@@ -45,7 +45,7 @@ const ACTION_GROUPS = {
     "erase", "restore-batch", "restore-user", "purge",
   ],
   pictures: ["pfp-delete", "pfp-restore", "pfp-reset"],
-  site: ["notify", "maintenance", "raid-alert", "palette-add", "palette-edit", "gallery-remove"],
+  site: ["notify", "maintenance", "raid-alert", "palette-add", "palette-edit", "gallery-remove", "known-issue-add", "known-issue-remove"],
   tickets: ["ticket-ban", "ticket-claim", "ticket-ignore", "ticket-timeout"],
 } as const;
 

@@ -603,6 +603,10 @@ function PanelBody() {
             {t("tpl.display.onlyColor")}
             <Switch id="template-display-color" checked={settings.onlySelectedColor} onCheckedChange={(onlySelectedColor) => setSettings({ onlySelectedColor })} />
           </label>
+          <label htmlFor="template-display-missing" className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm max-sm:min-h-11">
+            {t("tpl.display.missingOnly")}
+            <Switch id="template-display-missing" checked={settings.missingOnly} onCheckedChange={(missingOnly) => setSettings({ missingOnly })} />
+          </label>
           <label htmlFor="template-display-done" className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm max-sm:min-h-11">
             {t("tpl.display.hideDone")}
             <Switch id="template-display-done" checked={settings.hideDone} onCheckedChange={(hideDone) => setSettings({ hideDone })} />

@@ -1024,12 +1024,12 @@ describe("TemplatesPanel display options", () => {
     expect(dots).toHaveAttribute("aria-checked", "true");
     expect(onlyColor).toHaveAttribute("aria-checked", "false");
     await user.click(dots);
-    expect(state().settings).toEqual({ dots: false, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false });
+    expect(state().settings).toEqual({ dots: false, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false, missingOnly: false });
     expect(dots).toHaveAttribute("aria-checked", "false");
     await user.click(onlyColor);
-    expect(state().settings).toEqual({ dots: false, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false });
+    expect(state().settings).toEqual({ dots: false, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false, missingOnly: false });
     expect(onlyColor).toHaveAttribute("aria-checked", "true");
-    expect(JSON.parse(window.localStorage.getItem(TEMPLATE_SETTINGS_KEY)!)).toEqual({ dots: false, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false });
+    expect(JSON.parse(window.localStorage.getItem(TEMPLATE_SETTINGS_KEY)!)).toEqual({ dots: false, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false, missingOnly: false });
   });
 });
 

@@ -15,7 +15,7 @@ import { onPaintEvent, useMap, usePaintQueue } from "@/map";
 import { isMapUsable } from "@/map/map-utils";
 import { watchStyleLayers } from "@/map/style-layers";
 import { useAuthStore } from "@/stores/auth";
-import { dropRuntime, measureTemplate, targetOf, templateGrid } from "./analysis";
+import { correctMaskFor, dropRuntime, measureTemplate, targetOf, templateGrid } from "./analysis";
 import type { Template } from "./model";
 import { gridCanvas } from "./raster";
 import type { OutlineMode } from "./model";
@@ -25,6 +25,16 @@ import { initTemplates, setTemplatesUser, useTemplates } from "./store";
 export const MIN_TEMPLATE_ZOOM = 8;
 /** From this zoom on, "dots" mode applies. */
 export const DOT_ZOOM = 13;
+
+/**
+ * "Missing pixels only" marks each missing pixel with a half see-through
+ * square around it while one game pixel is too small to see: radius 3 far
+ * out, 1 nearer, none once pixels are a few screen pixels wide.
+ */
+export function markerRadius(zoom: number): number {
+  if (zoom >= 13) return 0;
+  return zoom >= 11 ? 1 : 3;
+}
 /** A dot sits in the centre cell of a 3 × 3 block. */
 const DOT_SCALE = 3;
 const REMEASURE_MS = 15_000;
@@ -152,7 +162,7 @@ export class TemplateRenderer {
   }
 
   /** Bring the map in step with the list. */
-  sync(templates: readonly Template[], hiddenId: string | null, dots: boolean, onlyColor: number | null, outline: OutlineMode = "off") {
+  sync(templates: readonly Template[], hiddenId: string | null, dots: boolean, onlyColor: number | null, outline: OutlineMode = "off", missingOnly = false) {
     const ids = new Set(templates.map((t) => t.id));
     const reordered = this.order.length !== templates.length || templates.some((t, i) => this.order[i] !== t.id);
     this.order = templates.map((t) => t.id);
@@ -170,7 +180,8 @@ export class TemplateRenderer {
         this.clear(t.id);
         continue;
       }
-      void this.render(t, entry, entry.version, dots && this.map.getZoom() >= DOT_ZOOM, onlyColor, outline).catch(() => {});
+      const grow = missingOnly ? markerRadius(this.map.getZoom()) : 0;
+      void this.render(t, entry, entry.version, dots && this.map.getZoom() >= DOT_ZOOM, onlyColor, outline, missingOnly, grow).catch(() => {});
     }
     if (reordered) {
       try {
@@ -200,13 +211,17 @@ export class TemplateRenderer {
     this.map.on("idle", again);
   }
 
-  private async render(t: Template, entry: Drawn, version: number, dots: boolean, onlyColor: number | null, outline: OutlineMode) {
-    const gridSig = `${t.w}x${t.h}|${t.disabled.join(",")}|${onlyColor ?? "all"}|${outline}|${t.image.length}`;
+  private async render(t: Template, entry: Drawn, version: number, dots: boolean, onlyColor: number | null, outline: OutlineMode, missingOnly: boolean, grow: number) {
+    // Missing pixels only: the measurement decides what is left out, so a new
+    // measurement draws again.
+    const mask = missingOnly ? correctMaskFor(t) : null;
+    const missingSig = missingOnly ? `missing:${useTemplates.getState().progress[t.id]?.at ?? "none"}:${grow}` : "";
+    const gridSig = `${t.w}x${t.h}|${t.disabled.join(",")}|${onlyColor ?? "all"}|${outline}|${t.image.length}|${missingSig}`;
     if (entry.grid?.sig !== gridSig) {
       const grid = await templateGrid(t);
       if (entry.version !== version) return;
       if (entry.grid) entry.grid.canvas.width = 0;
-      entry.grid = { sig: gridSig, canvas: gridCanvas(targetOf(t, grid), t.w, t.h, onlyColor, outline) };
+      entry.grid = { sig: gridSig, canvas: gridCanvas(targetOf(t, grid), t.w, t.h, onlyColor, outline, mask, grow) };
     }
     if (!isMapUsable(this.map)) return;
     // Drawn whether or not the map is still loading tiles: isStyleLoaded()
@@ -354,7 +369,7 @@ export function TemplateLayer() {
       const paint = usePaintQueue.getState();
       const onlyColor = settings.onlySelectedColor && paint.selectedColor > 0 ? paint.selectedColor : null;
       try {
-        renderer.sync(templates, placing?.id ?? null, settings.dots, onlyColor, settings.outline);
+        renderer.sync(templates, placing?.id ?? null, settings.dots, onlyColor, settings.outline, settings.missingOnly);
       } catch {
         // The style is being swapped: "styledata" below runs this again.
       }
@@ -389,6 +404,7 @@ export function TemplateLayer() {
     });
     const unsubscribe = useTemplates.subscribe((state, before) => {
       if (state.templates !== before.templates || state.placing?.id !== before.placing?.id || state.settings !== before.settings) request();
+      else if (state.settings.missingOnly && state.progress !== before.progress) request();
       if (state.templates !== before.templates || state.panelOpen !== before.panelOpen || state.placing?.id !== before.placing?.id) measureSoon(false, 600);
     });
     const unsubscribeColor = usePaintQueue.subscribe((state, before) => {

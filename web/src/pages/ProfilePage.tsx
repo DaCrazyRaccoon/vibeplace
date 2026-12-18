@@ -6,7 +6,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
-import { Ban, MapPin, UserCheck, UserPlus, UserX } from "lucide-react";
+import { Ban, Download, MapPin, UserCheck, UserPlus, UserX } from "lucide-react";
+import { playerCardSummary } from "@/lib/player-card";
+import { saveWrappedSummary } from "@/lib/wrapped-image";
 import { api, ApiError, type FriendState, type PublicProfile, type UserProfileResponse } from "@/api";
 import { AchievementsGrid } from "@/components/social/AchievementsGrid";
 import { ShowcaseGrid } from "@/components/social/ShowcaseGrid";
@@ -306,12 +308,27 @@ export default function ProfilePage() {
         </div>
       </header>
 
-      <CopyValue
-        value={link}
-        label={t("profile.copyLink")}
-        copiedMessage={t("profile.linkCopied")}
-        className="max-w-full self-start text-sm max-sm:min-h-11"
-      />
+      <div className="flex flex-wrap items-center gap-2">
+        <CopyValue
+          value={link}
+          label={t("profile.copyLink")}
+          copiedMessage={t("profile.linkCopied")}
+          className="max-w-full text-sm max-sm:min-h-11"
+        />
+        <Button
+          variant="outline"
+          size="sm"
+          className="max-sm:h-11"
+          onClick={() => {
+            void saveWrappedSummary(playerCardSummary(profile, t, link), `player-${profile.id}.png`).then((ok) => {
+              if (!ok) toast.error(t("common.error.title"));
+            });
+          }}
+        >
+          <Download className="size-4" aria-hidden />
+          <span className="ml-1.5">{t("profile.card.save")}</span>
+        </Button>
+      </div>
 
       <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         <Tile label={t("profile.stat.level")} value={profile.level.toLocaleString()} />

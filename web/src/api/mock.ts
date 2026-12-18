@@ -605,6 +605,7 @@ interface MockDB {
   gameEvents?: MockGameEvent[];
   /** The maintenance banner (absent until an admin switches it). */
   maintenance?: MaintenanceState;
+  knownIssues?: Array<{ id: number; title: string; createdAt: string }>;
   /** The palette once the owner changed it; absent = the built-in colours. */
   palette?: PaletteEntry[];
   /** Alliance rewards paid to players (absent in older persisted DBs). */
@@ -2216,6 +2217,14 @@ export function createMockClient(): OpenplaceApi {
       return { success: true };
     },
 
+    exportMyData: async (password) => {
+      await delay();
+      if (!password) throw new ApiError(400, "Your current password is required", { error: "Your current password is required", status: 400 });
+      if (password === "wrong") throw new ApiError(403, "Your current password is not correct", { error: "Your current password is not correct", status: 403 });
+      const user = currentUser();
+      return { exportedAt: new Date().toISOString(), account: { id: user.id, username: user.username, displayName: user.nickname } };
+    },
+
     deleteMe: async (confirmText, password) => {
       await delay();
       const user = currentUser();
@@ -2224,16 +2233,10 @@ export function createMockClient(): OpenplaceApi {
       if (confirmText !== (user.nickname || user.username)) {
         throw new ApiError(400, "Invalid confirm text", { error: "Invalid confirm text", status: 400 });
       }
-      user.nickname = "Deleted Account";
-      user.discord = null;
-      user.discordUserId = null;
-      user.chargesFullDm = false;
-      user.profilePictures = [];
-      user.picture = null;
-      user.role = "deleted";
+      // Like the server's default: a 7-day grace period, signed out now.
       db.currentUserId = null;
       saveDB();
-      return { success: true };
+      return { success: true, deletesAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() };
     },
 
     /* ---------------- Pixel / map ---------------- */
@@ -3095,7 +3098,27 @@ export function createMockClient(): OpenplaceApi {
 
     getStatusSummary: async () => {
       await delay();
-      return mockStatusSummary();
+      return { ...mockStatusSummary(), knownIssues: db.knownIssues ?? [] };
+    },
+
+    addKnownIssue: async (title) => {
+      await delay();
+      requireAdmin();
+      const text = title.trim();
+      if (text.length < 3 || text.length > 200) throw new ApiError(400, "A known issue is 3 to 200 characters", { error: "A known issue is 3 to 200 characters", status: 400 });
+      const list = db.knownIssues ?? [];
+      const id = list.reduce((max, issue) => Math.max(max, issue.id), 0) + 1;
+      db.knownIssues = [{ id, title: text, createdAt: new Date().toISOString() }, ...list];
+      saveDB();
+      return { knownIssues: db.knownIssues };
+    },
+
+    removeKnownIssue: async (id) => {
+      await delay();
+      requireAdmin();
+      db.knownIssues = (db.knownIssues ?? []).filter((issue) => issue.id !== id);
+      saveDB();
+      return { knownIssues: db.knownIssues };
     },
 
     getMaintenance: async () => {

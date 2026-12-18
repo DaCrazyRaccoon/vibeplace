@@ -48,6 +48,8 @@ const ACHIEVEMENTS: ReadonlyArray<{ code: string; name: string; tiers: readonly 
   { code: "donations", name: "Alliance donor", tiers: [1000, 10_000, 50_000, 250_000] },
   { code: "friends", name: "Friends", tiers: [1, 5, 15, 50] },
   { code: "templates", name: "Template maker", tiers: [1, 3, 10] },
+  { code: "colors", name: "Palette", tiers: [8, 16, 32, 64] },
+  { code: "color-master", name: "Colour master", tiers: [1000, 10_000, 100_000] },
 ];
 
 interface MockFriendship {
@@ -341,6 +343,9 @@ function achievementProgress(world: SocialWorld, user: SocialUser): Record<strin
     donations: 0,
     friends: friendCount(world, user.id),
     templates: user.templates?.length ?? 0,
+    // The mock keeps no colours per pixel: rough figures from the pixel count.
+    colors: Math.min(40, Math.floor(user.pixelsPainted / 500)),
+    "color-master": Math.floor(user.pixelsPainted / 4),
     ...stress,
   };
 }

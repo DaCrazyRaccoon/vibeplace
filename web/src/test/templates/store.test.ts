@@ -425,23 +425,23 @@ describe("panel state and settings", () => {
   });
 
   it("saves the settings to this browser", () => {
-    expect(state().settings).toEqual({ dots: true, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false });
+    expect(state().settings).toEqual({ dots: true, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false, missingOnly: false });
     state().setSettings({ onlySelectedColor: true });
-    expect(state().settings).toEqual({ dots: true, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false });
-    expect(JSON.parse(window.localStorage.getItem(TEMPLATE_SETTINGS_KEY)!)).toEqual({ dots: true, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false });
+    expect(state().settings).toEqual({ dots: true, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false, missingOnly: false });
+    expect(JSON.parse(window.localStorage.getItem(TEMPLATE_SETTINGS_KEY)!)).toEqual({ dots: true, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false, missingOnly: false });
     state().setSettings({ dots: false });
-    expect(JSON.parse(window.localStorage.getItem(TEMPLATE_SETTINGS_KEY)!)).toEqual({ dots: false, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false });
+    expect(JSON.parse(window.localStorage.getItem(TEMPLATE_SETTINGS_KEY)!)).toEqual({ dots: false, onlySelectedColor: true, outline: "off", colorSort: "left", hideDone: false, missingOnly: false });
   });
 
   it("reads the saved settings when the app starts", async () => {
     window.localStorage.setItem(TEMPLATE_SETTINGS_KEY, JSON.stringify({ dots: false, onlySelectedColor: "yes", extra: 1 }));
     vi.resetModules();
     const fresh = await import("@/templates/store");
-    expect(fresh.useTemplates.getState().settings).toEqual({ dots: false, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false });
+    expect(fresh.useTemplates.getState().settings).toEqual({ dots: false, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false, missingOnly: false });
     window.localStorage.setItem(TEMPLATE_SETTINGS_KEY, "{broken");
     vi.resetModules();
     const again = await import("@/templates/store");
-    expect(again.useTemplates.getState().settings).toEqual({ dots: true, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false });
+    expect(again.useTemplates.getState().settings).toEqual({ dots: true, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false, missingOnly: false });
   });
 
   it("keeps a setting for this visit when it cannot be saved", () => {

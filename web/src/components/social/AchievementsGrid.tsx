@@ -3,20 +3,7 @@
  * A locked kind is greyed and says what it needs; the owner also sees the
  * way to the next tier.
  */
-import {
-  Brush,
-  CalendarDays,
-  Coins,
-  Flame,
-  Globe2,
-  Lock,
-  PartyPopper,
-  Puzzle,
-  Trophy,
-  Users,
-  Award,
-  type LucideIcon,
-} from "lucide-react";
+import { Brush, CalendarDays, Coins, Flame, Globe2, Lock, PartyPopper, Puzzle, Trophy, Users, Award, type LucideIcon, Palette, Droplet } from "lucide-react";
 import type { AchievementView } from "@/api/types";
 import { en, useT, type TranslationKey } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -31,6 +18,8 @@ const ICONS: Record<string, LucideIcon> = {
   donations: Coins,
   friends: Users,
   templates: Puzzle,
+  colors: Palette,
+  "color-master": Droplet,
 };
 
 /** Tier 1 to 5: bronze, silver, gold, platinum, diamond. */

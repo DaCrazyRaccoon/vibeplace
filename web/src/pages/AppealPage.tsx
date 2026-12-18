@@ -239,6 +239,11 @@ export default function AppealPage() {
                 <p className="whitespace-pre-line rounded-lg bg-surface-sunken px-3 py-2 text-sm [overflow-wrap:anywhere]">
                   {appeal.message}
                 </p>
+                {appeal.status !== "pending" && appeal.reviewedAt ? (
+                  <p className="text-xs text-text-muted">
+                    {t("appeal.history.reviewed", { date: new Date(appeal.reviewedAt).toLocaleString() })}
+                  </p>
+                ) : null}
                 {appeal.reviewNote ? (
                   <p className="text-sm text-text-muted">
                     {t("appeal.history.note", { note: appeal.reviewNote })}

@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/api", async () => (await import("../components/helpers/api-mock")).apiModule());
 
-import { MAX_DECODE_PIXELS, MAX_DECODE_SIDE, isEdgePixel, loadImage } from "@/templates/raster";
+import { MAX_DECODE_PIXELS, MAX_DECODE_SIDE, gridRgba, isEdgePixel, loadImage } from "@/templates/raster";
+import { markerRadius } from "@/templates/TemplateLayer";
 
 /** What the next decoded image reports: its size, or "error" when it cannot be decoded. */
 let next: { w: number; h: number } | "error";
@@ -103,5 +104,32 @@ describe("isEdgePixel", () => {
 
   it("all also keeps pixels touching another colour", () => {
     expect(kept("all")).toEqual(["2,1", "3,1", "1,2", "2,2", "3,2", "2,3", "3,3"]);
+  });
+});
+
+describe("gridRgba: missing pixels only", () => {
+  const alpha = (data: Uint8ClampedArray) => Array.from({ length: data.length / 4 }, (_, p) => data[p * 4 + 3]);
+
+  it("leaves out the pixels the canvas already has", () => {
+    const indices = Int16Array.from([5, 5, 5, 5, 5]);
+    const skip = Uint8Array.from([1, 0, 1, 1, 0]);
+    expect(alpha(gridRgba(indices, 5, 1, null, "off", skip))).toEqual([0, 255, 0, 0, 255]);
+  });
+
+  it("marks each drawn pixel with a half see-through square, the pixel itself at full colour", () => {
+    const indices = Int16Array.from([-1, -1, -1, -1, -1, -1, -1, 5, -1, -1, -1, -1, -1, -1, -1]);
+    const data = gridRgba(indices, 5, 3, null, "off", null, 1);
+    expect(alpha(data)).toEqual([0, 150, 150, 150, 0, 0, 150, 255, 150, 0, 0, 150, 150, 150, 0]);
+  });
+
+  it("keeps the selected-colour filter", () => {
+    const indices = Int16Array.from([5, 7, 5]);
+    expect(alpha(gridRgba(indices, 3, 1, 7, "off", Uint8Array.from([0, 0, 0])))).toEqual([0, 255, 0]);
+  });
+
+  it("marks larger the further out the map is, and not at all close in", () => {
+    expect(markerRadius(8)).toBe(3);
+    expect(markerRadius(11.5)).toBe(1);
+    expect(markerRadius(13)).toBe(0);
   });
 });

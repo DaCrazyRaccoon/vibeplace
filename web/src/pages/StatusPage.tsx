@@ -5,9 +5,13 @@
  * downtime. The page asks again every minute while the tab is visible.
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { CircleCheck, RefreshCw, ServerCrash, TriangleAlert } from "lucide-react";
+import { CircleCheck, RefreshCw, ServerCrash, TriangleAlert, X } from "lucide-react";
 import { api } from "@/api";
-import type { StatusSummary } from "@/api/types";
+import { ApiError, type KnownIssue, type StatusSummary } from "@/api/types";
+import { Input } from "@/components/ui/input";
+import { isAdminRole } from "@/lib/roles";
+import { useAuthStore } from "@/stores/auth";
+import { toast } from "sonner";
 import { UptimeBars } from "@/components/status/UptimeBars";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -153,6 +157,7 @@ export default function StatusPage() {
     <div className="mx-auto flex max-w-2xl flex-col gap-4">
       <h1 className="text-2xl font-semibold">{t("status.title")}</h1>
       <StateLine data={data} failed={failed} onRetry={retry} />
+      {data ? <KnownIssues issues={data.knownIssues ?? []} onChange={(knownIssues) => setData({ ...data, knownIssues })} /> : null}
 
       {showSections ? (
         <>
@@ -233,5 +238,66 @@ export default function StatusPage() {
         </>
       ) : null}
     </div>
+  );
+}
+
+/** Lines about problems being worked on. Shown only when there are some; admins add and remove them here. */
+function KnownIssues({ issues, onChange }: { issues: KnownIssue[]; onChange: (issues: KnownIssue[]) => void }) {
+  const t = useT();
+  const admin = useAuthStore((s) => isAdminRole(s.user?.role));
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (issues.length === 0 && !admin) return null;
+  const run = (work: Promise<{ knownIssues: KnownIssue[] }>, after?: () => void) => {
+    setBusy(true);
+    work
+      .then((res) => {
+        onChange(res.knownIssues);
+        after?.();
+      })
+      .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-2 max-sm:px-4">
+        <h2 className="text-sm font-semibold">{t("status.known.title")}</h2>
+        {issues.length === 0 ? (
+          <p className="text-sm text-text-muted">{t("status.known.empty")}</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {issues.map((issue) => (
+              <li key={issue.id} className="flex min-h-9 items-center justify-between gap-3 py-1.5 text-sm">
+                <span className="min-w-0 [overflow-wrap:anywhere]">{issue.title}</span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <time dateTime={issue.createdAt} className="text-xs tabular-nums text-text-muted">
+                    {DATE.format(new Date(issue.createdAt))}
+                  </time>
+                  {admin ? (
+                    <Button variant="ghost" size="icon" className="size-8" disabled={busy} aria-label={t("status.known.remove")} onClick={() => run(api.removeKnownIssue(issue.id))}>
+                      <X className="size-4" aria-hidden />
+                    </Button>
+                  ) : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {admin ? (
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              run(api.addKnownIssue(draft), () => setDraft(""));
+            }}
+          >
+            <Input value={draft} maxLength={200} placeholder={t("status.known.placeholder")} aria-label={t("status.known.placeholder")} onChange={(e) => setDraft(e.target.value)} />
+            <Button type="submit" variant="outline" disabled={busy || draft.trim().length < 3}>
+              {t("status.known.add")}
+            </Button>
+          </form>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }

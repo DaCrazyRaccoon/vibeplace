@@ -1116,6 +1116,14 @@ export interface StatusSummary {
   incidents: Array<{ from: string; to: string; minutes: number }>;
   /** Newest canvas archive snapshot, ISO; null when the archive is off. */
   lastSnapshotAt: string | null;
+  /** Admin-written lines about problems being worked on, newest first. Absent on older servers. */
+  knownIssues?: KnownIssue[];
+}
+
+export interface KnownIssue {
+  id: number;
+  title: string;
+  createdAt: string;
 }
 
 /** GET /maintenance (public): the maintenance banner. It only informs; nothing is blocked. */
@@ -1320,9 +1328,9 @@ export interface ArchiveSnapshot {
  * Kinds of site event (server services/game-event-types.ts). An event
  * without a type is a classic one.
  */
-export type GameEventType = "classic" | "mosaic" | "tour" | "tilebuild" | "clash" | "treasure";
+export type GameEventType = "classic" | "mosaic" | "tour" | "tilebuild" | "clash" | "treasure" | "hill";
 
-export const GAME_EVENT_TYPES: readonly GameEventType[] = ["classic", "mosaic", "tour", "tilebuild", "clash", "treasure"];
+export const GAME_EVENT_TYPES: readonly GameEventType[] = ["classic", "mosaic", "tour", "tilebuild", "clash", "treasure", "hill"];
 
 export interface GameEventMilestone {
   percent: number;
@@ -1376,7 +1384,18 @@ export interface TreasurePlay {
   }>;
 }
 
-export type GameEventPlay = MosaicPlay | StopsPlay | ClashPlay | TreasurePlay;
+/** King of the hill: a small square; the alliance holding most of it gains time. */
+export interface HillPlay {
+  square: { tileX: number; tileY: number; x: number; y: number; size: number };
+  /** The alliance holding the hill now; null when nobody leads. */
+  holder: { id: number; name: string } | null;
+  /** Alliances by seconds held, most first (top 10). */
+  alliances: Array<{ id: number; name: string; seconds: number }>;
+  prize: number;
+  minPixels: number;
+}
+
+export type GameEventPlay = MosaicPlay | StopsPlay | ClashPlay | TreasurePlay | HillPlay;
 
 export interface ActiveGameEvent {
   id: number;
@@ -1445,7 +1464,18 @@ export interface TreasureEventConfig {
   spots: TreasureSpotConfig[];
 }
 
-export type GameEventConfig = MosaicEventConfig | StopsEventConfig | ClashEventConfig | TreasureEventConfig;
+/** King of the hill: the square (inside one tile), the prize and who qualifies. */
+export interface HillEventConfig {
+  tileX: number;
+  tileY: number;
+  x: number;
+  y: number;
+  size: number;
+  prize: number;
+  minPixels: number;
+}
+
+export type GameEventConfig = MosaicEventConfig | StopsEventConfig | ClashEventConfig | TreasureEventConfig | HillEventConfig;
 
 export interface AdminGameEvent extends ActiveGameEvent {
   endedAt: string | null;
@@ -1781,6 +1811,11 @@ export class ApiError extends Error {
   /** 428 "ticket" — the paint ticket expired; fetch a new one and send again. */
   get needsPaintTicket(): boolean {
     return this.status === 428 && this.body?.code === "ticket";
+  }
+
+  /** 403 "vpn_blocked": the request came from a VPN, proxy or Tor address. Not a suspension. */
+  get vpnBlocked(): boolean {
+    return this.status === 403 && this.body?.code === "vpn_blocked";
   }
 
   /** 403 "link_required": this server lets only linked accounts paint (Group F). */

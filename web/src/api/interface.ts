@@ -8,7 +8,8 @@
  * FRONTEND EXTENSION: those have no backend route (only the mock answers
  * them); the owner keeps them (audit L-14).
  */
-import type { RegionInfo } from "./types";
+import type {
+  KnownIssue, RegionInfo } from "./types";
 import type {
   PaletteColorInput,
   PaletteColorPatch,
@@ -164,7 +165,10 @@ export interface OpenplaceApi {
   /** Admin: set (or clear with "") a user's email — restarts verification. */
   setAdminUserEmail(userId: number, email: string): Promise<SuccessResponse>;
   /** Typed display name plus the current password. */
-  deleteMe(confirmText: string, password: string): Promise<SuccessResponse>;
+  /** `deletesAt`: the server waits a grace period (signing in cancels); absent: deleted at once. */
+  /** POST /me/export: everything the account holds about its owner, as JSON. */
+  exportMyData(password: string): Promise<Record<string, unknown>>;
+  deleteMe(confirmText: string, password: string): Promise<SuccessResponse & { deletesAt?: string }>;
   /** Verified accounts only, once per 30 days; 429 carries `nextChangeAt`. */
   changeUsername(username: string, password: string): Promise<SuccessResponse & { username: string }>;
   /** Verified accounts only; signs every other device out. */
@@ -339,6 +343,9 @@ export interface OpenplaceApi {
   getMaintenance(): Promise<MaintenanceState>;
   /** Admins: switch the banner or change its text. */
   setMaintenance(req: MaintenanceRequest): Promise<MaintenanceState>;
+  /** Admins: add or remove a line under "Known issues" on /status. Both answer the new list. */
+  addKnownIssue(title: string): Promise<{ knownIssues: KnownIssue[] }>;
+  removeKnownIssue(id: number): Promise<{ knownIssues: KnownIssue[] }>;
 
   /* ---------------- Notifications ---------------- */
   getNotificationCount(): Promise<{ count: number }>;

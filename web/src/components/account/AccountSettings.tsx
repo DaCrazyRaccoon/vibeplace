@@ -86,7 +86,7 @@ export function AccountSettings({ user }: { user: MeProfile }) {
   // Group F: a form link that staff approved counts like the two others.
   const verified = !!user.emailVerified || !!user.discordUserId || !!user.linkMethods?.form;
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<"username" | "password" | "sessions" | "delete" | null>(null);
+  const [open, setOpen] = useState<"username" | "password" | "sessions" | "delete" | "export" | null>(null);
 
   const [nameDraft, setNameDraft] = useState(user.name);
   const [username, setUsername] = useState("");
@@ -185,9 +185,36 @@ export function AccountSettings({ user }: { user: MeProfile }) {
     setProblem(null);
     api
       .deleteMe(confirmText, password)
-      .then(() => {
-        toast.success(t("account.delete.done"));
+      .then((result) => {
+        if (result.deletesAt) {
+          toast.success(t("account.delete.scheduled"), {
+            description: t("account.delete.scheduledBody", { date: new Date(result.deletesAt).toLocaleDateString() }),
+          });
+        } else {
+          toast.success(t("account.delete.done"));
+        }
         signedOut();
+      })
+      .catch((e: unknown) => setProblem(errorText(e, t("common.error.title"))))
+      .finally(() => setBusy(false));
+  };
+
+  const exportData = (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setProblem(null);
+    api
+      .exportMyData(password)
+      .then((data) => {
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `account-${user.id}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast.success(t("account.export.done"));
+        close();
       })
       .catch((e: unknown) => setProblem(errorText(e, t("common.error.title"))))
       .finally(() => setBusy(false));
@@ -267,6 +294,11 @@ export function AccountSettings({ user }: { user: MeProfile }) {
           <Row label={t("account.sessions.label")} note={t("account.sessions.hint")}>
             <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => show("sessions")}>
               {t("account.sessions.action")}
+            </Button>
+          </Row>
+          <Row label={t("account.export.label")} note={t("account.export.hint")}>
+            <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => show("export")}>
+              {t("account.export.action")}
             </Button>
           </Row>
           <Row label={t("account.delete.label")} note={t("account.delete.hint")}>
@@ -395,6 +427,31 @@ export function AccountSettings({ user }: { user: MeProfile }) {
               </Button>
               <Button type="submit" variant="destructive" className="max-sm:h-11" disabled={busy || confirmText !== user.name || password.length === 0}>
                 {t("account.delete.action")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={open === "export"} onOpenChange={(next) => (next ? undefined : close())}>
+        <DialogContent>
+          <form onSubmit={exportData} className="flex flex-col gap-4">
+            <DialogHeader>
+              <DialogTitle>{t("account.export.confirm")}</DialogTitle>
+              <DialogDescription>{t("account.export.confirmBody")}</DialogDescription>
+            </DialogHeader>
+            <PasswordField id="account-export-password" label={t("account.currentPassword")} value={password} onChange={setPassword} autoComplete="current-password" />
+            {problem ? (
+              <p role="alert" className="text-sm text-danger">
+                {problem}
+              </p>
+            ) : null}
+            <DialogFooter>
+              <Button type="button" variant="outline" className="max-sm:h-11" disabled={busy} onClick={close}>
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" className="max-sm:h-11" disabled={busy || password.length === 0}>
+                {t("account.export.action")}
               </Button>
             </DialogFooter>
           </form>
