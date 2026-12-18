@@ -102,6 +102,7 @@ describe("ReportDialog shell", () => {
       "Botting",
       "Griefing",
       "Multi-accounting",
+      "Copyright",
       "Other",
     ]);
   });

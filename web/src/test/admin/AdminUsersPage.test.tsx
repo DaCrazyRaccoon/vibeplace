@@ -859,6 +859,7 @@ describe("AdminUsersPage suspensions", () => {
       "Doxxing",
       "Botting",
       "Multi-accounting",
+      "Copyright",
       "Other",
     ]);
   });

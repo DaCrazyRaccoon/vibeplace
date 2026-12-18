@@ -88,6 +88,24 @@ describe("setEasyPaint", () => {
     expect(useTemplates.getState().templates.map((t) => t.easyPaint)).toEqual([false, false, false]);
   });
 
+  it("a template added while it is on gets it too, so a stroke over it selects pixels", async () => {
+    await show([TEAL, TEAL, TEAL, TEAL, TEAL], template("old", { gx: 100, sortOrder: 1 }));
+    expect(setEasyPaint(true)).toBe(true);
+    const added = useTemplates.getState().add({ name: "new", image: PNG, naturalW: 5, naturalH: 1, gx: 1, gy: 1, w: 5, h: 1, sortOrder: 0 } as never);
+    expect(useTemplates.getState().templates.find((t) => t.id === added.id)!.easyPaint).toBe(true);
+    await templateGrid(useTemplates.getState().templates.find((t) => t.id === added.id)!);
+    expect(easyPaintPixels(points, TEAL)).toHaveLength(5);
+  });
+
+  it("a template shown again while it is on gets it too, but turning it off is left alone", async () => {
+    await show([RED, RED, RED, RED, RED], template("a"), template("b", { visible: false }));
+    setEasyPaint(true);
+    useTemplates.getState().update("b", { visible: true });
+    expect(useTemplates.getState().templates.find((t) => t.id === "b")!.easyPaint).toBe(true);
+    setEasyPaint(false);
+    expect(useTemplates.getState().templates.map((t) => t.easyPaint)).toEqual([false, false]);
+  });
+
   it("turning it off always works, even with no template", () => {
     expect(setEasyPaint(false)).toBe(true);
   });

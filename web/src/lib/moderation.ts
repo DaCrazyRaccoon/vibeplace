@@ -21,12 +21,13 @@ export const BAN_REASONS: BanReason[] = [
   "doxxing",
   "bot",
   "multi-accounting",
+  "copyright",
   "other",
 ];
 
 /** The subset for profile problems (pictures and names) in the profile panel. */
 export const PROFILE_BAN_REASONS: BanReason[] = BAN_REASONS.filter((reason) =>
-  (["inappropriate-content", "hate-speech", "other"] as BanReason[]).includes(reason),
+  (["inappropriate-content", "hate-speech", "copyright", "other"] as BanReason[]).includes(reason),
 );
 
 /** Days (rounded up) until a batch is purged; ≤0 = purging imminently. */

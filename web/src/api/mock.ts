@@ -1902,7 +1902,7 @@ export function createMockClient(): OpenplaceApi {
       return { success: true };
     },
 
-    register: async ({ username, password, email, rulesAccepted }) => {
+    register: async ({ username, password, email, rulesAccepted, ageConfirmed }) => {
       await delay();
       // Same checks and order as server routes/auth.ts POST /register (the
       // disposable-address list and the IP ban are server-only).
@@ -1917,6 +1917,11 @@ export function createMockClient(): OpenplaceApi {
       if (rulesAccepted !== true) {
         throw new ApiError(400, "You must agree to the community rules to create an account", {
           error: "You must agree to the community rules to create an account",
+        });
+      }
+      if (ageConfirmed !== true) {
+        throw new ApiError(400, "You must be 13 or older to create an account", {
+          error: "You must be 13 or older to create an account",
         });
       }
       const address = (email ?? "").trim();

@@ -39,7 +39,8 @@ interface AuthState {
     username: string,
     password: string,
     email: string,
-    rulesAccepted: boolean,
+    /** Both must be true: the rules agreement and the minimum-age confirmation. */
+    consent: { rulesAccepted: boolean; ageConfirmed: boolean },
     turnstileToken?: string,
   ) => Promise<{ user: MeProfile; recoveryCode?: string }>;
   logout: () => Promise<void>;
@@ -128,12 +129,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return user;
   },
 
-  register: async (username, password, email, rulesAccepted, turnstileToken) => {
+  register: async (username, password, email, { rulesAccepted, ageConfirmed }, turnstileToken) => {
     supersedeRefreshes();
     const response = await api.register(
       turnstileToken
-        ? { username, password, email, rulesAccepted, turnstileToken }
-        : { username, password, email, rulesAccepted },
+        ? { username, password, email, rulesAccepted, ageConfirmed, turnstileToken }
+        : { username, password, email, rulesAccepted, ageConfirmed },
     );
     const user = await api.getMe();
     supersedeRefreshes();

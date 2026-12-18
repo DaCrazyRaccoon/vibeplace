@@ -8,9 +8,9 @@
  * dialog asks (`refreshAllianceTemplate`).
  *
  * The entry is not the player's: hiding it (the eye in the templates panel,
- * or deleting it there) is stored on the server per account; opacity, Easy
- * paint and left-out colours last until the page is closed; it cannot be
- * moved, renamed or uploaded.
+ * or deleting it there) is stored on the server per account; opacity is
+ * remembered in this browser; Easy paint and left-out colours last until the
+ * page is closed; it cannot be moved, renamed or uploaded.
  */
 import { useEffect } from "react";
 import { api, type AllianceTemplatePlacement } from "@/api";
@@ -33,6 +33,26 @@ export function refreshAllianceTemplate() {
 /** Put the current entry (or none) into the shown list. */
 function publish() {
   useTemplates.setState((s) => ({ templates: withAllianceTemplate(s.templates) }));
+}
+
+const OPACITY_KEY = "openplace.allianceTemplate.opacity";
+
+/** The opacity this browser last chose for the alliance template, or null. */
+export function savedAllianceOpacity(): number | null {
+  try {
+    const value = Number(localStorage.getItem(OPACITY_KEY));
+    return Number.isFinite(value) && value >= 0.1 && value <= 1 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveOpacity(opacity: number) {
+  try {
+    localStorage.setItem(OPACITY_KEY, String(opacity));
+  } catch {
+    /* not saved: the setting holds for this visit */
+  }
 }
 
 function setEntry(next: Template | null) {
@@ -68,6 +88,7 @@ function patchEntry(patch: Partial<Template>) {
     ...(Array.isArray(patch.disabled) ? { disabled: patch.disabled } : {}),
   };
   setEntry(next);
+  if (typeof patch.opacity === "number") saveOpacity(next.opacity);
   if (Array.isArray(patch.disabled)) useTemplates.getState().setProgress(ALLIANCE_TEMPLATE_ID, null);
   if (typeof patch.visible === "boolean") setAllianceTemplateVisible(patch.visible);
 }
@@ -151,7 +172,7 @@ function entryOf(template: Placed, image: string, hidden: boolean, owner: number
     gy: template.gy,
     w: template.w,
     h: template.h,
-    opacity: before?.opacity ?? 0.7,
+    opacity: before?.opacity ?? savedAllianceOpacity() ?? 0.7,
     visible: !hidden,
     locked: true,
     aspectLock: true,

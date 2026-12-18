@@ -343,6 +343,26 @@ describe("alliance template: show on map", () => {
     await waitFor(() => expect(useTemplates.getState().templates[0]!.visible).toBe(true));
   });
 
+  it("remembers the opacity chosen for it in this browser, after it leaves the map and comes back", async () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => void saved.set(key, value),
+      removeItem: (key: string) => void saved.delete(key),
+    });
+    apiMock.getAllianceTemplatePlacement.mockResolvedValue({ template: PLACED, hidden: false });
+    const first = render(<AllianceTemplateSync />);
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(1));
+    expect(useTemplates.getState().templates[0]!.opacity).toBe(0.7);
+    act(() => useTemplates.getState().update(ALLIANCE_TEMPLATE_ID, { opacity: 0.35 }));
+    first.unmount();
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(0));
+    render(<AllianceTemplateSync />);
+    await waitFor(() => expect(useTemplates.getState().templates).toHaveLength(1));
+    expect(useTemplates.getState().templates[0]!.opacity).toBe(0.35);
+    vi.unstubAllGlobals();
+  });
+
   it("leaves the map when the leader removes it, and when the player leaves the alliance", async () => {
     apiMock.getAllianceTemplatePlacement.mockResolvedValue({ template: PLACED, hidden: false });
     render(<AllianceTemplateSync />);

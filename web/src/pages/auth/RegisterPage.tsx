@@ -32,6 +32,7 @@ export default function RegisterPage() {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [agreed, setAgreed] = useState(false);
+  const [ofAge, setOfAge] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
@@ -62,6 +63,10 @@ export default function RegisterPage() {
       setError(t("auth.register.agree.required"));
       return;
     }
+    if (!ofAge) {
+      setError(t("auth.register.age.required"));
+      return;
+    }
     if (siteKey && !humanToken) {
       setError(t("antibot.completeCheck"));
       return;
@@ -70,8 +75,8 @@ export default function RegisterPage() {
     setError(null);
     try {
       const { recoveryCode: code } = await (humanToken
-        ? register(username, password, email.trim(), agreed, humanToken)
-        : register(username, password, email.trim(), agreed));
+        ? register(username, password, email.trim(), { rulesAccepted: agreed, ageConfirmed: ofAge }, humanToken)
+        : register(username, password, email.trim(), { rulesAccepted: agreed, ageConfirmed: ofAge }));
       if (code) {
         // Show the one-time recovery code before moving on — it is never
         // retrievable again (the server only stores a hash).
@@ -199,11 +204,17 @@ export default function RegisterPage() {
                 </span>
               </Label>
             </div>
+            <div className="flex items-start gap-2">
+              <Checkbox id="confirm-age" checked={ofAge} onCheckedChange={(next) => setOfAge(next === true)} className="mt-0.5" />
+              <Label htmlFor="confirm-age" className="inline-block text-sm font-normal leading-snug">
+                {t("auth.register.age")}
+              </Label>
+            </div>
             {siteKey ? (
               <TurnstileWidget siteKey={siteKey} onToken={setHumanToken} resetKey={checkRun} action="signup" />
             ) : null}
             {error ? <ErrorState title={error} className="min-h-0 p-2" /> : null}
-            <Button type="submit" disabled={busy || !agreed}>
+            <Button type="submit" disabled={busy || !agreed || !ofAge}>
               <UserRoundPlus className="mr-2 size-4" aria-hidden />
               {t("auth.register.submit")}
             </Button>

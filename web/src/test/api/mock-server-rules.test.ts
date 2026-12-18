@@ -378,10 +378,10 @@ describe("profile, signup and email (routes/me.ts, routes/auth.ts)", () => {
   });
 
   it("refuses an email another account holds, at signup and on link", async () => {
-    await api.register({ username: "newpainter", password: "long-enough", email: "Taken@Example.test", rulesAccepted: true });
+    await api.register({ username: "newpainter", password: "long-enough", email: "Taken@Example.test", rulesAccepted: true, ageConfirmed: true });
     await api.logout();
     await expectError(
-      api.register({ username: "another1", password: "long-enough", email: "taken@example.test ", rulesAccepted: true }),
+      api.register({ username: "another1", password: "long-enough", email: "taken@example.test ", rulesAccepted: true, ageConfirmed: true }),
       409,
       "This email address is already linked to another account",
     );
@@ -390,7 +390,7 @@ describe("profile, signup and email (routes/me.ts, routes/auth.ts)", () => {
   });
 
   it("sends one verification mail per minute and allows five link attempts per hour", async () => {
-    await api.register({ username: "newpainter", password: "long-enough", email: "new@example.test", rulesAccepted: true });
+    await api.register({ username: "newpainter", password: "long-enough", email: "new@example.test", rulesAccepted: true, ageConfirmed: true });
     await expectError(
       api.resendEmailVerification(),
       429,

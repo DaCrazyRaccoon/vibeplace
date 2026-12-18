@@ -143,7 +143,7 @@ describe("UserProfileModeration actions", () => {
     expect(select).toHaveTextContent("Inappropriate content");
     await user.click(select);
     const options = (await screen.findAllByRole("option")).map((o) => o.textContent);
-    expect(options).toEqual(["Inappropriate content", "Hate speech", "Other"]);
+    expect(options).toEqual(["Inappropriate content", "Hate speech", "Copyright", "Other"]);
     await user.click(screen.getByRole("option", { name: "Hate speech" }));
     await user.click(within(dialog).getByRole("button", { name: "Confirm" }));
     expect(apiMock.staffPunish).toHaveBeenCalledWith(77, "timeout", "hate-speech", undefined);

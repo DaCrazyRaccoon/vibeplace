@@ -190,7 +190,7 @@ describe("template polls", () => {
     expect((await refusal(api.voteEventPoll(1, 1))).status).toBe(401);
     expect((await api.getEventPolls()).voteBlock).toBeNull();
 
-    await api.register({ username: "freshfox9", password: "long-password-1", email: "freshfox9@x.test", rulesAccepted: true });
+    await api.register({ username: "freshfox9", password: "long-password-1", email: "freshfox9@x.test", rulesAccepted: true, ageConfirmed: true });
     await signIn("freshfox9");
     expect((await api.getEventPolls()).voteBlock).toBe("pixels");
     expect((await refusal(api.voteEventPoll(1, 1))).message).toBe("Paint 100 pixels to vote");

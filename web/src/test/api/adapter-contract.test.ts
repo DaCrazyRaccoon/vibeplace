@@ -385,7 +385,7 @@ const cases: ContractCase[] = [
     ],
     run: async (api) => {
       const error = await rejection(
-        api.register({ username: "newpainter", password: "short", email: "new@example.test", rulesAccepted: true }),
+        api.register({ username: "newpainter", password: "short", email: "new@example.test", rulesAccepted: true, ageConfirmed: true }),
       );
       expect(error.status).toBe(400);
       expect(error.message).toBe("Password must be at least 8 characters long");

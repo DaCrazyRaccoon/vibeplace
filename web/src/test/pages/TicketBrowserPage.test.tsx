@@ -344,7 +344,7 @@ describe("TicketBrowserPage", () => {
       await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`${PATH}?status=all`));
     });
 
-    it("writes the reason into the URL and offers the seven staff reasons", async () => {
+    it("writes the reason into the URL and offers the eight staff reasons", async () => {
       mockApi.browseTickets.mockResolvedValue(page([]));
       renderAt(<TicketBrowserPage />, PATH);
       await screen.findByText(t("tickets.empty"));
@@ -359,6 +359,7 @@ describe("TicketBrowserPage", () => {
         BAN_REASON_MESSAGES.doxxing,
         BAN_REASON_MESSAGES.bot,
         BAN_REASON_MESSAGES["multi-accounting"],
+        BAN_REASON_MESSAGES.copyright,
         BAN_REASON_MESSAGES.other,
       ]);
       fireEvent.click(screen.getByRole("option", { name: BAN_REASON_MESSAGES.doxxing }));

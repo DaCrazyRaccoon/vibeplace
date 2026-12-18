@@ -77,6 +77,7 @@ export const en = {
   "banReason.bot": "Botting",
   "banReason.griefing": "Griefing",
   "banReason.multi-accounting": "Multi-accounting",
+  "banReason.copyright": "Copyright",
   "banReason.other": "Other",
   "banReason.ip-list": "VPNs are not permitted",
 
@@ -102,6 +103,8 @@ export const en = {
   "auth.register.agree.link": "the rules",
   "auth.register.agree.post": " set by the owner of this instance.",
   "auth.register.agree.required": "Please read and agree to the rules before creating your account.",
+  "auth.register.age": "I am 13 or older",
+  "auth.register.age.required": "You must be 13 or older to create an account.",
   "auth.register.emailHint":
     "Used to verify your account, reset your password, and receive a backup of your recovery code. We'll send a confirmation link.",
   "auth.register.invalidEmail": "Please enter a valid email address.",

@@ -35,8 +35,13 @@ function submitForm() {
   fireEvent.submit(screen.getByLabelText(t("common.username")).closest("form")!);
 }
 
+const rulesBox = () => screen.getByRole("checkbox", { name: /agree/i });
+const ageBox = () => screen.getByRole("checkbox", { name: t("auth.register.age") });
+
+/** Ticks both boxes: the rules agreement and the minimum age. */
 async function agree() {
-  await userEvent.click(screen.getByRole("checkbox"));
+  await userEvent.click(rulesBox());
+  await userEvent.click(ageBox());
 }
 
 describe("RegisterPage", () => {
@@ -70,17 +75,21 @@ describe("RegisterPage", () => {
       expect(link).toHaveAttribute("target", "_blank");
       expect(link).toHaveAttribute("rel", "noreferrer");
       expect(screen.getByText(new RegExp(t("auth.register.agree.pre").trim()))).toBeInTheDocument();
-      expect(screen.getByRole("checkbox")).not.toBeChecked();
+      expect(rulesBox()).not.toBeChecked();
+      expect(ageBox()).not.toBeChecked();
     });
 
-    it("keeps the submit button disabled until the rules checkbox is ticked", async () => {
+    it("keeps the submit button disabled until the rules and the age boxes are both ticked", async () => {
       renderAt(<RegisterPage />, "/login/register");
       const submit = screen.getByRole("button", { name: t("auth.register.submit") });
       expect(submit).toBeDisabled();
-      await agree();
-      expect(screen.getByRole("checkbox")).toBeChecked();
+      await userEvent.click(rulesBox());
+      expect(rulesBox()).toBeChecked();
+      // The rules alone are not enough: the age is confirmed too.
+      expect(submit).toBeDisabled();
+      await userEvent.click(ageBox());
       expect(submit).toBeEnabled();
-      await agree();
+      await userEvent.click(ageBox());
       expect(submit).toBeDisabled();
     });
   });
@@ -183,10 +192,11 @@ describe("RegisterPage", () => {
       await user.type(screen.getByLabelText(t("common.email")), "rac@example.com");
       await user.type(screen.getByLabelText(t("common.password")), "hunter22x");
       await user.type(screen.getByLabelText(t("auth.register.confirm")), "hunter22x");
-      await user.click(screen.getByRole("checkbox"));
+      await user.click(rulesBox());
+      await user.click(ageBox());
       await user.click(screen.getByRole("button", { name: t("auth.register.submit") }));
       await waitFor(() =>
-        expect(registerMock).toHaveBeenCalledWith("raccoon", "hunter22x", "rac@example.com", true),
+        expect(registerMock).toHaveBeenCalledWith("raccoon", "hunter22x", "rac@example.com", { rulesAccepted: true, ageConfirmed: true }),
       );
       await waitFor(() => expect(screen.getByTestId("location").textContent).toBe("/login/rules"));
     });
@@ -345,7 +355,7 @@ describe("RegisterPage with the human check on", () => {
     expect(registerMock).not.toHaveBeenCalled();
     act(() => widget.solve!("tok-1"));
     submitForm();
-    await waitFor(() => expect(registerMock).toHaveBeenCalledWith("raccoon", "hunter22x", "rac@example.com", true, "tok-1"));
+    await waitFor(() => expect(registerMock).toHaveBeenCalledWith("raccoon", "hunter22x", "rac@example.com", { rulesAccepted: true, ageConfirmed: true }, "tok-1"));
   });
 
   it("runs the check again when the server refuses the sign-up", async () => {

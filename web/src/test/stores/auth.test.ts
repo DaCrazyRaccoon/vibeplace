@@ -262,12 +262,13 @@ describe("register", () => {
     mockApi.register.mockResolvedValue({ success: true, recoveryCode: "ABCD-1234" });
     mockApi.getMe.mockResolvedValue(user);
 
-    const result = await useAuthStore.getState().register("ada", "pw", "a@x.test", true);
+    const result = await useAuthStore.getState().register("ada", "pw", "a@x.test", { rulesAccepted: true, ageConfirmed: true });
     expect(mockApi.register).toHaveBeenCalledWith({
       username: "ada",
       password: "pw",
       email: "a@x.test",
       rulesAccepted: true,
+      ageConfirmed: true,
     });
     expect(result).toEqual({ user, recoveryCode: "ABCD-1234" });
     expect(useAuthStore.getState()).toMatchObject({ user, status: "authenticated" });
@@ -276,14 +277,14 @@ describe("register", () => {
   it("returns an undefined recovery code when the server sends none", async () => {
     mockApi.register.mockResolvedValue({ success: true });
     mockApi.getMe.mockResolvedValue(makeUser());
-    const result = await useAuthStore.getState().register("ada", "pw", "a@x.test", true);
+    const result = await useAuthStore.getState().register("ada", "pw", "a@x.test", { rulesAccepted: true, ageConfirmed: true });
     expect(result.recoveryCode).toBeUndefined();
   });
 
   it("passes rulesAccepted through unchanged and rethrows a rejection", async () => {
     const error = new ApiError(400, "rules");
     mockApi.register.mockRejectedValue(error);
-    await expect(useAuthStore.getState().register("ada", "pw", "a@x.test", false)).rejects.toBe(
+    await expect(useAuthStore.getState().register("ada", "pw", "a@x.test", { rulesAccepted: false, ageConfirmed: true })).rejects.toBe(
       error,
     );
     expect(mockApi.register).toHaveBeenCalledWith(expect.objectContaining({ rulesAccepted: false }));

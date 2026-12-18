@@ -404,6 +404,7 @@ describe("ModerationPage", () => {
         BAN_REASON_MESSAGES.doxxing,
         BAN_REASON_MESSAGES.bot,
         BAN_REASON_MESSAGES["multi-accounting"],
+        BAN_REASON_MESSAGES.copyright,
         BAN_REASON_MESSAGES.other,
       ]);
     });

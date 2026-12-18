@@ -121,6 +121,8 @@ export interface OpenplaceApi {
     email: string;
     /** Must be true — creating an account means agreeing to the rules. */
     rulesAccepted: boolean;
+    /** Must be true: the person confirms they are old enough (13 or older). */
+    ageConfirmed: boolean;
     turnstileToken?: string;
   }): Promise<SuccessResponse & { recoveryCode?: string }>;
 

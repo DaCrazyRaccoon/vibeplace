@@ -19,6 +19,7 @@ import { templateTargetAt } from "@/templates/analysis";
 import { useTemplates } from "@/templates/store";
 import { useEventGhost } from "@/map/event-ghost";
 import { eventTargetAt, eventTemplateShown, prepareEventTargets, useEventTargets } from "@/map/event-targets";
+import { ALLIANCE_TEMPLATE_ID } from "@/templates/alliance-sync";
 
 /** True while at least one shown template has Easy paint on. */
 export const easyPaintOn = (templates: ReadonlyArray<{ easyPaint: boolean; visible: boolean }>) =>
@@ -73,10 +74,33 @@ export function setEasyPaint(enabled: boolean): boolean {
   const events = eventTemplateShown(useEventTargets.getState().tiles, useEventGhost.getState().hidden);
   if (enabled && !templates.some((t) => t.visible) && !events) return false;
   setEasyPaintAll(enabled);
+  // The alliance template is not one of the player's saved templates:
+  // setEasyPaintAll does not reach it, the store's update does.
+  const alliance = templates.find((t) => t.id === ALLIANCE_TEMPLATE_ID);
+  if (alliance && alliance.visible && alliance.easyPaint !== enabled) useTemplates.getState().update(ALLIANCE_TEMPLATE_ID, { easyPaint: enabled });
   useEventTargets.getState().setEasy(enabled);
   if (enabled && events) prepareEventTargets();
   return true;
 }
+
+/**
+ * The wand is one switch for every shown template. A template that is added,
+ * or shown again, while it is on gets Easy paint too: without this a fresh
+ * template on top would answer "no template pixels of this colour" for every
+ * stroke while the wand still showed on.
+ */
+useTemplates.subscribe((state, before) => {
+  if (state.templates === before.templates) return;
+  const wasOn = easyPaintOn(before.templates) || eventEasyOn();
+  if (!wasOn) return;
+  const old = new Map(before.templates.map((t) => [t.id, t]));
+  const arrived = state.templates.some((t) => {
+    if (!t.visible || t.easyPaint) return false;
+    const prior = old.get(t.id);
+    return !prior || !prior.visible;
+  });
+  if (arrived) setEasyPaint(true);
+});
 
 export interface EasyPaintPixel {
   globalX: number;

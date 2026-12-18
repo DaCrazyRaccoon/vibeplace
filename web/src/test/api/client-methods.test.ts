@@ -23,7 +23,7 @@ interface Row {
 const rows: Row[] = [
   /* Auth */
   { name: "login", call: (a) => a.login({ username: "u", password: "p" }), method: "POST", path: "/login", body: { username: "u", password: "p" } },
-  { name: "register", call: (a) => a.register({ username: "u", password: "p", email: "e@x.test", rulesAccepted: true }), method: "POST", path: "/register", body: { username: "u", password: "p", email: "e@x.test", rulesAccepted: true } },
+  { name: "register", call: (a) => a.register({ username: "u", password: "p", email: "e@x.test", rulesAccepted: true, ageConfirmed: true }), method: "POST", path: "/register", body: { username: "u", password: "p", email: "e@x.test", rulesAccepted: true, ageConfirmed: true } },
   { name: "login with a human-check token", call: (a) => a.login({ username: "u", password: "p", turnstileToken: "tok" }), method: "POST", path: "/login", body: { username: "u", password: "p", turnstileToken: "tok" } },
 
   /* Anti-bot */

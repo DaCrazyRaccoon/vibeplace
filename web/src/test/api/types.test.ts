@@ -99,6 +99,7 @@ describe("constants", () => {
         "bot",
         "griefing",
         "multi-accounting",
+        "copyright",
         "other",
         "ip-list",
       ].sort(),

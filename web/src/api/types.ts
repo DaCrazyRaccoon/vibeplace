@@ -23,6 +23,7 @@ export type BanReason =
   | "bot"
   | "griefing"
   | "multi-accounting"
+  | "copyright"
   | "other"
   | "ip-list";
 
@@ -42,6 +43,7 @@ export const BAN_REASON_MESSAGES: Record<BanReason, string> = {
   bot: translate("banReason.bot"),
   griefing: translate("banReason.griefing"),
   "multi-accounting": translate("banReason.multi-accounting"),
+  copyright: translate("banReason.copyright"),
   other: translate("banReason.other"),
   "ip-list": translate("banReason.ip-list"),
 };
