@@ -12,18 +12,13 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    date: "2026-12-20",
+    date: "2026-12-18",
     added: [
       "Blind canvas event",
       "Kudos for players who helped you",
       "Helping hand achievement",
       "Alliances hold regions",
       "Droplet payback in held regions",
-    ],
-  },
-  {
-    date: "2026-12-19",
-    added: [
       "Missing pixels only, for big templates",
       "Download my data",
       "Known issues on the status page",
@@ -32,17 +27,15 @@ export const RELEASES: Release[] = [
       "Save your player card",
       "Palette and Colour master achievements",
       "King of the hill event",
+      "Age check at signup",
+      "Copyright report reason",
     ],
     changed: [
       "Account deletion waits 7 days",
       "VPN warning instead of a ban notice",
       "Appeals show when they were reviewed",
+      "Alliance template opacity is remembered",
     ],
-  },
-  {
-    date: "2026-12-18",
-    added: ["Age check at signup", "Copyright report reason"],
-    changed: ["Alliance template opacity is remembered"],
     fixed: ["Easy paint skipped newly added templates"],
   },
   {
