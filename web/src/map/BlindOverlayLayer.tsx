@@ -22,6 +22,8 @@ import { EVENTS_CHANGED } from "./EventOutlineLayer";
 
 const PREFIX = "openplace-blind-own-";
 const REFRESH_MS = 60_000;
+/** Paints close together fetch the overlay once, this long after the last (the server allows 30 a minute). */
+const PAINT_SETTLE_MS = 4_000;
 
 type Corners = [[number, number], [number, number], [number, number], [number, number]];
 
@@ -104,15 +106,19 @@ export function BlindOverlayLayer() {
       if (document.visibilityState !== "hidden") refresh();
     }, REFRESH_MS);
     window.addEventListener(EVENTS_CHANGED, refresh);
-    // After a paint lands, the player's own pixels are fetched again.
+    // After paints land, the player's own pixels are fetched again, once.
+    let settle: number | undefined;
     const unwatchPaint = onPaintEvent((event, { committedTiles }) => {
       if (event !== "committed" && committedTiles === 0) return;
-      if (events.some((e) => e.type === "blind")) void sync(events);
+      if (!events.some((e) => e.type === "blind")) return;
+      window.clearTimeout(settle);
+      settle = window.setTimeout(() => void sync(events), PAINT_SETTLE_MS);
     });
 
     return () => {
       disposed = true;
       window.clearInterval(timer);
+      window.clearTimeout(settle);
       window.removeEventListener(EVENTS_CHANGED, refresh);
       unwatchPaint();
       unwatchStyle();

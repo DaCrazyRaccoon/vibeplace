@@ -173,6 +173,9 @@ describe("blind canvas", () => {
 		const info = await visitor.get(`/s0/pixel/${TILE.x}/${TILE.y}?x=10&y=10`);
 		expect(info.body.paintedBy.id)
 			.toBe(alice.user.id);
+		const after = await decodePng((await visitor.get("/files/s0/overview/1/150/150.png")).body as Buffer);
+		expect(alphaAt(after, 5, 5))
+			.toBe(255);
 		expect((await getUser(alice.user.id)).droplets)
 			.toBeGreaterThanOrEqual(50);
 		expect(await prisma.gameEventAward.count({ where: { eventId: event.id, userId: alice.user.id, kind: "blind" } }))
