@@ -754,7 +754,7 @@ export const en = {
   "admin.events.problem.hillSize": "The hill is 5 to 200 pixels wide and fits inside one tile",
   "event.hill.holder": "{name} holds the hill",
   "event.hill.nobody": "Nobody holds the hill",
-  "event.hill.hint": "The alliance with the most pixels in the {size} × {size} square holds it. Longest hold wins: {prize} droplets per member with {min}+ pixels there.",
+  "event.hill.hint": "The alliance with the most pixels in the {size} × {size} square holds it. Longest hold wins: {prize} droplets per member who joined before the start and has {min}+ pixels there.",
   "event.hill.seconds": "{n} s",
   "event.hill.minutes": "{n} min",
   "event.hill.hours": "{h} h {m} min",

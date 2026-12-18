@@ -946,7 +946,7 @@ export function createEventsExtraMock(world: EventsExtraWorld): ExtraApi {
         updatedAt: now,
         totalPixels: order.reduce((sum, entry) => sum + entry.pixels, 0),
         participants: order.length,
-        counts: type === "treasure" ? "finds" : type === "clash" ? "team" : type === "classic" ? "pixels" : "correct",
+        counts: type === "treasure" ? "finds" : type === "clash" ? "team" : type === "classic" || type === "hill" ? "pixels" : "correct",
         players: order.slice(0, LIVE_ROWS).map((_, index) => row(index)),
         me: mine === -1 ? null : row(mine),
       };
