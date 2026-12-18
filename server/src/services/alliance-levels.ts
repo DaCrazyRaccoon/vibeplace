@@ -2,7 +2,7 @@
  * Alliance levels (no imports: alliance-additions.ts and alliance-social.ts
  * both read this). The level comes from the lifetime pixels of the alliance
  * and is never stored. A level only adds benefits: a discount on the
- * treasury prices.
+ * treasury prices and, at the top level, double payback and a crest.
  */
 
 /** Lifetime pixels an alliance needs for level 1, 2, ... 10. */
@@ -10,6 +10,15 @@ export const ALLIANCE_LEVELS: readonly number[] = [0, 10_000, 50_000, 150_000, 4
 /** Treasury discount per level above 1, in percent, and its cap. */
 export const LEVEL_DISCOUNT_STEP = 5;
 export const LEVEL_DISCOUNT_MAX = 40;
+
+/** The top level: double payback (HQ and held regions) and a crest by the name. */
+export const TOP_LEVEL = ALLIANCE_LEVELS.length;
+export const TOP_LEVEL_PAYBACK = 2;
+
+/** How many times the normal payback a level earns. */
+export function paybackMultiplier(level: number): number {
+	return level >= TOP_LEVEL ? TOP_LEVEL_PAYBACK : 1;
+}
 
 /** The level (1 to 10) of an alliance with this many lifetime pixels. */
 export function allianceLevel(pixels: number): number {
@@ -38,6 +47,13 @@ export function levelView(pixels: number) {
 		levelStart: ALLIANCE_LEVELS[level - 1]!,
 		nextLevelAt: ALLIANCE_LEVELS[level] ?? null,
 		discountPercent: levelDiscount(level),
-		levels: ALLIANCE_LEVELS.map((pixelsNeeded, index) => ({ level: index + 1, pixels: pixelsNeeded, discountPercent: levelDiscount(index + 1) }))
+		paybackMultiplier: paybackMultiplier(level),
+		levels: ALLIANCE_LEVELS.map((pixelsNeeded, index) => ({
+			level: index + 1,
+			pixels: pixelsNeeded,
+			discountPercent: levelDiscount(index + 1),
+			paybackMultiplier: paybackMultiplier(index + 1),
+			crest: index + 1 >= TOP_LEVEL
+		}))
 	};
 }

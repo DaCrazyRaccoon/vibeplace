@@ -20,7 +20,7 @@ import { prisma as sharedPrisma } from "../config/database.js";
 import { accountCooldownMs } from "../config/cooldown.js";
 import { liveStreakSql } from "./streak.js";
 import { dayBucket } from "../utils/day-bucket.js";
-import { bookHqCashback, hqPixelOf } from "./alliance-additions.js";
+import { bookHqCashback, hqPixelOf, paybackMultiplierOf } from "./alliance-additions.js";
 import { countPaybackPixels, heldCitiesOf } from "./region-claims.js";
 import { hiddenPredicate, isHiddenPixel, loadBlindAreas } from "./blind-canvas.js";
 
@@ -931,7 +931,9 @@ export class PixelService {
 				// The cities the alliance holds pay the same (services/region-claims.ts).
 				const hq = hqAllianceId ? await hqPixelOf(this.prisma, hqAllianceId) : null;
 				const held = hqAllianceId ? await heldCitiesOf(this.prisma, hqAllianceId) : null;
-				const hqBonusPixels = held ? countPaybackPixels(hq, held, tileX, tileY, validPixels) : 0;
+				const paybackPixels = held ? countPaybackPixels(hq, held, tileX, tileY, validPixels) : 0;
+				// A top-level alliance earns double (services/alliance-levels.ts).
+				const hqBonusPixels = paybackPixels > 0 ? paybackPixels * await paybackMultiplierOf(this.prisma, hqAllianceId!) : 0;
 				await this.prisma.$transaction(async (tx) => {
 					let allianceId: number | null = null;
 					if (!isClearingPixels) {

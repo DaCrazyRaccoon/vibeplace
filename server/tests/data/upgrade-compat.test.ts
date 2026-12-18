@@ -690,6 +690,7 @@ describe("5. the patched game reads the upgraded data", () => {
 			levelStart: 0,
 			nextLevelAt: 10_000,
 			discountPercent: 0,
+			paybackMultiplier: 1,
 			levels: expect.any(Array),
 			baseCosts: { avatar: 5000, banner: 10_000, hqShow: 10_000, hqMove: 5000 },
 			acceptRequests: true,

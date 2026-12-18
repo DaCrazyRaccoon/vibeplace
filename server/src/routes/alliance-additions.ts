@@ -13,6 +13,7 @@ import {
 	removeAllianceImage,
 	setAllianceImage,
 	showHeadquarters,
+	topLevelAlliances,
 	treasuryView
 } from "../services/alliance-additions.js";
 import { cityClaim } from "../services/region-claims.js";
@@ -41,6 +42,18 @@ export default function (app: App) {
 			return res.json(await donateToTreasury(prisma, req.user!.id, req.body?.amount));
 		} catch (error) {
 			return handleAllianceError(error, res);
+		}
+	});
+
+	// The top-level alliances, for the crest by their name. Public.
+	app.get("/alliance-levels/top", async (_req, res) => {
+		try {
+			return res.set("Cache-Control", "public, max-age=300")
+				.json({ alliances: await topLevelAlliances(prisma) });
+		} catch (error) {
+			console.error("Error listing top-level alliances:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
 		}
 	});
 

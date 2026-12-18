@@ -318,8 +318,15 @@ export function socialDissolved(db: SocialDb, allianceId: number) {
 
 function levelFields(pixels: number) {
   const level = allianceLevel(pixels);
-  const levels: AllianceLevelStep[] = ALLIANCE_LEVELS.map((needed, index) => ({ level: index + 1, pixels: needed, discountPercent: levelDiscount(index + 1) }));
-  return { level, levelStart: ALLIANCE_LEVELS[level - 1]!, nextLevelAt: ALLIANCE_LEVELS[level] ?? null, discountPercent: levelDiscount(level), levels };
+  const top = (step: number) => step >= ALLIANCE_LEVELS.length;
+  const levels: AllianceLevelStep[] = ALLIANCE_LEVELS.map((needed, index) => ({
+    level: index + 1,
+    pixels: needed,
+    discountPercent: levelDiscount(index + 1),
+    paybackMultiplier: top(index + 1) ? 2 : 1,
+    crest: top(index + 1),
+  }));
+  return { level, levelStart: ALLIANCE_LEVELS[level - 1]!, nextLevelAt: ALLIANCE_LEVELS[level] ?? null, discountPercent: levelDiscount(level), paybackMultiplier: top(level) ? 2 : 1, levels };
 }
 
 /** What GET /alliance adds for these features. */

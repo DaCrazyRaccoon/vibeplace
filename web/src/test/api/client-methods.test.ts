@@ -191,6 +191,7 @@ const rows: Row[] = [
   { name: "getRegionPlayersLeaderboard", call: (a) => a.getRegionPlayersLeaderboard(7, "today"), method: "GET", path: "/leaderboard/region/players/7/today" },
   { name: "getRegionAlliancesLeaderboard", call: (a) => a.getRegionAlliancesLeaderboard(7, "today"), method: "GET", path: "/leaderboard/region/alliances/7/today" },
   { name: "getRegionClaim", call: (a) => a.getRegionClaim(7), method: "GET", path: "/alliances/region/7" },
+  { name: "getTopAlliances", call: (a) => a.getTopAlliances(), method: "GET", path: "/alliance-levels/top" },
   { name: "getRegionPoints", call: (a) => a.getRegionPoints(), method: "GET", path: "/region/points" },
   { name: "getArchiveSnapshots", call: (a) => a.getArchiveSnapshots(), method: "GET", path: "/archive/snapshots" },
   { name: "getStatusSummary", call: (a) => a.getStatusSummary(), method: "GET", path: "/status/summary" },

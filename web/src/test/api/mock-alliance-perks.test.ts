@@ -86,13 +86,13 @@ describe("mock: alliance goals", () => {
     await signIn("demo");
     const { achievements, missions } = await api.getAllianceProgress();
     const byKey = Object.fromEntries(achievements.map((row) => [row.key, row]));
-    expect(byKey["pixels-100k"]).toMatchObject({ progress: 100_000, done: true, claimed: true, reward: 250 });
+    expect(byKey["pixels-100k"]).toMatchObject({ progress: 100_000, done: true, claimed: true, reward: 1000 });
     expect(byKey["pixels-1m"]).toMatchObject({ progress: 124_000, done: false, claimed: false });
     expect(byKey["members-10"]).toMatchObject({ progress: 2, done: false });
     expect(byKey["active-5"]).toMatchObject({ progress: 2, done: false });
     const [daily, weekly] = missions;
-    expect(daily).toMatchObject({ key: "daily-2k", progress: 2000, done: true, claimed: false, myPixels: 180, minPixels: 50, reward: 50 });
-    expect(weekly).toMatchObject({ key: "weekly-20k", done: false, minPixels: 300, reward: 300 });
+    expect(daily).toMatchObject({ key: "daily-2k", progress: 2000, done: true, claimed: false, myPixels: 180, minPixels: 50, reward: 500 });
+    expect(weekly).toMatchObject({ key: "weekly-20k", done: false, minPixels: 300, reward: 3000 });
     expect(weekly.progress).toBeGreaterThanOrEqual(2080);
     expect(new Date(daily.endsAt).getTime()).toBeGreaterThan(Date.now());
     expect(new Date(daily.endsAt).toISOString()).toMatch(/T00:00:00\.000Z$/);
@@ -103,10 +103,10 @@ describe("mock: alliance goals", () => {
   it("pays a reached mission once per period", async () => {
     await signIn("demo");
     const before = (await api.getMe()).droplets;
-    expect(await api.claimAllianceReward("daily-2k")).toEqual({ success: true, reward: 50, droplets: before + 50 });
+    expect(await api.claimAllianceReward("daily-2k")).toEqual({ success: true, reward: 500, droplets: before + 500 });
     expect((await api.getAllianceProgress()).missions[0].claimed).toBe(true);
     expect((await failure(api.claimAllianceReward("daily-2k"))).status).toBe(409);
-    expect((await api.getMe()).droplets).toBe(before + 50);
+    expect((await api.getMe()).droplets).toBe(before + 500);
   });
 
   it("answers 400 to an unknown key and to a goal that is not reached, 409 to a claimed achievement", async () => {
@@ -120,7 +120,7 @@ describe("mock: alliance goals", () => {
   it("pays an achievement once per player, whatever alliance they are in later", async () => {
     await signIn("admin");
     const before = (await api.getMe()).droplets;
-    expect((await api.claimAllianceReward("pixels-100k")).droplets).toBe(before + 250);
+    expect((await api.claimAllianceReward("pixels-100k")).droplets).toBe(before + 1000);
     expect((await failure(api.claimAllianceReward("pixels-100k"))).status).toBe(409);
   });
 

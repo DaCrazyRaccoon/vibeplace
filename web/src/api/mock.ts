@@ -3081,6 +3081,12 @@ export function createMockClient(): OpenplaceApi {
         });
     },
 
+    // The mock: alliances with 25M lifetime pixels or more.
+    getTopAlliances: async () => {
+      await delay();
+      return { alliances: db.alliances.filter((a) => a.pixelsPainted >= 25_000_000).map((a) => ({ id: a.id, name: a.name })) };
+    },
+
     // The mock: the alliance with the most pixels holds every city.
     getRegionClaim: async (city) => {
       await delay();

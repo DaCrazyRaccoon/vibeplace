@@ -5,6 +5,7 @@
  * alliance, flag, verified), relative + exact paint time, an unpainted
  * empty state, favourite toggle and the report flow entry.
  */
+import { AllianceCrest } from "@/components/map/AllianceCrest";
 import { CopyValue } from "@/components/ui/copy-value";
 import {useEffect, useState } from "react";
 import { BadgeCheck, Flag as FlagIcon, Heart, Loader2, X } from "lucide-react";
@@ -216,6 +217,7 @@ function PixelInfoBody() {
                   {painter.allianceName ? (
                     <p className="truncate text-xs text-text-muted">
                       {t("pixel.alliance", { name: painter.allianceName })}
+                      <AllianceCrest name={painter.allianceName} className="ml-1" />
                     </p>
                   ) : null}
                 </div>

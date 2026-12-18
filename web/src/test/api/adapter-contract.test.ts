@@ -486,9 +486,9 @@ const cases: ContractCase[] = [
           levelStart: 50000,
           nextLevelAt: 150000,
           levels: [
-            { level: 1, pixels: 0, discountPercent: 0 },
-            { level: 2, pixels: 10000, discountPercent: 5 },
-            { level: 3, pixels: 50000, discountPercent: 10 },
+            { level: 1, pixels: 0, discountPercent: 0, paybackMultiplier: 1, crest: false },
+            { level: 2, pixels: 10000, discountPercent: 5, paybackMultiplier: 1, crest: false },
+            { level: 3, pixels: 50000, discountPercent: 10, paybackMultiplier: 1, crest: false },
           ],
           acceptRequests: true,
           chatLatestId: 4,
@@ -506,9 +506,9 @@ const cases: ContractCase[] = [
       expect(alliance.baseCosts).toEqual({ avatar: 5000, banner: 10000, hqShow: 10000, hqMove: 5000 });
       expect(alliance).toMatchObject({ level: 3, levelStart: 50000, nextLevelAt: 150000, discountPercent: 10, acceptRequests: true });
       expect(alliance.levels?.slice(0, 3)).toEqual([
-        { level: 1, pixels: 0, discountPercent: 0 },
-        { level: 2, pixels: 10000, discountPercent: 5 },
-        { level: 3, pixels: 50000, discountPercent: 10 },
+        { level: 1, pixels: 0, discountPercent: 0, paybackMultiplier: 1, crest: false },
+        { level: 2, pixels: 10000, discountPercent: 5, paybackMultiplier: 1, crest: false },
+        { level: 3, pixels: 50000, discountPercent: 10, paybackMultiplier: 1, crest: false },
       ]);
       expect(Number.isInteger(alliance.chatLatestId)).toBe(true);
       // A member is not told how many players ask to join.

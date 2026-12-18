@@ -3,6 +3,7 @@
  * name, badges, alliance, numbers, achievements and showcase; a signed-in
  * visitor can send a friend request, and the owner can remove artworks.
  */
+import { AllianceCrest } from "@/components/map/AllianceCrest";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
@@ -315,6 +316,7 @@ export default function ProfilePage() {
                 className="min-w-0 break-words rounded-sm max-sm:-my-3 max-sm:py-3 underline decoration-dotted underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
                 {t("profile.alliance", { name: profile.alliance.name })}
+                <AllianceCrest id={profile.alliance.id} className="ml-1" />
               </Link>
             ) : null}
             {profile.kudos && profile.kudos.count > 0 ? (

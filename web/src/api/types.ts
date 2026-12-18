@@ -476,6 +476,8 @@ export interface Alliance {
   /** Prices before the level discount; `costs` are what this alliance pays. */
   baseCosts?: AllianceCosts;
   discountPercent?: number;
+  /** 2 at the top level, else 1. */
+  paybackMultiplier?: number;
   /** 1 to 10, from the lifetime pixels. */
   level?: number;
   /** Lifetime pixels where this level starts and where the next one does (null at the last level). */
@@ -495,6 +497,16 @@ export interface AllianceLevelStep {
   level: number;
   pixels: number;
   discountPercent: number;
+  /** 2 at the top level: double payback near the HQ and in held regions. Absent on an older server. */
+  paybackMultiplier?: number;
+  /** True at the top level: a gold crest by the alliance name. */
+  crest?: boolean;
+}
+
+/** An alliance at the top level (GET /alliance-levels/top). */
+export interface TopAlliance {
+  id: number;
+  name: string;
 }
 
 export interface AllianceChatMessage {

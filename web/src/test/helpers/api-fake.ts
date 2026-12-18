@@ -97,6 +97,9 @@ export function createApiMock(_options: ApiMockOptions = { onUnexpected: "throw"
     // The map asks for the public headquarters when it opens; a test that
     // does not care gets none.
     if (name === "getAllianceHqs") return () => Promise.resolve([]);
+    // Every alliance name asks for the level 10 crests; a test that does not
+    // care gets none.
+    if (name === "getTopAlliances") return () => Promise.resolve({ alliances: [] });
     // Group B: the map asks for the template polls when it opens; a test
     // that does not care gets none.
     if (name === "getEventPolls") {

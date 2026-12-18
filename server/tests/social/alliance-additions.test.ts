@@ -15,8 +15,10 @@ import {
 	missionPeriod,
 	purgeOldMissionClaims,
 	resetHqPixelCache,
-	resetPublicHqCache
+	resetPublicHqCache,
+	resetTopLevelCache
 } from "../../src/services/alliance-additions.js";
+import { ALLIANCE_LEVELS, TOP_LEVEL } from "../../src/services/alliance-levels.js";
 import { dayBucket } from "../../src/utils/day-bucket.js";
 import { addMembers, allianceName, createAllianceVia, inviteFor, joinVia, signedIn } from "./helpers.js";
 
@@ -257,15 +259,15 @@ describe("goals and missions", () => {
 			.toBe(200);
 		expect(res.body.achievements)
 			.toEqual([
-				{ key: "pixels-100k", kind: "pixels", goal: 100_000, progress: 100_000, reward: 250, done: true, claimed: false },
-				{ key: "pixels-1m", kind: "pixels", goal: 1_000_000, progress: 150_000, reward: 1000, done: false, claimed: false },
-				{ key: "pixels-10m", kind: "pixels", goal: 10_000_000, progress: 150_000, reward: 5000, done: false, claimed: false },
-				{ key: "members-10", kind: "members", goal: 10, progress: 2, reward: 100, done: false, claimed: false },
-				{ key: "members-25", kind: "members", goal: 25, progress: 2, reward: 250, done: false, claimed: false },
-				{ key: "members-50", kind: "members", goal: 50, progress: 2, reward: 500, done: false, claimed: false },
-				{ key: "active-5", kind: "active", goal: 5, progress: 2, reward: 100, done: false, claimed: false },
-				{ key: "active-15", kind: "active", goal: 15, progress: 2, reward: 300, done: false, claimed: false },
-				{ key: "active-30", kind: "active", goal: 30, progress: 2, reward: 750, done: false, claimed: false }
+				{ key: "pixels-100k", kind: "pixels", goal: 100_000, progress: 100_000, reward: 1000, done: true, claimed: false },
+				{ key: "pixels-1m", kind: "pixels", goal: 1_000_000, progress: 150_000, reward: 4000, done: false, claimed: false },
+				{ key: "pixels-10m", kind: "pixels", goal: 10_000_000, progress: 150_000, reward: 20_000, done: false, claimed: false },
+				{ key: "members-10", kind: "members", goal: 10, progress: 2, reward: 400, done: false, claimed: false },
+				{ key: "members-25", kind: "members", goal: 25, progress: 2, reward: 1000, done: false, claimed: false },
+				{ key: "members-50", kind: "members", goal: 50, progress: 2, reward: 2000, done: false, claimed: false },
+				{ key: "active-5", kind: "active", goal: 5, progress: 2, reward: 400, done: false, claimed: false },
+				{ key: "active-15", kind: "active", goal: 15, progress: 2, reward: 1200, done: false, claimed: false },
+				{ key: "active-30", kind: "active", goal: 30, progress: 2, reward: 3000, done: false, claimed: false }
 			]);
 		const monday = dayBucket()
 			.getUTCDay() === 1;
@@ -273,8 +275,8 @@ describe("goals and missions", () => {
 		expect(res.body.missions)
 			.toEqual([
 				// 2300 painted today: the progress stops at the goal.
-				{ key: "daily-2k", period: "daily", goal: 2000, progress: 2000, reward: 50, myPixels: 400, minPixels: 50, done: true, claimed: false, endsAt: missionPeriod("daily").end.toISOString() },
-				{ key: "weekly-20k", period: "weekly", goal: 20_000, progress: week, reward: 300, myPixels: 400 + (monday ? 0 : 1000), minPixels: 300, done: false, claimed: false, endsAt: missionPeriod("weekly").end.toISOString() }
+				{ key: "daily-2k", period: "daily", goal: 2000, progress: 2000, reward: 500, myPixels: 400, minPixels: 50, done: true, claimed: false, endsAt: missionPeriod("daily").end.toISOString() },
+				{ key: "weekly-20k", period: "weekly", goal: 20_000, progress: week, reward: 3000, myPixels: 400 + (monday ? 0 : 1000), minPixels: 300, done: false, claimed: false, endsAt: missionPeriod("weekly").end.toISOString() }
 			]);
 	});
 
@@ -348,16 +350,16 @@ describe("goals and missions", () => {
 		expect(first.status)
 			.toBe(200);
 		expect(first.body)
-			.toEqual({ success: true, reward: 250, droplets: 257 });
+			.toEqual({ success: true, reward: 1000, droplets: 1007 });
 		const again = await claim(a, "pixels-100k");
 		expect(again.status)
 			.toBe(409);
 		expect(again.body)
 			.toEqual({ error: "Already claimed", status: 409 });
 		expect((await claim(a, "pixels-1m")).body)
-			.toEqual({ success: true, reward: 1000, droplets: 1257 });
+			.toEqual({ success: true, reward: 4000, droplets: 5007 });
 		expect((await getUser(user.id)).droplets)
-			.toBe(1257);
+			.toBe(5007);
 
 		const listed = (await a.get("/alliance/progress")).body.achievements;
 		expect(listed.filter((entry: { claimed: boolean }) => entry.claimed)
@@ -365,8 +367,8 @@ describe("goals and missions", () => {
 			.toEqual(["pixels-100k", "pixels-1m"]);
 		expect(await prisma.allianceClaim.findMany({ where: { userId: user.id }, orderBy: { id: "asc" }, select: { claimKey: true, period: true, allianceId: true, droplets: true } }))
 			.toEqual([
-				{ claimKey: "pixels-100k", period: "", allianceId, droplets: 250 },
-				{ claimKey: "pixels-1m", period: "", allianceId, droplets: 1000 }
+				{ claimKey: "pixels-100k", period: "", allianceId, droplets: 1000 },
+				{ claimKey: "pixels-1m", period: "", allianceId, droplets: 4000 }
 			]);
 	});
 
@@ -380,7 +382,7 @@ describe("goals and missions", () => {
 			.toSorted())
 			.toEqual([200, 409, 409]);
 		expect((await getUser(user.id)).droplets)
-			.toBe(100);
+			.toBe(400);
 	});
 
 	it("pays every member of the alliance their own reward", async () => {
@@ -391,7 +393,7 @@ describe("goals and missions", () => {
 		expect((await claim(leader.agent, "members-10")).status)
 			.toBe(200);
 		expect((await claim(member.agent, "members-10")).body)
-			.toEqual({ success: true, reward: 100, droplets: 100 });
+			.toEqual({ success: true, reward: 400, droplets: 400 });
 	});
 
 	it("never pays the same goal to one player from a second alliance", async () => {
@@ -421,7 +423,7 @@ describe("goals and missions", () => {
 		expect(again.body)
 			.toEqual({ error: "Already claimed", status: 409 });
 		expect((await getUser(player.user.id)).droplets)
-			.toBe(100);
+			.toBe(400);
 		// The alliance's own leader has not been paid it yet.
 		await seasoned(other.user.id);
 		expect((await claim(other.agent, "members-10")).status)
@@ -468,26 +470,26 @@ describe("goals and missions", () => {
 			.toEqual({ error: "Paint at least 50 pixels in this period to claim", status: 403 });
 		await painted(member.user.id, allianceId, 50);
 		expect((await claim(member.agent, "daily-2k")).body)
-			.toEqual({ success: true, reward: 50, droplets: 50 });
+			.toEqual({ success: true, reward: 500, droplets: 500 });
 		const again = await claim(member.agent, "daily-2k");
 		expect(again.status)
 			.toBe(409);
 		expect((await claim(leader.agent, "daily-2k")).body)
-			.toEqual({ success: true, reward: 50, droplets: 50 });
+			.toEqual({ success: true, reward: 500, droplets: 500 });
 		expect((await member.agent.get("/alliance/progress")).body.missions[0])
 			.toMatchObject({ key: "daily-2k", done: true, claimed: true, myPixels: 50 });
 
 		// The claim of an earlier day does not block today's.
 		const today = missionPeriod("daily").key;
 		expect(await prisma.allianceClaim.findFirst({ where: { userId: member.user.id }, select: { claimKey: true, period: true, droplets: true } }))
-			.toEqual({ claimKey: "daily-2k", period: today, droplets: 50 });
+			.toEqual({ claimKey: "daily-2k", period: today, droplets: 500 });
 		await prisma.allianceClaim.updateMany({ where: { userId: member.user.id, claimKey: "daily-2k" }, data: { period: "2020-01-01" } });
 		expect((await member.agent.get("/alliance/progress")).body.missions[0].claimed)
 			.toBe(false);
 		expect((await claim(member.agent, "daily-2k")).status)
 			.toBe(200);
 		expect((await getUser(member.user.id)).droplets)
-			.toBe(100);
+			.toBe(1000);
 	});
 
 	it("pays the weekly mission with its own share rule", async () => {
@@ -499,7 +501,7 @@ describe("goals and missions", () => {
 		expect((await claim(member.agent, "weekly-20k")).body)
 			.toEqual({ error: "Paint at least 300 pixels in this period to claim", status: 403 });
 		expect((await claim(leader.agent, "weekly-20k")).body)
-			.toEqual({ success: true, reward: 300, droplets: 300 });
+			.toEqual({ success: true, reward: 3000, droplets: 3000 });
 		expect((await claim(leader.agent, "weekly-20k")).status)
 			.toBe(409);
 		expect(await prisma.allianceClaim.findFirst({ where: { userId: leader.user.id, claimKey: "weekly-20k" }, select: { period: true } }))
@@ -943,6 +945,23 @@ describe("headquarters cashback", () => {
 			.toBe(80 + 4);
 		expect(await waiting(user.id))
 			.toBe(0);
+	});
+
+	it("pays a top-level alliance double: 20 pixels give 2 droplets", async () => {
+		const { agent: a, user, alliance } = await memberNearHq();
+		await prisma.alliance.update({ where: { id: alliance.id }, data: { pixelsPainted: ALLIANCE_LEVELS[TOP_LEVEL - 1]! } });
+		resetTopLevelCache();
+		const twenty = row(20, 0);
+		await paint(a, TILE, twenty.colors, twenty.coords);
+		expect((await getUser(user.id)).droplets)
+			.toBe(20 + 2);
+		expect(await waiting(user.id))
+			.toBe(0);
+		const top = await a.get("/alliance-levels/top");
+		expect(top.body.alliances)
+			.toContainEqual({ id: alliance.id, name: alliance.name });
+		await prisma.alliance.update({ where: { id: alliance.id }, data: { pixelsPainted: 0 } });
+		resetTopLevelCache();
 	});
 
 	it("counts the square of 500 pixels around the headquarters, across tiles, and nothing outside", async () => {

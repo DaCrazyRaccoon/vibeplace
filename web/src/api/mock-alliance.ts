@@ -31,20 +31,20 @@ const DAY_MS = 86_400_000;
 const TREASURY_ENTRIES = 50;
 
 const ACHIEVEMENTS: Array<Pick<AllianceAchievement, "key" | "kind" | "goal" | "reward">> = [
-  { key: "pixels-100k", kind: "pixels", goal: 100_000, reward: 250 },
-  { key: "pixels-1m", kind: "pixels", goal: 1_000_000, reward: 1000 },
-  { key: "pixels-10m", kind: "pixels", goal: 10_000_000, reward: 5000 },
-  { key: "members-10", kind: "members", goal: 10, reward: 100 },
-  { key: "members-25", kind: "members", goal: 25, reward: 250 },
-  { key: "members-50", kind: "members", goal: 50, reward: 500 },
-  { key: "active-5", kind: "active", goal: 5, reward: 100 },
-  { key: "active-15", kind: "active", goal: 15, reward: 300 },
-  { key: "active-30", kind: "active", goal: 30, reward: 750 },
+  { key: "pixels-100k", kind: "pixels", goal: 100_000, reward: 1000 },
+  { key: "pixels-1m", kind: "pixels", goal: 1_000_000, reward: 4000 },
+  { key: "pixels-10m", kind: "pixels", goal: 10_000_000, reward: 20_000 },
+  { key: "members-10", kind: "members", goal: 10, reward: 400 },
+  { key: "members-25", kind: "members", goal: 25, reward: 1000 },
+  { key: "members-50", kind: "members", goal: 50, reward: 2000 },
+  { key: "active-5", kind: "active", goal: 5, reward: 400 },
+  { key: "active-15", kind: "active", goal: 15, reward: 1200 },
+  { key: "active-30", kind: "active", goal: 30, reward: 3000 },
 ];
 
 const MISSIONS: Array<Pick<AllianceMission, "key" | "period" | "goal" | "reward" | "minPixels">> = [
-  { key: "daily-2k", period: "daily", goal: 2000, reward: 50, minPixels: 50 },
-  { key: "weekly-20k", period: "weekly", goal: 20_000, reward: 300, minPixels: 300 },
+  { key: "daily-2k", period: "daily", goal: 2000, reward: 500, minPixels: 50 },
+  { key: "weekly-20k", period: "weekly", goal: 20_000, reward: 3000, minPixels: 300 },
 ];
 
 export interface MockAllianceImage {

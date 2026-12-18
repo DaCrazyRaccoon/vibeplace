@@ -13,6 +13,7 @@
  * leader allows them back, and the member list is for leaders only (members
  * see the ranking, which lists members who painted since they joined).
  */
+import { AllianceCrest } from "@/components/map/AllianceCrest";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -921,6 +922,7 @@ function MyAlliance({
               >
                 {alliance.name}
               </Link>
+              <AllianceCrest id={alliance.id} className="ml-1.5 [&_svg]:size-4" />
             </h2>
             {/* One over the other on a phone: side by side they left a long name four short lines. */}
             <div className="flex shrink-0 gap-2 self-start max-sm:flex-col max-sm:items-end max-sm:gap-1">

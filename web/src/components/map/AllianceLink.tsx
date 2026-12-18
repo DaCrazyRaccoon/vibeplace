@@ -3,6 +3,7 @@
  * pages/AlliancePage). Outside a router (a panel rendered alone) the name
  * stays plain text.
  */
+import { AllianceCrest } from "@/components/map/AllianceCrest";
 import { Link, useInRouterContext } from "react-router";
 import { alliancePagePath } from "@/game/alliance";
 import { useT } from "@/i18n";
@@ -11,7 +12,13 @@ import { cn } from "@/lib/utils";
 export function AllianceLink({ id, name, className, onNavigate }: { id: number; name: string; className?: string; onNavigate?: () => void }) {
   const t = useT();
   const routed = useInRouterContext();
-  if (!routed) return <bdi className={className}>{name}</bdi>;
+  if (!routed)
+    return (
+      <span className={className}>
+        <bdi>{name}</bdi>
+        <AllianceCrest id={id} className="ml-1" />
+      </span>
+    );
   return (
     <Link
       to={alliancePagePath(id)}
@@ -23,6 +30,7 @@ export function AllianceLink({ id, name, className, onNavigate }: { id: number; 
       )}
     >
       <bdi>{name}</bdi>
+      <AllianceCrest id={id} className="ml-1" />
     </Link>
   );
 }

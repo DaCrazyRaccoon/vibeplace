@@ -39,6 +39,7 @@ import {
   type AllianceInviteLimits,
   type AllianceJoinRequest,
   type AllianceJoinRequests,
+  type AllianceLevelStep,
 } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -124,8 +125,10 @@ export function AllianceLevelCard({ alliance }: { alliance: Alliance }) {
   if (level == null || levelStart == null || !levels) return null;
   const next = nextLevelAt ?? null;
   const percent = Math.floor(levelProgress(alliance.pixelsPainted, levelStart, next) * 100);
-  const perkOf = (step: { discountPercent: number }) =>
-    step.discountPercent > 0 ? t("alliance.level.perk", { percent: step.discountPercent }) : t("alliance.level.perk.none");
+  const perkOf = (step: AllianceLevelStep) => {
+    if ((step.paybackMultiplier ?? 1) > 1 || step.crest) return t("alliance.level.perk.top", { percent: step.discountPercent });
+    return step.discountPercent > 0 ? t("alliance.level.perk", { percent: step.discountPercent }) : t("alliance.level.perk.none");
+  };
   const nextStep = next == null ? undefined : levels.find((step) => step.level === level + 1);
   const progress = next == null ? t("alliance.level.max") : t("alliance.level.progress", { pixels: alliance.pixelsPainted.toLocaleString(), next: next.toLocaleString() });
   const nextPerk = nextStep ? t("alliance.level.next", { perk: perkOf(nextStep) }) : null;

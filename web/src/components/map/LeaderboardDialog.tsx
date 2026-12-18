@@ -3,6 +3,7 @@
  * time-period filter, country filter for the region tab, and fly-to for
  * location rows (regions expose last painted coordinates).
  */
+import { AllianceCrest } from "@/components/map/AllianceCrest";
 import {useEffect, useState } from "react";
 import { ArrowLeft, Crown, MapPin } from "lucide-react";
 import { api, type LeaderboardEntry, type LeaderboardMode } from "@/api";
@@ -161,6 +162,7 @@ function LeaderboardRows({
                 {entry.allianceName && tab === "player" ? (
                   <span className="ml-1.5 text-xs font-normal text-text-muted">
                     [{entry.allianceName}]
+                    <AllianceCrest name={entry.allianceName} className="ml-0.5" />
                   </span>
                 ) : null}
               </span>

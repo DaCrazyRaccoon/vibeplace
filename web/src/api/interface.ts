@@ -325,6 +325,8 @@ export interface OpenplaceApi {
   getRegionAlliancesLeaderboard(city: number, mode: LeaderboardMode): Promise<LeaderboardEntry[]>;
   /** GET /alliances/region/:city: the alliance holding a city, if any. */
   getRegionClaim(city: number): Promise<import("./types").RegionClaim>;
+  /** The alliances at the top level, for their crest. Public. */
+  getTopAlliances(): Promise<{ alliances: import("./types").TopAlliance[] }>;
 
   /** All region sites as [lat, lng] — borders are their Voronoi cells. */
   getRegionPoints(): Promise<{ points: [number, number][] }>;

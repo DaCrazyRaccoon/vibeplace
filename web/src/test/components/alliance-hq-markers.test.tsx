@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, render, waitFor } from "@testing-library/react";
-import { AllianceHqMarkers, HQ_REFRESH_MS } from "@/components/map/AllianceHqMarkers";
+import { AllianceHqMarkers, HQ_FAR_ZOOM, HQ_REFRESH_MS } from "@/components/map/AllianceHqMarkers";
+import { useMapUi } from "@/components/map/map-ui-store";
 import type { AllianceHqMarker } from "@/api";
 import { apiMock, resetApiMock } from "./helpers/api-mock";
 import { createFakeMap, resetMapContext, type FakeMap } from "./helpers/map-mock";
@@ -89,44 +90,32 @@ describe("AllianceHqMarkers", () => {
     expect(foxes.opts.element).toHaveTextContent("Foxes HQ");
   });
 
-  it("closes the name on a tap elsewhere, on a map move and when another marker opens", async () => {
+  it("a click flies to the headquarters and opens its pixel, like a favourite", async () => {
     render(<AllianceHqMarkers />);
     await waitFor(() => expect(markers.instances).toHaveLength(2));
-    const [owls, foxes] = markers.instances.map((marker) => marker.opts.element);
-    owls.click();
-    expect(owls.getAttribute("aria-expanded")).toBe("true");
-    document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
-    expect(owls.getAttribute("aria-expanded")).toBe("false");
-
-    owls.click();
-    act(() => map.emit("movestart"));
-    expect(owls.getAttribute("aria-expanded")).toBe("false");
-
-    owls.click();
-    foxes.click();
-    expect(owls.getAttribute("aria-expanded")).toBe("false");
-    expect(foxes.getAttribute("aria-expanded")).toBe("true");
+    markers.instances[1].opts.element.click();
+    expect(map.flyTo).toHaveBeenCalledWith(expect.objectContaining({ center: [139.76, 35.68], zoom: 15 }));
+    expect(useMapUi.getState().pixelInfoOpen).toBe(true);
+    const selected = useMapUi.getState().selection;
+    expect(selected).not.toBeNull();
+    expect(selected!.lngLat.lng).toBeCloseTo(139.76, 2);
+    expect(selected!.lngLat.lat).toBeCloseTo(35.68, 2);
   });
 
-  it("Escape closes an open name and goes no further; with no name open it is left alone", async () => {
+  it("shrinks when zoomed out and grows back when zoomed in", async () => {
     render(<AllianceHqMarkers />);
     await waitFor(() => expect(markers.instances).toHaveLength(2));
     const owls = markers.instances[0].opts.element;
-    const reached = vi.fn();
-    window.addEventListener("keydown", reached);
-    try {
-      owls.click();
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-      expect(owls.getAttribute("aria-expanded")).toBe("false");
-      expect(reached).not.toHaveBeenCalled();
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
-      expect(reached).toHaveBeenCalledTimes(1);
-    } finally {
-      window.removeEventListener("keydown", reached);
-    }
+    expect(owls.hasAttribute("data-far")).toBe(false);
+    map.getZoom.mockReturnValue(HQ_FAR_ZOOM - 1);
+    act(() => map.emit("zoom"));
+    expect(owls.hasAttribute("data-far")).toBe(true);
+    map.getZoom.mockReturnValue(HQ_FAR_ZOOM);
+    act(() => map.emit("zoom"));
+    expect(owls.hasAttribute("data-far")).toBe(false);
   });
 
-  it("an avatar that does not load gives way to the shield, and the open marker sits above its neighbours", async () => {
+  it("an avatar that does not load gives way to the shield", async () => {
     render(<AllianceHqMarkers />);
     await waitFor(() => expect(markers.instances).toHaveLength(2));
     const withAvatar = markers.instances.map((marker) => marker.opts.element).find((el) => el.querySelector("img"));
@@ -134,18 +123,6 @@ describe("AllianceHqMarkers", () => {
     withAvatar!.querySelector("img")!.dispatchEvent(new Event("error"));
     expect(withAvatar!.querySelector("img")).toBeNull();
     expect(withAvatar!.querySelector("svg")).not.toBeNull();
-    expect(withAvatar!).toHaveClass("aria-expanded:!z-10");
-  });
-
-  it("shows the name after a tap and hides it on the next one", async () => {
-    render(<AllianceHqMarkers />);
-    await waitFor(() => expect(markers.instances).toHaveLength(2));
-    const button = markers.instances[1].opts.element;
-    expect(button.getAttribute("aria-expanded")).toBe("false");
-    button.click();
-    expect(button.getAttribute("aria-expanded")).toBe("true");
-    button.click();
-    expect(button.getAttribute("aria-expanded")).toBe("false");
   });
 
   it.each(["click", "pointerdown", "mousedown", "touchstart", "dblclick"])(

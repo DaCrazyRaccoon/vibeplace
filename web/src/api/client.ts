@@ -429,6 +429,7 @@ export function createRealClient(): OpenplaceApi {
     getRegionAlliancesLeaderboard: (city, mode) =>
       get(`/leaderboard/region/alliances/${city}/${mode}`),
     getRegionClaim: (city) => get(`/alliances/region/${city}`),
+    getTopAlliances: () => get("/alliance-levels/top"),
 
     getRegionPoints: () => get("/region/points"),
     getActivityHeatmap: (window) => get(withQuery("/heatmap", { window })),

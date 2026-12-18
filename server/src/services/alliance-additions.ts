@@ -4,7 +4,7 @@ import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { dayBucket, startOfUtcWeekWindow } from "../utils/day-bucket.js";
 import { decodeTemplateImage, TemplateInputError } from "./user-templates.js";
 import { announceLevel, logActivity } from "./alliance-activity.js";
-import { allianceLevel, discountedCost, levelDiscount } from "./alliance-levels.js";
+import { ALLIANCE_LEVELS, allianceLevel, discountedCost, levelDiscount, TOP_LEVEL, TOP_LEVEL_PAYBACK } from "./alliance-levels.js";
 
 /**
  * Alliance additions (routes/alliance-additions.ts): the treasury and its
@@ -207,20 +207,20 @@ export async function allianceAdditionsSummary(prisma: PrismaClient, allianceId:
 type AchievementKind = "pixels" | "members" | "active";
 
 const ACHIEVEMENTS: readonly { key: string; kind: AchievementKind; goal: number; reward: number }[] = [
-	{ key: "pixels-100k", kind: "pixels", goal: 100_000, reward: 250 },
-	{ key: "pixels-1m", kind: "pixels", goal: 1_000_000, reward: 1000 },
-	{ key: "pixels-10m", kind: "pixels", goal: 10_000_000, reward: 5000 },
-	{ key: "members-10", kind: "members", goal: 10, reward: 100 },
-	{ key: "members-25", kind: "members", goal: 25, reward: 250 },
-	{ key: "members-50", kind: "members", goal: 50, reward: 500 },
-	{ key: "active-5", kind: "active", goal: 5, reward: 100 },
-	{ key: "active-15", kind: "active", goal: 15, reward: 300 },
-	{ key: "active-30", kind: "active", goal: 30, reward: 750 }
+	{ key: "pixels-100k", kind: "pixels", goal: 100_000, reward: 1000 },
+	{ key: "pixels-1m", kind: "pixels", goal: 1_000_000, reward: 4000 },
+	{ key: "pixels-10m", kind: "pixels", goal: 10_000_000, reward: 20_000 },
+	{ key: "members-10", kind: "members", goal: 10, reward: 400 },
+	{ key: "members-25", kind: "members", goal: 25, reward: 1000 },
+	{ key: "members-50", kind: "members", goal: 50, reward: 2000 },
+	{ key: "active-5", kind: "active", goal: 5, reward: 400 },
+	{ key: "active-15", kind: "active", goal: 15, reward: 1200 },
+	{ key: "active-30", kind: "active", goal: 30, reward: 3000 }
 ];
 
 const MISSIONS: readonly { key: string; period: "daily" | "weekly"; goal: number; reward: number; minPixels: number }[] = [
-	{ key: "daily-2k", period: "daily", goal: 2000, reward: 50, minPixels: 50 },
-	{ key: "weekly-20k", period: "weekly", goal: 20_000, reward: 300, minPixels: 300 }
+	{ key: "daily-2k", period: "daily", goal: 2000, reward: 500, minPixels: 50 },
+	{ key: "weekly-20k", period: "weekly", goal: 20_000, reward: 3000, minPixels: 300 }
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -587,6 +587,35 @@ export async function hqPixelOf(prisma: PrismaClient, allianceId: number): Promi
 	if (hqPixels.size >= HQ_PIXEL_CACHE_MAX) hqPixels.clear();
 	hqPixels.set(allianceId, { at: Date.now(), hq });
 	return hq;
+}
+
+const TOP_LEVEL_TTL_MS = 5 * 60 * 1000;
+let topLevel: { at: number; list: Promise<{ id: number; name: string }[]> } | null = null;
+
+/** The alliances at the top level (their crest), most pixels first; kept for five minutes. */
+export function topLevelAlliances(prisma: PrismaClient): Promise<{ id: number; name: string }[]> {
+	if (!topLevel || Date.now() - topLevel.at >= TOP_LEVEL_TTL_MS) {
+		const list = prisma.alliance.findMany({
+			where: { pixelsPainted: { gte: ALLIANCE_LEVELS[TOP_LEVEL - 1]! } },
+			select: { id: true, name: true },
+			orderBy: { pixelsPainted: "desc" }
+		});
+		topLevel = { at: Date.now(), list };
+		list.catch(() => {
+			topLevel = null;
+		});
+	}
+	return topLevel.list;
+}
+
+/** Forgets the top-level list (tests, and after an alliance changes a lot). */
+export function resetTopLevelCache(): void {
+	topLevel = null;
+}
+
+/** How many times the normal payback this alliance earns: double at the top level. */
+export async function paybackMultiplierOf(prisma: PrismaClient, allianceId: number): Promise<number> {
+	return (await topLevelAlliances(prisma)).some(alliance => alliance.id === allianceId) ? TOP_LEVEL_PAYBACK : 1;
 }
 
 /** How many of the painted pixels of one tile count for the cashback: a colour (not the eraser, 0) inside the square around `hq`. */

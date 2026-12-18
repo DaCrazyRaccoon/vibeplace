@@ -17,7 +17,8 @@
       "King of the hill event",
       "Age check at signup",
       "Copyright report reason",
-      "Changelog link preview"
+      "Changelog link preview",
+      "Level 10 alliances: double payback and a gold crest"
     ],
     "changed": [
       "Account deletion waits 7 days",
@@ -26,7 +27,9 @@
       "Alliance template opacity is remembered",
       "King of the hill: points per pixel per second",
       "Mosaics end once finished",
-      "No link preview for reset links"
+      "No link preview for reset links",
+      "Alliance missions and goals pay more",
+      "HQ pins: smaller zoomed out, click to go there"
     ],
     "fixed": [
       "Easy paint skipped newly added templates",

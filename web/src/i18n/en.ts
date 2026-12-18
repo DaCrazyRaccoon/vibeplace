@@ -2001,6 +2001,8 @@ export const en = {
   "alliance.level.perks": "Level perks",
   "alliance.level.perk": "{percent}% off treasury prices",
   "alliance.level.perk.none": "No discount",
+  "alliance.level.perk.top": "{percent}% off, double payback, gold crest",
+  "alliance.crest": "Level 10 alliance",
   "alliance.level.needs": "{pixels} pixels",
   "alliance.level.current": "Current",
   "alliance.level.next": "Next: {perk}",

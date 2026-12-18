@@ -4,6 +4,7 @@
  * top members. A signed-in player without an alliance can ask to join when
  * the alliance takes requests, and withdraw the request.
  */
+import { AllianceCrest } from "@/components/map/AllianceCrest";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
@@ -231,6 +232,7 @@ export default function AlliancePage() {
         <div className="min-w-0 flex-1 space-y-1">
           <h1 dir="auto" className="text-2xl font-semibold [overflow-wrap:anywhere]">
             {alliance.name}
+            <AllianceCrest id={alliance.id} className="ml-2 [&_svg]:size-5" />
           </h1>
           <p className="flex flex-wrap items-center gap-2 text-sm text-text-muted">
             <AllianceLevelBadge level={alliance.level} />
