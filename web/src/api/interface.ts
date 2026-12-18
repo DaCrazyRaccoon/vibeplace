@@ -323,6 +323,8 @@ export interface OpenplaceApi {
   getAllianceLeaderboardTop(mode: LeaderboardMode): Promise<LeaderboardEntry[]>;
   getRegionPlayersLeaderboard(city: number, mode: LeaderboardMode): Promise<LeaderboardEntry[]>;
   getRegionAlliancesLeaderboard(city: number, mode: LeaderboardMode): Promise<LeaderboardEntry[]>;
+  /** GET /alliances/region/:city: the alliance holding a city, if any. */
+  getRegionClaim(city: number): Promise<import("./types").RegionClaim>;
 
   /** All region sites as [lat, lng] — borders are their Voronoi cells. */
   getRegionPoints(): Promise<{ points: [number, number][] }>;
@@ -474,6 +476,8 @@ export interface OpenplaceApi {
   uploadGameEventTarget(uploadId: string, stop: number, tileX: number, tileY: number, grid: Uint8Array): Promise<{ success: true; total: number }>;
   /** URL of the template image of one tile of an unlocked stop, or null. */
   getGameEventTemplateImage(id: number, stop: number, tileX: number, tileY: number): Promise<string | null>;
+  /** Blind canvas: the signed-in player's own pixels in the box, a tile-sized PNG URL (cache-busted); null when there is none. */
+  getBlindOwnImage(id: number): Promise<string | null>;
 
   /* ---------------- Events extra (group B): history, leaderboards, template polls ---------------- */
   /** Public: ended events, newest first. `before`: the `nextBefore` of the page above. */
@@ -623,6 +627,8 @@ export interface OpenplaceApi {
   getFriends(): Promise<import("./types-social").FriendsResponse>;
   /** Sends a request; a request already open from that player makes the two friends at once. */
   requestFriend(userId: number): Promise<import("./types-social").FriendActionResponse>;
+  /** POST /users/:id/kudos: thanks a player (no reward). */
+  giveKudos(userId: number): Promise<{ success: true; count: number; left: number }>;
   acceptFriend(userId: number): Promise<import("./types-social").FriendActionResponse>;
   declineFriend(userId: number): Promise<import("./types-social").FriendActionResponse>;
   /** Ends a friendship or takes back the own open request. */

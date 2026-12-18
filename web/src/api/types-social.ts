@@ -60,6 +60,17 @@ export interface ShowcaseEntry {
 
 export type FriendState = "none" | "friends" | "outgoing" | "incoming";
 
+/** Why the viewer cannot give a kudos now (server services/kudos.ts). */
+export type KudosBlock = "self" | "new-account" | "weekly-limit" | "recently" | "same-alliance" | "related" | "suspended";
+
+/** Kudos received; for a signed-in viewer, whether they may give one. */
+export interface KudosView {
+  count: number;
+  canGive?: boolean;
+  blocked?: KudosBlock | null;
+  left?: number;
+}
+
 /** GET /users/:id of an account that can be shown. */
 export interface PublicProfile {
   id: number;
@@ -81,6 +92,8 @@ export interface PublicProfile {
   /** Only when the player shows their last pixel. */
   lastPixel?: { latitude: number; longitude: number };
   acceptsFriendRequests: boolean;
+  /** Older servers send none. */
+  kudos?: KudosView;
   /** The viewer's own profile. */
   own?: true;
   /** The signed-in viewer's link to this player. */

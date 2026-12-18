@@ -905,6 +905,39 @@ export function HillForm({ value, onChange }: { value: HillDraft; onChange: (nex
   );
 }
 
+export interface BlindDraft {
+  /** The box's top-left pixel, as for a treasure spot. */
+  corner: string;
+  width: string;
+  height: string;
+  prize: string;
+  minPixels: string;
+}
+
+export const emptyBlind = (): BlindDraft => ({ corner: "", width: "100", height: "100", prize: "", minPixels: "20" });
+
+export function BlindForm({ value, onChange }: { value: BlindDraft; onChange: (next: BlindDraft) => void }) {
+  const t = useT();
+  const place = parsePixelInput(value.corner);
+  const set = (patch: Partial<BlindDraft>) => onChange({ ...value, ...patch });
+  return (
+    <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-3">
+      <p className="text-xs text-text-muted">{t("admin.events.blind.hint")}</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <div className="col-span-2 flex flex-col gap-1.5 sm:col-span-1">
+          <Label htmlFor="event-blind-corner">{t("admin.events.blind.corner")}</Label>
+          <Input id="event-blind-corner" placeholder={POSITION_PLACEHOLDER} value={value.corner} onChange={(e) => set({ corner: e.target.value })} />
+        </div>
+        <NumberField id="event-blind-width" label={t("admin.events.blind.width")} value={value.width} onChange={(width) => set({ width })} />
+        <NumberField id="event-blind-height" label={t("admin.events.blind.height")} value={value.height} onChange={(height) => set({ height })} />
+        <NumberField id="event-blind-prize" label={t("admin.events.blind.prize")} value={value.prize} onChange={(prize) => set({ prize })} placeholder="500" />
+        <NumberField id="event-blind-min" label={t("admin.events.hill.minPixels")} value={value.minPixels} onChange={(minPixels) => set({ minPixels })} />
+      </div>
+      {place ? <SpotPreview tileX={place.tileX} tileY={place.tileY} x={place.x} y={place.y} /> : null}
+    </fieldset>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Draft to request                                                   */
 /* ------------------------------------------------------------------ */
@@ -916,6 +949,7 @@ export interface TypedDrafts {
   clash: ClashDraft;
   treasure: TreasureDraft;
   hill: HillDraft;
+  blind: BlindDraft;
 }
 
 export const emptyDrafts = (): TypedDrafts => ({
@@ -925,6 +959,7 @@ export const emptyDrafts = (): TypedDrafts => ({
   clash: emptyClash(),
   treasure: emptyTreasure(),
   hill: emptyHill(),
+  blind: emptyBlind(),
 });
 
 export interface TemplateUpload {
@@ -1043,6 +1078,19 @@ export function buildTypedEvent(type: Exclude<GameEventType, "classic">, drafts:
       uploads: [],
       shares: [],
     };
+  }
+  if (type === "blind") {
+    const draft = drafts.blind;
+    const place = parsePixelInput(draft.corner);
+    if (!place) return fail("admin.events.problem.blindCorner");
+    const width = amount(draft.width, 10, 1000, 100);
+    const height = amount(draft.height, 10, 1000, 100);
+    if (width === null || height === null || place.x + width > 1000 || place.y + height > 1000) return fail("admin.events.problem.blindSize");
+    const prize = amount(draft.prize, 0, MAX_DROPLETS);
+    if (prize === null) return fail("admin.events.problem.reward");
+    const minPixels = amount(draft.minPixels, 1, width * height, 1);
+    if (minPixels === null) return fail("admin.events.problem.minPixels");
+    return { ok: true, request: { config: { ...place, width, height, prize, minPixels } }, uploads: [], shares: [] };
   }
   if (type === "hill") {
     const draft = drafts.hill;

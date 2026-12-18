@@ -15,12 +15,15 @@ import { isPaintableColor } from "../utils/colors.js";
  * - hill: king of the hill. One small square; every few minutes the alliance
  *   whose members hold most of its pixels holds the hill. The alliance that
  *   held it longest wins.
+ * - blind: blind canvas. Nobody sees the pixels inside the area while it
+ *   runs (services/blind-canvas.ts); they are revealed when it ends. Every
+ *   painter with enough pixels there gets the prize.
  *
  * Treasure coordinates stay in `config` and are only shown once a spot is
  * found (publicEventView).
  */
 
-export const EVENT_TYPES = ["classic", "mosaic", "tour", "tilebuild", "clash", "treasure", "hill"] as const;
+export const EVENT_TYPES = ["classic", "mosaic", "tour", "tilebuild", "clash", "treasure", "hill", "blind"] as const;
 export type EventType = typeof EVENT_TYPES[number];
 
 export function isEventType(value: unknown): value is EventType {
@@ -151,7 +154,21 @@ export interface HillConfig {
 	minPixels: number;
 }
 
-export type EventConfig = MosaicConfig | StopsConfig | ClashConfig | TreasureConfig | HillConfig | null;
+/** Blind canvas: the hidden box, inside one game tile. */
+export interface BlindConfig {
+	tileX: number;
+	tileY: number;
+	/** Top-left pixel of the box in the tile. */
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	/** Droplets for each painter with minPixels standing in the box at the end. */
+	prize: number;
+	minPixels: number;
+}
+
+export type EventConfig = MosaicConfig | StopsConfig | ClashConfig | TreasureConfig | HillConfig | BlindConfig | null;
 
 export interface MosaicState {
 	correct: number;
@@ -194,7 +211,15 @@ export interface HillState {
 	alliances: HillAlliance[];
 }
 
-export type EventState = MosaicState | StopsState | ClashState | TreasureState | HillState | null;
+export interface BlindState {
+	/** When the box was cleared at the start, ISO; null before. */
+	maskedAt: string | null;
+	/** Painters and pixels so far, for the panel (no picture). */
+	painters: number;
+	pixels: number;
+}
+
+export type EventState = MosaicState | StopsState | ClashState | TreasureState | HillState | BlindState | null;
 
 export const MAX_MILESTONES = 10;
 export const MAX_STOPS = 100;
@@ -342,6 +367,30 @@ function validateHill(raw: Record<string, unknown>): Validated<HillConfig> {
 	return { config: { tileX, tileY, x, y, size, prize, minPixels } };
 }
 
+export const MIN_BLIND_SIZE = 10;
+
+function validateBlind(raw: Record<string, unknown>): Validated<BlindConfig> {
+	const tileX = wholeNumber(raw["tileX"], 0, TILE_COUNT - 1);
+	const tileY = wholeNumber(raw["tileY"], 0, TILE_COUNT - 1);
+	const x = wholeNumber(raw["x"], 0, TILE_SIZE - 1);
+	const y = wholeNumber(raw["y"], 0, TILE_SIZE - 1);
+	if (tileX === null || tileY === null || x === null || y === null) return { error: "The box's corner is not a valid pixel" };
+	const width = wholeNumber(raw["width"] ?? 100, MIN_BLIND_SIZE, TILE_SIZE);
+	const height = wholeNumber(raw["height"] ?? 100, MIN_BLIND_SIZE, TILE_SIZE);
+	if (width === null || height === null) return { error: `The box is ${MIN_BLIND_SIZE} to ${TILE_SIZE} pixels on each side` };
+	if (x + width > TILE_SIZE || y + height > TILE_SIZE) return { error: "The box must fit inside one tile" };
+	const prize = wholeNumber(raw["prize"], 0, MAX_DROPLETS);
+	if (prize === null) return { error: "Prizes must be between 0 and 100,000,000 droplets" };
+	const minPixels = wholeNumber(raw["minPixels"] ?? 1, 1, width * height);
+	if (minPixels === null) return { error: "Minimum pixels must be between 1 and the box's pixel count" };
+	return { config: { tileX, tileY, x, y, width, height, prize, minPixels } };
+}
+
+/** World position of the blind box's centre, for the location link. */
+export function blindCenter(config: BlindConfig): { lat: number; lng: number } {
+	return worldPixelToLatLng(config.tileX * TILE_SIZE + config.x + config.width / 2, config.tileY * TILE_SIZE + config.y + config.height / 2);
+}
+
 /** World position of the hill's centre, for the location link. */
 export function hillCenter(config: HillConfig): { lat: number; lng: number } {
 	return worldPixelToLatLng(config.tileX * TILE_SIZE + config.x + config.size / 2, config.tileY * TILE_SIZE + config.y + config.size / 2);
@@ -358,6 +407,7 @@ export function validateEventConfig(type: EventType, raw: unknown): Validated<Ev
 	case "clash": return validateClash(object);
 	case "treasure": return validateTreasure(object);
 	case "hill": return validateHill(object);
+	case "blind": return validateBlind(object);
 	}
 }
 
@@ -374,6 +424,7 @@ export function initialState(type: EventType, config: EventConfig, firstStopTota
 	}
 	case "treasure": return { spots: (config as TreasureConfig).spots.map(() => ({ winners: [] })) };
 	case "hill": return { holder: null, checkedAt: null, alliances: [] };
+	case "blind": return { maskedAt: null, painters: 0, pixels: 0 };
 	}
 }
 
@@ -501,6 +552,23 @@ export function publicEventView(event: ViewInput): { tiles: EventTile[]; activeT
 				square: { tileX: config.tileX, tileY: config.tileY, x: config.x, y: config.y, size: config.size },
 				holder: holder ? { id: holder.id, name: holder.name } : null,
 				alliances: state.alliances.slice(0, 10),
+				prize: config.prize,
+				minPixels: config.minPixels
+			}
+		};
+	}
+	case "blind": {
+		const config = event.config as BlindConfig;
+		const state = event.state as BlindState;
+		const center = blindCenter(config);
+		return {
+			...base,
+			locationLat: center.lat,
+			locationLng: center.lng,
+			play: {
+				box: { tileX: config.tileX, tileY: config.tileY, x: config.x, y: config.y, width: config.width, height: config.height },
+				painters: state.painters,
+				pixels: state.pixels,
 				prize: config.prize,
 				minPixels: config.minPixels
 			}

@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { RegionService } from "./region.js";
+import { isHiddenPixel, loadBlindAreas } from "./blind-canvas.js";
 
 export interface LastPixel {
 	tileX: number;
@@ -29,7 +30,10 @@ export async function lastPixelsOf(prisma: PrismaClient, userIds: number[]): Pro
 			" UNION ALL "
 		)));
 	}
+	// A pixel inside a running blind canvas is not pointed at (services/blind-canvas.ts).
+	const blind = await loadBlindAreas(prisma);
 	for (const row of rows) {
+		if (isHiddenPixel(blind, row.tileX, row.tileY, row.x, row.y)) continue;
 		found.set(Number(row.paintedBy), {
 			tileX: row.tileX,
 			tileY: row.tileY,

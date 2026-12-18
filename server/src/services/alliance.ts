@@ -1,4 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
+import { isHiddenPixel, loadBlindAreas } from "./blind-canvas.js";
 import { dayBucket, startOfUtcMonth, startOfUtcWeekWindow } from "../utils/day-bucket.js";
 import { escapeHtmlAndTrim } from "../utils/html.js";
 import { UserService } from "./user.js";
@@ -890,7 +891,10 @@ export class AllianceService {
 				shown.map(m => Prisma.sql`(SELECT paintedBy, tileX, tileY, x, y FROM Pixel WHERE paintedBy = ${m.id} ORDER BY paintedAt DESC, id DESC LIMIT 1)`),
 				" UNION ALL "
 			));
+			const blind = await loadBlindAreas(this.prisma);
 			for (const last of lasts) {
+				// Not inside a running blind canvas (services/blind-canvas.ts).
+				if (isHiddenPixel(blind, last.tileX, last.tileY, last.x, last.y)) continue;
 				const coords = RegionService.pixelsToCoordinates([last.tileX, last.tileY], [last.x, last.y]);
 				lastPixels.set(Number(last.paintedBy), coords);
 			}

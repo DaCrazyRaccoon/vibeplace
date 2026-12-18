@@ -535,7 +535,7 @@ describe("AdminEventsPage event types", () => {
     fireEvent.change(screen.getByLabelText("Event ends"), { target: { value: "2026-09-10T12:00" } });
   };
 
-  it("offers the seven types, classic first and chosen", async () => {
+  it("offers the eight types, classic first and chosen", async () => {
     await renderLoadedPage();
     const radios = screen.getAllByRole("radio");
     expect(radios.map((radio) => radio.textContent)).toEqual([
@@ -546,6 +546,7 @@ describe("AdminEventsPage event types", () => {
       expect.stringContaining("Colour clash"),
       expect.stringContaining("Treasure hunt"),
       expect.stringContaining("King of the hill"),
+      expect.stringContaining("Blind canvas"),
     ]);
     expect(radios[0]).toHaveAttribute("aria-checked", "true");
   });

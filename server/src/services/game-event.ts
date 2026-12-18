@@ -2,12 +2,15 @@ import { deflateSync, inflateSync } from "node:zlib";
 import { Prisma, PrismaClient } from "@prisma/client";
 import sharp from "sharp";
 import { emitToAll } from "./live.js";
+import { resetBlindAreas } from "./blind-canvas.js";
 import { NotificationService } from "./notification.js";
 import { logModAction } from "./moderation-log.js";
 import { TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { COLOR_PALETTE, onPaletteChange } from "../utils/colors.js";
 import { ValidationError } from "../utils/error.js";
 import {
+	BlindConfig,
+	BlindState,
 	ClashConfig,
 	ClashState,
 	EventConfig,
@@ -162,6 +165,7 @@ async function activeEventsCached(prisma: PrismaClient): Promise<SerializedEvent
 
 export function invalidateEventCache(): void {
 	cache = null;
+	resetBlindAreas();
 }
 
 /** Player-facing list of running events (for the map outlines). */
@@ -803,6 +807,7 @@ export async function onPaintCommitted(prisma: PrismaClient, userId: number, isA
 async function advanceEvent(prisma: PrismaClient, event: SerializedEvent): Promise<void> {
 	if (event.type === "clash") return refreshClash(prisma, event);
 	if (event.type === "hill") return refreshHill(prisma, event);
+	if (event.type === "blind") return refreshBlind(prisma, event);
 	if (!usesTargets(event.type)) return;
 	const stopIndex = event.type === "mosaic" ? 0 : (event.state as StopsState).stop;
 	if (event.type !== "mosaic" && stopIndex >= (event.config as StopsConfig).stops.length) return;
@@ -853,6 +858,65 @@ export async function advanceEvents(prisma: PrismaClient): Promise<void> {
 	} catch (error) {
 		console.error("[GameEvent] upload cleanup failed:", error);
 	}
+}
+
+/* ---------------- Blind canvas --------------------------------------- */
+
+// The import is dynamic: pixel.ts imports this module (as pixel-moderation.ts does).
+let pixelServicePromise: Promise<{ updatePixelTile(tileX: number, tileY: number, season?: number): Promise<unknown> }> | null = null;
+function tileRedrawer() {
+	pixelServicePromise ??= import("./pixel.js").then(m => m.pixelService);
+	return pixelServicePromise;
+}
+
+function blindWhere(config: BlindConfig): Prisma.Sql {
+	return Prisma.sql`p.season = 0 AND p.tileX = ${config.tileX} AND p.tileY = ${config.tileY}
+		AND p.x >= ${config.x} AND p.x < ${config.x + config.width}
+		AND p.y >= ${config.y} AND p.y < ${config.y + config.height} AND p.colorId <> 0`;
+}
+
+/** Standing pixels painted in the box since the start, per painter. */
+async function blindCounts(db: Db, event: SerializedEvent, until: Date): Promise<Map<number, number>> {
+	const rows = await db.$queryRaw<{ userId: number; n: bigint }[]>(Prisma.sql`
+		SELECT p.paintedBy AS userId, COUNT(*) AS n FROM Pixel p
+		WHERE ${blindWhere(event.config as BlindConfig)} AND p.paintedAt >= ${event.startsAt} AND p.paintedAt <= ${until}
+		GROUP BY p.paintedBy
+	`);
+	return new Map(rows.map(row => [Number(row.userId), Number(row.n)]));
+}
+
+/**
+ * Clears the box at the first sweep after the start (its tile is redrawn
+ * without the box's pixels, services/blind-canvas.ts) and keeps the
+ * painter and pixel counts of the panel current.
+ */
+async function refreshBlind(prisma: PrismaClient, event: SerializedEvent): Promise<void> {
+	const config = event.config as BlindConfig;
+	const state = event.state as BlindState;
+	let maskedAt = state.maskedAt;
+	if (!maskedAt) {
+		resetBlindAreas();
+		await (await tileRedrawer()).updatePixelTile(config.tileX, config.tileY, 0);
+		maskedAt = new Date()
+			.toISOString();
+	}
+	const counts = await blindCounts(prisma, event, new Date());
+	const painters = counts.size;
+	const pixels = [...counts.values()].reduce((sum, n) => sum + n, 0);
+	if (maskedAt === state.maskedAt && painters === state.painters && pixels === state.pixels) return;
+	await prisma.$transaction(async (tx) => {
+		const fresh = await lockRunningEvent(tx, event.id);
+		if (!fresh || fresh.type !== "blind") return;
+		await tx.gameEvent.update({ where: { id: event.id }, data: { state: JSON.stringify({ maskedAt, painters, pixels } satisfies BlindState) } });
+	}, PLAY_TX);
+	invalidateEventCache();
+}
+
+/** The reveal: the box's tile is drawn again with every pixel. Runs before the settlement, also after a restart. */
+async function revealBlind(event: SerializedEvent): Promise<void> {
+	resetBlindAreas();
+	const config = event.config as BlindConfig;
+	await (await tileRedrawer()).updatePixelTile(config.tileX, config.tileY, 0);
 }
 
 /* ---------------- King of the hill ------------------------------------ */
@@ -993,6 +1057,10 @@ export async function liveStandings(prisma: PrismaClient, event: SerializedEvent
 		for (const row of rows) add(Number(row.userId), Number(row.n));
 		break;
 	}
+	case "blind":
+		// Counts only: the standings show how many pixels each painter has there, never where.
+		for (const [userId, n] of await blindCounts(prisma, event, now)) add(userId, n);
+		break;
 	}
 	for (const [userId, n] of pixels) {
 		if (n <= 0) pixels.delete(userId);
@@ -1087,6 +1155,19 @@ async function settleTyped(tx: Prisma.TransactionClient, event: SerializedEvent)
 		await payAwards(tx, event.id, awards);
 		return { pixels, hill: { winner: winner?.name ?? null } };
 	}
+	if (event.type === "blind") {
+		const config = event.config as BlindConfig;
+		const counts = await blindCounts(tx, event, event.endsAt);
+		const awards: NewAward[] = [];
+		for (const [userId, n] of counts) {
+			pixels.set(userId, n);
+			if (n >= config.minPixels && config.prize > 0) awards.push({ userId, kind: "blind", refKey: "paint", droplets: config.prize, pixels: n });
+		}
+		await payAwards(tx, event.id, awards);
+		const state = event.state as BlindState;
+		await tx.gameEvent.update({ where: { id: event.id }, data: { state: JSON.stringify({ ...state, painters: counts.size, pixels: [...counts.values()].reduce((sum, n) => sum + n, 0) } satisfies BlindState) } });
+		return { pixels };
+	}
 	if (event.type !== "treasure") throw new Error(`settleTyped: no settlement for ${event.type satisfies "classic"}`);
 	// Treasure: every prize was paid when its spot was found.
 	const found = await tx.gameEventAward.findMany({ where: { eventId: event.id }, select: { userId: true, pixels: true } });
@@ -1095,6 +1176,11 @@ async function settleTyped(tx: Prisma.TransactionClient, event: SerializedEvent)
 }
 
 async function settleEvent(prisma: PrismaClient, eventId: number): Promise<void> {
+	// A blind canvas is revealed first, so the final picture and the share
+	// images show its pixels. A failed reveal stops the settlement; the next
+	// sweep tries again.
+	const pending = await prisma.gameEvent.findFirst({ where: { id: eventId, endedAt: null, type: "blind" } });
+	if (pending && pending.endsAt.getTime() <= Date.now()) await revealBlind(serialize(pending));
 	// The claim, the payouts and the payout record commit together (audit
 	// B-2): the claim used to commit first, so a failure after it (a crash,
 	// a timeout, an oversized payout record) left an ended event that nobody

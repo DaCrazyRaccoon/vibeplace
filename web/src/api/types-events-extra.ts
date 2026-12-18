@@ -24,6 +24,7 @@ export type PastEventResult =
   | { kind: "stops"; done: number; stops: number }
   | { kind: "treasure"; found: number; spots: number }
   | { kind: "hill"; winner: string | null; alliances: Array<{ name: string; seconds: number }> }
+  | { kind: "blind"; painters: number; pixels: number }
   | null;
 
 /** An ended event in the list of GET /event/history. */

@@ -6,6 +6,8 @@ import { handleServiceError } from "../middleware/errorHandler.js";
 import { adminMiddleware } from "./admin.js";
 import { AuthenticatedRequest } from "../types/index.js";
 import { makeEventShareCodes, shareKey } from "../services/event-share.js";
+import { ownPixelsPng } from "../services/blind-canvas.js";
+import { rateLimiter } from "../services/rate-limiter.js";
 import { logModAction } from "../services/moderation-log.js";
 import { NotificationService } from "../services/notification.js";
 
@@ -30,6 +32,8 @@ import {
 	validEventCooldownMs
 } from "../services/game-event.js";
 import {
+	blindCenter,
+	BlindConfig,
 	ClashConfig,
 	EventConfig,
 	EventState,
@@ -129,6 +133,13 @@ function startLines(type: EventType, config: EventConfig, reward: number): (stri
 			`**Prize** ${hill.prize.toLocaleString()} droplets per member of the alliance that held it longest, with ${hill.minPixels.toLocaleString()}+ pixels there. Members who joined after the start get nothing.`
 		];
 	}
+	case "blind": {
+		const blind = config as BlindConfig;
+		return [
+			`**The box** ${blind.width} × ${blind.height} pixels. Nobody sees what is painted there, not even the painter, until it ends.`,
+			blind.prize > 0 ? `**Prize** ${blind.prize.toLocaleString()} droplets for everyone with ${blind.minPixels.toLocaleString()}+ pixels standing there at the end.` : null
+		];
+	}
 	}
 }
 
@@ -212,6 +223,29 @@ export default function (app: App) {
 			});
 		} catch (error) {
 			console.error("Error reading event membership:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
+
+	/** Blind canvas: the viewer's own pixels in the box, a transparent tile-sized PNG (services/blind-canvas.ts). */
+	app.get("/event/:id/blind/mine.png", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const id = /^\d{1,10}$/.test(req.params["id"] ?? "") ? Number(req.params["id"]) : 0;
+			if (!rateLimiter.checkRateLimit(String(req.user!.id), 30, 60_000, "blind-mine").allowed) {
+				return res.status(429)
+					.json({ error: "Too many requests. Please try again later.", status: 429 });
+			}
+			const own = id > 0 ? await ownPixelsPng(prisma, id, req.user!.id) : null;
+			if (!own) {
+				return res.status(404)
+					.json({ error: "Not Found", status: 404 });
+			}
+			res.setHeader("Content-Type", "image/png");
+			res.setHeader("Cache-Control", "private, no-store");
+			return res.send(own.png);
+		} catch (error) {
+			console.error("Error drawing own blind pixels:", error);
 			return res.status(500)
 				.json({ error: "Internal Server Error", status: 500 });
 		}
@@ -392,6 +426,29 @@ export default function (app: App) {
 				const hill = config as HillConfig;
 				validTiles = [{ x: hill.tileX, y: hill.tileY }];
 				templateCenter = hillCenter(hill);
+			}
+			if (type === "blind") {
+				const blind = config as BlindConfig;
+				validTiles = [{ x: blind.tileX, y: blind.tileY }];
+				templateCenter = blindCenter(blind);
+			}
+			// A blind canvas shares its tile with no other open event: another
+			// event's progress, standings or template scan there would give away
+			// what was painted in the hidden box.
+			if (validTiles.length > 0) {
+				const open = await prisma.gameEvent.findMany({ where: { endedAt: null, endsAt: { gt: new Date() } }, select: { type: true, tiles: true } });
+				const mine = new Set(validTiles.map(tile => `${tile.x},${tile.y}`));
+				const clash = open.some((other) => {
+					if (type !== "blind" && other.type !== "blind") return false;
+					let theirs: EventTile[] = [];
+					try {
+						theirs = JSON.parse(other.tiles) as EventTile[];
+					} catch {
+						return false;
+					}
+					return theirs.some(tile => mine.has(`${tile.x},${tile.y}`));
+				});
+				if (clash) return bad(type === "blind" ? "Another event is running on this tile" : "A blind canvas is running on one of these tiles");
 			}
 			const center = templateCenter ?? tilesCenter(validTiles);
 			const cooldown = lowerCooldown === true;

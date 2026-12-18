@@ -5,7 +5,9 @@ import { isBlockedRole } from "../utils/roles.js";
 import { achievementsView } from "./achievements.js";
 import { badgeFields, topPainterId } from "./badges.js";
 import { friendState } from "./friends.js";
+import { kudosView } from "./kudos.js";
 import type { LinkPreview } from "./link-preview.js";
+import { isHiddenPixel, loadBlindAreas } from "./blind-canvas.js";
 import { RegionService } from "./region.js";
 import { shownStreak, SocialError, socialSettings, syncStreak } from "./streak.js";
 import { UserService } from "./user.js";
@@ -129,7 +131,7 @@ export async function publicProfile(prisma: PrismaClient, userId: number, viewer
 		return { id: user.id, name, suspended: true as const };
 	}
 	const own = viewerId === user.id;
-	const [rank, topId, streak, achievements, showcase, settings, friend, last] = await Promise.all([
+	const [rank, topId, streak, achievements, showcase, settings, friend, last, kudos] = await Promise.all([
 		globalRank(prisma, user.id, user.pixelsPainted),
 		topPainterId(),
 		syncStreak(prisma, user.id),
@@ -139,7 +141,10 @@ export async function publicProfile(prisma: PrismaClient, userId: number, viewer
 		viewerId !== null && !own ? friendState(prisma, viewerId, user.id) : null,
 		user.showLastPixel
 			? prisma.pixel.findFirst({ where: { paintedBy: user.id }, orderBy: [{ paintedAt: "desc" }, { id: "desc" }], select: { tileX: true, tileY: true, x: true, y: true } })
-			: null
+				// Inside a running blind canvas only the painter sees where they painted.
+				.then(async pixel => (pixel && !own && isHiddenPixel(await loadBlindAreas(prisma), pixel.tileX, pixel.tileY, pixel.x, pixel.y) ? null : pixel))
+			: null,
+		kudosView(prisma, user.id, viewerId)
 	]);
 	return {
 		id: user.id,
@@ -159,6 +164,7 @@ export async function publicProfile(prisma: PrismaClient, userId: number, viewer
 		showcase,
 		...(last && { lastPixel: RegionService.pixelsToCoordinates([last.tileX, last.tileY], [last.x, last.y]) }),
 		acceptsFriendRequests: settings.allowFriendRequests,
+		kudos,
 		...(own && { own: true as const }),
 		...(friend !== null && { friend })
 	};

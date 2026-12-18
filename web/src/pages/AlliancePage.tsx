@@ -287,6 +287,28 @@ export default function AlliancePage() {
           </ol>
         )}
       </section>
+
+      {alliance.regions && alliance.regions.length > 0 ? (
+        <section aria-label={t("alliance.page.regions")} className="space-y-2">
+          <h2 className={HEADING}>{t("alliance.page.regions")}</h2>
+          <p className="text-sm text-text-muted">{t("alliance.page.regions.hint")}</p>
+          <ul className="space-y-1">
+            {alliance.regions.map((region) => (
+              <li key={region.cityId} className="flex min-h-11 items-center gap-2.5 rounded-lg border border-border bg-surface-sunken px-3">
+                <MapPin className="size-4 shrink-0 text-text-muted" aria-hidden />
+                <Link
+                  to={mapPath(region.latitude, region.longitude)}
+                  className="min-w-0 flex-1 break-words py-2 text-sm underline decoration-dotted underline-offset-4 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                >
+                  <bdi>{region.name}</bdi>
+                </Link>
+                <span className="shrink-0 text-xs text-text-muted">{t("alliance.page.regions.since", { when: formatRelativeTime(new Date(region.since)) })}</span>
+                <span className="w-12 shrink-0 text-right text-sm font-semibold tabular-nums">{t("region.share", { share: region.share })}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

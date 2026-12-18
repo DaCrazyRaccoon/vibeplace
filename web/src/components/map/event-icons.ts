@@ -1,5 +1,5 @@
 /** One icon per event type, shared by the admin picker and the player panel. */
-import { Blocks, Gem, LayoutGrid, Mountain, PartyPopper, Route, Swords, type LucideIcon } from "lucide-react";
+import { Blocks, EyeOff, Gem, LayoutGrid, Mountain, PartyPopper, Route, Swords, type LucideIcon } from "lucide-react";
 import type { GameEventType } from "@/api/types";
 
 export const EVENT_TYPE_ICONS: Record<GameEventType, LucideIcon> = {
@@ -10,4 +10,5 @@ export const EVENT_TYPE_ICONS: Record<GameEventType, LucideIcon> = {
   clash: Swords,
   treasure: Gem,
   hill: Mountain,
+  blind: EyeOff,
 };

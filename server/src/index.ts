@@ -2,6 +2,7 @@ import dotenv from "dotenv";
 dotenv.config();
 
 import { sweepAccountDeletions } from "./services/account-deletion.js";
+import { runRegionClaims } from "./services/region-claims.js";
 import { ONLINE_SAMPLE_INTERVAL_MS, recordOnlineSample } from "./services/activity.js";
 import { startQuietBoost } from "./services/quiet-boost.js";
 import { startUptimeSampler } from "./services/uptime.js";
@@ -101,6 +102,15 @@ const server = app.listen(port, async () => {
 	// queue run again (audit B-7).
 	resumeInterruptedBanOps(prisma)
 		.catch(error => console.error("Boot sweep of interrupted ban operations failed:", error));
+
+	// Alliance region claims: counted once a day (the run skips itself when
+	// the last one is under 20 h old, so the hourly check is cheap).
+	runRegionClaims(prisma)
+		.catch(error => console.error("Region claim run failed:", error));
+	timers.push(setInterval(() => {
+		runRegionClaims(prisma)
+			.catch(error => console.error("Region claim run failed:", error));
+	}, 60 * 60 * 1000));
 
 	// Accounts whose deletion grace period is over are deleted hourly.
 	timers.push(setInterval(() => {

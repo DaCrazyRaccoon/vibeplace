@@ -190,6 +190,7 @@ const rows: Row[] = [
   { name: "getAllianceLeaderboardTop", call: (a) => a.getAllianceLeaderboardTop("week"), method: "GET", path: "/leaderboard/alliance/week" },
   { name: "getRegionPlayersLeaderboard", call: (a) => a.getRegionPlayersLeaderboard(7, "today"), method: "GET", path: "/leaderboard/region/players/7/today" },
   { name: "getRegionAlliancesLeaderboard", call: (a) => a.getRegionAlliancesLeaderboard(7, "today"), method: "GET", path: "/leaderboard/region/alliances/7/today" },
+  { name: "getRegionClaim", call: (a) => a.getRegionClaim(7), method: "GET", path: "/alliances/region/7" },
   { name: "getRegionPoints", call: (a) => a.getRegionPoints(), method: "GET", path: "/region/points" },
   { name: "getArchiveSnapshots", call: (a) => a.getArchiveSnapshots(), method: "GET", path: "/archive/snapshots" },
   { name: "getStatusSummary", call: (a) => a.getStatusSummary(), method: "GET", path: "/status/summary" },
@@ -328,6 +329,7 @@ const rows: Row[] = [
   { name: "removeShowcase", call: (a) => a.removeShowcase(2), method: "DELETE", path: "/me/showcase/2" },
   { name: "getFriends", call: (a) => a.getFriends(), method: "GET", path: "/friends" },
   { name: "requestFriend", call: (a) => a.requestFriend(7), method: "POST", path: "/friends/request", body: { userId: 7 } },
+  { name: "giveKudos", call: (a) => a.giveKudos(7), method: "POST", path: "/users/7/kudos", body: {} },
   { name: "acceptFriend", call: (a) => a.acceptFriend(7), method: "POST", path: "/friends/accept", body: { userId: 7 } },
   { name: "declineFriend", call: (a) => a.declineFriend(7), method: "POST", path: "/friends/decline", body: { userId: 7 } },
   { name: "removeFriend", call: (a) => a.removeFriend(7), method: "POST", path: "/friends/remove", body: { userId: 7 } },
@@ -507,6 +509,7 @@ describe("JSON endpoints", () => {
       // Binary upload and URL builder of event templates: covered below.
       "uploadGameEventTarget",
       "getGameEventTemplateImage",
+      "getBlindOwnImage",
       // Events extra (group B): lists whose answers are rewritten, and a binary upload: covered above.
       "getEventHistory",
       "getEventPolls",

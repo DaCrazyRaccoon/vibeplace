@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
-import { Ban, Download, MapPin, UserCheck, UserPlus, UserX } from "lucide-react";
+import { Ban, Download, HandHeart, MapPin, UserCheck, UserPlus, UserX } from "lucide-react";
 import { playerCardSummary } from "@/lib/player-card";
 import { saveWrappedSummary } from "@/lib/wrapped-image";
 import { api, ApiError, type FriendState, type PublicProfile, type UserProfileResponse } from "@/api";
@@ -132,6 +132,41 @@ function FriendActions({ profile, onChanged }: { profile: PublicProfile; onChang
     <Button size="sm" className={button} disabled={busy} onClick={() => run(api.requestFriend(profile.id), t("friends.requested"))}>
       <UserPlus className="size-4" aria-hidden />
       <span className="ml-1.5">{t("friends.add")}</span>
+    </Button>
+  );
+}
+
+/** Thanks this player: shown only while the viewer may give one; "Thanked" after. */
+function KudosButton({ profile, onGiven }: { profile: PublicProfile; onGiven: (count: number) => void }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  const kudos = profile.kudos;
+  if (!kudos) return null;
+  if (kudos.blocked === "recently") {
+    return <StatusBadge kind="success">{t("kudos.given")}</StatusBadge>;
+  }
+  if (!kudos.canGive) return null;
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      className="touch-manipulation select-none max-sm:h-11"
+      disabled={busy}
+      title={t("kudos.left", { count: kudos.left ?? 0 })}
+      onClick={() => {
+        setBusy(true);
+        api
+          .giveKudos(profile.id)
+          .then((result) => {
+            toast.success(t("kudos.sent", { name: profile.name }));
+            onGiven(result.count);
+          })
+          .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <HandHeart className="size-4" aria-hidden />
+      <span className="ml-1.5">{t("kudos.give")}</span>
     </Button>
   );
 }
@@ -282,6 +317,12 @@ export default function ProfilePage() {
                 {t("profile.alliance", { name: profile.alliance.name })}
               </Link>
             ) : null}
+            {profile.kudos && profile.kudos.count > 0 ? (
+              <span className="flex items-center gap-1 tabular-nums">
+                <HandHeart className="size-3.5" aria-hidden />
+                {t("kudos.count", { count: profile.kudos.count })}
+              </span>
+            ) : null}
           </p>
           <div className="flex flex-wrap items-center gap-2 pt-1">
             {/* The friend buttons come last: they change with the friend state, and "Last pixel" must not move when they do. */}
@@ -295,6 +336,13 @@ export default function ProfilePage() {
             ) : null}
             {!own && viewerId !== null ? (
               <div className="flex flex-wrap items-center gap-2">
+                <KudosButton
+                  profile={profile}
+                  onGiven={(count) => {
+                    setLoaded({ state: "ready", profile: { ...profile, kudos: { count, canGive: false, blocked: "recently", left: 0 } } });
+                    load(true);
+                  }}
+                />
                 <FriendActions
                   profile={profile}
                   onChanged={(friend) => {

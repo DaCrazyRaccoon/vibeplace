@@ -5,6 +5,7 @@ import { imageTarget, type TemplateTarget } from "./template-progress.js";
 import { MAX_IMAGE_PIXELS } from "./user-templates.js";
 import { onPaletteChange } from "../utils/colors.js";
 import { logActivitySafe, signalMembers } from "./alliance-activity.js";
+import { hiddenPredicate } from "./blind-canvas.js";
 
 /**
  * The template of an alliance (table AllianceTemplate): one picture on the
@@ -182,12 +183,15 @@ async function countStanding(prisma: PrismaClient, target: TemplateTarget): Prom
 			const y0 = Math.max(top, ty * TILE_SIZE) - ty * TILE_SIZE;
 			const y1 = Math.min(bottom, (ty + 1) * TILE_SIZE) - ty * TILE_SIZE;
 			const strip = Math.max(1, Math.floor(STRIP_ROWS / (y1 - y0)));
+			// A running blind canvas counts as unpainted (services/blind-canvas.ts).
+			const hidden = await hiddenPredicate(prisma, tx % TILE_COUNT, ty);
 			for (let from = x0; from < x1; from += strip) {
 				const to = Math.min(x1, from + strip) - 1;
 				const rows = await prisma.$queryRaw<{ x: number; y: number; colorId: number; paintedBy: number }[]>(
 					Prisma.sql`SELECT x, y, colorId, paintedBy FROM Pixel WHERE season = 0 AND tileX = ${tx % TILE_COUNT} AND tileY = ${ty} AND x BETWEEN ${from} AND ${to} AND y BETWEEN ${y0} AND ${y1 - 1}`
 				);
 				for (const row of rows) {
+					if (hidden?.(row.x, row.y)) continue;
 					const wanted = target.grid[(ty * TILE_SIZE + row.y - target.gy) * target.w + (tx * TILE_SIZE + row.x - target.gx)]!;
 					if (wanted === 0 || wanted !== row.colorId) continue;
 					correct++;

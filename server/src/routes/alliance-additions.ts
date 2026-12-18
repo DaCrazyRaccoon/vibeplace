@@ -15,6 +15,7 @@ import {
 	showHeadquarters,
 	treasuryView
 } from "../services/alliance-additions.js";
+import { cityClaim } from "../services/region-claims.js";
 import { AuthenticatedRequest } from "../types/index.js";
 import { createErrorResponse, HTTP_STATUS } from "../utils/response.js";
 
@@ -108,6 +109,22 @@ export default function (app: App) {
 			res.setHeader("ETag", `"${row.hash}"`);
 			res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
 			return res.send(Buffer.from(row.image));
+		} catch (error) {
+			return handleAllianceError(error, res);
+		}
+	});
+
+	// Public: which alliance holds a city (by Region.cityId or Region.id).
+	app.get("/alliances/region/:city", async (req, res) => {
+		try {
+			const id = /^\d{1,10}$/.test(req.params["city"] ?? "") ? Number(req.params["city"]) : 0;
+			const claim = id > 0 ? await cityClaim(prisma, id) : null;
+			if (!claim) {
+				return res.status(404)
+					.json({ error: "Not Found", status: 404 });
+			}
+			res.setHeader("Cache-Control", "public, max-age=300");
+			return res.json(claim);
 		} catch (error) {
 			return handleAllianceError(error, res);
 		}

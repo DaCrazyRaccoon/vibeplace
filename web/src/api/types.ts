@@ -636,6 +636,25 @@ export interface PublicAlliance {
   hq: { latitude: number; longitude: number } | null;
   acceptRequests: boolean;
   topMembers: { id: number; name: string; pixelsPainted: number }[];
+  /** Cities the alliance holds; older servers send none. */
+  regions?: AllianceRegion[];
+}
+
+/** A city an alliance holds (server services/region-claims.ts). */
+export interface AllianceRegion {
+  cityId: number;
+  name: string;
+  since: string;
+  /** Percent of the city's pixels in the last 30 days. */
+  share: number;
+  latitude: number;
+  longitude: number;
+}
+
+/** GET /alliances/region/:city. */
+export interface RegionClaim {
+  cityId: number;
+  holder: { id: number; name: string; since: string; share: number } | null;
 }
 
 export interface AllianceCosts {
@@ -1328,9 +1347,9 @@ export interface ArchiveSnapshot {
  * Kinds of site event (server services/game-event-types.ts). An event
  * without a type is a classic one.
  */
-export type GameEventType = "classic" | "mosaic" | "tour" | "tilebuild" | "clash" | "treasure" | "hill";
+export type GameEventType = "classic" | "mosaic" | "tour" | "tilebuild" | "clash" | "treasure" | "hill" | "blind";
 
-export const GAME_EVENT_TYPES: readonly GameEventType[] = ["classic", "mosaic", "tour", "tilebuild", "clash", "treasure", "hill"];
+export const GAME_EVENT_TYPES: readonly GameEventType[] = ["classic", "mosaic", "tour", "tilebuild", "clash", "treasure", "hill", "blind"];
 
 export interface GameEventMilestone {
   percent: number;
@@ -1395,7 +1414,16 @@ export interface HillPlay {
   minPixels: number;
 }
 
-export type GameEventPlay = MosaicPlay | StopsPlay | ClashPlay | TreasurePlay | HillPlay;
+/** Blind canvas: nobody sees the box's pixels until the reveal. */
+export interface BlindPlay {
+  box: { tileX: number; tileY: number; x: number; y: number; width: number; height: number };
+  painters: number;
+  pixels: number;
+  prize: number;
+  minPixels: number;
+}
+
+export type GameEventPlay = MosaicPlay | StopsPlay | ClashPlay | TreasurePlay | HillPlay | BlindPlay;
 
 export interface ActiveGameEvent {
   id: number;
@@ -1475,7 +1503,18 @@ export interface HillEventConfig {
   minPixels: number;
 }
 
-export type GameEventConfig = MosaicEventConfig | StopsEventConfig | ClashEventConfig | TreasureEventConfig | HillEventConfig;
+export interface BlindEventConfig {
+  tileX: number;
+  tileY: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  prize: number;
+  minPixels: number;
+}
+
+export type GameEventConfig = MosaicEventConfig | StopsEventConfig | ClashEventConfig | TreasureEventConfig | HillEventConfig | BlindEventConfig;
 
 export interface AdminGameEvent extends ActiveGameEvent {
   endedAt: string | null;

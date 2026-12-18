@@ -20,7 +20,9 @@ import { prisma as sharedPrisma } from "../config/database.js";
 import { accountCooldownMs } from "../config/cooldown.js";
 import { liveStreakSql } from "./streak.js";
 import { dayBucket } from "../utils/day-bucket.js";
-import { bookHqCashback, countHqBonusPixels, hqPixelOf } from "./alliance-additions.js";
+import { bookHqCashback, hqPixelOf } from "./alliance-additions.js";
+import { countPaybackPixels, heldCitiesOf } from "./region-claims.js";
+import { hiddenPredicate, isHiddenPixel, loadBlindAreas } from "./blind-canvas.js";
 
 /**
  * Worth another attempt (audit B-24): MariaDB deadlocks and lock-wait
@@ -177,6 +179,8 @@ export type PixelInfoParams = {
 	season: number;
 	tileX: number;
 	tileY: number;
+	/** The signed-in viewer: inside a running blind canvas only their own pixels are shown. */
+	viewerId?: number | undefined;
 } & ({
 	x0: number;
 	y0: number;
@@ -289,6 +293,17 @@ export class PixelService {
 			x = params.x;
 			y = params.y;
 
+			// Inside a running blind canvas a pixel shows as unpainted, except to its own painter.
+			if (season === 0 && isHiddenPixel(await loadBlindAreas(this.prisma), tileX, tileY, x, y)) {
+				const own = await this.prisma.pixel.findUnique({
+					where: { season_tileX_tileY_x_y: { season, tileX, tileY, x, y } },
+					select: { paintedBy: true }
+				});
+				if (!own || params.viewerId === undefined || own.paintedBy !== params.viewerId) {
+					return { region: await this.regionService.getRegionForCoordinates([tileX, tileY], [x, y]), paintedBy: [{ id: 0 }] };
+				}
+			}
+
 			const pixel = await this.prisma.pixel.findUnique({
 				where: {
 					season_tileX_tileY_x_y: { season, tileX, tileY, x, y }
@@ -352,7 +367,10 @@ export class PixelService {
 					AND x BETWEEN ${x0} AND ${x1} AND y BETWEEN ${y0} AND ${y1}
 			`;
 			const painterIds = new Set<number>();
+			const hidden = season === 0 ? await hiddenPredicate(this.prisma, tileX, tileY) : null;
 			for (const row of rows) {
+				// A running blind canvas shows as unpainted (services/blind-canvas.ts).
+				if (hidden?.(row.x, row.y)) continue;
 				const cell = (row.y - y0) * width + (row.x - x0);
 				owners[cell] = row.paintedBy;
 				painted[cell] = 1;
@@ -536,11 +554,14 @@ export class PixelService {
 		const pixels = await tx.$queryRaw<{ x: number; y: number; colorId: number }[]>(
 			Prisma.sql`SELECT x, y, colorId FROM Pixel WHERE season = ${season} AND tileX = ${tileX} AND tileY = ${tileY}`
 		);
+		// A running blind canvas stays empty (services/blind-canvas.ts).
+		const hidden = season === 0 ? await hiddenPredicate(this.prisma, tileX, tileY) : null;
 		const data = new Uint8ClampedArray(TILE_SIZE * TILE_SIZE * 4);
 		for (const pixel of pixels) {
 			const color = COLOR_PALETTE[pixel.colorId];
 			if (!color) continue;
 			if (pixel.colorId === 0) continue;
+			if (hidden?.(pixel.x, pixel.y)) continue;
 
 			const [r, g, b] = color.rgb;
 			const index = (pixel.y * TILE_SIZE + pixel.x) * 4;
@@ -651,7 +672,11 @@ export class PixelService {
 	 * ran, a paint of these coordinates committed), the draw runs again under
 	 * the lock, as before.
 	 */
-	private async drawTile(pixels: PixelCoord[], tileX: number, tileY: number, season: number): Promise<void> {
+	private async drawTile(all: PixelCoord[], tileX: number, tileY: number, season: number): Promise<void> {
+		// Pixels inside a running blind canvas are not drawn (services/blind-canvas.ts).
+		const hidden = season === 0 ? await hiddenPredicate(this.prisma, tileX, tileY) : null;
+		const pixels = hidden ? all.filter(p => !hidden(p.x, p.y)) : all;
+		if (pixels.length === 0) return;
 		const stored = await this.prisma.$queryRaw<{ imageData: Uint8Array | null }[]>(
 			Prisma.sql`SELECT imageData FROM Tile WHERE season = ${season} AND x = ${tileX} AND y = ${tileY} LIMIT 1`
 		);
@@ -687,7 +712,9 @@ export class PixelService {
 	 * drawing only these coordinates onto an empty image dropped every other
 	 * pixel of a tile whose image had been reset (audit D28/B-10, P-11).
 	 */
-	private async drawTileLocked(pixels: PixelCoord[], tileX: number, tileY: number, season: number): Promise<void> {
+	private async drawTileLocked(all: PixelCoord[], tileX: number, tileY: number, season: number): Promise<void> {
+		const hidden = season === 0 ? await hiddenPredicate(this.prisma, tileX, tileY) : null;
+		const pixels = hidden ? all.filter(p => !hidden(p.x, p.y)) : all;
 		await this.prisma.$transaction(async (tx) => {
 			const rows = await tx.$queryRaw<{ id: number; imageData: Uint8Array | null }[]>(
 				Prisma.sql`SELECT id, imageData FROM Tile WHERE season = ${season} AND x = ${tileX} AND y = ${tileY} LIMIT 1 FOR UPDATE`
@@ -901,8 +928,10 @@ export class PixelService {
 				// painted colours near the HQ of the painter's alliance, counted
 				// before the user row is locked for the same reason.
 				const hqAllianceId = !isClearingPixels && season === 0 ? user.allianceId : null;
+				// The cities the alliance holds pay the same (services/region-claims.ts).
 				const hq = hqAllianceId ? await hqPixelOf(this.prisma, hqAllianceId) : null;
-				const hqBonusPixels = hq ? countHqBonusPixels(hq, tileX, tileY, validPixels) : 0;
+				const held = hqAllianceId ? await heldCitiesOf(this.prisma, hqAllianceId) : null;
+				const hqBonusPixels = held ? countPaybackPixels(hq, held, tileX, tileY, validPixels) : 0;
 				await this.prisma.$transaction(async (tx) => {
 					let allianceId: number | null = null;
 					if (!isClearingPixels) {

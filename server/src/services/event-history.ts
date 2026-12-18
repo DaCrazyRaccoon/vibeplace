@@ -6,7 +6,7 @@ import { PrismaClient } from "@prisma/client";
 import sharp, { OverlayOptions } from "sharp";
 import { aroundTheEdge, TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { EventPayout, getActiveEvents, liveStandings, rankParticipants, serialize, SerializedEvent } from "./game-event.js";
-import { ClashConfig, ClashState, HillState, MosaicState, StopsConfig, StopsState, teamName, TreasureConfig, TreasureState, usesTargets } from "./game-event-types.js";
+import { BlindState, ClashConfig, ClashState, HillState, MosaicState, StopsConfig, StopsState, teamName, TreasureConfig, TreasureState, usesTargets } from "./game-event-types.js";
 import { eventSpot } from "./link-preview.js";
 import { EMPTY_TILE_PNG, getOverviewTile, MAX_OVERVIEW_LEVEL } from "./overview.js";
 
@@ -241,6 +241,7 @@ export type HistoryResult =
 	| { kind: "stops"; done: number; stops: number }
 	| { kind: "treasure"; found: number; spots: number }
 	| { kind: "hill"; winner: string | null; alliances: { name: string; seconds: number }[] }
+	| { kind: "blind"; painters: number; pixels: number }
 	| null;
 
 /** The outcome that belongs to the event type (team scores, template percent, stops, spots). */
@@ -267,6 +268,10 @@ export function historyResult(event: SerializedEvent): HistoryResult {
 	if (event.type === "tour" || event.type === "tilebuild") {
 		const stops = (event.config as StopsConfig).stops.length;
 		return { kind: "stops", done: Math.min(stops, Number((event.state as StopsState).stop) || 0), stops };
+	}
+	if (event.type === "blind") {
+		const state = event.state as BlindState;
+		return { kind: "blind", painters: Number(state.painters) || 0, pixels: Number(state.pixels) || 0 };
 	}
 	if (event.type === "hill") {
 		const state = event.state as HillState;

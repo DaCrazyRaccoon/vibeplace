@@ -12,6 +12,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    date: "2026-12-20",
+    added: [
+      "Blind canvas event",
+      "Kudos for players who helped you",
+      "Helping hand achievement",
+      "Alliances hold regions",
+      "Droplet payback in held regions",
+    ],
+  },
+  {
     date: "2026-12-19",
     added: [
       "Missing pixels only, for big templates",

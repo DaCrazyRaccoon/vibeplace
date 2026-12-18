@@ -851,7 +851,8 @@ describe("public alliance page", () => {
 				topMembers: [
 					{ id: member.user.id, name: "Shown Name", pixelsPainted: 900 },
 					{ id: leader.user.id, name: leader.user.name, pixelsPainted: 0 }
-				]
+				],
+				regions: []
 			});
 		expectNoPrivateKeys(res.body);
 		expect(JSON.stringify(res.body)).not.toContain("777");

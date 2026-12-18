@@ -5,6 +5,7 @@ import { ACTIVITY_KEEP_MS, ACTIVITY_PAGE, deleteAllianceActivity, notifyLeaders,
 import { AllianceActionError } from "./alliance-additions.js";
 import { allianceLevel, levelView } from "./alliance-levels.js";
 import { NotificationService } from "./notification.js";
+import { allianceRegions } from "./region-claims.js";
 
 /**
  * Alliance social features (routes/alliance-social.ts): the chat, the
@@ -762,6 +763,8 @@ export interface PublicAlliance {
 	hq: { latitude: number; longitude: number } | null;
 	acceptRequests: boolean;
 	topMembers: { id: number; name: string; pixelsPainted: number }[];
+	/** Cities the alliance holds (services/region-claims.ts). */
+	regions: { cityId: number; name: string; since: string; share: number; latitude: number; longitude: number }[];
 }
 
 const publicPages = new Map<number, { at: number; page: Promise<PublicAlliance | null> }>();
@@ -804,7 +807,8 @@ async function buildPublicAlliance(prisma: PrismaClient, id: number): Promise<Pu
 		createdAt: alliance.createdAt.toISOString(),
 		hq: shown ? { latitude: alliance.hqLatitude!, longitude: alliance.hqLongitude! } : null,
 		acceptRequests: extra?.acceptRequests ?? true,
-		topMembers: top.map(member => ({ id: member.id, name: displayName(member), pixelsPainted: Math.max(0, member.pixelsPainted) }))
+		topMembers: top.map(member => ({ id: member.id, name: displayName(member), pixelsPainted: Math.max(0, member.pixelsPainted) })),
+		regions: await allianceRegions(prisma, alliance.id)
 	};
 }
 

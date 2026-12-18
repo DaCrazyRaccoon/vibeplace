@@ -17,6 +17,7 @@ import type {
   MyGameEvent,
   StopsPlay,
   TreasurePlay,
+  BlindPlay,
   HillPlay,
 } from "@/api/types";
 import { getColor } from "@/game/palette";
@@ -70,6 +71,7 @@ function useChipStatus() {
       return `${spots.filter((spot) => spot.found).length}/${spots.length}`;
     }
     if (event.type === "hill") return (event.play as HillPlay).holder?.name ?? "";
+    if (event.type === "blind") return t("event.blind.chip", { count: (event.play as BlindPlay).painters });
     return "";
   };
 }
@@ -285,6 +287,23 @@ function heldText(t: ReturnType<typeof useT>, seconds: number): string {
   return t("event.hill.hours", { h: Math.floor(minutes / 60), m: minutes % 60 });
 }
 
+function BlindBody({ play }: { play: BlindPlay }) {
+  const t = useT();
+  return (
+    <>
+      <p className="text-sm">{t("event.blind.body")}</p>
+      <p className="text-sm tabular-nums">
+        {t("event.blind.counts", { painters: play.painters.toLocaleString(), pixels: play.pixels.toLocaleString() })}
+      </p>
+      <p className="text-xs text-text-muted">
+        {play.prize > 0
+          ? t("event.blind.hint", { width: play.box.width, height: play.box.height, prize: play.prize.toLocaleString(), min: play.minPixels.toLocaleString() })
+          : t("event.blind.hint.noPrize", { width: play.box.width, height: play.box.height })}
+      </p>
+    </>
+  );
+}
+
 function HillBody({ play }: { play: HillPlay }) {
   const t = useT();
   return (
@@ -417,6 +436,7 @@ export function EventChips() {
               ) : null}
               {event.type === "treasure" ? <TreasureBody play={event.play as TreasurePlay} onOpen={openPlace} /> : null}
               {event.type === "hill" ? <HillBody play={event.play as HillPlay} /> : null}
+              {event.type === "blind" ? <BlindBody play={event.play as BlindPlay} /> : null}
               {own && own.droplets > 0 ? (
                 <p className="text-sm">{t("event.earned", { droplets: own.droplets.toLocaleString() })}</p>
               ) : null}

@@ -4,6 +4,7 @@ import { authMiddleware } from "../middleware/auth.js";
 import { handleServiceError } from "../middleware/errorHandler.js";
 import { evaluateAchievementsLater } from "../services/achievements.js";
 import { acceptFriend, declineFriend, friendsView, removeFriend, requestFriend } from "../services/friends.js";
+import { giveKudos } from "../services/kudos.js";
 import { pathUserId, publicProfile, removeShowcase, setShowcase, showcasePicture, slotOf } from "../services/profile.js";
 import { rateLimiter } from "../services/rate-limiter.js";
 import { claimStreak, setSocialSettings, SocialError } from "../services/streak.js";
@@ -78,6 +79,17 @@ export default function (app: App) {
 			if (!profile) return notFound(res);
 			res.setHeader("Cache-Control", "private, no-store");
 			return res.json(profile);
+		} catch (error) {
+			return fail(error, res);
+		}
+	});
+
+	// Thanks another player: a count and an achievement (services/kudos.ts).
+	app.post("/users/:id/kudos", authMiddleware, refuseSuspended, writeLimit, async (req: AuthenticatedRequest, res) => {
+		try {
+			const userId = pathUserId(req.params["id"]);
+			if (userId === null) return notFound(res);
+			return res.json({ success: true, ...await giveKudos(prisma, req.user!.id, userId) });
 		} catch (error) {
 			return fail(error, res);
 		}

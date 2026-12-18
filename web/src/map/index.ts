@@ -10,6 +10,7 @@ export { PixelSelectionLayer, type PixelSelection } from "./PixelSelectionLayer"
 export { PaintLayer } from "./PaintLayer";
 export { RegionLinesLayer } from "./RegionLinesLayer";
 export { EventOutlineLayer } from "./EventOutlineLayer";
+export { BlindOverlayLayer } from "./BlindOverlayLayer";
 export { RegionModeToggle } from "./RegionModeToggle";
 export { PixelDimToggle } from "./PixelDimToggle";
 export {

@@ -688,6 +688,14 @@ export function createAllianceSocialMock(ctx: SocialContext): SocialMethods {
           .sort((a, b) => b.pixelsPainted - a.pixelsPainted || a.id - b.id)
           .slice(0, 10)
           .map((u) => ({ id: u.id, name: nameOf(u), pixelsPainted: u.pixelsPainted })),
+        // The mock: the alliance with the most pixels holds two cities.
+        regions:
+          db.alliances.filter((a) => a.pixelsPainted >= 2000).sort((a, b) => b.pixelsPainted - a.pixelsPainted)[0]?.id === alliance.id
+            ? [
+                { cityId: 1, name: "Paris", since: new Date(Date.now() - 5 * 86_400_000).toISOString(), share: 41, latitude: 48.8566, longitude: 2.3522 },
+                { cityId: 2, name: "Lyon", since: new Date(Date.now() - 2 * 86_400_000).toISOString(), share: 28, latitude: 45.764, longitude: 4.8357 },
+              ]
+            : [],
       };
     },
   };

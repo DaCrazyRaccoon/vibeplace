@@ -1189,6 +1189,35 @@ model AllianceCashback {
 }
 
 /// A line on the public status page's "Known issues" (routes/status.ts).
+/// The alliance holding a city (services/region-claims.ts).
+model AllianceRegionClaim {
+  cityId         Int       @id
+  /// Null: nobody holds the city now.
+  allianceId     Int?
+  since          DateTime? @db.DateTime(3)
+  /// The holder's pixels and every alliance's in the 30-day window.
+  pixels         Int       @default(0)
+  total          Int       @default(0)
+  /// An alliance (0: nobody) that led the last runs; it takes over after CLAIM_CONFIRM_RUNS.
+  challengerId   Int?
+  challengerRuns Int       @default(0)
+  updatedAt      DateTime  @default(now()) @db.DateTime(3)
+
+  @@index([allianceId])
+  @@index([updatedAt])
+}
+
+/// One player thanking another (services/kudos.ts). No reward.
+model Kudos {
+  id        Int      @id @default(autoincrement())
+  fromId    Int
+  toId      Int
+  createdAt DateTime @default(now()) @db.DateTime(3)
+
+  @@index([fromId, createdAt])
+  @@index([toId, fromId, createdAt])
+}
+
 model KnownIssue {
   id        Int      @id @default(autoincrement())
   title     String   @db.VarChar(200)

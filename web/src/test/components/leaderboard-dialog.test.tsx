@@ -260,6 +260,7 @@ describe("LeaderboardDialog regional ranking", () => {
     apiMock.getRegionLeaderboard.mockResolvedValue([REGION]);
     apiMock.getRegionPlayersLeaderboard.mockResolvedValue(LOCALS);
     apiMock.getRegionAlliancesLeaderboard.mockResolvedValue(CREWS);
+    apiMock.getRegionClaim.mockResolvedValue({ cityId: 77, holder: { id: 5, name: "Night Owls", since: "2026-12-01T00:00:00.000Z", share: 38 } });
   });
 
   it("a region's name opens its own players and alliances, in the chosen period, and Back returns", async () => {
@@ -288,6 +289,8 @@ describe("LeaderboardDialog regional ranking", () => {
   it("opens straight on a region from the map, and the rail button shows the world boards again", async () => {
     act(() => useMapUi.getState().openRegionLeaderboard({ id: 77, name: "Vinhomes Royal City", flagId: 235 }));
     render(<LeaderboardDialog />);
+    expect(await screen.findByText("Night Owls")).toBeInTheDocument();
+    expect(screen.getByText(/38%/)).toBeInTheDocument();
     expect(await screen.findByText("Local Hero")).toBeInTheDocument();
     expect(apiMock.getPlayerLeaderboard).not.toHaveBeenCalled();
     act(() => useMapUi.getState().setLeaderboardOpen(false));

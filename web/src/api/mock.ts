@@ -3081,6 +3081,16 @@ export function createMockClient(): OpenplaceApi {
         });
     },
 
+    // The mock: the alliance with the most pixels holds every city.
+    getRegionClaim: async (city) => {
+      await delay();
+      const top = [...db.alliances].filter((a) => a.pixelsPainted >= 2000).sort((a, b) => b.pixelsPainted - a.pixelsPainted)[0];
+      return {
+        cityId: city,
+        holder: top ? { id: top.id, name: top.name, since: new Date(Date.now() - 5 * 86_400_000).toISOString(), share: 41 } : null,
+      };
+    },
+
     getRegionAlliancesLeaderboard: async (_city, _mode) => {
       await delay();
       return db.alliances
@@ -4572,6 +4582,9 @@ export function createMockClient(): OpenplaceApi {
       eventUploads.set(uploadId, [...rest, { stop, tileX, tileY, total, pixels }]);
       return { success: true as const, total };
     },
+    // The mock hides nothing, so there is no own-pixels overlay.
+    getBlindOwnImage: async () => null,
+
     getGameEventTemplateImage: async (id, stop, tileX, tileY) => {
       const event = runningEvents(db.gameEvents ?? []).find((e) => e.id === id);
       const target = event?.targets?.find((t) => t.stop === stop && t.tileX === tileX && t.tileY === tileY);

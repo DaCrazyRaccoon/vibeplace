@@ -35,6 +35,7 @@ import {
   TileBuildForm,
   TourForm,
   TreasureForm,
+  BlindForm,
   HillForm,
   buildTypedEvent,
   emptyDrafts,
@@ -316,7 +317,7 @@ export default function AdminEventsPage() {
     setDrafts((current) => ({ ...current, [key]: value }));
   };
   const picksTiles = type === "classic" || type === "clash";
-  const hasReward = type !== "clash" && type !== "treasure" && type !== "hill";
+  const hasReward = type !== "clash" && type !== "treasure" && type !== "hill" && type !== "blind";
   // The types with an uploaded template get their share code made from it.
   const hasCode = type === "classic";
   const pools = poolsTotal(type, drafts);
@@ -518,7 +519,7 @@ export default function AdminEventsPage() {
       .then(({ shareCodes }) => {
         setConfirmCreate(null);
         if (shareCodes && shareCodes.made < shareCodes.wanted) toast.info(t("admin.events.share.partial"));
-        toast.success(t(type === "treasure" || type === "hill" ? "admin.events.create.successPlain" : "admin.events.create.success"));
+        toast.success(t(type === "treasure" || type === "hill" || type === "blind" ? "admin.events.create.successPlain" : "admin.events.create.success"));
         setBasics(emptyBasics());
         setSelected(new Map());
         setDrafts(emptyDrafts());
@@ -669,6 +670,7 @@ export default function AdminEventsPage() {
                 <TreasureForm value={drafts.treasure} onChange={(next) => setDraft("treasure", next)} />
               ) : null}
               {type === "hill" ? <HillForm value={drafts.hill} onChange={(next) => setDraft("hill", next)} /> : null}
+              {type === "blind" ? <BlindForm value={drafts.blind} onChange={(next) => setDraft("blind", next)} /> : null}
 
               {picksTiles ? (
                 <div className="flex flex-col gap-1.5">

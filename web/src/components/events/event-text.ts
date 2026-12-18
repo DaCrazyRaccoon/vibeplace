@@ -18,6 +18,7 @@ export function resultLine(t: T, result: PastEventResult): string {
   if (result.kind === "mosaic") return t("events.result.mosaic", { percent: result.percent });
   if (result.kind === "stops") return t("events.result.stops", { done: result.done, stops: result.stops });
   if (result.kind === "treasure") return t("events.result.treasure", { found: result.found, spots: result.spots });
+  if (result.kind === "blind") return t("events.result.blind", { painters: result.painters.toLocaleString(), pixels: result.pixels.toLocaleString() });
   if (result.kind === "hill") return result.winner ? t("events.result.hill", { name: result.winner }) : t("events.result.hill.none");
   const winners = result.teams.filter((team) => team.winner).map((team) => team.name);
   if (winners.length === 0) return t("events.result.clash.none");

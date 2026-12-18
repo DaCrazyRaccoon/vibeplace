@@ -98,6 +98,8 @@ export const TABLES_IN_FK_ORDER = [
 	"UserLink",
 	"RestoreStamp",
 	"KnownIssue",
+	"Kudos",
+	"AllianceRegionClaim",
 	"FavoriteFolder",
 	"TemplateGalleryEntry",
 	"TemplateGalleryImport",

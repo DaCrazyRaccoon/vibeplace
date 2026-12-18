@@ -17,6 +17,7 @@ import type {
   MosaicEventConfig,
   StopsEventConfig,
   TreasureEventConfig,
+  BlindEventConfig,
   HillEventConfig,
 } from "./types";
 import { GAME_EVENT_TYPES } from "./types";
@@ -237,6 +238,23 @@ export function validateMockEventConfig(type: GameEventType, raw: unknown): Vali
     if (minPixels === null) return { error: "Minimum pixels must be between 1 and 1,000,000" };
     return { config: { teams, prize, participation, minPixels } };
   }
+  if (type === "blind") {
+    // Server validateBlind.
+    const tileX = whole(object.tileX, 0, TILE_COUNT - 1);
+    const tileY = whole(object.tileY, 0, TILE_COUNT - 1);
+    const x = whole(object.x, 0, TILE_SIZE - 1);
+    const y = whole(object.y, 0, TILE_SIZE - 1);
+    if (tileX === null || tileY === null || x === null || y === null) return { error: "The box's corner is not a valid pixel" };
+    const width = whole(object.width ?? 100, 10, TILE_SIZE);
+    const height = whole(object.height ?? 100, 10, TILE_SIZE);
+    if (width === null || height === null) return { error: "The box is 10 to 1000 pixels on each side" };
+    if (x + width > TILE_SIZE || y + height > TILE_SIZE) return { error: "The box must fit inside one tile" };
+    const prize = whole(object.prize, 0, MAX_DROPLETS);
+    if (prize === null) return { error: "Prizes must be between 0 and 100,000,000 droplets" };
+    const minPixels = whole(object.minPixels ?? 1, 1, width * height);
+    if (minPixels === null) return { error: "Minimum pixels must be between 1 and the box's pixel count" };
+    return { config: { tileX, tileY, x, y, width, height, prize, minPixels } };
+  }
   if (type === "hill") {
     // Server validateHill.
     const tileX = whole(object.tileX, 0, TILE_COUNT - 1);
@@ -288,6 +306,7 @@ export function initialMockState(type: GameEventType, config: GameEventConfig | 
     return { spots: (config as TreasureEventConfig).spots.map(() => ({ winners: [] })) } satisfies TreasureState;
   }
   if (type === "hill") return { holder: null, checkedAt: null, alliances: [] };
+  if (type === "blind") return { maskedAt: null, painters: 0, pixels: 0 };
   return null;
 }
 
@@ -318,6 +337,12 @@ export function mockStartLines(type: GameEventType, config: GameEventConfig | nu
     lines.push(
       `**Teams** ${clash.teams.length}, ${clash.teams.some((team) => clashTeamColors(team).length > 1) ? "a few colours each" : "one colour each"}. Join from the event panel to get your team.`,
       `**Prize** ${clash.prize.toLocaleString()} droplets per player for the team holding the most pixels at the end.`,
+    );
+  } else if (type === "blind") {
+    const blind = config as BlindEventConfig;
+    lines.push(
+      `**The box** ${blind.width} × ${blind.height} pixels. Nobody sees what is painted there, not even the painter, until it ends.`,
+      blind.prize > 0 ? `**Prize** ${blind.prize.toLocaleString()} droplets for everyone with ${blind.minPixels.toLocaleString()}+ pixels standing there at the end.` : "",
     );
   } else if (type === "hill") {
     const hill = config as HillEventConfig;
@@ -448,6 +473,23 @@ export function mockPublicView(event: MockEventRecord): {
               : null,
           };
         }),
+      },
+    };
+  }
+  if (type === "blind") {
+    const config = event.config as BlindEventConfig;
+    const state = event.state as { painters: number; pixels: number };
+    const center = worldPixelToLatLng(config.tileX * TILE_SIZE + config.x + config.width / 2, config.tileY * TILE_SIZE + config.y + config.height / 2);
+    return {
+      ...base,
+      locationLat: center.lat,
+      locationLng: center.lng,
+      play: {
+        box: { tileX: config.tileX, tileY: config.tileY, x: config.x, y: config.y, width: config.width, height: config.height },
+        painters: state.painters,
+        pixels: state.pixels,
+        prize: config.prize,
+        minPixels: config.minPixels,
       },
     };
   }

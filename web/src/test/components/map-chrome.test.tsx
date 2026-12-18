@@ -39,6 +39,7 @@ vi.mock("@/map", async () => {
     PaintLayer: Nothing,
     RegionLinesLayer: Nothing,
     EventOutlineLayer: Nothing,
+    BlindOverlayLayer: Nothing,
     RegionModeToggle: () => <span data-testid="region-mode-toggle" />,
     PixelDimToggle: () => <span data-testid="pixel-dim-toggle" />,
     PixelSelectionLayer: (props: { enabled?: boolean; onSelect?: (selection: unknown) => void }) => {

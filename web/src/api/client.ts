@@ -276,6 +276,8 @@ export function createRealClient(): OpenplaceApi {
         timeoutMs: UPLOAD_TIMEOUT_MS,
       }),
     getGameEventTemplateImage: async (id, stop, tileX, tileY) => `${API_BASE}/event/${id}/template/${stop}/${tileX}/${tileY}`,
+    // The session cookie goes with the image request (same site); the time makes every refresh a new request.
+    getBlindOwnImage: async (id) => `${API_BASE}/event/${id}/blind/mine.png?t=${Date.now()}`,
     /* Events extra (group B); the server's picture and video paths get the API base (events-extra-urls.ts). */
     getEventHistory: async (before, limit) => pastPageUrls(await get(withQuery("/event/history", { before, limit }))),
     getEventHistoryDetail: async (id) => pastEventUrls(await get<PastGameEventDetail>(`/event/history/${id}`)),
@@ -426,6 +428,7 @@ export function createRealClient(): OpenplaceApi {
       get(`/leaderboard/region/players/${city}/${mode}`),
     getRegionAlliancesLeaderboard: (city, mode) =>
       get(`/leaderboard/region/alliances/${city}/${mode}`),
+    getRegionClaim: (city) => get(`/alliances/region/${city}`),
 
     getRegionPoints: () => get("/region/points"),
     getActivityHeatmap: (window) => get(withQuery("/heatmap", { window })),
@@ -582,6 +585,7 @@ export function createRealClient(): OpenplaceApi {
     removeShowcase: (slot) => request(`/me/showcase/${slot}`, { method: "DELETE" }),
     getFriends: () => get("/friends"),
     requestFriend: (userId) => post("/friends/request", { userId }),
+    giveKudos: (userId) => post(`/users/${userId}/kudos`, {}),
     acceptFriend: (userId) => post("/friends/accept", { userId }),
     declineFriend: (userId) => post("/friends/decline", { userId }),
     removeFriend: (userId) => post("/friends/remove", { userId }),

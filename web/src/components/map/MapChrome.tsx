@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import {
   EventOutlineLayer,
+  BlindOverlayLayer,
   MapView,
   PaintLayer,
   PixelDimToggle,
@@ -298,6 +299,7 @@ export default function MapChrome() {
       <TemplateLayer />
       <RegionLinesLayer />
       <EventOutlineLayer />
+      <BlindOverlayLayer />
       <PaintInputLayer />
       <BrushOutline />
       <ShapeSizeReadout />

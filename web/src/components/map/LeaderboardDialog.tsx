@@ -31,6 +31,7 @@ import { PlayerBadges } from "@/components/PlayerBadges";
 import { PlayerLink } from "@/components/social/PlayerLink";
 import { AllianceLink } from "./AllianceLink";
 import { useMapUi } from "./map-ui-store";
+import type { RegionClaim } from "@/api/types";
 import { Flag } from "./Flag";
 
 type Tab = "country" | "region" | "player" | "alliance";
@@ -233,6 +234,7 @@ export function LeaderboardDialog() {
             )}
           </DialogTitle>
           <DialogDescription className="sr-only">{t("lb.title")}</DialogDescription>
+          {region ? <RegionHolder regionId={region.id} /> : null}
         </DialogHeader>
 
         <Tabs
@@ -305,5 +307,35 @@ export function LeaderboardDialog() {
         </Tabs>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** "Held by" line of a region: the alliance holding the city (services/region-claims.ts). */
+function RegionHolder({ regionId }: { regionId: number }) {
+  const t = useT();
+  const [claim, setClaim] = useState<{ id: number; value: RegionClaim | null } | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .getRegionClaim(regionId)
+      .then((value) => live && setClaim({ id: regionId, value }))
+      .catch(() => live && setClaim({ id: regionId, value: null }));
+    return () => {
+      live = false;
+    };
+  }, [regionId]);
+  const holder = claim?.id === regionId ? claim.value?.holder : undefined;
+  // Fixed height: the tabs below do not move when the line arrives.
+  return (
+    <p className="min-h-5 text-sm text-text-muted">
+      {holder ? (
+        <>
+          {t("region.heldBy")} <AllianceLink id={holder.id} name={holder.name} />
+          <span className="tabular-nums">{` · ${t("region.share", { share: holder.share })}`}</span>
+        </>
+      ) : holder === null ? (
+        t("region.unheld")
+      ) : null}
+    </p>
   );
 }

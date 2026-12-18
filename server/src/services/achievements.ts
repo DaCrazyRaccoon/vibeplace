@@ -36,7 +36,8 @@ export const ACHIEVEMENTS: readonly AchievementKind[] = [
 	{ code: "friends", name: "Friends", tiers: [1, 5, 15, 50] },
 	{ code: "templates", name: "Template maker", tiers: [1, 3, 10] },
 	{ code: "colors", name: "Palette", tiers: [8, 16, 32, 64] },
-	{ code: "color-master", name: "Colour master", tiers: [1000, 10_000, 100_000] }
+	{ code: "color-master", name: "Colour master", tiers: [1000, 10_000, 100_000] },
+	{ code: "kudos", name: "Helping hand", tiers: [1, 5, 15, 50] }
 ];
 
 export type AchievementProgress = Record<string, number>;
@@ -61,10 +62,11 @@ const VISIT_MEMO_MAX = 20_000;
  *   templates   templates published to the gallery and not removed (TemplateGalleryEntry)
  *   colors      different colours among the player's standing pixels
  *   color-master the player's standing pixels in their most used colour
+ *   kudos       kudos received from other players (services/kudos.ts)
  * The two colour numbers read at most COLOR_SCAN_LIMIT of the player's pixels.
  */
 export async function achievementProgress(prisma: PrismaClient, userId: number, now: Date = new Date()): Promise<AchievementProgress> {
-	const [user, streak, stats, awards, donated, friends, templates, colors] = await Promise.all([
+	const [user, streak, stats, awards, donated, friends, templates, colors, kudos] = await Promise.all([
 		prisma.user.findUnique({ where: { id: userId }, select: { pixelsPainted: true } }),
 		syncStreak(prisma, userId, now),
 		prisma.$queryRaw<{ days: unknown; regions: unknown }[]>(Prisma.sql`
@@ -84,7 +86,8 @@ export async function achievementProgress(prisma: PrismaClient, userId: number, 
 		prisma.$queryRaw<{ n: unknown }[]>(Prisma.sql`
 			SELECT COUNT(*) AS n FROM (SELECT colorId FROM Pixel WHERE paintedBy = ${userId} AND season = 0 LIMIT ${COLOR_SCAN_LIMIT}) AS mine
 			GROUP BY colorId
-		`)
+		`),
+		prisma.kudos.count({ where: { toId: userId } })
 	]);
 	const perColor = colors.map(row => Number(row.n));
 	return {
@@ -98,7 +101,8 @@ export async function achievementProgress(prisma: PrismaClient, userId: number, 
 		friends,
 		templates,
 		colors: perColor.length,
-		"color-master": perColor.length > 0 ? Math.max(...perColor) : 0
+		"color-master": perColor.length > 0 ? Math.max(...perColor) : 0,
+		kudos
 	};
 }
 

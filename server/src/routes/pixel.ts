@@ -1,4 +1,4 @@
-import { App } from "@tinyhttp/app";
+import { App, NextFunction, Response } from "@tinyhttp/app";
 import { envNumber } from "../config/env.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { handleServiceError } from "../middleware/errorHandler.js";
@@ -54,6 +54,17 @@ export function notModified(ifNoneMatch: string | undefined, ifModifiedSince: st
 	return false;
 }
 
+/** Reads the session when there is one; a visitor goes on without (pixel info in a blind canvas). */
+async function optionalViewer(req: AuthenticatedRequest, _res: Response, next?: NextFunction) {
+	let signedIn = false;
+	const quiet = { status: () => ({ json: () => null }) } as unknown as Response;
+	await authMiddleware(req, quiet, () => {
+		signedIn = true;
+	});
+	if (!signedIn) delete req.user;
+	return next?.();
+}
+
 export default function (app: App) {
 	app.get("/:season/tile/random", async (req, res) => {
 		try {
@@ -72,7 +83,7 @@ export default function (app: App) {
 		}
 	});
 
-	app.get("/:season/pixel/:tileX/:tileY", async (req, res) => {
+	app.get("/:season/pixel/:tileX/:tileY", optionalViewer, async (req: AuthenticatedRequest, res) => {
 		try {
 			const season = req.params["season"] as string;
 			const tileX = Number.parseInt(req.params["tileX"] as string);
@@ -86,7 +97,7 @@ export default function (app: App) {
 					.json(createErrorResponse(validationError, HTTP_STATUS.BAD_REQUEST));
 			}
 
-			const result = await pixelService.getPixelInfo({ season: 0, tileX, tileY, x, y });
+			const result = await pixelService.getPixelInfo({ season: 0, tileX, tileY, x, y, viewerId: req.user?.id });
 			return res.json({
 				region: result.region,
 				paintedBy: result.paintedBy?.[0]

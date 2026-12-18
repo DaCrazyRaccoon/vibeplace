@@ -575,7 +575,8 @@ const cases: ContractCase[] = [
         expect(keysOf(entry).filter((key) => key !== "byId" && key !== "byName")).toEqual(["createdAt", "data", "id", "kind", "name", "userId"]);
       }
       const page = await api.getPublicAlliance(1);
-      expect(keysOf(page)).toEqual([
+      // "regions" is optional (older servers send none).
+      expect(keysOf(page).filter((key) => key !== "regions")).toEqual([
         "acceptRequests",
         "avatarHash",
         "bannerHash",

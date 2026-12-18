@@ -1,4 +1,5 @@
 import { Prisma, type PrismaClient } from "@prisma/client";
+import { isHiddenPixel, loadBlindAreas } from "./blind-canvas.js";
 import { isBlockedRole } from "../utils/roles.js";
 import { evaluateAchievementsLater } from "./achievements.js";
 import { emitToUser, hasLiveStream } from "./live.js";
@@ -104,7 +105,10 @@ export async function friendsView(prisma: PrismaClient, userId: number) {
 			shown.map(id => Prisma.sql`(SELECT paintedBy, tileX, tileY, x, y FROM Pixel WHERE paintedBy = ${id} ORDER BY paintedAt DESC, id DESC LIMIT 1)`),
 			" UNION ALL "
 		));
+		const blind = await loadBlindAreas(prisma);
 		for (const last of lasts) {
+			// Not inside a running blind canvas (services/blind-canvas.ts).
+			if (isHiddenPixel(blind, last.tileX, last.tileY, last.x, last.y)) continue;
 			lastPixels.set(Number(last.paintedBy), RegionService.pixelsToCoordinates([last.tileX, last.tileY], [last.x, last.y]));
 		}
 	}

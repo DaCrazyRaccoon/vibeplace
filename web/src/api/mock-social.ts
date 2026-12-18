@@ -11,6 +11,8 @@ import type {
   FriendActionResponse,
   FriendCard,
   FriendState,
+  KudosBlock,
+  KudosView,
   MyReportStatus,
   PublicProfile,
   ShowcaseEntry,
@@ -50,6 +52,7 @@ const ACHIEVEMENTS: ReadonlyArray<{ code: string; name: string; tiers: readonly 
   { code: "templates", name: "Template maker", tiers: [1, 3, 10] },
   { code: "colors", name: "Palette", tiers: [8, 16, 32, 64] },
   { code: "color-master", name: "Colour master", tiers: [1000, 10_000, 100_000] },
+  { code: "kudos", name: "Helping hand", tiers: [1, 5, 15, 50] },
 ];
 
 interface MockFriendship {
@@ -73,6 +76,8 @@ export interface MockSocialState {
   claimed: Record<number, number>;
   /** Players shown as online (the mock has no live stream). */
   online: number[];
+  /** Kudos given (server table Kudos). Older saved states have none. */
+  kudos?: Array<{ fromId: number; toId: number; at: string }>;
 }
 
 /** The fields of a mock account this file reads or writes. */
@@ -346,6 +351,7 @@ function achievementProgress(world: SocialWorld, user: SocialUser): Record<strin
     // The mock keeps no colours per pixel: rough figures from the pixel count.
     colors: Math.min(40, Math.floor(user.pixelsPainted / 500)),
     "color-master": Math.floor(user.pixelsPainted / 4),
+    kudos: (world.state().kudos ?? []).filter((k) => k.toId === user.id).length,
     ...stress,
   };
 }
@@ -556,6 +562,31 @@ function wrapped(world: SocialWorld, user: SocialUser, year: number): WrappedYea
   };
 }
 
+/* ---------------- Kudos (server services/kudos.ts) ---------------- */
+
+const KUDOS_PER_WEEK = 3;
+const KUDOS_DAY_MS = 24 * 60 * 60 * 1000;
+
+function kudosBlock(world: SocialWorld, from: SocialUser, to: SocialUser): { blocked: KudosBlock | null; left: number } {
+  const all = world.state().kudos ?? [];
+  const now = Date.now();
+  const left = Math.max(0, KUDOS_PER_WEEK - all.filter((k) => k.fromId === from.id && now - Date.parse(k.at) < 7 * KUDOS_DAY_MS).length);
+  if (from.id === to.id) return { blocked: "self", left };
+  if (from.banned || to.banned) return { blocked: "suspended", left };
+  if (from.pixelsPainted < 500) return { blocked: "new-account", left };
+  if (from.allianceId != null && from.allianceId === to.allianceId) return { blocked: "same-alliance", left };
+  if (all.some((k) => k.fromId === from.id && k.toId === to.id && now - Date.parse(k.at) < 30 * KUDOS_DAY_MS)) return { blocked: "recently", left };
+  if (left === 0) return { blocked: "weekly-limit", left };
+  return { blocked: null, left };
+}
+
+function kudosOf(world: SocialWorld, user: SocialUser, viewer: SocialUser | null): KudosView {
+  const count = (world.state().kudos ?? []).filter((k) => k.toId === user.id).length;
+  if (!viewer || viewer.id === user.id) return { count };
+  const { blocked, left } = kudosBlock(world, viewer, user);
+  return { count, canGive: blocked === null, blocked, left };
+}
+
 /* ---------------- The API methods ---------------- */
 
 type SocialApi = Pick<
@@ -566,6 +597,7 @@ type SocialApi = Pick<
   | "removeShowcase"
   | "getFriends"
   | "requestFriend"
+  | "giveKudos"
   | "acceptFriend"
   | "declineFriend"
   | "removeFriend"
@@ -615,6 +647,7 @@ export function createSocialMock(world: SocialWorld): SocialApi {
         showcase: [...(world.state().showcase[user.id] ?? [])].sort((a, b) => a.slot - b.slot),
         ...(lastPixel ? { lastPixel } : {}),
         acceptsFriendRequests: mockSocialSettings(world, user.id).allowFriendRequests,
+        kudos: kudosOf(world, user, viewer),
         ...(own ? { own: true as const } : {}),
         ...(viewer && !own ? { friend: friendState(world, viewer.id, user.id) } : {}),
       };
@@ -682,6 +715,23 @@ export function createSocialMock(world: SocialWorld): SocialApi {
           .filter((row) => row.status === "pending" && (row.addresseeId === me.id) === incoming && shown(other(row)))
           .map((row) => ({ ...card(other(row)!), createdAt: row.createdAt }));
       return { friends, incoming: pending(true), outgoing: pending(false), limits: { friends: MOCK_MAX_FRIENDS, outgoing: MOCK_MAX_OUTGOING } };
+    },
+
+    giveKudos: async (userId) => {
+      await world.delay();
+      const me = world.me();
+      const to = byId(userId);
+      if (!to || to.role === "deleted" || to.role === "disabled") fail(404, "Player not found");
+      const { blocked, left } = kudosBlock(world, me, to);
+      if (blocked === "weekly-limit") fail(429, "You can give 3 kudos a week");
+      if (blocked === "recently") fail(429, "You can thank the same player once every 30 days");
+      if (blocked === "same-alliance") fail(403, "Kudos are for players outside your alliance");
+      if (blocked) fail(403, "You cannot give kudos to this player");
+      const state = world.state();
+      state.kudos = [...(state.kudos ?? []), { fromId: me.id, toId: to.id, at: new Date().toISOString() }];
+      world.notify(to.id, "friend", "You got kudos", `${nameOf(me)} thanked you for your help.`, me.id);
+      world.save();
+      return { success: true as const, count: state.kudos.filter((k) => k.toId === to.id).length, left: left - 1 };
     },
 
     requestFriend: async (raw) => {
