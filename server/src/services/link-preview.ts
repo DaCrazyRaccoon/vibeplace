@@ -462,12 +462,14 @@ export async function buildLinkPreview(prisma: PrismaClient, origin: string, pat
 		if (INVITE_ID.test(invite)) {
 			const row = await prisma.allianceInvite.findUnique({
 				where: { id: invite },
-				select: { alliance: { select: { name: true, pixelsPainted: true, hqLatitude: true, hqLongitude: true, _count: { select: { members: true } } } } }
+				select: { alliance: { select: { id: true, name: true, pixelsPainted: true, hqLatitude: true, hqLongitude: true, _count: { select: { members: true } } } } }
 			});
 			if (row) {
 				const { alliance } = row;
 				const members = alliance._count.members;
-				const hasHq = alliance.hqLatitude !== null && alliance.hqLongitude !== null;
+				// The HQ picture only when the alliance made its HQ public, as on its page.
+				const hqPublic = (await prisma.allianceExtra.findUnique({ where: { allianceId: alliance.id }, select: { hqPublic: true } }))?.hqPublic === true;
+				const hasHq = hqPublic && alliance.hqLatitude !== null && alliance.hqLongitude !== null;
 				return {
 					title: `Join ${alliance.name}`,
 					description: `${members.toLocaleString("en-US")} ${members === 1 ? "member" : "members"} · ${compactNumber(alliance.pixelsPainted)} pixels`,

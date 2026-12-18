@@ -471,6 +471,19 @@ describe("link previews over HTTP", () => {
 			.toContain("Play");
 	});
 
+	it("pictures an invite's alliance HQ only when the alliance made it public", async () => {
+		const alliance = await prisma.alliance.create({ data: { name: "Hidden HQ", hqLatitude: 10, hqLongitude: 20 } });
+		const invite = (await prisma.allianceInvite.create({ data: { allianceId: alliance.id } })).id;
+		const fetchCard = async () => JSON.stringify(embedOf((await request(app)
+			.get(`/join?invite=${invite}`)
+			.set("User-Agent", DISCORD)).text));
+		expect(await fetchCard())
+			.not.toContain("/preview/spot.png");
+		await prisma.allianceExtra.create({ data: { allianceId: alliance.id, hqPublic: true } });
+		expect(await fetchCard())
+			.toContain("/preview/spot.png?lat=10");
+	});
+
 	it("does not touch files or API routes for a crawler", async () => {
 		const file = await request(app)
 			.get("/assets/app.js")
