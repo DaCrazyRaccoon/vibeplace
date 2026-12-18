@@ -240,7 +240,7 @@ export type HistoryResult =
 	| { kind: "mosaic"; percent: number; correct: number; total: number }
 	| { kind: "stops"; done: number; stops: number }
 	| { kind: "treasure"; found: number; spots: number }
-	| { kind: "hill"; winner: string | null; alliances: { name: string; seconds: number }[] }
+	| { kind: "hill"; leader: string | null; top: { name: string; points: number }[] }
 	| { kind: "blind"; painters: number; pixels: number }
 	| null;
 
@@ -275,11 +275,9 @@ export function historyResult(event: SerializedEvent): HistoryResult {
 	}
 	if (event.type === "hill") {
 		const state = event.state as HillState;
-		const alliances = (state.alliances ?? []).slice(0, 10)
-			.map(a => ({ name: a.name, seconds: a.seconds }));
-		const best = Math.max(0, ...alliances.map(a => a.seconds));
-		const top = alliances.filter(a => a.seconds === best);
-		return { kind: "hill", winner: best > 0 && top.length === 1 ? top[0]!.name : null, alliances };
+		const top = (state.top ?? []).slice(0, 10)
+			.map(p => ({ name: p.name, points: p.points }));
+		return { kind: "hill", leader: top[0]?.name ?? null, top };
 	}
 	if (event.type === "treasure") {
 		const config = event.config as TreasureConfig;
@@ -408,8 +406,9 @@ interface LiveBoard {
 
 const boards = new Map<number, Promise<LiveBoard>>();
 
-function countsOf(event: SerializedEvent): "finds" | "correct" | "team" | "pixels" {
+function countsOf(event: SerializedEvent): "finds" | "correct" | "team" | "pixels" | "points" {
 	if (event.type === "treasure") return "finds";
+	if (event.type === "hill") return "points";
 	if (usesTargets(event.type)) return "correct";
 	return event.type === "clash" ? "team" : "pixels";
 }

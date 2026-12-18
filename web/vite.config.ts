@@ -1,7 +1,8 @@
 import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig, loadEnv, type Plugin } from "vite"
-import { preloadFonts, preloadMapRoute, vendorChunk } from "./vite-plugins"
+import { readFileSync } from "node:fs"
+import { changelogFile, preloadFonts, preloadMapRoute, vendorChunk } from "./vite-plugins"
 
 // https://vite.dev/config/
 /** The site name and logo in index.html (__BRAND_NAME__, __BRAND_LOGO__); same rule as src/brand.ts. */
@@ -20,6 +21,7 @@ export default defineConfig(({ mode }) => ({
     react(),
     preloadMapRoute(),
     preloadFonts(),
+    changelogFile(() => readFileSync(new URL("./src/lib/changelog.json", import.meta.url), "utf8")),
     brandHtml(
       loadEnv(mode, process.cwd(), "VITE_").VITE_BRAND_NAME?.trim() || "openplace",
       loadEnv(mode, process.cwd(), "VITE_").VITE_BRAND_LOGO?.trim() || "/logo-512x512.png",

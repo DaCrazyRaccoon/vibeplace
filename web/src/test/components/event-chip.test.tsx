@@ -301,4 +301,33 @@ describe("EventChips", () => {
     await user.click(places[0]);
     expect(screen.getByTestId("where")).toHaveTextContent("/?lat=1.5&lng=2.5&zoom=12");
   });
+
+  it("hill: names the leader and shows each player's points and share", async () => {
+    const user = userEvent.setup();
+    const hill: ActiveGameEvent = {
+      ...base,
+      id: 8,
+      title: "Hilltop",
+      type: "hill",
+      activeTiles: [{ x: 300, y: 300 }],
+      play: {
+        tile: { tileX: 300, tileY: 300 },
+        top: [
+          { userId: 1, name: "Ann", points: 750 },
+          { userId: 2, name: "Bo", points: 250 },
+        ],
+        players: 2,
+        points: 1000,
+        pixels: 12,
+        prize: 400,
+      },
+    };
+    renderChips([hill]);
+    await user.click(await screen.findByRole("button", { name: "Event: Hilltop" }));
+    const panel = await screen.findByRole("dialog");
+    expect(panel).toHaveTextContent("Ann leads");
+    expect(panel).toHaveTextContent("750 pts · 75%");
+    expect(panel).toHaveTextContent("250 pts · 25%");
+    expect(panel).toHaveTextContent("400 droplets are shared by points");
+  });
 });

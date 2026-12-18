@@ -275,6 +275,10 @@ describe("link previews over HTTP", () => {
 		mkdirSync(path.join(dir, "assets"));
 		writeFileSync(path.join(dir, "index.html"), "<!doctype html><html><head><title>spa</title></head><body><div id=\"root\"></div></body></html>");
 		writeFileSync(path.join(dir, "assets", "app.js"), "console.log(1)");
+		writeFileSync(path.join(dir, "changelog.json"), JSON.stringify([
+			{ date: "2026-12-18", added: ["Blind canvas event", "Kudos"], changed: ["Quieter theme", "Shorter labels"] },
+			{ date: "2026-12-15", fixed: ["Old fix"] }
+		]));
 		app = (await createApp({ staticDir: dir })).attach as Parameters<typeof request>[0];
 
 		await resetDb();
@@ -399,6 +403,37 @@ describe("link previews over HTTP", () => {
 		expect(res.text).not.toContain("Progress");
 		release();
 		sharePayload = async () => null;
+	});
+
+	it("gives the changelog its own card: the newest release's date and first changes", async () => {
+		const res = await request(app)
+			.get("/changelog")
+			.set("User-Agent", DISCORD);
+		expect(res.status)
+			.toBe(200);
+		expect(res.text)
+			.toContain("What&#39;s new on");
+		expect(res.text)
+			.toContain("December 18, 2026 · Blind canvas event, Kudos, Quieter theme and 1 more");
+		const json = JSON.stringify(embedOf(res.text));
+		expect(json)
+			.toContain("Read the changelog");
+		expect(json)
+			.not.toContain("Old fix");
+	});
+
+	it("gives a password reset or email check link no card at all", async () => {
+		for (const page of ["/login/reset?token=secret-token", "/verify-email?token=secret-token", "/login/reset/"]) {
+			const res = await request(app)
+				.get(page)
+				.set("User-Agent", DISCORD);
+			expect(res.status)
+				.toBe(200);
+			expect(res.text)
+				.not.toMatch(/og:|twitter:|<title>/);
+			expect(res.text)
+				.not.toContain("secret-token");
+		}
 	});
 
 	it("shows the site, its totals and a picture for any other page", async () => {

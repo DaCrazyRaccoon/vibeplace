@@ -1403,15 +1403,18 @@ export interface TreasurePlay {
   }>;
 }
 
-/** King of the hill: a small square; the alliance holding most of it gains time. */
+/** King of the hill: one tile; each standing pixel earns its painter a point per second. */
 export interface HillPlay {
-  square: { tileX: number; tileY: number; x: number; y: number; size: number };
-  /** The alliance holding the hill now; null when nobody leads. */
-  holder: { id: number; name: string } | null;
-  /** Alliances by seconds held, most first (top 10). */
-  alliances: Array<{ id: number; name: string; seconds: number }>;
+  tile: { tileX: number; tileY: number };
+  /** Painters with the most points, most first (top 10). */
+  top: Array<{ userId: number; name: string; points: number }>;
+  /** Painters with any points. */
+  players: number;
+  /** All points scored so far. */
+  points: number;
+  /** Pixels painted during the event standing on the tile. */
+  pixels: number;
   prize: number;
-  minPixels: number;
 }
 
 /** Blind canvas: nobody sees the box's pixels until the reveal. */
@@ -1492,15 +1495,11 @@ export interface TreasureEventConfig {
   spots: TreasureSpotConfig[];
 }
 
-/** King of the hill: the square (inside one tile), the prize and who qualifies. */
+/** King of the hill: the tile and the prize pool, shared by points. */
 export interface HillEventConfig {
   tileX: number;
   tileY: number;
-  x: number;
-  y: number;
-  size: number;
   prize: number;
-  minPixels: number;
 }
 
 export interface BlindEventConfig {

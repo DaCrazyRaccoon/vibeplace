@@ -129,3 +129,14 @@ export function vendorChunk(id: string): string | undefined {
   if (/node_modules[/\\](d3-delaunay|delaunator|robust-predicates)[/\\]/.test(id)) return "vendor-d3-delaunay"
   return undefined
 }
+
+/** Publishes the changelog data as /changelog.json, for the server's link preview of /changelog. */
+export function changelogFile(readSource: () => string): Plugin {
+  return {
+    name: "changelog-file",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "changelog.json", source: readSource() })
+    },
+  }
+}

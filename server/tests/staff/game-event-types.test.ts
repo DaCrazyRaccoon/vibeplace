@@ -7,8 +7,8 @@ import {
 	advanceEvents,
 	checkTargetUpload,
 	HILL_MAX_STEP_MS,
+	hillShares,
 	hillStep,
-	hillWinner,
 	invalidateEventCache,
 	packTarget,
 	resetEventScans,
@@ -366,6 +366,32 @@ describe("event types", () => {
 	});
 
 	describe("tile build and tour", () => {
+		it("ends a mosaic as soon as every template pixel is right, and not before", async () => {
+			const tile = { x: 211, y: 211 };
+			const painter = await createUser({ name: "mo_done" });
+			const uploadId = randomUUID();
+			await upload(admin, uploadId, 0, tile, template([[0, 0, 7], [1, 0, 7], [2, 0, 7]]));
+			const created = await admin.post("/admin/game-events")
+				.send({
+					type: "mosaic", title: "Quick mosaic", endsAt: endsAt(), rewardDroplets: 30, lowerCooldown: false, uploadId,
+					config: { milestones: [{ percent: 50, droplets: 10 }], minPixels: 1 }
+				});
+			const id = created.body.id as number;
+			await paintPixels({ userId: painter.id, tileX: tile.x, tileY: tile.y, pixels: [0, 1].map(x => ({ x, y: 0, colorId: 7 })) });
+			await sweep();
+			expect((await eventRow(id)).endedAt)
+				.toBeNull();
+			await paintPixels({ userId: painter.id, tileX: tile.x, tileY: tile.y, pixels: [{ x: 2, y: 0, colorId: 7 }] });
+			// One sweep pays the milestone, the next sees the finished picture and ends it.
+			await sweep();
+			await sweep();
+			const ended = await eventRow(id);
+			expect(ended.endedAt)
+				.toBeInstanceOf(Date);
+			expect(ended.state)
+				.toMatchObject({ correct: 3, total: 3, percent: 100, hit: [0] });
+		});
+
 		it("opens one tile at a time, pays each tile's pool by correct pixels and the bonus when all are done", async () => {
 			await clearSystemNotifications();
 			const tiles = [{ x: 210, y: 200 }, { x: 211, y: 200 }];
@@ -943,45 +969,40 @@ describe("event types", () => {
 	});
 
 	describe("king of the hill", () => {
-		it("the strict leader holds, time goes to the holder, a tie leaves it to nobody", () => {
+		it("gives each standing pixel one point per second from the count after it was placed", () => {
 			const t0 = new Date("2026-12-19T10:00:00Z");
 			const at = (s: number) => new Date(t0.getTime() + s * 1000);
-			let state = hillStep({ holder: null, checkedAt: null, alliances: [] }, [{ id: 1, name: "Red", n: 5 }, { id: 2, name: "Blue", n: 3 }], t0);
+			const empty = { checkedAt: null, points: {}, standing: {}, top: [], pixels: 0 };
+			// The first count only notes what stands.
+			let state = hillStep(empty, new Map([[1, 5], [2, 3]]), t0);
 			expect(state)
-				.toMatchObject({ holder: 1, alliances: [{ id: 1, seconds: 0 }] });
-			state = hillStep(state, [{ id: 1, name: "Red", n: 5 }, { id: 2, name: "Blue", n: 5 }], at(60));
-			expect(state.holder)
-				.toBeNull();
-			expect(state.alliances)
-				.toEqual([{ id: 1, name: "Red", seconds: 60 }]);
-			// Nobody held: the next minute is nobody's.
-			state = hillStep(state, [{ id: 2, name: "Blue", n: 9 }], at(120));
-			expect(state.alliances.find(a => a.id === 1)!.seconds)
-				.toBe(60);
+				.toMatchObject({ points: {}, standing: { 1: 5, 2: 3 }, pixels: 8 });
+			// A minute later both earn for what stood; 3 joins now and earns nothing yet.
+			state = hillStep(state, new Map([[1, 5], [2, 1], [3, 4]]), at(60));
+			expect(state.points)
+				.toEqual({ 1: 300, 2: 180 });
+			state = hillStep(state, new Map([[3, 4]]), at(90));
+			expect(state.points)
+				.toEqual({ 1: 450, 2: 210, 3: 120 });
 			// A gap after a restart credits at most five minutes.
-			state = hillStep(state, [{ id: 2, name: "Blue", n: 9 }], at(120 + 3600));
-			expect(state.alliances[0])
-				.toEqual({ id: 2, name: "Blue", seconds: HILL_MAX_STEP_MS / 1000 });
-			expect(hillWinner(state)!.id)
-				.toBe(2);
-			expect(hillWinner({ holder: null, checkedAt: null, alliances: [{ id: 1, name: "a", seconds: 9 }, { id: 2, name: "b", seconds: 9 }] }))
-				.toBeNull();
+			state = hillStep(state, new Map([[3, 4]]), at(90 + 3600));
+			expect(state.points[3])
+				.toBe(120 + 4 * HILL_MAX_STEP_MS / 1000);
+			expect(hillShares({ 1: 300, 2: 100, 3: 0 }, 1000))
+				.toEqual(new Map([[1, 750], [2, 250]]));
+			expect(hillShares({}, 1000).size)
+				.toBe(0);
 		});
 
-		it("pays the members of the alliance that held it longest who painted enough there", async () => {
+		it("scores pixels on the whole tile, not transparent ones, and shares the prize by points", async () => {
 			await clearSystemNotifications();
-			const red = await prisma.alliance.create({ data: { name: `HillRed${process.pid}` } });
-			const blue = await prisma.alliance.create({ data: { name: `HillBlue${process.pid}` } });
-			const early = new Date(Date.now() - 2 * HOUR);
-			const r1 = await createPainter({ name: "hill_r1", allianceId: red.id, allianceJoinedAt: early });
-			const r2 = await createPainter({ name: "hill_r2", allianceId: red.id, allianceJoinedAt: early });
-			// Joins the leader during the event: helps hold it, wins nothing.
-			const late = await createPainter({ name: "hill_late", allianceId: red.id, allianceJoinedAt: new Date() });
-			const b1 = await createPainter({ name: "hill_b1", allianceId: blue.id });
+			const r1 = await createPainter({ name: "hill_r1" });
+			const r2 = await createPainter({ name: "hill_r2" });
+			const clear = await createPainter({ name: "hill_clear" });
 			const created = await admin.post("/admin/game-events")
 				.send({
 					type: "hill", title: "Hill", endsAt: endsAt(), rewardDroplets: 0, lowerCooldown: false,
-					config: { tileX: 240, tileY: 200, x: 100, y: 100, size: 10, prize: 400, minPixels: 2 }
+					config: { tileX: 240, tileY: 200, prize: 900 }
 				});
 			const id = created.body.id as number;
 			expect(created.body.success)
@@ -989,60 +1010,70 @@ describe("event types", () => {
 			const row = await eventRow(id);
 			expect(row.tiles)
 				.toBe(JSON.stringify([{ x: 240, y: 200 }]));
+			expect(row.config)
+				.toEqual({ tileX: 240, tileY: 200, prize: 900 });
 			expect(row.locationLat)
-				.toBeCloseTo(worldPixelToLatLng(240 * SIZE + 105, 200 * SIZE + 105).lat, 6);
+				.toBeCloseTo(worldPixelToLatLng(240 * SIZE + SIZE / 2, 200 * SIZE + SIZE / 2).lat, 6);
 
-			await paint(r1.agent, { x: 240, y: 200 }, [5, 5, 5], [100, 100, 101, 100, 102, 100]);
-			await paint(r2.agent, { x: 240, y: 200 }, [5], [103, 100]);
-			await paint(late.agent, { x: 240, y: 200 }, [5, 5], [104, 100, 105, 100]);
-			await paint(b1.agent, { x: 240, y: 200 }, [6, 6], [100, 105, 101, 105]);
-			// Outside the square: does not count.
-			await paint(b1.agent, { x: 240, y: 200 }, [6, 6, 6, 6], [200, 200, 201, 200, 202, 200, 203, 200]);
+			// Far corners of the tile count too.
+			await paint(r1.agent, { x: 240, y: 200 }, [5, 5, 5], [0, 0, 999, 999, 500, 3]);
+			await paint(r2.agent, { x: 240, y: 200 }, [6], [7, 7]);
+			await paint(clear.agent, { x: 240, y: 200 }, [0, 0], [8, 8, 9, 9]);
+			// The database clock may run ahead of this one: date the event's start and its pixels back.
+			await prisma.pixel.updateMany({ where: { tileX: 240, tileY: 200 }, data: { paintedAt: new Date(Date.now() - 30_000) } });
+			await prisma.gameEvent.update({ where: { id }, data: { startsAt: new Date(Date.now() - HOUR) } });
 			await sweep();
 			let view = await activeEvent(id);
-			expect(view!.play.holder)
-				.toEqual({ id: red.id, name: red.name });
-			expect(view!.play.square)
-				.toEqual({ tileX: 240, tileY: 200, x: 100, y: 100, size: 10 });
+			expect(view!.play)
+				.toMatchObject({ tile: { tileX: 240, tileY: 200 }, pixels: 4, prize: 900 });
+			const counted = (await eventRow(id)).state;
+			expect(counted.standing)
+				.toEqual({ [r1.user.id]: 3, [r2.user.id]: 1 });
 
-			// Red has held it for two minutes when the event ends.
-			const state = (await eventRow(id)).state;
-			// The database clock may run ahead of this one: move the event's start and its pixels back.
-			await prisma.pixel.updateMany({ where: { tileX: 240, tileY: 200 }, data: { paintedAt: new Date(Date.now() - 30_000) } });
+			// Two minutes pass, then the event ends.
 			await prisma.gameEvent.update({
 				where: { id }, data: {
-					startsAt: new Date(Date.now() - HOUR),
 					state: JSON.stringify({
-						...state, checkedAt: new Date(Date.now() - 120_000)
+						...counted, checkedAt: new Date(Date.now() - 120_000)
 							.toISOString() 
 					}),
 					endsAt: new Date(Date.now() - 1000)
-				} 
+				}
 			});
-			const before = { r1: await droplets(r1.user.id), r2: await droplets(r2.user.id), b1: await droplets(b1.user.id), late: await droplets(late.user.id) };
+			const before = { r1: await droplets(r1.user.id), r2: await droplets(r2.user.id), clear: await droplets(clear.user.id) };
 			await sweep();
 			const ended = await eventRow(id);
 			expect(ended.endedAt)
 				.toBeInstanceOf(Date);
-			expect(await droplets(r1.user.id) - before.r1)
-				.toBe(400);
-			// One pixel there: under the minimum.
-			expect(await droplets(r2.user.id))
-				.toBe(before.r2);
-			expect(await droplets(b1.user.id))
-				.toBe(before.b1);
-			expect(await droplets(late.user.id))
-				.toBe(before.late);
-			expect(ended.state.alliances[0])
-				.toMatchObject({ id: red.id });
-			expect(ended.state.alliances[0].seconds)
+			const p1 = ended.state.points[r1.user.id] as number;
+			const p2 = ended.state.points[r2.user.id] as number;
+			expect(p1)
+				.toBe(p2 * 3);
+			expect(p2)
 				.toBeGreaterThanOrEqual(119);
+			expect(ended.state.points[clear.user.id])
+				.toBeUndefined();
+			expect(await droplets(r1.user.id) - before.r1)
+				.toBe(675);
+			expect(await droplets(r2.user.id) - before.r2)
+				.toBe(225);
+			expect(await droplets(clear.user.id))
+				.toBe(before.clear);
+			expect(ended.state.top[0])
+				.toMatchObject({ userId: r1.user.id, points: p1 });
 			const notice = await prisma.notification.findFirst({ where: { userId: r1.user.id }, orderBy: { id: "desc" } });
 			expect(notice?.message)
-				.toContain(`${red.name} held the hill longest.`);
+				.toContain("scored the most points.");
 			view = await activeEvent(id);
 			expect(view)
 				.toBeUndefined();
+		});
+
+		it("refuses a hill without a valid tile", () => {
+			expect(validateEventConfig("hill", { tileX: -1, tileY: 3, prize: 1 }))
+				.toEqual({ error: "The hill's tile is not a valid tile" });
+			expect(validateEventConfig("hill", { tileX: 1, tileY: 3, prize: 5, x: 4, size: 9 }))
+				.toEqual({ config: { tileX: 1, tileY: 3, prize: 5 } });
 		});
 	});
 

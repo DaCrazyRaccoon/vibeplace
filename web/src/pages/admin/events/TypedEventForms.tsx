@@ -876,31 +876,29 @@ export function TreasureForm({ value, onChange }: { value: TreasureDraft; onChan
 }
 
 export interface HillDraft {
-  /** The square's top-left pixel, as for a treasure spot. */
-  corner: string;
-  size: string;
+  /** Any pixel of the hill's tile, as for a treasure spot. */
+  tile: string;
   prize: string;
-  minPixels: string;
 }
 
-export const emptyHill = (): HillDraft => ({ corner: "", size: "20", prize: "", minPixels: "10" });
+export const emptyHill = (): HillDraft => ({ tile: "", prize: "" });
 
 export function HillForm({ value, onChange }: { value: HillDraft; onChange: (next: HillDraft) => void }) {
   const t = useT();
-  const place = parsePixelInput(value.corner);
+  const place = parsePixelInput(value.tile);
   const set = (patch: Partial<HillDraft>) => onChange({ ...value, ...patch });
   return (
     <fieldset className="flex flex-col gap-3 rounded-lg border border-border p-3">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="col-span-2 flex flex-col gap-1.5 sm:col-span-1">
-          <Label htmlFor="event-hill-corner">{t("admin.events.hill.corner")}</Label>
-          <Input id="event-hill-corner" placeholder={POSITION_PLACEHOLDER} value={value.corner} onChange={(e) => set({ corner: e.target.value })} />
+      <div className="grid grid-cols-2 gap-3">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="event-hill-tile">{t("admin.events.hill.tile")}</Label>
+          <Input id="event-hill-tile" placeholder={POSITION_PLACEHOLDER} value={value.tile} onChange={(e) => set({ tile: e.target.value })} />
         </div>
-        <NumberField id="event-hill-size" label={t("admin.events.hill.size")} value={value.size} onChange={(size) => set({ size })} />
         <NumberField id="event-hill-prize" label={t("admin.events.hill.prize")} value={value.prize} onChange={(prize) => set({ prize })} placeholder="5000" />
-        <NumberField id="event-hill-min" label={t("admin.events.hill.minPixels")} value={value.minPixels} onChange={(minPixels) => set({ minPixels })} />
       </div>
-      {place ? <SpotPreview tileX={place.tileX} tileY={place.tileY} x={place.x} y={place.y} /> : null}
+      <p className="text-xs text-text-muted">
+        {place ? t("admin.events.hill.tileIs", { x: place.tileX, y: place.tileY }) : t("admin.events.hill.rules")}
+      </p>
     </fieldset>
   );
 }
@@ -1093,16 +1091,11 @@ export function buildTypedEvent(type: Exclude<GameEventType, "classic">, drafts:
     return { ok: true, request: { config: { ...place, width, height, prize, minPixels } }, uploads: [], shares: [] };
   }
   if (type === "hill") {
-    const draft = drafts.hill;
-    const place = parsePixelInput(draft.corner);
-    if (!place) return fail("admin.events.problem.hillCorner");
-    const size = amount(draft.size, 5, 200, 20);
-    if (size === null || place.x + size > 1000 || place.y + size > 1000) return fail("admin.events.problem.hillSize");
-    const prize = amount(draft.prize, 0, MAX_DROPLETS);
+    const place = parsePixelInput(drafts.hill.tile);
+    if (!place) return fail("admin.events.problem.hillTile");
+    const prize = amount(drafts.hill.prize, 0, MAX_DROPLETS);
     if (prize === null) return fail("admin.events.problem.reward");
-    const minPixels = amount(draft.minPixels, 1, size * size, 1);
-    if (minPixels === null) return fail("admin.events.problem.minPixels");
-    return { ok: true, request: { config: { ...place, size, prize, minPixels } }, uploads: [], shares: [] };
+    return { ok: true, request: { config: { tileX: place.tileX, tileY: place.tileY, prize } }, uploads: [], shares: [] };
   }
   const spots: TreasureSpotConfig[] = [];
   for (const spot of drafts.treasure.spots) {

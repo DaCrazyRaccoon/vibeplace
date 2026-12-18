@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import sharp, { type OverlayOptions } from "sharp";
 import { brandName } from "../config/env.js";
-import { TILE_COUNT, TILE_SIZE, aroundTheEdge } from "../config/pixel.js";
+import { aroundTheEdge, TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { COUNTRIES } from "../utils/country.js";
 import { escapeHtmlAndTrim } from "../utils/html.js";
 import { getActiveEvents } from "./game-event.js";
@@ -372,8 +372,59 @@ function mapUrl(origin: string, lat: number, lng: number, zoom: number, template
  * The preview of a page of the site. `origin` is the public address
  * ("https://example.org"); `path` and `query` are those of the request.
  */
-export async function buildLinkPreview(prisma: PrismaClient, origin: string, path: string, query: URLSearchParams): Promise<LinkPreview> {
+/** Pages that carry a private one-time link (a password reset, an email check): no preview at all. */
+export const NO_PREVIEW_PATHS = new Set(["/login/reset", "/verify-email"]);
+
+interface ChangelogRelease {
+	date: string;
+	added?: string[];
+	changed?: string[];
+	fixed?: string[];
+}
+
+/** The changelog preview's line: the newest release's date and its first changes. */
+export function changelogSummary(releases: ChangelogRelease[]): string | null {
+	const latest = releases[0];
+	if (!latest || typeof latest.date !== "string") return null;
+	const lines = [...(latest.added ?? []), ...(latest.changed ?? []), ...(latest.fixed ?? [])].filter(line => typeof line === "string");
+	if (lines.length === 0) return null;
+	const date = new Date(`${latest.date}T12:00:00Z`)
+		.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+	const shown = lines.slice(0, 3)
+		.join(", ");
+	const more = lines.length > 3 ? ` and ${lines.length - 3} more` : "";
+	return plainText(`${date} · ${shown}${more}`, 200);
+}
+
+/**
+ * The preview of a page, or null when the page must have none. `readStatic`
+ * reads a file the site's build published (the changelog data).
+ */
+export async function buildLinkPreview(prisma: PrismaClient, origin: string, path: string, query: URLSearchParams, readStatic?: (name: string) => Promise<string>): Promise<LinkPreview | null> {
 	const brand = brandName();
+	const page = path.length > 1 ? path.replace(/\/+$/, "") : path;
+	if (NO_PREVIEW_PATHS.has(page)) return null;
+
+	if (page === "/changelog") {
+		let description = `Every change to ${brand}, newest first`;
+		try {
+			const releases = JSON.parse(await (readStatic?.("changelog.json") ?? Promise.reject(new Error("no file")))) as ChangelogRelease[];
+			description = (Array.isArray(releases) ? changelogSummary(releases) : null) ?? description;
+		} catch {
+			// No published changelog data: the general line.
+		}
+		const url = `${origin}/changelog`;
+		return {
+			title: `What's new on ${brand}`,
+			description,
+			image: null,
+			url,
+			buttons: [{ label: "Read the changelog", url }],
+			footnote: null,
+			event: null,
+			progress: null
+		};
+	}
 
 	// A profile link ("/u/12"): services/profile.ts. Loaded here: it imports this file's types.
 	if (path.startsWith("/u/")) {

@@ -259,17 +259,10 @@ export function validateMockEventConfig(type: GameEventType, raw: unknown): Vali
     // Server validateHill.
     const tileX = whole(object.tileX, 0, TILE_COUNT - 1);
     const tileY = whole(object.tileY, 0, TILE_COUNT - 1);
-    const x = whole(object.x, 0, TILE_SIZE - 1);
-    const y = whole(object.y, 0, TILE_SIZE - 1);
-    if (tileX === null || tileY === null || x === null || y === null) return { error: "The hill's corner is not a valid pixel" };
-    const size = whole(object.size ?? 20, 5, 200);
-    if (size === null) return { error: "The hill is 5 to 200 pixels wide" };
-    if (x + size > TILE_SIZE || y + size > TILE_SIZE) return { error: "The hill must fit inside one tile" };
+    if (tileX === null || tileY === null) return { error: "The hill's tile is not a valid tile" };
     const prize = whole(object.prize, 0, MAX_DROPLETS);
     if (prize === null) return { error: "Prizes must be between 0 and 100,000,000 droplets" };
-    const minPixels = whole(object.minPixels ?? 1, 1, size * size);
-    if (minPixels === null) return { error: "Minimum pixels must be between 1 and the hill's pixel count" };
-    return { config: { tileX, tileY, x, y, size, prize, minPixels } };
+    return { config: { tileX, tileY, prize } };
   }
   const list = Array.isArray(object.spots) ? object.spots : [];
   if (list.length === 0 || list.length > 20) return { error: "Add between 1 and 20 treasure spots" };
@@ -305,7 +298,7 @@ export function initialMockState(type: GameEventType, config: GameEventConfig | 
   if (type === "treasure") {
     return { spots: (config as TreasureEventConfig).spots.map(() => ({ winners: [] })) } satisfies TreasureState;
   }
-  if (type === "hill") return { holder: null, checkedAt: null, alliances: [] };
+  if (type === "hill") return { checkedAt: null, points: {}, standing: {}, top: [], pixels: 0 };
   if (type === "blind") return { maskedAt: null, painters: 0, pixels: 0 };
   return null;
 }
@@ -347,8 +340,8 @@ export function mockStartLines(type: GameEventType, config: GameEventConfig | nu
   } else if (type === "hill") {
     const hill = config as HillEventConfig;
     lines.push(
-      `**The hill** A ${hill.size} × ${hill.size} square. The alliance with the most pixels there holds it.`,
-      `**Prize** ${hill.prize.toLocaleString()} droplets per member of the alliance that held it longest.`,
+      "**The hill** One whole tile. Every pixel you paint there earns 1 point per second while it stands. Transparent pixels don't count.",
+      hill.prize > 0 ? `**Prize** ${hill.prize.toLocaleString()} droplets shared by points among everyone who scored.` : "**Prize** None, just the glory.",
     );
   } else {
     const spots = (config as TreasureEventConfig).spots;
@@ -495,19 +488,20 @@ export function mockPublicView(event: MockEventRecord): {
   }
   if (type === "hill") {
     const config = event.config as HillEventConfig;
-    const state = event.state as { holder: number | null; alliances: Array<{ id: number; name: string; seconds: number }> };
-    const center = worldPixelToLatLng(config.tileX * TILE_SIZE + config.x + config.size / 2, config.tileY * TILE_SIZE + config.y + config.size / 2);
-    const holder = state.alliances.find((a) => a.id === state.holder) ?? null;
+    const state = event.state as { points?: Record<string, number>; top?: Array<{ userId: number; name: string; points: number }>; pixels?: number };
+    const center = worldPixelToLatLng(config.tileX * TILE_SIZE + TILE_SIZE / 2, config.tileY * TILE_SIZE + TILE_SIZE / 2);
+    const points = Object.values(state.points ?? {});
     return {
       ...base,
       locationLat: center.lat,
       locationLng: center.lng,
       play: {
-        square: { tileX: config.tileX, tileY: config.tileY, x: config.x, y: config.y, size: config.size },
-        holder: holder ? { id: holder.id, name: holder.name } : null,
-        alliances: state.alliances.slice(0, 10),
+        tile: { tileX: config.tileX, tileY: config.tileY },
+        top: (state.top ?? []).slice(0, 10),
+        players: points.filter((n) => n > 0).length,
+        points: points.reduce((sum, n) => sum + n, 0),
+        pixels: state.pixels ?? 0,
         prize: config.prize,
-        minPixels: config.minPixels,
       },
     };
   }

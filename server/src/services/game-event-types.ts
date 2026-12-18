@@ -139,19 +139,12 @@ export interface TreasureConfig {
 	spots: TreasureSpot[];
 }
 
-/** King of the hill: the square, inside one game tile. */
+/** King of the hill: one whole game tile and a prize pool. */
 export interface HillConfig {
 	tileX: number;
 	tileY: number;
-	/** Top-left pixel of the square in the tile. */
-	x: number;
-	y: number;
-	/** Side of the square, in pixels. */
-	size: number;
-	/** Droplets for each qualifying member of the winning alliance. */
+	/** Droplets shared by points among everyone who scored. */
 	prize: number;
-	/** Pixels in the square a member must hold to qualify. */
-	minPixels: number;
 }
 
 /** Blind canvas: the hidden box, inside one game tile. */
@@ -195,20 +188,23 @@ export interface TreasureState {
 	spots: { winners: { userId: number; name: string }[] }[];
 }
 
-export interface HillAlliance {
-	id: number;
+export interface HillPlayer {
+	userId: number;
 	name: string;
-	/** Seconds this alliance held the hill. */
-	seconds: number;
+	points: number;
 }
 
 export interface HillState {
-	/** The alliance holding the hill at the last check; null: nobody leads. */
-	holder: number | null;
-	/** When the hill was last checked, ISO; null before the first check. */
+	/** When the tile was last counted, ISO; null before the first count. */
 	checkedAt: string | null;
-	/** Every alliance that held the hill, most seconds first. */
-	alliances: HillAlliance[];
+	/** Points (pixel-seconds) per painter, by user id. */
+	points: Record<string, number>;
+	/** Standing pixels per painter at the last count, by user id. */
+	standing: Record<string, number>;
+	/** The painters with the most points, named. */
+	top: HillPlayer[];
+	/** Standing pixels painted during the event at the last count. */
+	pixels: number;
 }
 
 export interface BlindState {
@@ -227,8 +223,6 @@ export const MAX_TEAMS = 8;
 export const MAX_SPOTS = 20;
 export const MAX_SPOT_RADIUS = 50;
 export const MAX_SPOT_WINNERS = 100;
-export const MIN_HILL_SIZE = 5;
-export const MAX_HILL_SIZE = 200;
 export const MAX_DROPLETS = 100_000_000;
 
 function wholeNumber(value: unknown, min: number, max: number): number | null {
@@ -354,17 +348,10 @@ function validateTreasure(raw: Record<string, unknown>): Validated<TreasureConfi
 function validateHill(raw: Record<string, unknown>): Validated<HillConfig> {
 	const tileX = wholeNumber(raw["tileX"], 0, TILE_COUNT - 1);
 	const tileY = wholeNumber(raw["tileY"], 0, TILE_COUNT - 1);
-	const x = wholeNumber(raw["x"], 0, TILE_SIZE - 1);
-	const y = wholeNumber(raw["y"], 0, TILE_SIZE - 1);
-	if (tileX === null || tileY === null || x === null || y === null) return { error: "The hill's corner is not a valid pixel" };
-	const size = wholeNumber(raw["size"] ?? 20, MIN_HILL_SIZE, MAX_HILL_SIZE);
-	if (size === null) return { error: `The hill is ${MIN_HILL_SIZE} to ${MAX_HILL_SIZE} pixels wide` };
-	if (x + size > TILE_SIZE || y + size > TILE_SIZE) return { error: "The hill must fit inside one tile" };
+	if (tileX === null || tileY === null) return { error: "The hill's tile is not a valid tile" };
 	const prize = wholeNumber(raw["prize"], 0, MAX_DROPLETS);
 	if (prize === null) return { error: "Prizes must be between 0 and 100,000,000 droplets" };
-	const minPixels = wholeNumber(raw["minPixels"] ?? 1, 1, size * size);
-	if (minPixels === null) return { error: "Minimum pixels must be between 1 and the hill's pixel count" };
-	return { config: { tileX, tileY, x, y, size, prize, minPixels } };
+	return { config: { tileX, tileY, prize } };
 }
 
 export const MIN_BLIND_SIZE = 10;
@@ -393,7 +380,7 @@ export function blindCenter(config: BlindConfig): { lat: number; lng: number } {
 
 /** World position of the hill's centre, for the location link. */
 export function hillCenter(config: HillConfig): { lat: number; lng: number } {
-	return worldPixelToLatLng(config.tileX * TILE_SIZE + config.x + config.size / 2, config.tileY * TILE_SIZE + config.y + config.size / 2);
+	return worldPixelToLatLng(config.tileX * TILE_SIZE + TILE_SIZE / 2, config.tileY * TILE_SIZE + TILE_SIZE / 2);
 }
 
 /** Checks the settings of an event of `type`; `{ error }` names what is wrong. */
@@ -423,7 +410,7 @@ export function initialState(type: EventType, config: EventConfig, firstStopTota
 		return { scores: Array.from({ length: teams }, () => 0), sizes: Array.from({ length: teams }, () => 0) };
 	}
 	case "treasure": return { spots: (config as TreasureConfig).spots.map(() => ({ winners: [] })) };
-	case "hill": return { holder: null, checkedAt: null, alliances: [] };
+	case "hill": return { checkedAt: null, points: {}, standing: {}, top: [], pixels: 0 };
 	case "blind": return { maskedAt: null, painters: 0, pixels: 0 };
 	}
 }
@@ -543,17 +530,18 @@ export function publicEventView(event: ViewInput): { tiles: EventTile[]; activeT
 		const config = event.config as HillConfig;
 		const state = event.state as HillState;
 		const center = hillCenter(config);
-		const holder = state.alliances.find(a => a.id === state.holder) ?? null;
+		const points = Object.values(state.points ?? {});
 		return {
 			...base,
 			locationLat: center.lat,
 			locationLng: center.lng,
 			play: {
-				square: { tileX: config.tileX, tileY: config.tileY, x: config.x, y: config.y, size: config.size },
-				holder: holder ? { id: holder.id, name: holder.name } : null,
-				alliances: state.alliances.slice(0, 10),
-				prize: config.prize,
-				minPixels: config.minPixels
+				tile: { tileX: config.tileX, tileY: config.tileY },
+				top: (state.top ?? []).slice(0, 10),
+				players: points.filter(n => n > 0).length,
+				points: points.reduce((sum, n) => sum + n, 0),
+				pixels: Number(state.pixels) || 0,
+				prize: config.prize
 			}
 		};
 	}

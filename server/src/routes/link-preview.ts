@@ -38,7 +38,14 @@ export function linkPreviewPages(staticDir: string) {
 			shell ??= fs.readFile(`${staticDir}/index.html`, "utf8");
 			const html = await shell;
 			const query = new URLSearchParams(req.url.includes("?") ? req.url.slice(req.url.indexOf("?") + 1) : "");
-			const preview = await buildLinkPreview(prisma, publicOrigin(req), path, query);
+			const preview = await buildLinkPreview(prisma, publicOrigin(req), path, query, name => fs.readFile(`${staticDir}/${name}`, "utf8"));
+			if (!preview) {
+				// A private link: a page with nothing to show, so no card at all.
+				return res.status(HTTP_STATUS.OK)
+					.set("Content-Type", "text/html; charset=utf-8")
+					.set("Cache-Control", "private, no-store")
+					.send("<!doctype html><html><head><meta name=\"robots\" content=\"noindex\"></head><body></body></html>");
+			}
 			return res.status(HTTP_STATUS.OK)
 				.set("Content-Type", "text/html; charset=utf-8")
 				// The crawler's copy must not be stored as the page everyone gets.

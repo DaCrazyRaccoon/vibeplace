@@ -70,7 +70,7 @@ function useChipStatus() {
       const spots = (event.play as TreasurePlay).spots;
       return `${spots.filter((spot) => spot.found).length}/${spots.length}`;
     }
-    if (event.type === "hill") return (event.play as HillPlay).holder?.name ?? "";
+    if (event.type === "hill") return (event.play as HillPlay).top[0]?.name ?? "";
     if (event.type === "blind") return t("event.blind.chip", { count: (event.play as BlindPlay).painters });
     return "";
   };
@@ -279,14 +279,6 @@ function TreasureBody({ play, onOpen }: { play: TreasurePlay; onOpen: (lat: numb
   );
 }
 
-/** "1 h 5 min", "12 min", "40 s". */
-function heldText(t: ReturnType<typeof useT>, seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 1) return t("event.hill.seconds", { n: Math.floor(seconds) });
-  if (minutes < 60) return t("event.hill.minutes", { n: minutes });
-  return t("event.hill.hours", { h: Math.floor(minutes / 60), m: minutes % 60 });
-}
-
 function BlindBody({ play }: { play: BlindPlay }) {
   const t = useT();
   return (
@@ -309,23 +301,25 @@ function HillBody({ play }: { play: HillPlay }) {
   return (
     <>
       <p className="text-sm">
-        {play.holder ? t("event.hill.holder", { name: play.holder.name }) : t("event.hill.nobody")}
+        {play.top[0] ? t("event.hill.leader", { name: play.top[0].name }) : t("event.hill.nobody")}
       </p>
-      {play.alliances.length > 0 ? (
+      {play.top.length > 0 ? (
         <ol className="flex flex-col gap-1 text-sm">
-          {play.alliances.map((alliance, index) => (
-            <li key={alliance.id} className="flex items-center justify-between gap-3">
+          {play.top.map((player, index) => (
+            <li key={player.userId} className="flex items-center justify-between gap-3">
               <span className="min-w-0 truncate">
                 <span className="mr-1.5 tabular-nums text-text-muted">{index + 1}</span>
-                {alliance.name}
+                {player.name}
               </span>
-              <span className="shrink-0 tabular-nums text-text-muted">{heldText(t, alliance.seconds)}</span>
+              <span className="shrink-0 tabular-nums text-text-muted">
+                {play.points > 0 ? t("event.hill.share", { points: player.points.toLocaleString(), percent: Math.floor((player.points * 100) / play.points) }) : player.points.toLocaleString()}
+              </span>
             </li>
           ))}
         </ol>
       ) : null}
       <p className="text-xs text-text-muted">
-        {t("event.hill.hint", { size: play.square.size, prize: play.prize.toLocaleString(), min: play.minPixels.toLocaleString() })}
+        {play.prize > 0 ? t("event.hill.hint", { prize: play.prize.toLocaleString() }) : t("event.hill.hint.noPrize")}
       </p>
     </>
   );

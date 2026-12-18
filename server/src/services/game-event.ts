@@ -17,8 +17,8 @@ import {
 	EventState,
 	EventTile,
 	EventType,
-	HillAlliance,
 	HillConfig,
+	HillPlayer,
 	HillState,
 	isEventType,
 	isPaintColor,
@@ -804,6 +804,17 @@ export async function onPaintCommitted(prisma: PrismaClient, userId: number, isA
 
 /* ---------------- Progress sweep ------------------------------------- */
 
+/** Ends a finished mosaic now; the settlement sweep right after pays it. */
+async function finishMosaic(prisma: PrismaClient, eventId: number, scan: { correct: number; total: number }): Promise<void> {
+	await prisma.$transaction(async (tx) => {
+		const fresh = await lockRunningEvent(tx, eventId);
+		if (!fresh || fresh.type !== "mosaic" || fresh.endsAt <= new Date()) return;
+		const state = { ...(fresh.state as MosaicState), correct: scan.correct, total: scan.total, percent: 100 };
+		await tx.gameEvent.update({ where: { id: eventId }, data: { endsAt: new Date(), state: JSON.stringify(state) } });
+	}, PLAY_TX);
+	invalidateEventCache();
+}
+
 async function advanceEvent(prisma: PrismaClient, event: SerializedEvent): Promise<void> {
 	if (event.type === "clash") return refreshClash(prisma, event);
 	if (event.type === "hill") return refreshHill(prisma, event);
@@ -817,6 +828,9 @@ async function advanceEvent(prisma: PrismaClient, event: SerializedEvent): Promi
 		const config = event.config as MosaicConfig;
 		const state = event.state as MosaicState;
 		if (config.milestones.some((m, index) => !state.hit.includes(index) && percent >= m.percent)) return payMilestones(prisma, event.id);
+		// Every pixel of the template is right: the mosaic is done. The raw
+		// counts, not the rounded percent, so 99.6% does not end it.
+		if (scan.total > 0 && scan.correct >= scan.total) return finishMosaic(prisma, event.id, scan);
 	} else if (percent >= (event.config as StopsConfig).completePercent) {
 		return completeStop(prisma, event.id, stopIndex);
 	}
@@ -921,60 +935,89 @@ async function revealBlind(event: SerializedEvent): Promise<void> {
 
 /* ---------------- King of the hill ------------------------------------ */
 
-/** The longest stretch one check credits: after a restart the gap is not all given to one alliance. */
+/** The longest stretch one count credits: after a restart the gap is not all given away. */
 export const HILL_MAX_STEP_MS = 5 * 60 * 1000;
+/** Painters the panel lists. */
+export const HILL_TOP = 10;
+/**
+ * How often the hill tile is counted. A full tile is a million pixels and
+ * takes about two seconds to count, so not every sweep; each count credits
+ * the time since the last one, so scores stay right, only coarser.
+ */
+export const HILL_COUNT_MS = 2 * 60 * 1000;
 
-function hillWhere(config: HillConfig): Prisma.Sql {
+/** Pixels on the hill tile painted since the start, not transparent. */
+function hillWhere(config: HillConfig, startsAt: Date): Prisma.Sql {
 	return Prisma.sql`p.season = 0 AND p.tileX = ${config.tileX} AND p.tileY = ${config.tileY}
-		AND p.x >= ${config.x} AND p.x < ${config.x + config.size}
-		AND p.y >= ${config.y} AND p.y < ${config.y + config.size} AND p.colorId <> 0`;
+		AND p.colorId <> 0 AND p.paintedAt >= ${startsAt}`;
 }
 
-/** Standing pixels in the square, by the painter's alliance (players in no alliance don't count). */
-async function hillCounts(db: Db, config: HillConfig): Promise<{ id: number; name: string; n: number }[]> {
-	const rows = await db.$queryRaw<{ id: number; name: string; n: bigint }[]>(Prisma.sql`
-		SELECT a.id AS id, a.name AS name, COUNT(*) AS n FROM Pixel p
-		JOIN User u ON u.id = p.paintedBy JOIN Alliance a ON a.id = u.allianceId
-		WHERE ${hillWhere(config)}
-		GROUP BY a.id, a.name
+/** Standing pixels on the hill tile, by painter. */
+async function hillCounts(db: Db, config: HillConfig, startsAt: Date): Promise<Map<number, number>> {
+	const rows = await db.$queryRaw<{ userId: number; n: bigint }[]>(Prisma.sql`
+		SELECT p.paintedBy AS userId, COUNT(*) AS n FROM Pixel p
+		WHERE ${hillWhere(config, startsAt)}
+		GROUP BY p.paintedBy
 	`);
-	return rows.map(r => ({ id: Number(r.id), name: r.name, n: Number(r.n) }));
+	return new Map(rows.map(r => [Number(r.userId), Number(r.n)]));
 }
 
 /**
- * One check of the hill: the alliance that held it since the last check gets
- * that time (at most HILL_MAX_STEP_MS), then the alliance with the most
- * pixels now holds it. A tie, or no pixels, leaves it to nobody.
+ * One count of the hill. Every pixel that stood at the last count earns its
+ * painter one point per second since then (at most HILL_MAX_STEP_MS), so a
+ * pixel scores from the first count after it was placed until it is painted
+ * over. Then the new counts are kept for the next step.
  */
-export function hillStep(state: HillState, counts: { id: number; name: string; n: number }[], now: Date): HillState {
-	const alliances = (state.alliances ?? []).map(a => ({ ...a }));
-	if (state.holder !== null && state.checkedAt) {
-		const ms = Math.min(HILL_MAX_STEP_MS, Math.max(0, now.getTime() - Date.parse(state.checkedAt)));
-		const held = alliances.find(a => a.id === state.holder);
-		if (held) held.seconds += Math.round(ms / 1000);
+export function hillStep(state: HillState, counts: Map<number, number>, now: Date): HillState {
+	const points: Record<string, number> = { ...state.points };
+	const standing = state.standing ?? {};
+	if (state.checkedAt) {
+		const seconds = Math.round(Math.min(HILL_MAX_STEP_MS, Math.max(0, now.getTime() - Date.parse(state.checkedAt))) / 1000);
+		for (const [userId, n] of Object.entries(standing)) {
+			if (n > 0 && seconds > 0) points[userId] = (points[userId] ?? 0) + n * seconds;
+		}
 	}
-	const best = Math.max(0, ...counts.map(c => c.n));
-	const leaders = counts.filter(c => c.n === best);
-	const holder = best > 0 && leaders.length === 1 ? leaders[0]! : null;
-	if (holder && !alliances.some(a => a.id === holder.id)) alliances.push({ id: holder.id, name: holder.name, seconds: 0 });
-	for (const entry of alliances) entry.name = counts.find(c => c.id === entry.id)?.name ?? entry.name;
-	alliances.sort((a, b) => b.seconds - a.seconds || a.id - b.id);
-	return { holder: holder?.id ?? null, checkedAt: now.toISOString(), alliances };
+	const nextStanding: Record<string, number> = {};
+	let pixels = 0;
+	for (const [userId, n] of counts) {
+		nextStanding[String(userId)] = n;
+		pixels += n;
+	}
+	return { checkedAt: now.toISOString(), points, standing: nextStanding, top: state.top ?? [], pixels };
 }
 
-/** The alliance that held the hill longest; null when nobody held it or two share the top. */
-export function hillWinner(state: HillState): HillAlliance | null {
-	const best = Math.max(0, ...state.alliances.map(a => a.seconds));
-	const top = state.alliances.filter(a => a.seconds === best);
-	return best > 0 && top.length === 1 ? top[0]! : null;
+/** The painters with the most points, named, for the panel. */
+async function hillTop(db: Db, points: Record<string, number>): Promise<HillPlayer[]> {
+	const best = Object.entries(points)
+		.map(([userId, n]) => ({ userId: Number(userId), points: n }))
+		.filter(entry => entry.points > 0)
+		.sort((x, y) => y.points - x.points || x.userId - y.userId)
+		.slice(0, HILL_TOP);
+	const names = await namesOf(db, best.map(entry => entry.userId));
+	return best.map(entry => ({ ...entry, name: names.get(entry.userId) ?? `#${entry.userId}` }));
+}
+
+/** Each painter's share of the prize pool: points over all points, rounded down. */
+export function hillShares(points: Record<string, number>, prize: number): Map<number, number> {
+	const total = Object.values(points)
+		.reduce((sum, n) => sum + n, 0);
+	const shares = new Map<number, number>();
+	if (total <= 0 || prize <= 0) return shares;
+	for (const [userId, n] of Object.entries(points)) {
+		if (n > 0) shares.set(Number(userId), Math.floor((prize * n) / total));
+	}
+	return shares;
 }
 
 async function refreshHill(prisma: PrismaClient, event: SerializedEvent): Promise<void> {
-	const counts = await hillCounts(prisma, event.config as HillConfig);
+	const last = (event.state as HillState).checkedAt;
+	if (last && Date.now() - Date.parse(last) < HILL_COUNT_MS) return;
+	const counts = await hillCounts(prisma, event.config as HillConfig, event.startsAt);
 	const changed = await prisma.$transaction(async (tx) => {
 		const fresh = await lockRunningEvent(tx, event.id);
 		if (!fresh || fresh.type !== "hill") return false;
 		const next = hillStep(fresh.state as HillState, counts, new Date());
+		next.top = await hillTop(tx, next.points);
 		await tx.gameEvent.update({ where: { id: event.id }, data: { state: JSON.stringify(next) } });
 		return true;
 	}, PLAY_TX);
@@ -1047,16 +1090,10 @@ export async function liveStandings(prisma: PrismaClient, event: SerializedEvent
 	case "treasure":
 		for (const award of await prisma.gameEventAward.findMany({ where: { eventId: event.id }, select: { userId: true, pixels: true } })) add(award.userId, award.pixels);
 		break;
-	case "hill": {
-		// Pixels painted in the square since the start that still stand.
-		const rows = await prisma.$queryRaw<{ userId: number; n: bigint }[]>(Prisma.sql`
-			SELECT p.paintedBy AS userId, COUNT(*) AS n FROM Pixel p
-			WHERE ${hillWhere(event.config as HillConfig)} AND p.paintedAt >= ${event.startsAt}
-			GROUP BY p.paintedBy
-		`);
-		for (const row of rows) add(Number(row.userId), Number(row.n));
+	case "hill":
+		// Points so far (pixel-seconds), as counted every sweep.
+		for (const [userId, n] of Object.entries((event.state as HillState).points ?? {})) add(Number(userId), n);
 		break;
-	}
 	case "blind":
 		// Counts only: the standings show how many pixels each painter has there, never where.
 		for (const [userId, n] of await blindCounts(prisma, event, now)) add(userId, n);
@@ -1076,8 +1113,8 @@ interface TypedOutcome {
 	pixels: Map<number, number>;
 	/** Clash only: the result for the end notices. */
 	clash?: { scores: number[]; winners: number[]; names: string[]; teamOf: Map<number, number> };
-	/** King of the hill only: the alliance that held it longest, null on a tie or when nobody held it. */
-	hill?: { winner: string | null };
+	/** King of the hill only: the painter with the most points, null when nobody scored. */
+	hill?: { leader: string | null };
 }
 
 /** The final payouts of a typed event, inside the settlement transaction. */
@@ -1132,28 +1169,19 @@ async function settleTyped(tx: Prisma.TransactionClient, event: SerializedEvent)
 		const config = event.config as HillConfig;
 		// The last stretch up to the end time counts too.
 		const until = new Date(Math.min(Date.now(), event.endsAt.getTime()));
-		const final = hillStep(event.state as HillState, await hillCounts(tx, config), until);
+		const final = hillStep(event.state as HillState, await hillCounts(tx, config, event.startsAt), until);
+		final.top = await hillTop(tx, final.points);
 		await tx.gameEvent.update({ where: { id: event.id }, data: { state: JSON.stringify(final) } });
-		const winner = hillWinner(final);
-		// Only members who were in the alliance when the event started win:
-		// joining the leader in the last minute pays nothing.
-		const painters = await tx.$queryRaw<{ userId: number; allianceId: number | null; early: number; n: bigint }[]>(Prisma.sql`
-			SELECT p.paintedBy AS userId, u.allianceId AS allianceId,
-				(u.allianceJoinedAt IS NULL OR u.allianceJoinedAt <= ${event.startsAt}) AS early, COUNT(*) AS n
-			FROM Pixel p JOIN User u ON u.id = p.paintedBy
-			WHERE ${hillWhere(config)} AND p.paintedAt >= ${event.startsAt} AND p.paintedAt <= ${event.endsAt}
-			GROUP BY p.paintedBy, u.allianceId, early
-		`);
+		const shares = hillShares(final.points, config.prize);
 		const awards: NewAward[] = [];
-		for (const row of painters) {
-			const n = Number(row.n);
-			pixels.set(Number(row.userId), n);
-			if (winner && row.allianceId === winner.id && Number(row.early) === 1 && n >= config.minPixels && config.prize > 0) {
-				awards.push({ userId: Number(row.userId), kind: "hill", refKey: "win", droplets: config.prize, pixels: n });
-			}
+		for (const [userId, n] of Object.entries(final.points)) {
+			if (n <= 0) continue;
+			pixels.set(Number(userId), final.standing[userId] ?? 0);
+			const droplets = shares.get(Number(userId)) ?? 0;
+			if (droplets > 0) awards.push({ userId: Number(userId), kind: "hill", refKey: "points", droplets, pixels: final.standing[userId] ?? 0 });
 		}
 		await payAwards(tx, event.id, awards);
-		return { pixels, hill: { winner: winner?.name ?? null } };
+		return { pixels, hill: { leader: final.top[0]?.name ?? null } };
 	}
 	if (event.type === "blind") {
 		const config = event.config as BlindConfig;
@@ -1176,21 +1204,13 @@ async function settleTyped(tx: Prisma.TransactionClient, event: SerializedEvent)
 }
 
 async function settleEvent(prisma: PrismaClient, eventId: number): Promise<void> {
-	// A blind canvas is revealed first, so the final picture and the share
-	// images show its pixels. A failed reveal stops the settlement; the next
-	// sweep tries again.
-	const pending = await prisma.gameEvent.findFirst({ where: { id: eventId, endedAt: null, type: "blind" } });
-	if (pending && pending.endsAt.getTime() <= Date.now()) await revealBlind(serialize(pending));
-	// The claim, the payouts and the payout record commit together (audit
-	// B-2): the claim used to commit first, so a failure after it (a crash,
-	// a timeout, an oversized payout record) left an ended event that nobody
-	// was paid for and that the sweep never retried. Now a failure rolls the
-	// claim back as well, and the next sweep settles the event again.
-	// The conditional update stays the atomic claim (audit D26): it locks the
-	// row, so a parallel settlement waits and then finds endedAt set.
-	// READ COMMITTED: the payout increments must not fail on player rows that
-	// a paint changed after this transaction first read.
-	const settled = await prisma.$transaction(async (tx) => {
+	const after = await settlePayouts(prisma, eventId);
+	if (after) await after();
+}
+
+/** The claim, the payouts and the payout record, in one transaction. */
+function settleTransaction(prisma: PrismaClient, eventId: number) {
+	return prisma.$transaction(async (tx) => {
 		const claimed = await tx.gameEvent.updateMany({
 			where: { id: eventId, endedAt: null },
 			data: { endedAt: new Date() }
@@ -1251,17 +1271,46 @@ async function settleEvent(prisma: PrismaClient, eventId: number): Promise<void>
 		});
 		return { event, totalPixels, participants, clash: undefined, hill: undefined };
 	}, { timeout: SETTLEMENT_TIMEOUT_MS, isolationLevel: "ReadCommitted" });
-	if (!settled) return;
+}
+
+/**
+ * The payout part of a settlement. Answers with the announcements still to
+ * make (notices, recap, final picture), or null when there was nothing to
+ * settle, so a caller in a hurry can stop waiting after the payouts.
+ */
+async function settlePayouts(prisma: PrismaClient, eventId: number): Promise<(() => Promise<void>) | null> {
+	// A blind canvas is revealed first, so the final picture and the share
+	// images show its pixels. A failed reveal stops the settlement; the next
+	// sweep tries again.
+	const pending = await prisma.gameEvent.findFirst({ where: { id: eventId, endedAt: null, type: "blind" } });
+	if (pending && pending.endsAt.getTime() <= Date.now()) await revealBlind(serialize(pending));
+	// The claim, the payouts and the payout record commit together (audit
+	// B-2): the claim used to commit first, so a failure after it (a crash,
+	// a timeout, an oversized payout record) left an ended event that nobody
+	// was paid for and that the sweep never retried. Now a failure rolls the
+	// claim back as well, and the next sweep settles the event again.
+	// The conditional update stays the atomic claim (audit D26): it locks the
+	// row, so a parallel settlement waits and then finds endedAt set.
+	// READ COMMITTED: the payout increments must not fail on player rows that
+	// a paint changed after this transaction first read.
+	const settled = await settleTransaction(prisma, eventId);
+	if (!settled) return null;
 	invalidateEventCache();
+	return () => announceSettlement(prisma, eventId, settled);
+}
+
+type Settled = NonNullable<Awaited<ReturnType<typeof settleTransaction>>>;
+
+async function announceSettlement(prisma: PrismaClient, eventId: number, settled: Settled): Promise<void> {
 	const { event, totalPixels, participants, clash, hill } = settled;
 
 	const notifications = new NotificationService(prisma);
 	const typed = event.type !== "classic";
 	let clashLine = "";
 	if (hill) {
-		clashLine = hill.winner
-			? ` ${hill.winner} held the hill longest.`
-			: " Nobody held the hill.";
+		clashLine = hill.leader
+			? ` ${hill.leader} scored the most points.`
+			: " Nobody scored on the hill.";
 	} else if (clash) {
 		const names = clash.winners.map(team => clash.names[team] ?? `Team ${team + 1}`)
 			.join(" and ");
@@ -1448,6 +1497,49 @@ export async function endEventWithoutRewards(prisma: PrismaClient, eventId: numb
 }
 
 /** Sweep: settle every event whose end time has passed. Boot + 30s timer. */
+const ENDING = new Set<number>();
+/** How long the admin's end request waits for the notices and final picture. */
+export const END_ANNOUNCE_WAIT_MS = 5000;
+
+/**
+ * Ends one event now, from the admin page: a last progress check, the end
+ * time moved to now, then the payouts. The notices and the final picture
+ * get END_ANNOUNCE_WAIT_MS before the request answers; a slow one finishes
+ * in the background, so the request does not time out on a big event.
+ */
+export async function endEventNow(prisma: PrismaClient, eventId: number): Promise<"ended" | "busy" | "gone"> {
+	if (ENDING.has(eventId)) return "busy";
+	ENDING.add(eventId);
+	try {
+		const row = await prisma.gameEvent.findFirst({ where: { id: eventId, endedAt: null } });
+		if (!row) return "gone";
+		const event = serialize(row);
+		const now = new Date();
+		if (event.endsAt > now) {
+			// A milestone or stop reached since the last sweep is paid first.
+			if (event.type !== "classic" && event.startsAt <= now) {
+				try {
+					await advanceEvent(prisma, event);
+				} catch (error) {
+					console.error(`[GameEvent] last progress check of event ${eventId} failed:`, error);
+				}
+			}
+			await prisma.gameEvent.updateMany({ where: { id: eventId, endedAt: null, endsAt: { gt: new Date() } }, data: { endsAt: new Date() } });
+		}
+		invalidateEventCache();
+		const after = await settlePayouts(prisma, eventId);
+		if (after) {
+			const announced = after()
+				.catch((error: unknown) => console.error(`[GameEvent] announcements of event ${eventId} failed:`, error));
+			await Promise.race([announced, new Promise<void>(resolve => { setTimeout(resolve, END_ANNOUNCE_WAIT_MS)
+				.unref(); })]);
+		}
+		return "ended";
+	} finally {
+		ENDING.delete(eventId);
+	}
+}
+
 export async function settleDueEvents(prisma: PrismaClient): Promise<void> {
 	const due = await prisma.gameEvent.findMany({
 		where: { endedAt: null, endsAt: { lte: new Date() } },

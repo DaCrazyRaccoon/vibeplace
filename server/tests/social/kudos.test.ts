@@ -100,7 +100,7 @@ describe("kudos", () => {
 			.then(r => r.status)).resolves.toBe(401);
 		await give(a, b.user.id);
 		const { achievementProgress } = await import("../../src/services/achievements.js");
-		expect((await achievementProgress(prisma, b.user.id)).kudos)
+		expect((await achievementProgress(prisma, b.user.id))["kudos"])
 			.toBe(1);
 	});
 });

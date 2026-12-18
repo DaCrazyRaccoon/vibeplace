@@ -12,9 +12,9 @@ import { logModAction } from "../services/moderation-log.js";
 import { NotificationService } from "../services/notification.js";
 
 import {
-	advanceEvents,
 	checkTargetUpload,
 	editRunningEvent,
+	endEventNow,
 	endEventWithoutRewards,
 	EVENT_LOW_COOLDOWN_MS,
 	EventEdit,
@@ -26,7 +26,6 @@ import {
 	PLAY_TX,
 	renderTargetPng,
 	serialize,
-	settleDueEvents,
 	targetsCenter,
 	validateEventTiles,
 	validEventCooldownMs
@@ -129,8 +128,8 @@ function startLines(type: EventType, config: EventConfig, reward: number): (stri
 	case "hill": {
 		const hill = config as HillConfig;
 		return [
-			`**The hill** A ${hill.size} × ${hill.size} square. The alliance with the most pixels there holds it.`,
-			`**Prize** ${hill.prize.toLocaleString()} droplets per member of the alliance that held it longest, with ${hill.minPixels.toLocaleString()}+ pixels there. Members who joined after the start get nothing.`
+			"**The hill** One whole tile. Every pixel you paint there earns 1 point per second while it stands. Transparent pixels don't count.",
+			hill.prize > 0 ? `**Prize** ${hill.prize.toLocaleString()} droplets shared by points among everyone who scored.` : "**Prize** None, just the glory."
 		];
 	}
 	case "blind": {
@@ -670,14 +669,15 @@ export default function (app: App) {
 				});
 				return res.json({ success: true });
 			}
-			if (endedEarly) {
-				// A last look at the progress: a milestone or stop reached since the
-				// last sweep is paid before the event closes.
-				if (event.type !== "classic") await advanceEvents(prisma);
-				await prisma.gameEvent.updateMany({ where: { id, endsAt: { gt: new Date() } }, data: { endsAt: new Date() } });
+			const outcome = await endEventNow(prisma, id);
+			if (outcome === "busy") {
+				return res.status(409)
+					.json({ error: "This event is already ending", status: 409 });
 			}
-			invalidateEventCache();
-			await settleDueEvents(prisma);
+			if (outcome === "gone") {
+				return res.status(400)
+					.json({ error: "This event has already ended", status: 400 });
+			}
 			// Who ended it (audit B-29): the payout row names the system (actor
 			// 0), so without this row the admin was not on record.
 			void logModAction(prisma, {

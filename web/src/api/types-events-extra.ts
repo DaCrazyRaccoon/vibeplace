@@ -23,7 +23,7 @@ export type PastEventResult =
   | { kind: "mosaic"; percent: number; correct: number; total: number }
   | { kind: "stops"; done: number; stops: number }
   | { kind: "treasure"; found: number; spots: number }
-  | { kind: "hill"; winner: string | null; alliances: Array<{ name: string; seconds: number }> }
+  | { kind: "hill"; leader: string | null; top: Array<{ name: string; points: number }> }
   | { kind: "blind"; painters: number; pixels: number }
   | null;
 
@@ -87,7 +87,7 @@ export interface EventLeaderboard {
   totalPixels: number;
   participants: number;
   /** What a pixel is in this event: any pixel, a correct template pixel, a pixel in the team's colours, a treasure found. */
-  counts: "pixels" | "correct" | "team" | "finds";
+  counts: "pixels" | "correct" | "team" | "finds" | "points";
   /** The first 50. */
   players: EventLeaderboardRow[];
   /** The signed-in player's row wherever it ranks; null without pixels. */
