@@ -18,7 +18,8 @@
       "Age check at signup",
       "Copyright report reason",
       "Changelog link preview",
-      "Level 10 alliances: double payback and a gold crest"
+      "Level 10 alliances: double payback and a gold crest",
+      "Tile edges on the map"
     ],
     "changed": [
       "Account deletion waits 7 days",
@@ -29,7 +30,8 @@
       "Mosaics end once finished",
       "No link preview for reset links",
       "Alliance missions and goals pay more",
-      "HQ pins: smaller zoomed out, click to go there"
+      "HQ pins: smaller zoomed out, click to go there",
+      "Clash and hill allow painting over others"
     ],
     "fixed": [
       "Easy paint skipped newly added templates",

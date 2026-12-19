@@ -413,6 +413,9 @@ export function EventChips() {
                   {t("event.header", { type: t(`event.type.${event.type}`), endsAt: new Date(event.endsAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) })}
                 </p>
               </div>
+              {event.type === "clash" || event.type === "hill" ? (
+                <p className="rounded-md border border-border bg-surface-sunken px-2 py-1.5 text-xs text-text-muted">{t("event.paintOver")}</p>
+              ) : null}
               {event.type === "mosaic" ? <MosaicBody play={event.play as MosaicPlay} /> : null}
               {event.type === "tour" || event.type === "tilebuild" ? (
                 <StopsBody event={event} play={event.play as StopsPlay} />

@@ -86,6 +86,8 @@ interface MapUiState {
   /** Art opacity: true renders the pixel-art layer at 20% so the basemap
    *  shows through (legacy frontend's "Toggle art opacity", not persisted). */
   pixelsDimmed: boolean;
+  /** Tile edges overlay: the 1000 x 1000 pixel tile borders (not persisted). */
+  tileGrid: boolean;
   /** Eyedropper: the next map click picks that pixel's palette colour. */
   colorPickerActive: boolean;
   /** The appeal prompt a suspended player gets instead of a game action (clicks and hotkeys). */
@@ -96,6 +98,7 @@ interface MapUiState {
   setRegionLines: (on: boolean) => void;
   setRegionLinesBusy: (busy: boolean) => void;
   togglePixelsDimmed: () => void;
+  toggleTileGrid: () => void;
   setColorPickerActive: (on: boolean) => void;
   togglePaintMode: () => void;
   setBelowPaintZoom: (below: boolean) => void;
@@ -149,6 +152,7 @@ export const useMapUi = create<MapUiState>((set) => ({
   regionLines: false,
   regionLinesBusy: false,
   pixelsDimmed: false,
+  tileGrid: false,
   colorPickerActive: false,
   suspendedPrompt: false,
 
@@ -157,6 +161,7 @@ export const useMapUi = create<MapUiState>((set) => ({
   setRegionLines: (regionLines) => set({ regionLines }),
   setRegionLinesBusy: (regionLinesBusy) => set({ regionLinesBusy }),
   togglePixelsDimmed: () => set((s) => ({ pixelsDimmed: !s.pixelsDimmed })),
+  toggleTileGrid: () => set((s) => ({ tileGrid: !s.tileGrid })),
   // Picking is modal like measuring: paint/measure pause while it's armed.
   setColorPickerActive: (on) =>
     set(

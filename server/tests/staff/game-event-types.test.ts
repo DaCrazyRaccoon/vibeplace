@@ -1012,6 +1012,9 @@ describe("event types", () => {
 				.toBe(JSON.stringify([{ x: 240, y: 200 }]));
 			expect(row.config)
 				.toEqual({ tileX: 240, tileY: 200, prize: 900 });
+			// Taking pixels is the game here, and the start notice says so.
+			expect((await prisma.systemNotification.findFirst({ where: { title: "Event started: Hill" } }))!.message)
+				.toContain("**Painting over others** Allowed in this event's area.");
 			expect(row.locationLat)
 				.toBeCloseTo(worldPixelToLatLng(240 * SIZE + SIZE / 2, 200 * SIZE + SIZE / 2).lat, 6);
 

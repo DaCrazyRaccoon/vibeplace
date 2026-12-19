@@ -32,6 +32,8 @@ import {
   PaintLayer,
   PixelDimToggle,
   PixelSelectionLayer,
+  TileGridLayer,
+  TileGridToggle,
   RegionLinesLayer,
   RegionModeToggle,
   useMap,
@@ -241,7 +243,7 @@ export default function MapChrome() {
   const paintCluster = useRef<HTMLDivElement>(null);
   useToastClearance(paintCluster, !isMobile);
   const { mode } = useMap();
-  const overlayToggleOn = useMapUi((s) => s.regionLines || s.pixelsDimmed);
+  const overlayToggleOn = useMapUi((s) => s.regionLines || s.pixelsDimmed || s.tileGrid);
   const heatmapOn = useHeatmap((s) => s.on);
   const anyToggleOn = overlayToggleOn || heatmapOn || mode === "satellite";
   const mapToggles = (
@@ -250,6 +252,7 @@ export default function MapChrome() {
       <MapStylePicker />
       <RegionModeToggle />
       <PixelDimToggle />
+      <TileGridToggle />
       <HeatmapToggle />
     </>
   );
@@ -298,6 +301,7 @@ export default function MapChrome() {
       <HeatmapLayer />
       <TemplateLayer />
       <RegionLinesLayer />
+      <TileGridLayer />
       <EventOutlineLayer />
       <BlindOverlayLayer />
       <PaintInputLayer />

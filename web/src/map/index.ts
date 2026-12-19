@@ -13,6 +13,8 @@ export { EventOutlineLayer } from "./EventOutlineLayer";
 export { BlindOverlayLayer } from "./BlindOverlayLayer";
 export { RegionModeToggle } from "./RegionModeToggle";
 export { PixelDimToggle } from "./PixelDimToggle";
+export { TileGridToggle } from "./TileGridToggle";
+export { TileGridLayer } from "./TileGridLayer";
 export {
   usePaintQueue,
   onPaintEvent,

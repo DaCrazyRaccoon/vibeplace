@@ -329,5 +329,6 @@ describe("EventChips", () => {
     expect(panel).toHaveTextContent("750 pts · 75%");
     expect(panel).toHaveTextContent("250 pts · 25%");
     expect(panel).toHaveTextContent("400 droplets are shared by points");
+    expect(panel).toHaveTextContent("Painting over other players is allowed in this event's area");
   });
 });

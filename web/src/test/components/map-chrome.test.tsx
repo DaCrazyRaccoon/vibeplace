@@ -42,6 +42,8 @@ vi.mock("@/map", async () => {
     BlindOverlayLayer: Nothing,
     RegionModeToggle: () => <span data-testid="region-mode-toggle" />,
     PixelDimToggle: () => <span data-testid="pixel-dim-toggle" />,
+    TileGridToggle: () => <span data-testid="tile-grid-toggle" />,
+    TileGridLayer: () => null,
     PixelSelectionLayer: (props: { enabled?: boolean; onSelect?: (selection: unknown) => void }) => {
       probes.selectionLayerProps.push(props);
       return null;
@@ -148,7 +150,7 @@ describe("MapChrome layout slots", () => {
     const mapView = screen.getByRole("button", { name: "Map view" });
     expect(screen.getByTestId("search-bar").parentElement!.contains(mapView)).toBe(true);
     fireEvent.click(mapView);
-    for (const id of ["map-mode-toggle", "region-mode-toggle", "pixel-dim-toggle"]) {
+    for (const id of ["map-mode-toggle", "region-mode-toggle", "pixel-dim-toggle", "tile-grid-toggle"]) {
       expect(screen.getAllByTestId(id)).toHaveLength(1);
     }
     expect(screen.getByRole("button", { name: "paint control" })).toBeInTheDocument();
@@ -167,7 +169,7 @@ describe("MapChrome layout slots", () => {
     // Same right-hand column as the account menu, not the search row.
     expect(account.parentElement!.parentElement!.contains(open)).toBe(true);
     fireEvent.click(open);
-    for (const id of ["map-mode-toggle", "region-mode-toggle", "pixel-dim-toggle"]) {
+    for (const id of ["map-mode-toggle", "region-mode-toggle", "pixel-dim-toggle", "tile-grid-toggle"]) {
       expect(screen.getAllByTestId(id)).toHaveLength(1);
       expect(screen.getByTestId("search-bar").parentElement!.contains(screen.getByTestId(id))).toBe(false);
     }

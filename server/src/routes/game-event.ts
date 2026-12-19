@@ -88,6 +88,9 @@ function intParam(value: unknown, min: number, max: number): number | null {
  * The parts of the "Event started" notice that depend on the event type. A
  * part that starts with a bold label is shown as its own labelled block.
  */
+/** Events where taking pixels from other players is the game say so. */
+const PAINT_OVER_ALLOWED = "**Painting over others** Allowed in this event's area.";
+
 function startLines(type: EventType, config: EventConfig, reward: number): (string | null)[] {
 	switch (type) {
 	case "classic":
@@ -118,7 +121,8 @@ function startLines(type: EventType, config: EventConfig, reward: number): (stri
 		const clash = config as ClashConfig;
 		return [
 			`**Teams** ${clash.teams.length}, ${clash.teams.some(team => teamColors(team).length > 1) ? "a few colours each" : "one colour each"}. Join from the event panel to get your team.`,
-			`**Prize** ${clash.prize.toLocaleString()} droplets per player for the team holding the most pixels at the end.`
+			`**Prize** ${clash.prize.toLocaleString()} droplets per player for the team holding the most pixels at the end.`,
+			PAINT_OVER_ALLOWED
 		];
 	}
 	case "treasure": {
@@ -129,7 +133,8 @@ function startLines(type: EventType, config: EventConfig, reward: number): (stri
 		const hill = config as HillConfig;
 		return [
 			"**The hill** One whole tile. Every pixel you paint there earns 1 point per second while it stands. Transparent pixels don't count.",
-			hill.prize > 0 ? `**Prize** ${hill.prize.toLocaleString()} droplets shared by points among everyone who scored.` : "**Prize** None, just the glory."
+			hill.prize > 0 ? `**Prize** ${hill.prize.toLocaleString()} droplets shared by points among everyone who scored.` : "**Prize** None, just the glory.",
+			PAINT_OVER_ALLOWED
 		];
 	}
 	case "blind": {
