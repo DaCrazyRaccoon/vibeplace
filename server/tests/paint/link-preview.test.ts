@@ -420,6 +420,15 @@ describe("link previews over HTTP", () => {
 			.toContain("Read the changelog");
 		expect(json)
 			.not.toContain("Old fix");
+		// The card lists the release in sections, with counts and the site's picture.
+		expect(json)
+			.toContain("December 18, 2026 · 2 new · 2 changed");
+		expect(json)
+			.toContain(String.raw`**New**\n- Blind canvas event\n- Kudos`);
+		expect(json)
+			.toContain(String.raw`**Changed**\n- Quieter theme\n- Shorter labels`);
+		expect(json)
+			.not.toContain("**Fixed**");
 	});
 
 	it("gives a password reset or email check link no card at all", async () => {

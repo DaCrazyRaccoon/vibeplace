@@ -215,6 +215,17 @@ export interface LinkPreview {
 	event: { title: string; endsAt: Date; rewardDroplets: number; url: string } | null;
 	/** How much of the linked template is painted, or null. */
 	progress: TemplateProgress | null;
+	/** A small line under the title in the Discord card, in place of the description. */
+	subtitle?: string;
+	/** Lists under the title (the changelog's new, changed and fixed), each cut to a few lines. */
+	sections?: PreviewSection[];
+}
+
+export interface PreviewSection {
+	heading: string;
+	lines: string[];
+	/** Lines left out. */
+	more: number;
 }
 
 /** How long a preview waits for a template's progress before it goes without. */
@@ -396,6 +407,36 @@ export function changelogSummary(releases: ChangelogRelease[]): string | null {
 	return plainText(`${date} · ${shown}${more}`, 200);
 }
 
+/** Lines per changelog section in the card. */
+const CHANGELOG_LINES = 4;
+
+/** The newest release as the card's date line and its sections, or null. */
+export function changelogCard(releases: ChangelogRelease[]): { subtitle: string; sections: PreviewSection[] } | null {
+	const latest = releases[0];
+	if (!latest || typeof latest.date !== "string") return null;
+	const pick = (list: unknown) => (Array.isArray(list) ? list.filter((line): line is string => typeof line === "string") : []);
+	const groups: [string, string[]][] = [["New", pick(latest.added)], ["Changed", pick(latest.changed)], ["Fixed", pick(latest.fixed)]];
+	const sections = groups
+		.filter(([, lines]) => lines.length > 0)
+		.map(([heading, lines]) => ({ heading, lines: lines.slice(0, CHANGELOG_LINES), more: Math.max(0, lines.length - CHANGELOG_LINES) }));
+	if (sections.length === 0) return null;
+	const date = new Date(`${latest.date}T12:00:00Z`)
+		.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+	const counts = groups
+		.filter(([, lines]) => lines.length > 0)
+		.map(([heading, lines]) => `${lines.length} ${heading.toLowerCase()}`)
+		.join(" · ");
+	return { subtitle: `${date} · ${counts}`, sections };
+}
+
+/** Where the site's picture is: the running event, else the busiest place of the last day. */
+async function sitePictureSpot(prisma: PrismaClient): Promise<{ lat: number; lng: number; zoom: number } | null> {
+	const event = (await getActiveEvents(prisma))[0];
+	if (event) return eventSpot(event);
+	const { busiest } = await siteStats(prisma);
+	return busiest ? { ...busiest, zoom: HOME_ZOOM } : null;
+}
+
 /**
  * The preview of a page, or null when the page must have none. `readStatic`
  * reads a file the site's build published (the changelog data).
@@ -407,17 +448,24 @@ export async function buildLinkPreview(prisma: PrismaClient, origin: string, pat
 
 	if (page === "/changelog") {
 		let description = `Every change to ${brand}, newest first`;
+		let card: ReturnType<typeof changelogCard> = null;
 		try {
 			const releases = JSON.parse(await (readStatic?.("changelog.json") ?? Promise.reject(new Error("no file")))) as ChangelogRelease[];
-			description = (Array.isArray(releases) ? changelogSummary(releases) : null) ?? description;
+			if (Array.isArray(releases)) {
+				description = changelogSummary(releases) ?? description;
+				card = changelogCard(releases);
+			}
 		} catch {
 			// No published changelog data: the general line.
 		}
 		const url = `${origin}/changelog`;
+		const spot = await sitePictureSpot(prisma)
+			.catch(() => null);
 		return {
 			title: `What's new on ${brand}`,
 			description,
-			image: null,
+			image: spot ? spotImageUrl(origin, spot.lat, spot.lng, spot.zoom) : null,
+			...(card ? { sections: card.sections, subtitle: card.subtitle } : {}),
 			url,
 			buttons: [{ label: "Read the changelog", url }],
 			footnote: null,
@@ -553,11 +601,17 @@ function countComponents(component: Component): number {
  * used; any other key invalidates the whole payload.
  */
 export function buildComponentEmbed(preview: LinkPreview): { component: Component } {
+	const lead = preview.subtitle ? `-# ${plainText(preview.subtitle, 120)}` : plainText(preview.description, 120);
 	const components: Component[] = [
-		{ type: 10, content: `## ${plainText(preview.title)}\n${plainText(preview.description, 120)}` }
+		{ type: 10, content: `## ${plainText(preview.title)}\n${lead}` }
 	];
 	if (preview.image) {
 		components.push({ type: 12, items: [{ media: { url: preview.image }, description: plainText(preview.title, 100) }] });
+	}
+	for (const section of preview.sections ?? []) {
+		const lines = section.lines.map(line => `- ${plainText(line, 80)}`);
+		if (section.more > 0) lines.push(`-# and ${section.more} more`);
+		components.push({ type: 10, content: `**${plainText(section.heading, 40)}**\n${lines.join("\n")}` });
 	}
 	if (preview.footnote) {
 		components.push({ type: 10, content: `-# ${plainText(preview.footnote, 120)}` });
