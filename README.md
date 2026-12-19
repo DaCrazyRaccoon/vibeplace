@@ -59,6 +59,8 @@ When it finishes, open the address it prints, create your account, then make you
 vibeplace.cmd promote YOUR_NAME owner       # Windows
 ```
 
+For an [extra instance](docs/instances.md), add its name: `./vibeplace.sh promote --name INSTANCE YOUR_NAME owner`.
+
 ## Going public
 
 | You have | Use | Guide |
