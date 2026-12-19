@@ -55,6 +55,7 @@ import { cn } from "@/lib/utils";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useT } from "@/i18n";
 import { useMapUi } from "./map-ui-store";
+import { useEventChipHidden } from "@/map/event-chip-hidden";
 import { NotificationBody } from "./NotificationBody";
 import { localTimes } from "@/lib/notice-time";
 import { useStableNavigate } from "@/lib/use-stable-navigate";
@@ -96,10 +97,18 @@ function announcesRunningEvent(
   item: NotificationItem,
   events: ActiveGameEvent[],
 ): boolean {
+  return runningEventOf(item, events) !== undefined;
+}
+
+/** The running event a notification announced, if it still runs. */
+function runningEventOf(
+  item: NotificationItem,
+  events: ActiveGameEvent[],
+): ActiveGameEvent | undefined {
   const { location, templateCode } = item;
-  if (item.eventId != null) return events.some((event) => event.id === item.eventId);
-  if (!location && !templateCode) return false;
-  return events.some(
+  if (item.eventId != null) return events.find((event) => event.id === item.eventId);
+  if (!location && !templateCode) return undefined;
+  return events.find(
     (event) =>
       (!!templateCode && event.templateCode === templateCode) ||
       (!!location &&
@@ -283,6 +292,8 @@ export function NotificationsPanel() {
   // effect). Stale-while-revalidate: previously loaded items stay visible
   // while the panel re-fetches on open.
   const [runningEvents, setRunningEvents] = useState<ActiveGameEvent[]>([]);
+  const chipsHidden = useEventChipHidden((state) => state.hidden);
+  const setChipShown = useEventChipHidden((state) => state.setShown);
   const load = () => {
     api
       .getNotificationPage()
@@ -499,6 +510,22 @@ export function NotificationsPanel() {
                   ) : null}
                 </div>
               ) : null}
+              {(() => {
+                const running = runningEventOf(selected, runningEvents);
+                return running ? (
+                  <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-surface-sunken px-3 py-2">
+                    <label htmlFor={`event-chip-${running.id}`} className="text-sm">
+                      {t("notif.event.showChip")}
+                    </label>
+                    <Switch
+                      id={`event-chip-${running.id}`}
+                      label={t("notif.event.showChip")}
+                      checked={!chipsHidden.includes(running.id)}
+                      onCheckedChange={(shown) => setChipShown(running.id, shown)}
+                    />
+                  </div>
+                ) : null;
+              })()}
               {announcesRunningEvent(selected, runningEvents) ? (
                 <p className="text-right text-xs text-text-muted">
                   {t("notif.event.keepWhileRunning")}

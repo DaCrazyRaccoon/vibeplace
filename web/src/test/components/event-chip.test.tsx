@@ -1,11 +1,12 @@
 /** components/map/EventChip.tsx: the chip and panel of a running typed event. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router";
 import { toast } from "sonner";
 import { EventChips } from "@/components/map/EventChip";
 import { useEventGhost } from "@/map/event-ghost";
+import { useEventChipHidden } from "@/map/event-chip-hidden";
 import { useAuthStore } from "@/stores/auth";
 import type { ActiveGameEvent, MyGameEvent } from "@/api/types";
 import { PALETTE } from "@/game/palette";
@@ -106,6 +107,7 @@ beforeEach(() => {
   resetStores();
   vi.clearAllMocks();
   useEventGhost.setState({ hidden: [] });
+  useEventChipHidden.setState({ hidden: [] });
   // Every panel carries the event's leaderboard (its own tests: event-extras.test.tsx).
   apiMock.getEventLeaderboard.mockResolvedValue({ id: 0, type: "classic", updatedAt: "2026-12-09T00:00:00.000Z", totalPixels: 0, participants: 0, counts: "pixels", players: [], me: null });
 });
@@ -313,22 +315,36 @@ describe("EventChips", () => {
       play: {
         tile: { tileX: 300, tileY: 300 },
         top: [
-          { userId: 1, name: "Ann", points: 750 },
-          { userId: 2, name: "Bo", points: 250 },
+          { userId: 1, name: "Ann", points: 1_234_567 },
+          { userId: 2, name: "Bo", points: 411_523 },
         ],
         players: 2,
-        points: 1000,
+        points: 1_646_090,
         pixels: 12,
         prize: 400,
       },
     };
     renderChips([hill]);
-    await user.click(await screen.findByRole("button", { name: "Event: Hilltop" }));
+    const chip = await screen.findByRole("button", { name: "Event: Hilltop" });
+    expect(chip).toHaveTextContent("Ann · 1.2M pts");
+    await user.click(chip);
     const panel = await screen.findByRole("dialog");
     expect(panel).toHaveTextContent("Ann leads");
-    expect(panel).toHaveTextContent("750 pts · 75%");
-    expect(panel).toHaveTextContent("250 pts · 25%");
+    expect(panel).toHaveTextContent("1.2M pts · 74%");
+    expect(panel).toHaveTextContent("411.5K pts · 25%");
+    expect(within(panel).getByTitle("1,234,567 points")).toBeInTheDocument();
     expect(panel).toHaveTextContent("400 droplets are shared by points");
     expect(panel).toHaveTextContent("Painting over other players is allowed in this event's area");
+  });
+
+  it("hides a chip from the bar, and its notification switch brings it back", async () => {
+    const user = userEvent.setup();
+    renderChips([{ ...base, id: 9, title: "Hilltop" }]);
+    await user.click(await screen.findByRole("button", { name: "Event: Hilltop" }));
+    await user.click(await screen.findByRole("button", { name: "Hide from the event bar" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Event: Hilltop" })).toBeNull());
+    expect(useEventChipHidden.getState().hidden).toContain(9);
+    act(() => useEventChipHidden.getState().setShown(9, true));
+    expect(await screen.findByRole("button", { name: "Event: Hilltop" })).toBeInTheDocument();
   });
 });

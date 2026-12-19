@@ -8,7 +8,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
-import { Check, Circle, History, MapPin, Puzzle } from "lucide-react";
+import { Check, Circle, EyeOff, History, MapPin, Puzzle } from "lucide-react";
+import { useEventChipHidden } from "@/map/event-chip-hidden";
 import { api } from "@/api";
 import type {
   ActiveGameEvent,
@@ -70,7 +71,10 @@ function useChipStatus() {
       const spots = (event.play as TreasurePlay).spots;
       return `${spots.filter((spot) => spot.found).length}/${spots.length}`;
     }
-    if (event.type === "hill") return (event.play as HillPlay).top[0]?.name ?? "";
+    if (event.type === "hill") {
+      const leader = (event.play as HillPlay).top[0];
+      return leader ? t("event.hill.chip", { name: leader.name, points: compactPoints(leader.points) }) : "";
+    }
     if (event.type === "blind") return t("event.blind.chip", { count: (event.play as BlindPlay).painters });
     return "";
   };
@@ -296,6 +300,12 @@ function BlindBody({ play }: { play: BlindPlay }) {
   );
 }
 
+/** Hill points grow by the second: 12.3K and 4.5M read better than every digit. */
+const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+function compactPoints(points: number): string {
+  return COMPACT.format(Math.max(0, points));
+}
+
 function HillBody({ play }: { play: HillPlay }) {
   const t = useT();
   return (
@@ -311,8 +321,10 @@ function HillBody({ play }: { play: HillPlay }) {
                 <span className="mr-1.5 tabular-nums text-text-muted">{index + 1}</span>
                 {player.name}
               </span>
-              <span className="shrink-0 tabular-nums text-text-muted">
-                {play.points > 0 ? t("event.hill.share", { points: player.points.toLocaleString(), percent: Math.floor((player.points * 100) / play.points) }) : player.points.toLocaleString()}
+              <span className="shrink-0 tabular-nums text-text-muted" title={t("event.hill.exact", { points: player.points.toLocaleString() })}>
+                {play.points > 0
+                  ? t("event.hill.share", { points: compactPoints(player.points), percent: Math.floor((player.points * 100) / play.points) })
+                  : t("event.hill.points", { points: compactPoints(player.points) })}
               </span>
             </li>
           ))}
@@ -332,6 +344,8 @@ export function EventChips() {
   const ghostHidden = useEventGhost((state) => state.hidden);
   const setGhostShown = useEventGhost((state) => state.setShown);
   const chipStatus = useChipStatus();
+  const chipsHidden = useEventChipHidden((state) => state.hidden);
+  const setChipShown = useEventChipHidden((state) => state.setShown);
   const [events, setEvents] = useState<TypedEvent[]>([]);
   const [mine, setMine] = useState<MyGameEvent[]>([]);
   const [openId, setOpenId] = useState<number | null>(null);
@@ -388,7 +402,7 @@ export function EventChips() {
 
   return (
     <div className="pointer-events-auto flex max-w-full gap-2 overflow-x-auto pb-1 empty:hidden sm:flex-wrap sm:overflow-visible sm:pb-0">
-      {events.map((event) => {
+      {events.filter((event) => !chipsHidden.includes(event.id)).map((event) => {
         const Icon = EVENT_TYPE_ICONS[event.type];
         const own = mine.find((entry) => entry.id === event.id);
         const status = chipStatus(event);
@@ -475,6 +489,20 @@ export function EventChips() {
                 <History className="size-3.5" aria-hidden />
                 {t("events.title")}
               </Link>
+              {/* Back from its notice: the "Show in the event bar" switch there. */}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="w-fit shrink-0 px-0 text-text-muted max-sm:h-11"
+                onClick={() => {
+                  setOpenId(null);
+                  setChipShown(event.id, false);
+                  toast.success(t("event.chip.hidden", { title: event.title }));
+                }}
+              >
+                <EyeOff className="size-3.5" aria-hidden />
+                {t("event.chip.hide")}
+              </Button>
               <EventLeaderboard eventId={event.id} onNavigate={() => setOpenId(null)} />
             </PopoverContent>
           </Popover>
