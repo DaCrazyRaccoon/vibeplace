@@ -25,6 +25,7 @@ import {
   AllianceHeadquarters,
   AllianceHqControls,
   AllianceImageControls,
+  AllianceRenameControls,
   AllianceSettingsList,
   AllianceTreasuryTab,
   claimableCount,
@@ -1013,6 +1014,7 @@ function MyAlliance({
             ) : manageView === "settings" && leader ? (
               <div className="space-y-4">
                 <AllianceSettingsList label={t("alliance.manage.settings")}>
+                  <AllianceRenameControls alliance={alliance} onChanged={reload} />
                   <AllianceImageControls alliance={alliance} onChanged={paid} />
                   <AllianceHqControls alliance={alliance} onChanged={paid} />
                 </AllianceSettingsList>

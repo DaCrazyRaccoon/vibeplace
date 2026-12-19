@@ -185,7 +185,7 @@ describe("paint rewards, charges and stats", () => {
 	});
 
 	describe("PixelService.updateUserRegionStatsForAllianceChange", () => {
-		it("moves the stats rows to the new alliance", async () => {
+		it("brings no earlier pixels into a new alliance", async () => {
 			const service = new PixelService(prisma);
 			const { agent: a, user } = await createPainter();
 			await paint(a, nextTile(), [1, 1], [0, 0, 1, 0]);
@@ -194,8 +194,17 @@ describe("paint rewards, charges and stats", () => {
 			await service.updateUserRegionStatsForAllianceChange(user.id, null, alliance.id);
 
 			const stats = await prisma.userRegionStats.findMany({ where: { userId: user.id } });
-			expect(stats.map(s => s.allianceId)).toEqual([alliance.id]);
+			expect(stats.map(s => s.allianceId)).toEqual([0]);
+		});
 
+		it("takes an old alliance's rows back to no alliance on a switch, not into the next one", async () => {
+			const service = new PixelService(prisma);
+			const { user } = await createPainter();
+			const timePeriod = new Date("2026-09-01T00:00:00.000Z");
+			await prisma.userRegionStats.create({ data: { userId: user.id, regionCityId: 1, regionCountryId: 1, allianceId: 7, timePeriod, pixelsPainted: 3 } });
+			await service.updateUserRegionStatsForAllianceChange(user.id, 7, 8);
+			const stats = await prisma.userRegionStats.findMany({ where: { userId: user.id } });
+			expect(stats.map(s => [s.allianceId, s.pixelsPainted])).toEqual([[0, 3]]);
 		});
 
 		it("only touches rows stamped with the old alliance id", async () => {

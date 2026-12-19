@@ -299,7 +299,8 @@ export class PixelService {
 					where: { season_tileX_tileY_x_y: { season, tileX, tileY, x, y } },
 					select: { paintedBy: true }
 				});
-				if (!own || params.viewerId === undefined || own.paintedBy !== params.viewerId) {
+				const { viewerId } = params;
+				if (!own || viewerId === undefined || own.paintedBy !== viewerId) {
 					return { region: await this.regionService.getRegionForCoordinates([tileX, tileY], [x, y]), paintedBy: [{ id: 0 }] };
 				}
 			}
@@ -1205,9 +1206,12 @@ export class PixelService {
 		// 0 is the "no alliance" key in UserRegionStats. A default parameter
 		// cannot replace this: the callers pass null, not undefined.
 		const oldKey = oldAllianceId ?? 0;
-		// eslint-disable-next-line unicorn/prefer-default-parameters
-		const newKey = newAllianceId ?? 0;
-		if (oldKey === newKey) return;
+		// Pixels count for an alliance only when painted in it: joining one
+		// brings nothing in (missions, region claims and the period boards
+		// would otherwise pay for pixels from before), and leaving one takes
+		// that alliance's rows back to "no alliance".
+		if (oldKey === 0 || oldKey === (newAllianceId ?? 0)) return;
+		const newKey = 0;
 		try {
 			const existingStats = await this.prisma.userRegionStats.findMany({
 				where: { userId, allianceId: oldKey }

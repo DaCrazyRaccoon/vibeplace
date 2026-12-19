@@ -438,14 +438,20 @@ describe("goals and missions", () => {
 			.toBe(403);
 		expect(early.body)
 			.toEqual({ error: "Rewards can be claimed after 24 hours in the alliance", status: 403 });
-		await prisma.user.update({ where: { id: member.user.id }, data: { allianceJoinedAt: new Date(Date.now() - 23 * 60 * 60 * 1000) } });
+		const joined = new Date(Date.now() - 23 * 60 * 60 * 1000);
+		await prisma.user.update({ where: { id: member.user.id }, data: { allianceJoinedAt: joined } });
 		expect((await claim(member.agent, "members-10")).status)
 			.toBe(403);
+		// The progress says when claims open, so the Claim button can wait for it.
+		expect((await member.agent.get("/alliance/progress")).body.claimFrom)
+			.toBe(new Date(joined.getTime() + 24 * 60 * 60 * 1000).toISOString());
 		expect((await getUser(member.user.id)).droplets)
 			.toBe(0);
 		expect(await prisma.allianceClaim.count({ where: { userId: member.user.id } }))
 			.toBe(0);
 		await seasoned(member.user.id);
+		expect((await member.agent.get("/alliance/progress")).body.claimFrom)
+			.toBeNull();
 		expect((await claim(member.agent, "members-10")).status)
 			.toBe(200);
 		// The founder too waits 24 hours; a row from before the join date existed does not.
@@ -490,6 +496,22 @@ describe("goals and missions", () => {
 			.toBe(200);
 		expect((await getUser(member.user.id)).droplets)
 			.toBe(1000);
+	});
+
+	it("counts for the missions only the pixels painted after joining", async () => {
+		const { agent: leader } = await signedIn();
+		await createAllianceVia(leader);
+		const invite = await inviteFor(leader);
+		const newcomer = await createPainter({ currentCharges: 100, maxCharges: 100 });
+		await paint(newcomer.agent, { x: 1300, y: 700 }, [1, 1, 1], [0, 0, 1, 0, 2, 0]);
+		await joinVia(newcomer.agent, invite);
+		let mission = (await newcomer.agent.get("/alliance/progress")).body.missions[0];
+		expect(mission)
+			.toMatchObject({ key: "daily-2k", progress: 0, myPixels: 0 });
+		await paint(newcomer.agent, { x: 1300, y: 700 }, [2, 2], [5, 0, 6, 0]);
+		mission = (await newcomer.agent.get("/alliance/progress")).body.missions[0];
+		expect(mission)
+			.toMatchObject({ progress: 2, myPixels: 2 });
 	});
 
 	it("pays the weekly mission with its own share rule", async () => {

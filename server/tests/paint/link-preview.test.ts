@@ -569,20 +569,20 @@ describe("link previews over HTTP", () => {
 		resetLinkPreviewCaches();
 		const busy = await buildLinkPreview(prisma, ORIGIN, "/", new URLSearchParams());
 		const place = worldToLngLat(300_500, 700_500);
-		expect(busy.image)
+		expect(busy!.image)
 			.toBe(`${ORIGIN}/preview/spot.png?lat=${place.lat.toFixed(5)}&lng=${place.lng.toFixed(5)}&zoom=10.00`);
 		// Nothing logged in the last day: back to the tile painted most recently.
 		await prisma.paintEvent.deleteMany({});
 		resetLinkPreviewCaches();
 		const quiet = await buildLinkPreview(prisma, ORIGIN, "/", new URLSearchParams());
 		const latest = worldToLngLat(1_024_500, 1_024_500);
-		expect(quiet.image)
+		expect(quiet!.image)
 			.toBe(`${ORIGIN}/preview/spot.png?lat=${latest.lat.toFixed(5)}&lng=${latest.lng.toFixed(5)}&zoom=10.00`);
 	});
 
 	it("builds the same preview without a request", async () => {
 		const preview = await buildLinkPreview(prisma, ORIGIN, "/", new URLSearchParams("lat=0&lng=0"));
-		expect(preview.buttons)
+		expect(preview!.buttons)
 			.toEqual([{ label: "Open map", url: `${ORIGIN}/?lat=0.00000&lng=0.00000&zoom=11.00` }]);
 	});
 });

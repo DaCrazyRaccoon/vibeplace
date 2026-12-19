@@ -327,6 +327,7 @@ export function createRealClient(): OpenplaceApi {
     createAlliance: (name) => post("/alliance", { name }),
     updateAllianceDescription: (description) =>
       post("/alliance/update-description", { description }),
+    renameMyAlliance: (name) => post("/alliance/rename", { name }),
     getAllianceInvites: () => get("/alliance/invites"),
     joinAlliance: async (invite) => {
       // Server quirk: 200 {"success":"true"} (string) — normalize to boolean.

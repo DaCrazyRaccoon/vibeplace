@@ -390,6 +390,87 @@ export function AllianceHeadquarters({ alliance, onFly }: { alliance: Alliance; 
 const coordsOf = (place: { lat: number; lng: number }) => `${place.lat.toFixed(4)}, ${place.lng.toFixed(4)}`;
 
 /** Leader: set or move the headquarters (to the centre of the map) and make it public. */
+/** Server refusals of a rename, as sentences. */
+const RENAME_ERRORS: Record<string, TranslationKey> = {
+  empty_name: "alliance.error.name",
+  max_characters: "alliance.error.name",
+  name_taken: "alliance.error.taken",
+  rename_wait: "alliance.rename.wait",
+};
+
+/** Leaders rename the alliance, once every 7 days (the server keeps the time). */
+export function AllianceRenameControls({ alliance, onChanged }: { alliance: Alliance; onChanged: () => void }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(alliance.name);
+  const [busy, setBusy] = useState(false);
+  // The server sends a time only while the wait lasts.
+  const nextAt = alliance.renameFrom ? new Date(alliance.renameFrom) : null;
+  const waiting = nextAt != null;
+  const name = draft.trim();
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!name || name === alliance.name) return;
+    setBusy(true);
+    api
+      .renameMyAlliance(name)
+      .then(() => {
+        toast.success(t("alliance.rename.done", { name }));
+        setOpen(false);
+        onChanged();
+      })
+      .catch((error: unknown) => {
+        const key = error instanceof ApiError ? RENAME_ERRORS[error.message] : undefined;
+        toast.error(key ? t(key) : messageOf(error, t("alliance.error.action")));
+      })
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div className={SETTING_ROW}>
+      <span className={SETTING_NAME}>{t("alliance.rename.label")}</span>
+      <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+        {waiting ? <span className="text-xs text-text-muted">{t("alliance.rename.next", { when: formatRelativeTime(nextAt) })}</span> : null}
+        <Button
+          variant="outline"
+          size="sm"
+          className="max-sm:h-11"
+          disabled={waiting}
+          onClick={() => {
+            setDraft(alliance.name);
+            setOpen(true);
+          }}
+        >
+          {t("alliance.rename.open")}
+        </Button>
+      </div>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{t("alliance.rename.title")}</DialogTitle>
+            <DialogDescription>{t("alliance.rename.body")}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submit} className="space-y-3">
+            <Label htmlFor="alliance-rename" className="sr-only">
+              {t("alliance.rename.label")}
+            </Label>
+            <Input id="alliance-rename" value={draft} maxLength={16} autoComplete="off" onChange={(e) => setDraft(e.target.value)} />
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+                {t("common.cancel")}
+              </Button>
+              <Button type="submit" disabled={busy || !name || name === alliance.name}>
+                {t("alliance.rename.save")}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance; onChanged: () => void }) {
   const t = useT();
   const { map } = useMap();
@@ -714,8 +795,22 @@ function inOrder<T extends Goal>(goals: T[], order: string[]): T[] {
   return [...goals].sort((a, b) => place(a) - place(b));
 }
 
-function GoalRow({ goal, busy, onClaim }: { goal: Goal; busy: boolean; onClaim: (goal: Goal, name: string) => void }) {
+function GoalRow({
+  goal,
+  busy,
+  onClaim,
+  claimFrom,
+}: {
+  goal: Goal;
+  busy: boolean;
+  onClaim: (goal: Goal, name: string) => void;
+  claimFrom: string | null;
+}) {
   const t = useT();
+  // A new member waits 24 hours: the button shows, greyed out, with when it opens.
+  // The server sends a time only while the wait lasts.
+  const opensAt = claimFrom ? new Date(claimFrom) : null;
+  const waiting = opensAt != null;
   const mission = isMission(goal) ? goal : null;
   const name = mission
     ? t(`alliance.goals.mission.${mission.period}`, { goal: count(goal.goal) })
@@ -770,7 +865,7 @@ function GoalRow({ goal, busy, onClaim }: { goal: Goal; busy: boolean; onClaim: 
           <Button
             size="sm"
             className="ml-auto max-sm:h-11"
-            disabled={busy}
+            disabled={busy || waiting}
             aria-label={t("alliance.goals.claim.label", { count: count(goal.reward), name })}
             onClick={() => onClaim(goal, name)}
           >
@@ -778,6 +873,9 @@ function GoalRow({ goal, busy, onClaim }: { goal: Goal; busy: boolean; onClaim: 
           </Button>
         ) : null}
       </div>
+      {waiting && isClaimable(goal) && !goal.claimed ? (
+        <p className="text-right text-xs text-text-muted">{t("alliance.goals.claim.wait", { when: formatRelativeTime(opensAt) })}</p>
+      ) : null}
     </li>
   );
 }
@@ -883,7 +981,7 @@ export function AllianceGoalsTab({
             <h3 className={HEADING}>{t(title)}</h3>
             <ul className="space-y-1">
               {goals.map((goal) => (
-                <GoalRow key={goal.key} goal={goal} busy={busyKey != null} onClaim={claim} />
+                <GoalRow key={goal.key} goal={goal} busy={busyKey != null} onClaim={claim} claimFrom={progress.claimFrom ?? null} />
               ))}
             </ul>
           </section>

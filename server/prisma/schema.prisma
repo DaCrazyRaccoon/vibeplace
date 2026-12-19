@@ -1084,6 +1084,8 @@ model AllianceExtra {
   acceptRequests Boolean @default(true)
   /// The highest alliance level that was announced (activity row and leader notifications).
   levelSeen      Int     @default(1)
+  /// When a leader last renamed the alliance (once every 7 days).
+  renamedAt      DateTime?
 }
 
 /// Alliance chat (services/alliance-social.ts): the newest 500 messages per

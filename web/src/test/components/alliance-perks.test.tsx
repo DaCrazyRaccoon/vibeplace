@@ -401,6 +401,16 @@ describe("alliance goals tab", () => {
     expect(daily).not.toHaveTextContent("Claimed");
   });
 
+  it("greys out Claim with when rewards open for a member who joined less than 24 hours ago", async () => {
+    const opens = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString();
+    apiMock.getAllianceProgress.mockResolvedValue({ ...progress(), claimFrom: opens });
+    const user = userEvent.setup();
+    await openTab(user, "Goals");
+    const daily = within(await screen.findByRole("region", { name: "Missions" })).getByRole("listitem");
+    expect(within(daily).getByRole("button", { name: /Claim/ })).toBeDisabled();
+    expect(daily).toHaveTextContent(/Rewards open .*24 hours after you joined/);
+  });
+
   it("offers a retry when the goals cannot be loaded", async () => {
     apiMock.getAllianceProgress.mockRejectedValueOnce(new ApiError(500, "boom", {}));
     const user = userEvent.setup();

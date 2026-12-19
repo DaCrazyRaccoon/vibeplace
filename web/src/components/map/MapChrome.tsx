@@ -367,7 +367,8 @@ export default function MapChrome() {
           }}
         >
           {/* Paint cluster */}
-          <div ref={paintCluster} className="mb-8 min-w-0 sm:mb-6" onClickCapture={guardSuspended}>
+          {/* Level with the bottom of the map buttons beside it: no empty band under the bar. */}
+          <div ref={paintCluster} className="min-w-0" onClickCapture={guardSuspended}>
             <PaintControls />
           </div>
           {/* Nav cluster — anchored to the corner (the built-in zoom/compass

@@ -1251,6 +1251,8 @@ function readDiscordMode(): MockDiscordMode {
 let discordMode: MockDiscordMode = readDiscordMode();
 /** Account id -> times (epoch ms) of its link codes in the last hour. Not persisted, like the server's. */
 const linkCodeTimes = new Map<number, number[]>();
+/** When each alliance was last renamed in this preview (POST /alliance/rename). */
+const mockRenamedAt = new Map<number, number>();
 /** Account id -> the pending "bot links the account" timer. */
 const linkCodeTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
@@ -2545,6 +2547,12 @@ export function createMockClient(): OpenplaceApi {
         members: db.users.filter((u) => u.allianceId === alliance.id).length,
         pixelsPainted: alliance.pixelsPainted,
         role: user.allianceRole,
+        ...(user.allianceRole === "admin" && {
+          renameFrom: (() => {
+            const at = mockRenamedAt.get(alliance.id);
+            return at && Date.now() - at < 7 * 24 * 60 * 60 * 1000 ? new Date(at + 7 * 24 * 60 * 60 * 1000).toISOString() : null;
+          })(),
+        }),
         createdAt: alliance.createdAt,
         updatedAt: alliance.updatedAt,
         ...allianceExtras(alliance),
@@ -2705,6 +2713,24 @@ export function createMockClient(): OpenplaceApi {
       user.allianceJoinedAt = new Date().toISOString();
       saveDB();
       return { id };
+    },
+
+    renameMyAlliance: async (raw) => {
+      await delay();
+      const user = currentUser();
+      const alliance = db.alliances.find((a) => a.id === user.allianceId);
+      if (!alliance || user.allianceRole !== "admin") throw new ApiError(403, "Forbidden", { error: "Forbidden", status: 403 });
+      const name = raw.trim();
+      const refuse = (error: string) => new ApiError(400, error, { error, status: 400 });
+      if (!name) throw refuse("empty_name");
+      if (name.length > 16) throw refuse("max_characters");
+      if (db.alliances.some((a) => a.id !== alliance.id && a.name.toLowerCase() === name.toLowerCase())) throw refuse("name_taken");
+      const at = mockRenamedAt.get(alliance.id);
+      if (at && Date.now() - at < 7 * 24 * 60 * 60 * 1000) throw refuse("rename_wait");
+      alliance.name = name;
+      mockRenamedAt.set(alliance.id, Date.now());
+      saveDB();
+      return { success: true, name };
     },
 
     updateAllianceDescription: async (description) => {

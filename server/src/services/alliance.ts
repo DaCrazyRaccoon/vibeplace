@@ -16,6 +16,9 @@ import { assertInviteUsable, clearJoinRequests, deleteAllianceSocial, deleteMemb
 const ALLIANCE_DESCRIPTION_COLUMN_LENGTH = 500;
 
 /** A request that lost a race to another one; the route answers 409 (audit B-22). */
+/** A leader can rename the alliance once in this time. */
+export const RENAME_EVERY_MS = 7 * 24 * 60 * 60 * 1000;
+
 export class AllianceConflictError extends Error {
 	constructor(message: string) {
 		super(message);
@@ -203,6 +206,11 @@ export class AllianceService {
 		const pixels = Math.max(0, user.alliance.pixelsPainted || 0);
 		const social = await socialSummary(this.prisma, user.alliance.id, user.allianceRole === "admin", pixels);
 		void announceLevel(this.prisma, user.alliance.id, pixels);
+		// Leaders see when the next rename is allowed (null: now).
+		const renamedAt = user.allianceRole === "admin"
+			? (await this.prisma.allianceExtra.findUnique({ where: { allianceId: user.alliance.id }, select: { renamedAt: true } }))?.renamedAt
+			: null;
+		const renameAt = renamedAt ? renamedAt.getTime() + RENAME_EVERY_MS : 0;
 
 		return {
 			id: user.alliance.id,
@@ -223,7 +231,13 @@ export class AllianceService {
 			updatedAt: user.alliance.updatedAt.toISOString(),
 			...(template && { template }),
 			...additions,
-			...social
+			...social,
+			...(user.allianceRole === "admin" && {
+				renameFrom: renameAt > Date.now()
+					? new Date(renameAt)
+						.toISOString()
+					: null 
+			})
 		};
 	}
 
@@ -319,6 +333,55 @@ export class AllianceService {
 		} catch (error) {
 			console.error(`[Alliance] region stats of user ${userId} not moved from alliance ${oldAllianceId ?? 0} to ${newAllianceId ?? 0}:`, error);
 		}
+	}
+
+	/**
+	 * A leader renames the alliance, once every RENAME_EVERY_MS. The same
+	 * checks as a new name; the old and new names go into the activity feed.
+	 */
+	async rename(userId: number, rawName: unknown): Promise<{ success: true; name: string }> {
+		if (typeof rawName !== "string" || rawName.trim().length === 0) {
+			throw new ValidationError("empty_name");
+		}
+		const name = rawName.trim();
+		const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { allianceId: true, allianceRole: true } });
+		if (!user?.allianceId || user.allianceRole !== "admin") {
+			throw new Error("Forbidden");
+		}
+		const allianceId = user.allianceId;
+		if (!AllianceService.isValidAllianceName(name) || !UserService.isAcceptableUsername(name)) {
+			throw new ValidationError("max_characters");
+		}
+		const current = await this.prisma.alliance.findUnique({ where: { id: allianceId }, select: { name: true } });
+		if (current?.name === name) {
+			return { success: true, name };
+		}
+		const extra = await this.prisma.allianceExtra.findUnique({ where: { allianceId }, select: { renamedAt: true } });
+		if (extra?.renamedAt && Date.now() - extra.renamedAt.getTime() < RENAME_EVERY_MS) {
+			throw new ValidationError("rename_wait");
+		}
+		const taken = await this.prisma.alliance.findUnique({ where: { name }, select: { id: true } });
+		if (taken && taken.id !== allianceId) {
+			throw new ValidationError("name_taken");
+		}
+		try {
+			await this.prisma.$transaction([
+				this.prisma.alliance.update({ where: { id: allianceId }, data: { name } }),
+				this.prisma.allianceExtra.upsert({
+					where: { allianceId },
+					create: { allianceId, renamedAt: new Date() },
+					update: { renamedAt: new Date() }
+				})
+			]);
+		} catch (error) {
+			if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+				throw new ValidationError("name_taken");
+			}
+			throw error;
+		}
+		await logActivitySafe(this.prisma, allianceId, "renamed", userId, { from: current?.name ?? "", to: name });
+		resetPublicAllianceCache();
+		return { success: true, name };
 	}
 
 	async updateDescription(userId: number, input: UpdateAllianceDescriptionInput) {

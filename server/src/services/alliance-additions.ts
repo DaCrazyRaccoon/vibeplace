@@ -279,7 +279,14 @@ export async function progressView(prisma: PrismaClient, userId: number) {
 	void announceLevel(prisma, allianceId, standing.pixels);
 	const claims = await prisma.allianceClaim.findMany({ where: { userId }, select: { claimKey: true, period: true } });
 	const claimed = new Set(claims.map(claim => `${claim.claimKey}|${claim.period}`));
+	// A new member sees when rewards open, instead of a refused claim.
+	const joinedAt = (await prisma.user.findUnique({ where: { id: userId }, select: { allianceJoinedAt: true } }))?.allianceJoinedAt;
+	const opens = joinedAt ? joinedAt.getTime() + CLAIM_MEMBERSHIP_MS : 0;
 	return {
+		claimFrom: opens > now.getTime()
+			? new Date(opens)
+				.toISOString()
+			: null,
 		achievements: ACHIEVEMENTS.map((achievement) => {
 			const progress = Math.min(achievement.goal, standing[achievement.kind]);
 			return {

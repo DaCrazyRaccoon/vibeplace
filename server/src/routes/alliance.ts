@@ -57,6 +57,15 @@ export default function (app: App) {
 		}
 	});
 
+	app.post("/alliance/rename", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const { name } = req.body ?? {};
+			return res.json(await allianceService.rename(req.user!.id, name));
+		} catch (error) {
+			return handleServiceError(error as Error, res);
+		}
+	});
+
 	app.get("/alliance/invites", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const result = await allianceService.getInvites(req.user!.id);

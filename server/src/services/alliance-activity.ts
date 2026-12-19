@@ -21,7 +21,8 @@ export type ActivityKind =
 	| "template-set"
 	| "template-removed"
 	| "request-approved"
-	| "treasury";
+	| "treasury"
+	| "renamed";
 
 /** Rows an alliance keeps, and for how long. */
 export const ACTIVITY_KEEP_ROWS = 500;

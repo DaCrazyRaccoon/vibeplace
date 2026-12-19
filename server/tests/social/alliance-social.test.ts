@@ -826,7 +826,16 @@ describe("public alliance page", () => {
 	it("answers without a session with public fields only", async () => {
 		const { leader, member, allianceId } = await allianceWithMember();
 		await prisma.alliance.update({ where: { id: allianceId }, data: { pixelsPainted: 60_000, hqLatitude: 10, hqLongitude: 20 } });
+		// 900 lifetime pixels, of which 120 were painted in this alliance.
 		await prisma.user.update({ where: { id: member.user.id }, data: { pixelsPainted: 900, nickname: "Shown Name" } });
+		const timePeriod = new Date("2026-09-01T00:00:00.000Z");
+		await prisma.userRegionStats.createMany({
+			data: [
+				{ userId: member.user.id, regionCityId: 1, regionCountryId: 1, allianceId, timePeriod, pixelsPainted: 100 },
+				{ userId: member.user.id, regionCityId: 2, regionCountryId: 1, allianceId, timePeriod, pixelsPainted: 20 },
+				{ userId: member.user.id, regionCityId: 1, regionCountryId: 1, allianceId: 0, timePeriod, pixelsPainted: 780 }
+			]
+		});
 		await fund(allianceId, 777);
 		const res = await (await agent()).get(`/alliances/${allianceId}`);
 		expect(res.status)
@@ -849,7 +858,7 @@ describe("public alliance page", () => {
 				hq: null,
 				acceptRequests: true,
 				topMembers: [
-					{ id: member.user.id, name: "Shown Name", pixelsPainted: 900 },
+					{ id: member.user.id, name: "Shown Name", pixelsPainted: 120 },
 					{ id: leader.user.id, name: leader.user.name, pixelsPainted: 0 }
 				],
 				regions: []

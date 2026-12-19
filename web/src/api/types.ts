@@ -452,6 +452,8 @@ export interface PurchaseRecord {
 export interface Alliance {
   id: number;
   name: string;
+  /** Leaders only: when the next rename is allowed (null: now). */
+  renameFrom?: string | null;
   /** "" when unset */
   description: string;
   hq: { latitude: number; longitude: number } | null;
@@ -550,7 +552,8 @@ export type AllianceActivityKind =
   | "template-set"
   | "template-removed"
   | "request-approved"
-  | "treasury";
+  | "treasury"
+  | "renamed";
 
 export interface AllianceActivityEntry {
   id: number;
@@ -733,6 +736,8 @@ export interface AllianceMission {
 export interface AllianceProgress {
   achievements: AllianceAchievement[];
   missions: AllianceMission[];
+  /** When a new member's claims open (24 hours after joining); null or absent once open. */
+  claimFrom?: string | null;
 }
 
 /** One row of GET /alliances/hq: a headquarters shown on everyone's map. */

@@ -676,6 +676,8 @@ describe("5. the patched game reads the upgraded data", () => {
 				.filter(u => u["allianceId"] === "1").length,
 			pixelsPainted: Number(alliance["pixelsPainted"]),
 			role: "admin",
+			// Leaders see when the next rename is allowed; null: now.
+			renameFrom: null,
 			createdAt: iso(alliance["createdAt"]),
 			updatedAt: iso(alliance["updatedAt"]),
 			// Alliance additions: an upstream alliance starts with nothing.

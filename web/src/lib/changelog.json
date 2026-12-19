@@ -19,7 +19,8 @@
       "Copyright report reason",
       "Changelog link preview",
       "Level 10 alliances: double payback and a gold crest",
-      "Tile edges on the map"
+      "Tile edges on the map",
+      "Leaders can rename their alliance once a week"
     ],
     "changed": [
       "Account deletion waits 7 days",
@@ -31,11 +32,14 @@
       "No link preview for reset links",
       "Alliance missions and goals pay more",
       "HQ pins: smaller zoomed out, click to go there",
-      "Clash and hill allow painting over others"
+      "Clash and hill allow painting over others",
+      "New members see when they can claim"
     ],
     "fixed": [
       "Easy paint skipped newly added templates",
-      "Ending a big event timed out"
+      "Ending a big event timed out",
+      "Missions count only pixels painted in the alliance",
+      "Paint bar lines up with the map buttons on phones"
     ]
   },
   {

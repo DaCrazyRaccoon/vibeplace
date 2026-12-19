@@ -50,6 +50,8 @@ describe("GET /alliance", () => {
 			members: 1,
 			pixelsPainted: 0,
 			role: "admin",
+			// Leaders see when the next rename is allowed; null: now.
+			renameFrom: null,
 			createdAt: row.createdAt.toISOString(),
 			updatedAt: row.updatedAt.toISOString(),
 			// Alliance additions (tests/social/alliance-additions.test.ts).
@@ -167,15 +169,61 @@ describe("POST /alliance", () => {
 		expect(res.body).toEqual({ error: "max_characters", status: 400 });
 	});
 
-	it("re-stamps the creator's alliance-less region stats (sentinel 0) with the new alliance id", async () => {
+	it("keeps the creator's earlier region stats out of the new alliance (sentinel 0 stays)", async () => {
 		const { user, agent: a } = await signedIn();
 		const timePeriod = new Date("2026-09-01T00:00:00.000Z");
 		await prisma.userRegionStats.create({
 			data: { userId: user.id, regionCityId: 1, regionCountryId: 1, allianceId: 0, timePeriod, pixelsPainted: 3 }
 		});
-		const id = await createAllianceVia(a);
+		await createAllianceVia(a);
 		const stats = await prisma.userRegionStats.findMany({ where: { userId: user.id } });
-		expect(stats.map(s => s.allianceId)).toEqual([id]);
+		expect(stats.map(s => s.allianceId)).toEqual([0]);
+	});
+});
+
+describe("POST /alliance/rename", () => {
+	it("lets a leader rename once a week, logs it, and refuses members, taken names and bad names", async () => {
+		const { agent: leader } = await signedIn();
+		const id = await createAllianceVia(leader);
+		const invite = await inviteFor(leader);
+		const { agent: member } = await signedIn();
+		await joinVia(member, invite);
+		expect((await member.post("/alliance/rename").send({ name: "Mine Now" })).status)
+			.toBe(403);
+		await prisma.alliance.create({ data: { name: "Taken Name" } });
+		const taken = await leader.post("/alliance/rename").send({ name: "Taken Name" });
+		expect(taken.status)
+			.toBe(400);
+		expect(taken.body.error)
+			.toBe("name_taken");
+		expect((await leader.post("/alliance/rename").send({ name: "   " })).body.error)
+			.toBe("empty_name");
+		expect((await leader.get("/alliance")).body.renameFrom)
+			.toBeNull();
+
+		const res = await leader.post("/alliance/rename").send({ name: "  New Name  " });
+		expect(res.status)
+			.toBe(200);
+		expect(res.body)
+			.toEqual({ success: true, name: "New Name" });
+		expect((await prisma.alliance.findUnique({ where: { id } }))?.name)
+			.toBe("New Name");
+		const row = await prisma.allianceActivity.findFirst({ where: { allianceId: id, kind: "renamed" } });
+		expect(JSON.parse(row!.data))
+			.toMatchObject({ to: "New Name" });
+		expect((await leader.get("/alliance")).body.renameFrom)
+			.toEqual(expect.any(String));
+		expect((await member.get("/alliance")).body.renameFrom)
+			.toBeUndefined();
+
+		const again = await leader.post("/alliance/rename").send({ name: "Third Name" });
+		expect(again.status)
+			.toBe(400);
+		expect(again.body.error)
+			.toBe("rename_wait");
+		await prisma.allianceExtra.update({ where: { allianceId: id }, data: { renamedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000) } });
+		expect((await leader.post("/alliance/rename").send({ name: "Third Name" })).status)
+			.toBe(200);
 	});
 });
 

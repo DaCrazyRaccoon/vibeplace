@@ -110,6 +110,7 @@ const rows: Row[] = [
   { name: "getMyAlliance", call: (a) => a.getMyAlliance(), method: "GET", path: "/alliance" },
   { name: "createAlliance", call: (a) => a.createAlliance("Owls"), method: "POST", path: "/alliance", body: { name: "Owls" } },
   { name: "updateAllianceDescription", call: (a) => a.updateAllianceDescription("d"), method: "POST", path: "/alliance/update-description", body: { description: "d" } },
+  { name: "renameMyAlliance", call: (a) => a.renameMyAlliance("Owls"), method: "POST", path: "/alliance/rename", body: { name: "Owls" } },
   { name: "getAllianceInvites", call: (a) => a.getAllianceInvites(), method: "GET", path: "/alliance/invites" },
   { name: "updateAllianceHeadquarters", call: (a) => a.updateAllianceHeadquarters(1.5, -2.5), method: "POST", path: "/alliance/update-headquarters", body: { latitude: 1.5, longitude: -2.5 } },
   { name: "getAllianceMembers", call: (a) => a.getAllianceMembers(2), method: "GET", path: "/alliance/members/2" },

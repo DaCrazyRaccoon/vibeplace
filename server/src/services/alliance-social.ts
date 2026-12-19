@@ -786,12 +786,17 @@ async function buildPublicAlliance(prisma: PrismaClient, id: number): Promise<Pu
 		prisma.allianceImage.findMany({ where: { allianceId: id }, select: { kind: true, hash: true } }),
 		prisma.user.count({ where: { allianceId: id } }),
 		prisma.alliance.count({ where: { pixelsPainted: { gt: alliance.pixelsPainted } } }),
-		prisma.user.findMany({
-			where: { allianceId: id },
-			orderBy: [{ pixelsPainted: "desc" }, { id: "asc" }],
-			take: PUBLIC_TOP_MEMBERS,
-			select: { id: true, name: true, nickname: true, pixelsPainted: true }
-		})
+		// Pixels painted in this alliance (region stats carry the alliance a
+		// pixel was painted for), not each member's lifetime total.
+		prisma.$queryRaw<{ id: number; name: string; nickname: string | null; pixelsPainted: unknown }[]>(Prisma.sql`
+			SELECT u.id, u.name, u.nickname, COALESCE(SUM(s.pixelsPainted), 0) AS pixelsPainted
+			FROM User u
+			LEFT JOIN UserRegionStats s ON s.userId = u.id AND s.allianceId = ${id}
+			WHERE u.allianceId = ${id}
+			GROUP BY u.id
+			ORDER BY pixelsPainted DESC, u.id ASC
+			LIMIT ${PUBLIC_TOP_MEMBERS}
+		`)
 	]);
 	const shown = extra?.hqPublic && alliance.hqLatitude !== null && alliance.hqLongitude !== null;
 	return {
@@ -807,7 +812,7 @@ async function buildPublicAlliance(prisma: PrismaClient, id: number): Promise<Pu
 		createdAt: alliance.createdAt.toISOString(),
 		hq: shown ? { latitude: alliance.hqLatitude!, longitude: alliance.hqLongitude! } : null,
 		acceptRequests: extra?.acceptRequests ?? true,
-		topMembers: top.map(member => ({ id: member.id, name: displayName(member), pixelsPainted: Math.max(0, member.pixelsPainted) })),
+		topMembers: top.map(member => ({ id: Number(member.id), name: displayName(member), pixelsPainted: Math.max(0, Number(member.pixelsPainted)) })),
 		regions: await allianceRegions(prisma, alliance.id)
 	};
 }

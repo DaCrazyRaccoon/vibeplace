@@ -13,6 +13,7 @@ import {
   ArrowUpCircle,
   ChevronDown,
   Coins,
+  PencilLine,
   DoorOpen,
   EllipsisVertical,
   Flag as FlagIcon,
@@ -558,6 +559,7 @@ const ACTIVITY_ICONS: Record<string, ReactNode> = {
   "template-removed": <ImageOff className="size-4" aria-hidden />,
   "request-approved": <UserCheck className="size-4" aria-hidden />,
   treasury: <Coins className="size-4" aria-hidden />,
+  renamed: <PencilLine className="size-4" aria-hidden />,
 };
 
 /** One entry of the feed as a sentence. */
@@ -591,6 +593,8 @@ export function activityText(entry: AllianceActivityEntry, t: ReturnType<typeof 
       const kind = TREASURY_KIND_KEYS[String(entry.data.kind)];
       return t("alliance.activity.treasury", { name, count: number(entry.data.amount), what: kind ? t(kind) : "-" });
     }
+    case "renamed":
+      return t("alliance.activity.renamed", { name, to: typeof entry.data.to === "string" ? entry.data.to : "-" });
     default:
       return t("alliance.activity.other");
   }

@@ -335,6 +335,7 @@ describe("AllianceDialog as a leader", () => {
     // One row each, the price on the button: "Change", then the droplets.
     const settings = screen.getByRole("group", { name: "Settings" });
     expect(Array.from(settings.children).map((row) => row.textContent)).toEqual([
+      "NameRename",
       `AvatarChange${(5000).toLocaleString()}`,
       `BannerChange${(10000).toLocaleString()}`,
       `HeadquartersMove${(5000).toLocaleString()}Make public${(10000).toLocaleString()}`,
@@ -428,6 +429,31 @@ describe("AllianceDialog as a leader", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(apiMock.updateAllianceDescription).toHaveBeenCalledWith("New text"));
     await waitFor(() => expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull());
+  });
+
+  it("renames the alliance from Settings, and waits while the 7 days run", async () => {
+    apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, role: "admin", renameFrom: null });
+    apiMock.renameMyAlliance.mockResolvedValue({ success: true, name: "Day Owls" });
+    const user = userEvent.setup();
+    openDialog();
+    await goTo(user, "settings");
+    await user.click(await screen.findByRole("button", { name: "Rename" }));
+    const field = await screen.findByRole("textbox");
+    expect(field).toHaveValue("Night Owls");
+    await user.clear(field);
+    await user.type(field, "  Day Owls ");
+    await user.click(screen.getByRole("button", { name: "Save name" }));
+    await waitFor(() => expect(apiMock.renameMyAlliance).toHaveBeenCalledWith("Day Owls"));
+  });
+
+  it("greys out Rename with when the next rename is allowed", async () => {
+    const next = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+    apiMock.getMyAlliance.mockResolvedValue({ ...ALLIANCE, role: "admin", renameFrom: next });
+    const user = userEvent.setup();
+    openDialog();
+    await goTo(user, "settings");
+    expect(await screen.findByRole("button", { name: "Rename" })).toBeDisabled();
+    expect(screen.getByText(/^Next rename /)).toBeInTheDocument();
   });
 
   it("sets the first headquarters to the map centre without a question", async () => {

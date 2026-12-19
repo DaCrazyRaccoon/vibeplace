@@ -212,6 +212,8 @@ export interface OpenplaceApi {
   getMyAlliance(): Promise<Alliance>;
   createAlliance(name: string): Promise<{ id: number }>;
   updateAllianceDescription(description: string): Promise<SuccessResponse>;
+  /** Leaders, once every 7 days. 400 name_taken, empty_name, max_characters or rename_wait. */
+  renameMyAlliance(name: string): Promise<{ success: true; name: string }>;
   getAllianceInvites(): Promise<string[]>;
   /** Server returns {"success":"true"} (string!) — normalized to SuccessResponse here. */
   joinAlliance(invite: string): Promise<SuccessResponse>;
