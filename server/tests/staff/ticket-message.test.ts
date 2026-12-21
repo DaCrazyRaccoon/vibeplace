@@ -180,7 +180,7 @@ describe("ticket conversation", () => {
 	});
 
 	it("filters the tickets whose player waits, and the caller's own", async () => {
-		await createTicket({ userId: reporter.id, reportedUserId: reported.id });
+		await createTicket({ userId: reporter.id, reportedUserId: modUser.id });
 		const ids = async (status: string) => (await mod.get(`/moderator/tickets/browse?status=${status}`)).body.tickets.map((t: { id: string }) => t.id);
 		expect(await ids("waiting"))
 			.toEqual([]);

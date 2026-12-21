@@ -1311,3 +1311,10 @@ model DiscordTicketMessage {
   @@index([ticketId, createdAt])
   @@index([state])
 }
+
+/// When staff were last reminded of a waiting ticket (services/ticket-reminder.ts).
+model TicketReminder {
+  /// "site:<ticket id>" or "discord:<ticket number>".
+  key        String   @id @db.VarChar(64)
+  remindedAt DateTime
+}

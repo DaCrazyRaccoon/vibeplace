@@ -89,14 +89,18 @@ describe("routes/moderator — tickets", () => {
 			const res = await mod.get("/moderator/tickets");
 			expect(res.status).toBe(200);
 			expect(res.body.status).toBe(200);
-			expect(res.body.pagination).toEqual({ page: 1, limit: 20, total: 2, totalPages: 1 });
-			expect(res.body.tickets.map((t: { id: string }) => t.id)).toEqual([open2.id, open1.id]);
-			const ticket = res.body.tickets[1];
+			expect(res.body.pagination).toEqual({ page: 1, limit: 20, total: 1, totalPages: 1 });
+			// Both reports are about the same player: one entry.
+			expect(res.body.tickets.map((t: { id: string }) => t.id)).toEqual([open2.id]);
+			const ticket = res.body.tickets[0];
+			expect(ticket.reports.map((r: { id: string }) => r.id)).toEqual([open2.id, open1.id]);
+			expect(ticket.reports.shift().imageUrl).toBe("");
 			expect(ticket).toEqual({
 				messageCount: 0,
 				waiting: false,
 				claimedBy: null,
-				id: open1.id,
+				nearby: 0,
+				id: open2.id,
 				author: {
 					userId: reporter.id,
 					name: "tk_reporter",
@@ -123,8 +127,12 @@ describe("routes/moderator — tickets", () => {
 					pixelsPainted: 2,
 					lastTimeoutReason: null
 				},
-				createdAt: open1.createdAt.toISOString(),
+				createdAt: open2.createdAt.toISOString(),
 				reports: [{
+					messageCount: 0,
+					waiting: false,
+					claimedBy: null,
+					author: { userId: reporter.id, name: "tk_reporter", record: { right: 1, closed: 2 } },
 					id: open1.id,
 					reportedLatitude: 10,
 					reportedLongitude: 20,
@@ -146,7 +154,6 @@ describe("routes/moderator — tickets", () => {
 					allianceName: ""
 				}]
 			});
-			expect(res.body.tickets[0].reports[0].imageUrl).toBe("");
 		});
 
 		it("carries the reported user's real alliance (Batch 3, B1-19)", async () => {
@@ -169,8 +176,8 @@ describe("routes/moderator — tickets", () => {
 
 		it("paginates and clamps: page 0 and non-numbers fall back, out-of-range values are rejected", async () => {
 			const page2 = await mod.get("/moderator/tickets?page=2&limit=1");
-			expect(page2.body.tickets.map((t: { id: string }) => t.id)).toEqual([open1.id]);
-			expect(page2.body.pagination).toEqual({ page: 2, limit: 1, total: 2, totalPages: 2 });
+			expect(page2.body.tickets.map((t: { id: string }) => t.id)).toEqual([]);
+			expect(page2.body.pagination).toEqual({ page: 2, limit: 1, total: 1, totalPages: 1 });
 			expect((await mod.get("/moderator/tickets?page=0&limit=0")).body.pagination).toMatchObject({ page: 1, limit: 20 });
 			expect((await mod.get("/moderator/tickets?page=abc&limit=xyz")).body.pagination).toMatchObject({ page: 1, limit: 20 });
 			expect((await mod.get("/moderator/tickets?page=10001")).body).toEqual({ error: "Bad Request", status: 400 });
@@ -562,7 +569,8 @@ describe("routes/moderator — tickets", () => {
 				latitude: 48.85,
 				longitude: 2.35,
 				zoom: 12,
-				author: { userId: reporter.id, name: "Rep" },
+				author: { userId: reporter.id, name: "Rep", record: { right: 1, closed: 2 } },
+				related: { player: 0, place: 0 },
 				reportedUser: { userId: reportedB.id, name: "br_b", banned: true, timedOut: false },
 				moderator: { userId: modUser.id, name: "tk_mod" },
 				pixelsErased: 3,

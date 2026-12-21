@@ -31,6 +31,7 @@
     --warning: 32 82% 33%; /* #97570F */
     --warning-bg: 39 81% 90%; /* #FAEBD0 */
     --danger: 357 67% 46%; /* #C22730 */
+    --danger-text: var(--danger); /* red text on a card */
     --danger-bg: 2 74% 93%; /* #FADFDE */
     --info-bg: 220 75% 92%; /* #DCE6FA */
     --overlay: 30 17% 11%; /* scrim — used with alpha */
@@ -77,6 +78,7 @@
     --warning: 35 71% 62%; /* #E3A857 */
     --warning-bg: 39 43% 16%;
     --danger: 357 84% 69%; /* #F26D74 */
+    --danger-text: 357 100% 89%;
     --danger-bg: 350 33% 18%;
     --info-bg: 221 40% 22%;
     --overlay: 226 27% 10%; /* #12151F scrim — used with alpha */

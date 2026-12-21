@@ -46,6 +46,8 @@ export function submitTicketResolution(input: {
   banReason: BanReason;
   /** Goes to the reporter with the outcome; left out when empty. */
   message?: string;
+  /** Other open reports that get the same decision. */
+  alsoClose?: string[];
   t: TFunction;
   onSuccess: () => void;
 }): Promise<void> {
@@ -58,6 +60,7 @@ export function submitTicketResolution(input: {
       status,
       ...(status === "ban" ? { assignedReason: banReason, opId: banOpId } : {}),
       ...(message ? { message } : {}),
+      ...(input.alsoClose?.length ? { alsoClose: input.alsoClose } : {}),
     })
     .then(() => {
       toast.success(t("moderation.resolve.success"));

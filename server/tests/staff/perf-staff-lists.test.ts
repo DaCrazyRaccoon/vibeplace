@@ -45,7 +45,8 @@ describe("staff lists", () => {
 			clearStandingPixelCache();
 			const first = await mod.get("/moderator/tickets");
 			expect(first.status).toBe(200);
-			expect(first.body.pagination).toEqual({ page: 1, limit: 20, total: 5, totalPages: 1 });
+			expect(first.body.pagination).toEqual({ page: 1, limit: 20, total: 1, totalPages: 1 });
+			expect(first.body.tickets[0].reports).toHaveLength(5);
 			expect(first.body.tickets[0].reportedUser.pixelsPainted).toBe(2);
 			await paintPixels({ userId: reported.id, tileX: 60, tileY: 60, pixels: [{ x: 3, y: 1 }] });
 			const groups = vi.spyOn(prisma.pixel, "groupBy");
@@ -61,10 +62,11 @@ describe("staff lists", () => {
 			const findMany = vi.spyOn(prisma.ticket, "findMany");
 			const res = await mod.get("/moderator/tickets?limit=2");
 			expect(res.status).toBe(200);
-			const select = (findMany.mock.calls[0]![0] as { select: { reportedUser: { select: Record<string, unknown> } } }).select.reportedUser.select;
+			const select = findMany.mock.calls.map(([args]) => (args as { select?: { reportedUser?: { select: Record<string, unknown> } } }).select?.reportedUser?.select)
+				.find(Boolean);
+			expect(select).toBeDefined();
 			expect(select).not.toHaveProperty("lastIP");
 			expect(select).not.toHaveProperty("registrationIP");
-			expect(res.body.tickets).toHaveLength(2);
 			expect(res.body.tickets[0].reports[0].sameIpAccounts).toBe(0);
 		});
 	});

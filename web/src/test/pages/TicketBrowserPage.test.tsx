@@ -63,10 +63,11 @@ function ticket(overrides: Partial<BrowseTicket> = {}): BrowseTicket {
     latitude: 50.5,
     longitude: 4.25,
     zoom: 15,
-    author: { userId: 9, name: "reporter" },
+    author: { userId: 9, name: "reporter", record: { right: 4, closed: 5 } },
     reportedUser: { userId: 7, name: "griefer", banned: false, timedOut: false },
     moderator: null,
     pixelsErased: 0,
+    related: { player: 0, place: 0 },
     messageCount: 0,
     waiting: false,
     claimedBy: null,
@@ -91,6 +92,7 @@ describe("TicketBrowserPage", () => {
     resetMockApi(mockApi);
     // The page loads tickets on mount; unprimed, the request stays in flight (strict api fake).
     mockApi.browseTickets.mockReturnValue(pending());
+    mockApi.getRelatedReports.mockResolvedValue({ player: [], place: [] });
     resetLive();
     vi.spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000002");
   });
@@ -183,7 +185,7 @@ describe("TicketBrowserPage", () => {
       renderAt(<TicketBrowserPage />, `${PATH}?status=open&page=3`);
       await screen.findByText("griefer #7");
       await userEvent.click(screen.getByRole("button", { name: t("moderation.resolve.ignore") }));
-      await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Confirm" }));
+      await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: /^(Ignore|Time out|Ban)$/ }));
       await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(`${PATH}?status=open&page=2`));
       expect(await screen.findByText("earlier #8")).toBeInTheDocument();
       expect(mockApi.browseTickets).toHaveBeenLastCalledWith({ status: "open", page: 2, limit: 15 });
@@ -406,7 +408,7 @@ describe("TicketBrowserPage", () => {
       await userEvent.click(screen.getByRole("button", { name: t("moderation.resolve.ignore") }));
       const dialog = await screen.findByRole("alertdialog");
       expect(dialog).toHaveTextContent(t("moderation.resolve.confirm.ignore.title"));
-      await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: /^(Ignore|Time out|Ban)$/ }));
       await waitFor(() => expect(mockApi.setTicketStatus).toHaveBeenCalledWith({ ticketId: "bt-1", status: "ignore" }));
       await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("moderation.resolve.success")));
       await waitFor(() => expect(mockApi.browseTickets).toHaveBeenCalledTimes(2));
@@ -420,7 +422,7 @@ describe("TicketBrowserPage", () => {
       await userEvent.click(screen.getByRole("button", { name: t("moderation.resolve.timeout") }));
       const dialog = await screen.findByRole("alertdialog");
       expect(dialog).toHaveTextContent(t("moderation.resolve.confirm.timeout.title", { name: "griefer" }));
-      await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: /^(Ignore|Time out|Ban)$/ }));
       await waitFor(() => expect(mockApi.setTicketStatus).toHaveBeenCalledWith({ ticketId: "bt-1", status: "timeout" }));
     });
 
@@ -435,7 +437,7 @@ describe("TicketBrowserPage", () => {
       fireEvent.keyDown(trigger, { key: "ArrowDown" });
       fireEvent.click(await screen.findByRole("option", { name: BAN_REASON_MESSAGES.bot }));
       await waitFor(() => expect(trigger).toHaveTextContent(BAN_REASON_MESSAGES.bot));
-      await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: /^(Ignore|Time out|Ban)$/ }));
       await waitFor(() =>
         expect(mockApi.setTicketStatus).toHaveBeenCalledWith({
           ticketId: "bt-1",
@@ -458,11 +460,11 @@ describe("TicketBrowserPage", () => {
       mockApi.setTicketStatus.mockRejectedValueOnce(new ApiError(409, "Already closed"));
       await userEvent.click(screen.getByRole("button", { name: t("moderation.resolve.ignore") }));
       const dialog = await screen.findByRole("alertdialog");
-      await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: /^(Ignore|Time out|Ban)$/ }));
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Already closed"));
       expect(screen.getByRole("alertdialog")).toBeInTheDocument();
       mockApi.setTicketStatus.mockRejectedValueOnce(new Error("boom"));
-      await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
+      await userEvent.click(within(dialog).getByRole("button", { name: /^(Ignore|Time out|Ban)$/ }));
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith(t("moderation.resolve.error")));
       expect(mockApi.browseTickets).toHaveBeenCalledTimes(1);
     });

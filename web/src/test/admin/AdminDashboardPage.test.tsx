@@ -161,7 +161,7 @@ describe("AdminDashboardPage counts", () => {
 
   it("links the tiles to the ticket browser, the appeals queue and the recycle bin", () => {
     renderPage();
-    expect(screen.getByRole("link", { name: "Open tickets" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open reports" })).toHaveAttribute(
       "href",
       "/moderation/tickets?status=open",
     );

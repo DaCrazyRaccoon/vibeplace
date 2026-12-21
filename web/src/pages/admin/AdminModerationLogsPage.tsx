@@ -46,7 +46,7 @@ const ACTION_GROUPS = {
   ],
   pictures: ["pfp-delete", "pfp-restore", "pfp-reset"],
   site: ["notify", "maintenance", "raid-alert", "palette-add", "palette-edit", "gallery-remove", "known-issue-add", "known-issue-remove"],
-  tickets: ["ticket-ban", "ticket-claim", "ticket-ignore", "ticket-release", "ticket-reopen", "ticket-timeout"],
+  tickets: ["ticket-ban", "ticket-claim", "ticket-ignore", "ticket-release", "ticket-reopen", "ticket-timeout", "ticket-warn"],
 } as const;
 
 type ActionGroup = keyof typeof ACTION_GROUPS;

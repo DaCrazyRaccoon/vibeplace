@@ -38,8 +38,12 @@ export interface TicketConversationProps {
   claimedBy: TicketClaimant | null;
   /** Shows the screenshot and what was kept with the report too (a list without them). */
   withEvidence?: boolean;
+  /** Without the claim button: a claim holds for every report about the player. */
+  withoutClaim?: boolean;
   onChanged: () => void;
 }
+
+type Mode = "message" | "reported" | "note";
 
 export function TicketConversation({
   ticketId,
@@ -50,6 +54,7 @@ export function TicketConversation({
   waiting,
   claimedBy,
   withEvidence = false,
+  withoutClaim = false,
   onChanged,
 }: TicketConversationProps) {
   const t = useT();
@@ -59,8 +64,11 @@ export function TicketConversation({
   const [shown, setShown] = useState(false);
   const [thread, setThread] = useState<TicketThread | null>(null);
   const [failed, setFailed] = useState(false);
-  const [mode, setMode] = useState<"message" | "note">("message");
-  const [body, setBody] = useState("");
+  const [mode, setMode] = useState<Mode>("message");
+  // One draft per reader: text for staff must not end up with a player.
+  const [drafts, setDrafts] = useState<Record<Mode, string>>({ message: "", reported: "", note: "" });
+  const body = drafts[mode];
+  const setBody = (text: string) => setDrafts((current) => ({ ...current, [mode]: text }));
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -91,7 +99,7 @@ export function TicketConversation({
   const send = () =>
     run(async () => {
       const note = mode === "note";
-      const { messages } = await api.sendTicketMessage(ticketId, { body: body.trim(), ...(note ? { note } : {}) });
+      const { messages } = await api.sendTicketMessage(ticketId, { body: body.trim(), ...(note ? { note } : mode === "reported" ? { to: "reported" } : {}) });
       setThread((current) => (current ? { ...current, messages } : current));
       setBody("");
       toast.success(t(note ? "tickets.chat.noteSaved" : "tickets.chat.sent"));
@@ -110,8 +118,8 @@ export function TicketConversation({
         </Button>
         {waiting ? <StatusBadge kind="info">{t("tickets.status.waiting")}</StatusBadge> : null}
         <span className="ml-auto flex items-center gap-2">
-          {claimedBy && !mine ? <span className="text-xs text-text-muted [overflow-wrap:anywhere]">{t("tickets.claim.by", { name: claimedBy.name })}</span> : null}
-          {ticketOpen && (claimedBy === null || mine) ? (
+          {!withoutClaim && claimedBy && !mine ? <span className="text-xs text-text-muted [overflow-wrap:anywhere]">{t("tickets.claim.by", { name: claimedBy.name })}</span> : null}
+          {!withoutClaim && ticketOpen && (claimedBy === null || mine) ? (
             <Button
               variant="outline"
               size="sm"
@@ -155,7 +163,7 @@ export function TicketConversation({
                   <p className="flex flex-wrap items-center gap-x-2 text-xs text-text-muted">
                     <span className="font-medium text-text [overflow-wrap:anywhere]">{message.author.name}</span>
                     {message.kind === "player" ? null : (
-                      <span>{t(message.kind === "note" ? "tickets.chat.note" : "tickets.chat.staff")}</span>
+                      <span>{t(message.kind === "note" ? "tickets.chat.note" : message.kind === "warning" ? "tickets.chat.warning" : "tickets.chat.staff")}</span>
                     )}
                     <time dateTime={message.createdAt} className="ml-auto tabular-nums">
                       {formatDateTime(new Date(message.createdAt))}
@@ -181,19 +189,22 @@ export function TicketConversation({
               variant="outline"
               size="sm"
               value={mode}
-              onValueChange={(value) => value && setMode(value as "message" | "note")}
+              onValueChange={(value) => value && setMode(value as Mode)}
               aria-label={t("tickets.chat.kind")}
-              className="self-start"
+              className="self-start max-sm:w-full"
             >
-              <ToggleGroupItem value="message" className="px-3 max-sm:h-11">
+              <ToggleGroupItem value="message" className="px-3 max-sm:h-11 max-sm:flex-auto max-sm:px-1.5 max-sm:text-xs">
                 {t("tickets.chat.toPlayer")}
               </ToggleGroupItem>
-              <ToggleGroupItem value="note" className="px-3 max-sm:h-11">
+              <ToggleGroupItem value="reported" className="px-3 max-sm:h-11 max-sm:flex-auto max-sm:px-1.5 max-sm:text-xs">
+                {t("tickets.chat.toReported")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="note" className="px-3 max-sm:h-11 max-sm:flex-auto max-sm:px-1.5 max-sm:text-xs">
                 {t("tickets.chat.note")}
               </ToggleGroupItem>
             </ToggleGroup>
             <Label htmlFor={fieldId} className="text-xs font-normal text-text-muted [overflow-wrap:anywhere]">
-              {mode === "note" ? t("tickets.chat.noteHint") : t("tickets.chat.playerHint", { name: reporterName })}
+              {mode === "note" ? t("tickets.chat.noteHint") : mode === "reported" ? t("tickets.chat.reportedHint", { name: reportedName ?? "" }) : t("tickets.chat.playerHint", { name: reporterName })}
             </Label>
             <Textarea id={fieldId} value={body} maxLength={TICKET_MESSAGE_MAX} rows={3} onChange={(e) => setBody(e.target.value)} />
             <div className="flex flex-wrap justify-between gap-2">

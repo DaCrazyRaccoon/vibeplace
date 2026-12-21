@@ -541,7 +541,7 @@ interface MockTicket {
   severe: boolean;
   createdAt: string;
   /** The conversation (absent in older persisted DBs). */
-  messages?: Array<{ id: number; kind: "staff" | "player" | "note"; authorId: number; body: string; createdAt: string }>;
+  messages?: Array<{ id: number; kind: "staff" | "player" | "note" | "warning"; authorId: number; body: string; createdAt: string }>;
   claimedById?: number;
 }
 
@@ -1016,6 +1016,22 @@ function seedDB(): MockDB {
       resolvedById: null,
       severe: false,
       createdAt: iso(0, 6),
+    },
+    {
+      id: "tkt-0005-0000-4000-8000-000000000005",
+      reporterId: 7,
+      reportedUserId: 9,
+      latitude: 48.8536,
+      longitude: 2.3491,
+      zoom: 15,
+      reason: "griefing",
+      notes: "Helped scribble over the same flag.",
+      image: "",
+      resolution: null,
+      assignedReason: null,
+      resolvedById: null,
+      severe: false,
+      createdAt: iso(0, 5),
     },
     {
       id: "tkt-0004-0000-4000-8000-000000000004",
@@ -1819,6 +1835,7 @@ function discordTickets(): DiscordTicketThread[] {
       messages: [
         { id: 1, kind: "bot", author: "vibeplace", body: "@pixelfan thanks, staff will answer here.", ...plain, state: "sent", createdAt: at(5) },
         { id: 2, kind: "staff", author: "Anna", body: "Does it happen in a **private tab** too? <:thinking:444444444444444441>", ...plain, editedAt: at(3.9), state: "sent", createdAt: at(4) },
+        { id: 4, kind: "note", author: "Anna", body: "Seen this twice this week, looks like a Safari bug.", ...plain, state: "sent", createdAt: at(3.5) },
         { id: 3, kind: "opener", author: "pixelfan", body: "Yes, same thing. Here is a picture.", ...plain, replyTo: { author: "Anna", body: "Does it happen in a private tab too?" }, files: [{ ...file, key: "a-333333333333333331", name: "grey-map.png", type: "image/png" }, { ...file, key: "a-333333333333333332", name: "console-log.txt", type: "text/plain" }, { ...file, key: "a-333333333333333333", name: "screen-recording.mov", type: "video/quicktime", state: "large" }], state: "sent", createdAt: at(3) },
         { id: 4, kind: "opener", author: "pixelfan", body: "<:thinking:444444444444444441> <:thinking:444444444444444441>", ...plain, state: "sent", createdAt: at(2.9) },
         { id: 5, kind: "opener", author: "pixelfan", body: "> It says `WebGL context lost`\nsee https://vibeplace.art/status", ...plain, deletedAt: at(2.7), state: "sent", createdAt: at(2.8) },
@@ -1845,7 +1862,7 @@ function conversationFields(ticket: MockTicket) {
   const claimer = db.users.find((u) => u.id === ticket.claimedById);
   return {
     messageCount: messages.length,
-    waiting: messages.filter((m) => m.kind !== "note").at(-1)?.kind === "player",
+    waiting: messages.filter((m) => m.kind === "staff" || m.kind === "player").at(-1)?.kind === "player",
     claimedBy: claimer ? { userId: claimer.id, name: displayName(claimer) } : null,
   };
 }
@@ -1886,6 +1903,32 @@ function notifyReporter(ticket: MockTicket, title: string, text: string) {
   });
 }
 
+/** Closed reports a player filed, and how many led to a timeout or a ban. */
+function reporterRecord(userId: number) {
+  const closed = db.tickets.filter((tk) => tk.reporterId === userId && tk.resolution !== null);
+  return { right: closed.filter((tk) => tk.resolution !== "ignore").length, closed: closed.length };
+}
+
+const ticketAuthor = (tk: MockTicket) => {
+  const user = db.users.find((u) => u.id === tk.reporterId);
+  return { userId: tk.reporterId, name: user ? displayName(user) : `#${tk.reporterId}` };
+};
+
+const relatedRow = (tk: MockTicket) => {
+  const user = db.users.find((u) => u.id === tk.reportedUserId);
+  return { id: tk.id, reason: tk.reason, createdAt: tk.createdAt, author: ticketAuthor(tk), reportedUser: { userId: tk.reportedUserId, name: user ? displayName(user) : `#${tk.reportedUserId}` } };
+};
+
+/** Other open reports: same player, and others at the same place (about 250 pixels). */
+function relatedTickets(ticket: MockTicket) {
+  const near = 0.045;
+  const others = db.tickets.filter((tk) => tk.resolution === null && tk.id !== ticket.id);
+  return {
+    player: others.filter((tk) => tk.reportedUserId === ticket.reportedUserId),
+    place: others.filter((tk) => tk.reportedUserId !== ticket.reportedUserId && Math.abs(tk.latitude - ticket.latitude) < near && Math.abs(tk.longitude - ticket.longitude) < near),
+  };
+}
+
 function moderatorTicketRows(tickets: MockTicket[]): ModeratorTicket[] {
   const pixels = livePixelCounts();
   return tickets.map((t) => {
@@ -1904,6 +1947,8 @@ function moderatorTicketRows(tickets: MockTicket[]): ModeratorTicket[] {
       notes: t.notes,
       ...chatField(t),
       imageUrl: t.image,
+      author: { ...ticketAuthor(t), record: reporterRecord(t.reporterId) },
+      ...conversationFields(t),
       createdAt: t.createdAt,
       userId: t.reportedUserId,
       reportedByName: author ? displayName(author) : "Unknown",
@@ -1951,6 +1996,7 @@ function moderatorTicketRows(tickets: MockTicket[]): ModeratorTicket[] {
       author: authorSummary,
       reportedUser: reportedSummary,
       createdAt: t.createdAt,
+      nearby: relatedTickets(t).place.length,
       reports: [report],
       ...conversationFields(t),
     } satisfies ModeratorTicket;
@@ -3458,14 +3504,20 @@ export function createMockClient(): OpenplaceApi {
       if (!Number.isInteger(page) || page < 1 || page > 10_000 || !Number.isInteger(limit) || limit < 1 || limit > 100) {
         throw new ApiError(400, "Bad Request", { error: "Bad Request", status: 400 });
       }
-      // One row per open ticket, newest first (server routes/moderator.ts).
+      // One row per reported player, newest report first (server routes/moderator.ts).
       const open = db.tickets
         .filter((t) => t.resolution === null)
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      const total = open.length;
+      const players: ModeratorTicket[] = [];
+      for (const row of moderatorTicketRows(open)) {
+        const same = players.find((entry) => entry.reports[0].userId === row.reports[0].userId);
+        if (same) same.reports.push(...row.reports);
+        else players.push(row);
+      }
+      const total = players.length;
       const start = (page - 1) * limit;
       return {
-        tickets: moderatorTicketRows(open.slice(start, start + limit)),
+        tickets: players.slice(start, start + limit),
         pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
         status: 200 as const,
       };
@@ -3533,7 +3585,7 @@ export function createMockClient(): OpenplaceApi {
       return { newTicketsIds: [] as string[] };
     },
 
-    setTicketStatus: async ({ ticketId, status, assignedReason, message }) => {
+    setTicketStatus: async ({ ticketId, status, assignedReason, message, alsoClose }) => {
       await delay();
       const staff = requireStaff();
       // Checks and texts of server routes/moderator.ts /moderator/set-ticket-status.
@@ -3571,6 +3623,13 @@ export function createMockClient(): OpenplaceApi {
       ticket.resolvedAt = new Date().toISOString();
       if (target && status === "timeout") applyTimeout(target, ticket.reason);
       if (target && status === "ban") applyBan(target, ticket.reason);
+      for (const other of db.tickets) {
+        if (!alsoClose?.includes(other.id) || other.resolution !== null) continue;
+        other.resolution = status;
+        other.resolvedById = staff.id;
+        other.resolvedAt = ticket.resolvedAt;
+        if (message) addTicketMessage(other, "staff", staff.id, message);
+      }
       if (message) addTicketMessage(ticket, "staff", staff.id, message);
       if (message && ticket.reporterId !== staff.id) {
         notifyReporter(ticket, "Update on your report", message);
@@ -3607,12 +3666,12 @@ export function createMockClient(): OpenplaceApi {
       return { messages: ticketMessages(ticket), claimedBy: conversationFields(ticket).claimedBy, imageUrl: ticket.image };
     },
 
-    sendTicketMessage: async (ticketId, { body, note }) => {
+    sendTicketMessage: async (ticketId, { body, note, to }) => {
       await delay();
       const staff = requireStaff();
       const ticket = ticketOr404(ticketId);
-      const text = addTicketMessage(ticket, note ? "note" : "staff", staff.id, body);
-      if (!note && ticket.reporterId !== staff.id) notifyReporter(ticket, "Staff replied to your report", text);
+      const text = addTicketMessage(ticket, note ? "note" : to === "reported" ? "warning" : "staff", staff.id, body);
+      if (!note && to !== "reported" && ticket.reporterId !== staff.id) notifyReporter(ticket, "Staff replied to your report", text);
       saveDB();
       return { messages: ticketMessages(ticket) };
     },
@@ -3621,8 +3680,10 @@ export function createMockClient(): OpenplaceApi {
       await delay();
       const staff = requireStaff();
       const ticket = ticketOr404(ticketId);
-      if (claimed) ticket.claimedById ??= staff.id;
-      else delete ticket.claimedById;
+      for (const tk of [ticket, ...relatedTickets(ticket).player]) {
+        if (claimed) tk.claimedById ??= staff.id;
+        else delete tk.claimedById;
+      }
       saveDB();
       return { claimedBy: conversationFields(ticket).claimedBy };
     },
@@ -3660,7 +3721,7 @@ export function createMockClient(): OpenplaceApi {
           }),
         };
       };
-      return { about: side("reportedUserId", "reporterId"), filed: side("reporterId", "reportedUserId") };
+      return { about: side("reportedUserId", "reporterId"), filed: { ...side("reporterId", "reportedUserId"), record: reporterRecord(userId) } };
     },
 
     getDiscordTicketCount: async () => {
@@ -3669,14 +3730,38 @@ export function createMockClient(): OpenplaceApi {
       return { enabled: true, open: discordTickets().filter((tk) => tk.ticket.status === "open").length };
     },
 
-    getDiscordTickets: async (status, page = 1) => {
+    getRelatedReports: async (ticketId) => {
       await delay();
       requireStaff();
-      const rows = discordTickets().filter((tk) => tk.ticket.status === status);
+      const { player, place } = relatedTickets(ticketOr404(ticketId));
+      return { player: player.map(relatedRow), place: place.map(relatedRow) };
+    },
+
+    searchTickets: async (q) => {
+      await delay();
+      requireStaff();
+      const needle = q.trim().toLowerCase();
+      if (needle.length < 2 && !/^\d$/.test(needle)) throw new ApiError(400, "Write at least 2 characters", { error: "Write at least 2 characters", status: 400 });
+      const has = (value: unknown) => String(value).toLowerCase().includes(needle);
+      const site = db.tickets
+        .map((tk) => ({ tk, row: relatedRow(tk), snippet: [tk.notes, ...(tk.messages ?? []).map((m) => m.body)].find(has) ?? null }))
+        .filter(({ row, snippet }) => snippet || [row.id, row.author.name, row.author.userId, row.reportedUser.name, row.reportedUser.userId].some(has))
+        .map(({ tk, row, snippet }) => ({ ...row, resolution: tk.resolution, snippet }));
+      const discord = discordTickets()
+        .map(({ ticket, answers, messages }) => ({ ticket, snippet: [...answers.map((a) => a.value), ...messages.map((m) => m.body)].find(has) ?? null }))
+        .filter(({ ticket, snippet }) => snippet || [ticket.id, ticket.openerName, ticket.openerId].some(has))
+        .map(({ ticket, snippet }) => ({ id: ticket.id, category: ticket.category, openerName: ticket.openerName, status: ticket.status, createdAt: ticket.createdAt, snippet }));
+      return { site: site.slice(0, 50), discord: discord.slice(0, 50), more: site.length > 50 || discord.length > 50 };
+    },
+
+    getDiscordTickets: async (status, page = 1, only) => {
+      await delay();
+      requireStaff();
+      const rows = discordTickets().filter((tk) => (only ? tk.ticket.id === only : tk.ticket.status === status));
       return {
         tickets: rows.map((tk) => {
-          const written = tk.messages.filter((m) => m.kind !== "bot");
-          return { ...tk.ticket, messageCount: written.length, waiting: status === "open" && written.at(-1)?.kind === "opener" };
+          const written = tk.messages.filter((m) => m.kind !== "bot" && m.kind !== "note" && m.kind !== "webnote");
+          return { ...tk.ticket, messageCount: written.length, waiting: tk.ticket.status === "open" && written.at(-1)?.kind === "opener" };
         }),
         page,
         pageSize: 20,
@@ -3690,11 +3775,11 @@ export function createMockClient(): OpenplaceApi {
       return structuredClone(discordTicketOr404(id));
     },
 
-    replyToDiscordTicket: async (id, body) => {
+    replyToDiscordTicket: async (id, { body, note, pictures = [] }) => {
       await delay();
       const staff = requireStaff();
       const ticket = discordTicketOr404(id);
-      ticket.messages.push({ id: ticket.messages.length + 1, kind: "web", author: displayName(staff), body: body.trim(), ...plain, state: "sent", createdAt: new Date().toISOString() });
+      ticket.messages.push({ id: ticket.messages.length + 1, kind: note ? "webnote" : "web", author: displayName(staff), body: body.trim(), ...plain, files: pictures.map((picture, i) => ({ key: `w-${Date.now()}-${i}`, name: picture.name, type: picture.type, size: picture.size, state: "ok" as const })), state: "sent", createdAt: new Date().toISOString() });
       saveDB();
       return structuredClone(ticket);
     },
@@ -4727,7 +4812,8 @@ export function createMockClient(): OpenplaceApi {
             latitude: tk.latitude,
             longitude: tk.longitude,
             zoom: tk.zoom,
-            author: { userId: tk.reporterId, name: userName(tk.reporterId) },
+            author: { userId: tk.reporterId, name: userName(tk.reporterId), record: reporterRecord(tk.reporterId) },
+            related: tk.resolution === null ? { player: relatedTickets(tk).player.length, place: relatedTickets(tk).place.length } : { player: 0, place: 0 },
             reportedUser: {
               userId: tk.reportedUserId,
               name: userName(tk.reportedUserId),

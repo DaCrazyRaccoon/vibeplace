@@ -66,6 +66,7 @@ export type ModerationAction =
 	| "ticket-claim"
 	| "ticket-release"
 	| "ticket-reopen"
+	| "ticket-warn"
 	| "raid-alert"
 	| "maintenance";
 

@@ -4,7 +4,9 @@ import { authMiddleware, requireRole } from "../middleware/auth.js";
 import { emitToStaff } from "../services/live.js";
 import { claimsOf, claimTicket, releaseTicket } from "../services/ticket-claim.js";
 import { evidenceField } from "../services/ticket-evidence.js";
-import { addTicketMessage, readTicketMessage, replyToReporter, staffThread } from "../services/ticket-message.js";
+import { CLOSE_TOGETHER, openReports, relatedReports, reporterRecords } from "../services/ticket-group.js";
+import { addTicketMessage, readTicketMessage, replyToReporter, staffThread, warnReported } from "../services/ticket-message.js";
+import { searchTickets } from "../services/ticket-search.js";
 import { TicketService, TicketStateError } from "../services/ticket.js";
 import { ticketTranscript } from "../services/ticket-transcript.js";
 import { AuthenticatedRequest } from "../types/index.js";
@@ -30,13 +32,15 @@ function answerError(res: Response, error: unknown, what: string) {
 async function ticketById(id: string | undefined) {
 	const ticket = await prisma.ticket.findUnique({
 		where: { id: id ?? "" },
-		select: { id: true, userId: true, reportedUserId: true, resolution: true, createdAt: true }
+		select: { id: true, userId: true, reportedUserId: true, resolution: true, createdAt: true, latitude: true, longitude: true, notes: true }
 	});
 	if (!ticket) throw new TicketStateError("Ticket not found", 404);
 	return ticket;
 }
 
 const PROFILE_REPORTS = 10;
+/** Related reports listed under a ticket. */
+const RELATED_SHOWN = CLOSE_TOGETHER;
 
 /** The newest reports of one side of a player's account, and how many there are. */
 async function reportsWhere(where: { reportedUserId: number } | { userId: number }) {
@@ -80,14 +84,49 @@ export default function (app: App) {
 		}
 	});
 
-	// { body, note? }: a message to the reporter, or a note only staff see.
+	// The other open reports that belong to this one: about the same player, and about others at the same place.
+	app.get("/moderator/tickets/:id/related", authMiddleware, staffOnly, async (req, res) => {
+		try {
+			const ticket = await ticketById(req.params["id"]);
+			const related = relatedReports(ticket, await openReports(prisma));
+			const ids = [...related.player, ...related.place].slice(0, RELATED_SHOWN)
+				.map(report => report.id);
+			const name = { select: { id: true, name: true, nickname: true } };
+			const rows = await prisma.ticket.findMany({ where: { id: { in: ids } }, orderBy: { createdAt: "desc" }, select: { id: true, reason: true, createdAt: true, user: name, reportedUser: name } });
+			const view = (reports: { id: string }[]) => {
+				const wanted = new Set(reports.map(report => report.id));
+				return rows.filter(row => wanted.has(row.id))
+					.map(row => ({
+						id: row.id,
+						reason: row.reason,
+						createdAt: row.createdAt,
+						author: { userId: row.user.id, name: row.user.nickname || row.user.name },
+						reportedUser: { userId: row.reportedUser.id, name: row.reportedUser.nickname || row.reportedUser.name }
+					}));
+			};
+			return res.json({ player: view(related.player), place: view(related.place) });
+		} catch (error) {
+			return answerError(res, error, "related reports");
+		}
+	});
+
+	// Website and Discord tickets that match ?q= (words, a player, an id).
+	app.get("/moderator/ticket-search", authMiddleware, staffOnly, async (req, res) => {
+		try {
+			return res.json(await searchTickets(prisma, req.query["q"]));
+		} catch (error) {
+			return answerError(res, error, "ticket search");
+		}
+	});
+
+	// { body, note?, to? }: a message to the reporter, a note only staff see, or (to: "reported") a message to the reported player.
 	app.post("/moderator/tickets/:id/messages", authMiddleware, staffOnly, async (req: AuthenticatedRequest, res) => {
 		try {
 			const body = readTicketMessage(req.body?.body);
 			const ticket = await ticketById(req.params["id"]);
-			await (req.body?.note === true
-				? addTicketMessage(prisma, ticket.id, req.user!.id, "note", body)
-				: replyToReporter(prisma, ticket, req.user!.id, body));
+			if (req.body?.note === true) await addTicketMessage(prisma, ticket.id, req.user!.id, "note", body);
+			else if (req.body?.to === "reported") await warnReported(prisma, ticket, req.user!.id, body);
+			else await replyToReporter(prisma, ticket, req.user!.id, body);
 			void emitToStaff("ticket");
 			return res.json({ messages: await staffThread(prisma, ticket.id) });
 		} catch (error) {
@@ -95,22 +134,27 @@ export default function (app: App) {
 		}
 	});
 
-	// { claimed }: take an open ticket, or let it go (your own; an admin any).
+	// { claimed }: take an open ticket with the other open reports about that player, or let them go (your own; an admin any).
 	app.post("/moderator/tickets/:id/claim", authMiddleware, staffOnly, async (req: AuthenticatedRequest, res) => {
 		try {
 			const ticket = await ticketById(req.params["id"]);
+			const group = await prisma.ticket.findMany({ where: { OR: [{ id: ticket.id }, { reportedUserId: ticket.reportedUserId, resolution: null }] }, select: { id: true, reportedUserId: true, createdAt: true }, take: CLOSE_TOGETHER });
 			if (req.body?.claimed === false) {
 				const claim = (await claimsOf(prisma, [ticket])).get(ticket.id);
 				if (claim && claim.id !== req.user!.id && !isAdminRole(req.user!.role)) {
 					return refuse(res, 403, `${claim.name} is on this ticket`);
 				}
-				if (claim) await releaseTicket(prisma, ticket, req.user!.id);
+				const held = claim ? await claimsOf(prisma, group) : new Map();
+				for (const report of claim ? group : []) {
+					if (held.get(report.id)?.id === claim!.id) await releaseTicket(prisma, report, req.user!.id);
+				}
 				void emitToStaff("ticket");
 				return res.json({ claimedBy: null });
 			}
 			if (ticket.resolution !== null) return refuse(res, 409, "Ticket already resolved");
 			const claim = await claimTicket(prisma, ticket, req.user!.id, "site");
 			if (claim && claim.id !== req.user!.id) return refuse(res, 409, `${claim.name} is on this ticket`);
+			for (const report of group) await claimTicket(prisma, report, req.user!.id, "site");
 			void emitToStaff("ticket");
 			return res.json({ claimedBy: claim ? { userId: claim.id, name: claim.name } : null });
 		} catch (error) {
@@ -142,8 +186,8 @@ export default function (app: App) {
 		try {
 			const userId = parsePositiveInt(req.params["id"]);
 			if (userId === null) return refuse(res, 400, "Bad Request");
-			const [about, filed] = await Promise.all([reportsWhere({ reportedUserId: userId }), reportsWhere({ userId })]);
-			return res.json({ about, filed });
+			const [about, filed, records] = await Promise.all([reportsWhere({ reportedUserId: userId }), reportsWhere({ userId }), reporterRecords(prisma, [userId])]);
+			return res.json({ about, filed: { ...filed, record: records.get(userId) ?? { right: 0, closed: 0 } } });
 		} catch (error) {
 			return answerError(res, error, "player's reports");
 		}

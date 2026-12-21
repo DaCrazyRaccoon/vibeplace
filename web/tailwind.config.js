@@ -40,6 +40,7 @@ export default {
         danger: {
           DEFAULT: "hsl(var(--danger) / <alpha-value>)",
           bg: "hsl(var(--danger-bg) / <alpha-value>)",
+          text: "hsl(var(--danger-text) / <alpha-value>)",
         },
         info: {
           bg: "hsl(var(--info-bg) / <alpha-value>)",

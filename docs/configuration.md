@@ -54,6 +54,7 @@ A number that is empty, not a number or below its minimum uses the default.
 | `LIVE_MAX_STREAMS` | `5000` | Most open `/live` streams for the whole server (8 per user in any case). |
 | `PIXEL_APPEAL_DAYS` | `90` | Days that staff-deleted pixels stay restorable in the recycle bin. |
 | `OVERVIEW_TTL_MS` | `3600000` (1 hour) | Safety net only: an overview tile is rebuilt when a native tile below it changes; a tile older than this is rebuilt too. A low value makes the server re-render large parts of the overview again and again. |
+| `TICKET_REMIND_HOURS` | `24` | Hours an open ticket can wait before staff get a notification about it, then once a day. `0` = off. |
 | `ARCHIVE_INTERVAL_HOURS` | `0` (off) | Hours between two snapshots of the canvas archive. `24` = one a day, just after 00:00 UTC; `168` = one a week. `0` takes none. |
 | `ARCHIVE_KEEP_DAYS` | `0` (for ever) | Days a snapshot is kept. Older snapshots, and the tile images only they used, are removed after each new snapshot. The newest one always stays. |
 | `COOLDOWN_MS` | `30000` | Time for one charge. Applies to accounts created after you change it. |

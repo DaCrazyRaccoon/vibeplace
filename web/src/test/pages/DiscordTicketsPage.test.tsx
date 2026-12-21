@@ -55,9 +55,47 @@ describe("DiscordTicketsPage", () => {
     await openThread();
     await userEvent.type(screen.getByRole("textbox"), " fixed ");
     await userEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(mockApi.replyToDiscordTicket).toHaveBeenCalledWith(12, "fixed");
+    expect(mockApi.replyToDiscordTicket).toHaveBeenCalledWith(12, { body: "fixed" });
     expect(await screen.findByText("Sending")).toBeInTheDocument();
     expect(screen.getByRole("textbox")).toHaveValue("");
+  });
+
+  it("saves a staff note with a picture, and refuses other files", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:x");
+    URL.revokeObjectURL = vi.fn();
+    mockApi.replyToDiscordTicket.mockResolvedValue(thread());
+    await openThread();
+    await userEvent.click(screen.getByRole("radio", { name: "Staff note" }));
+    const picture = new File(["x"], "map.png", { type: "image/png" });
+    await userEvent.upload(screen.getByTestId("ticket-pictures"), [picture, new File(["x"], "a.txt", { type: "text/plain" })], { applyAccept: false });
+    expect(screen.getByAltText("map.png")).toBeInTheDocument();
+    expect(screen.queryByAltText("a.txt")).toBeNull();
+    // The note's picture stays with the note.
+    await userEvent.click(screen.getByRole("radio", { name: "Message" }));
+    expect(screen.queryByAltText("map.png")).toBeNull();
+    await userEvent.click(screen.getByRole("radio", { name: "Staff note" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save note" }));
+    expect(mockApi.replyToDiscordTicket).toHaveBeenCalledWith(12, { body: "", note: true, pictures: [picture] });
+    await waitFor(() => expect(screen.queryByAltText("map.png")).toBeNull());
+  });
+
+  it("opens the one ticket of a search result", async () => {
+    renderAt(<DiscordTicketsPage />, `${PATH}?ticket=12`);
+    expect(await screen.findByText("broke")).toBeInTheDocument();
+    expect(mockApi.getDiscordTickets).toHaveBeenCalledWith("open", 1, 12);
+  });
+
+  it("searches website and Discord tickets at once", async () => {
+    mockApi.searchTickets.mockResolvedValue({
+      site: [{ id: "t1", reason: "griefing", createdAt: "2026-12-21T10:00:00Z", author: { userId: 1, name: "Ann" }, reportedUser: { userId: 2, name: "Bob" }, resolution: null, snippet: "the grey map" }],
+      discord: [{ id: 12, category: "Bug", openerName: "pixelfan", status: "closed", createdAt: "2026-12-21T10:00:00Z", snippet: null }],
+      more: false,
+    });
+    renderAt(<DiscordTicketsPage />, PATH);
+    await userEvent.type(await screen.findByRole("searchbox"), "grey");
+    expect(await screen.findByRole("link", { name: /Bob/ })).toHaveAttribute("href", "/moderation/tickets?status=all&ticket=t1");
+    expect(screen.getByRole("link", { name: /pixelfan/ })).toHaveAttribute("href", "/moderation/discord-tickets?ticket=12");
+    expect(mockApi.searchTickets).toHaveBeenCalledExactlyOnceWith("grey");
   });
 
   it("marks replied, edited, deleted and forwarded messages", async () => {

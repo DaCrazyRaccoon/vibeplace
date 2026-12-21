@@ -13,11 +13,12 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Bot, Clock3, Eraser, History, Inbox, MapPin, MessagesSquare, Scale, ShieldAlert, Trash2, UserRoundSearch } from "lucide-react";
 import { api } from "@/api";
+import { ResolveTicketDialog, type TicketDecision } from "@/components/staff/ResolveTicketDialog";
+import { ReporterRecord } from "@/components/staff/ReporterRecord";
 import { withPixelOpProgress } from "@/components/staff/pixel-op-progress";
-import { TicketCloseMessage, TicketConversation } from "@/components/staff/TicketConversation";
+import { TicketConversation } from "@/components/staff/TicketConversation";
 import {
   BAN_REASON_MESSAGES,
-  type BanReason,
   type ModeratorTicket,
   type TicketResolution,
 } from "@/api/types";
@@ -29,18 +30,10 @@ import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Label } from "@/components/ui/label";
 import { Pager } from "@/components/ui/pager";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
 import { useT } from "@/i18n";
 import { onLive } from "@/lib/live";
-import { BAN_REASONS, submitTicketResolution } from "@/lib/moderation";
 import { debounce, LIVE_REFETCH_DEBOUNCE_MS } from "@/lib/debounce";
 import { parsePositiveId } from "@/lib/parse";
 import { useLatestRequest } from "@/lib/use-latest-request";
@@ -63,11 +56,6 @@ function StatTile({ label, value, icon }: { label: string; value: number | null;
   );
 }
 
-interface PendingResolution {
-  ticket: ModeratorTicket;
-  status: TicketResolution;
-}
-
 export default function ModerationPage() {
   const t = useT();
   const [tickets, setTickets] = useState<ModeratorTicket[] | null>(null);
@@ -85,11 +73,7 @@ export default function ModerationPage() {
     mine: null,
     appeals: null,
   });
-  const [pending, setPending] = useState<PendingResolution | null>(null);
-  /** Goes to the reporter when the ticket is closed. */
-  const [closeMessage, setCloseMessage] = useState("");
-  const [banReason, setBanReason] = useState<BanReason>("griefing");
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<TicketDecision | null>(null);
   /** Reported user whose pixels are about to be wiped (recycle-bin tool). */
   const [wipeTarget, setWipeTarget] = useState<{ userId: number; name: string } | null>(null);
   /** Profile-moderation lookup (pfp + name tools). */
@@ -198,25 +182,7 @@ export default function ModerationPage() {
   }, [loadAppealCount]);
 
   const ask = (ticket: ModeratorTicket, status: TicketResolution) => {
-    setCloseMessage("");
-    setPending({ ticket, status });
-  };
-
-  const resolve = () => {
-    if (!pending) return;
-    setBusy(true);
-    void submitTicketResolution({
-      ticketId: pending.ticket.id,
-      status: pending.status,
-      banReason,
-      message: closeMessage,
-      t,
-      onSuccess: () => {
-        setPending(null);
-        loadTickets(page);
-        loadStats();
-      },
-    }).finally(() => setBusy(false));
+    setPending({ ticketId: ticket.id, name: ticket.reportedUser?.name ?? t("moderation.ticket.deletedUser"), status });
   };
 
   const wipePixels = () => {
@@ -230,8 +196,6 @@ export default function ModerationPage() {
       ({ deleted }) => t("moderation.wipe.success", { count: deleted }),
     );
   };
-
-  const reportedName = pending?.ticket.reportedUser?.name ?? t("moderation.ticket.deletedUser");
 
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
@@ -363,8 +327,8 @@ export default function ModerationPage() {
           {tickets.map((ticket) => (
             <Card key={ticket.id}>
               <CardHeader className="pb-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-start gap-x-6 gap-y-2">
                     <div className="flex flex-col gap-1">
                       <span className="text-xs text-text-muted">{t("moderation.ticket.reportedUser")}</span>
                       {ticket.reportedUser ? (
@@ -375,8 +339,13 @@ export default function ModerationPage() {
                     </div>
                     <div className="flex flex-col gap-1">
                       <span className="text-xs text-text-muted">{t("moderation.ticket.author")}</span>
-                      {ticket.author ? (
-                        <UserChip user={ticket.author} />
+                      {ticket.reports.length > 1 ? (
+                        <span className="text-sm">{t("moderation.ticket.authors", { count: new Set(ticket.reports.map((report) => report.author.userId)).size })}</span>
+                      ) : ticket.author ? (
+                        <>
+                          <UserChip user={ticket.author} />
+                          <ReporterRecord record={ticket.reports[0]?.author.record} />
+                        </>
                       ) : (
                         <span className="text-sm text-text-muted">{t("moderation.ticket.deletedUser")}</span>
                       )}
@@ -390,11 +359,12 @@ export default function ModerationPage() {
                       <Clock3 className="size-3.5" aria-hidden />
                       {new Date(ticket.createdAt).toLocaleString()}
                     </span>
+                    {ticket.nearby > 0 ? <span className="text-xs text-text-muted">{t("tickets.related.place", { count: ticket.nearby })}</span> : null}
                   </div>
                 </div>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
-                {ticket.reports.map((report) => (
+                {ticket.reports.map((report, index) => (
                   <div key={report.id} className="rounded-lg border border-border bg-surface-sunken/50 p-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <StatusBadge kind="warning">
@@ -414,6 +384,15 @@ export default function ModerationPage() {
                         {new Date(report.createdAt).toLocaleString()}
                       </span>
                     </div>
+                    {ticket.reports.length > 1 ? (
+                      <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                        <span className="[overflow-wrap:anywhere]">
+                          <span className="text-text-muted">{t("moderation.ticket.author")}: </span>
+                          {report.author.name}
+                        </span>
+                        <ReporterRecord record={report.author.record} />
+                      </p>
+                    ) : null}
                     {report.chat ? (
                       <ChatReportQuote chat={report.chat} className="mt-2 bg-background" />
                     ) : report.notes ? (
@@ -433,29 +412,31 @@ export default function ModerationPage() {
                         className="mt-2"
                       />
                     ) : null}
+                    <div className="mt-3">
+                      <TicketConversation
+                        ticketId={report.id}
+                        reporterName={report.author.name}
+                        reportedName={ticket.reportedUser?.name}
+                        open
+                        messageCount={report.messageCount}
+                        waiting={report.waiting}
+                        claimedBy={report.claimedBy}
+                        withoutClaim={index > 0}
+                        onChanged={() => {
+                          loadTickets(page);
+                          loadTicketStats();
+                        }}
+                      />
+                    </div>
                   </div>
                 ))}
-
-                <TicketConversation
-                  ticketId={ticket.id}
-                  reporterName={ticket.author?.name ?? t("moderation.ticket.deletedUser")}
-                  open
-                  messageCount={ticket.messageCount}
-                  waiting={ticket.waiting}
-                  claimedBy={ticket.claimedBy}
-                  onChanged={() => {
-                    loadTickets(page);
-                    loadTicketStats();
-                  }}
-                />
 
                 <div className="flex flex-wrap justify-end gap-2 pt-1">
                   {ticket.reportedUser ? (
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={busy}
-                      className="mr-auto text-danger hover:text-danger max-sm:h-11"
+                      className="mr-auto text-danger-text hover:text-danger-text max-sm:h-11"
                       onClick={() =>
                         setWipeTarget({
                           userId: ticket.reportedUser!.userId,
@@ -470,7 +451,6 @@ export default function ModerationPage() {
                   <Button
                     variant="outline"
                     size="sm" className="max-sm:h-11"
-                    disabled={busy}
                     onClick={() => ask(ticket, "ignore")}
                   >
                     {t("moderation.resolve.ignore")}
@@ -478,7 +458,6 @@ export default function ModerationPage() {
                   <Button
                     variant="secondary"
                     size="sm" className="max-sm:h-11"
-                    disabled={busy}
                     onClick={() => ask(ticket, "timeout")}
                   >
                     {t("moderation.resolve.timeout")}
@@ -486,7 +465,6 @@ export default function ModerationPage() {
                   <Button
                     variant="destructive"
                     size="sm" className="max-sm:h-11"
-                    disabled={busy}
                     onClick={() => ask(ticket, "ban")}
                   >
                     {t("moderation.resolve.ban")}
@@ -499,70 +477,26 @@ export default function ModerationPage() {
         </div>
       )}
 
-      {/* Ignore / timeout confirmations */}
-      <ConfirmDialog
-        open={pending !== null && pending.status !== "ban"}
-        onOpenChange={(open) => !open && setPending(null)}
-        destructive={pending?.status === "timeout"}
-        busy={busy}
-        title={
-          pending?.status === "timeout"
-            ? t("moderation.resolve.confirm.timeout.title", { name: reportedName })
-            : t("moderation.resolve.confirm.ignore.title")
-        }
-        description={
-          pending?.status === "timeout"
-            ? t("moderation.resolve.confirm.timeout.body")
-            : t("moderation.resolve.confirm.ignore.body")
-        }
-        onConfirm={resolve}
-      >
-        <TicketCloseMessage value={closeMessage} onChange={setCloseMessage} />
-      </ConfirmDialog>
+      <ResolveTicketDialog
+        decision={pending}
+        onClose={() => setPending(null)}
+        onResolved={() => {
+          loadTickets(page);
+          loadStats();
+        }}
+      />
 
       {/* Pixel wipe confirmation (recycle bin) */}
       <ConfirmDialog
         open={wipeTarget !== null}
         onOpenChange={(open) => !open && setWipeTarget(null)}
         destructive
-        busy={busy}
         title={t("moderation.wipe.confirm.title", { name: wipeTarget?.name ?? "" })}
         description={t("moderation.wipe.confirm.body")}
         confirmLabel={t("moderation.wipe")}
         onConfirm={wipePixels}
       />
 
-      {/* Ban confirmation with reason picker */}
-      <ConfirmDialog
-        open={pending?.status === "ban"}
-        onOpenChange={(open) => !open && setPending(null)}
-        destructive
-        busy={busy}
-        title={t("moderation.resolve.confirm.ban.title", { name: reportedName })}
-        description={
-          <span className="flex flex-col gap-3">
-            <span>{t("moderation.resolve.confirm.ban.body")}</span>
-            <span className="flex flex-col gap-1.5">
-              <Label htmlFor="ban-reason">{t("moderation.resolve.banReason")}</Label>
-              <Select value={banReason} onValueChange={(value) => setBanReason(value as BanReason)}>
-                <SelectTrigger id="ban-reason">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {BAN_REASONS.map((reason) => (
-                    <SelectItem key={reason} value={reason}>
-                      {BAN_REASON_MESSAGES[reason]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </span>
-          </span>
-        }
-        onConfirm={resolve}
-      >
-        <TicketCloseMessage value={closeMessage} onChange={setCloseMessage} />
-      </ConfirmDialog>
     </div>
   );
 }

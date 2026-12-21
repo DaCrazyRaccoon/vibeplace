@@ -102,6 +102,7 @@ export const TABLES_IN_FK_ORDER = [
 	"TicketMessage",
 	"DiscordTicket",
 	"DiscordTicketMessage",
+	"TicketReminder",
 	"Kudos",
 	"AllianceRegionClaim",
 	"FavoriteFolder",

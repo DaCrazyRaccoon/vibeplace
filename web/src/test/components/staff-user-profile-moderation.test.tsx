@@ -138,7 +138,7 @@ describe("UserProfileModeration actions", () => {
     await renderLoaded();
     await user.click(screen.getByRole("button", { name: "Timeout (3 days)" }));
     const dialog = await confirmDialog();
-    expect(dialog).toHaveTextContent("Timeout Nick?");
+    expect(dialog).toHaveTextContent("Time out Nick?");
     expect(dialog).toHaveTextContent("The reported user will be unable to paint for 3 days.");
     const select = within(dialog).getByRole("combobox", { name: "Ban reason" });
     expect(select).toHaveTextContent("Inappropriate content");

@@ -817,7 +817,7 @@ describe("AdminUsersPage suspensions", () => {
     mockApi.staffPunish.mockResolvedValue({ success: true });
     fireEvent.click(screen.getByRole("button", { name: "Timeout (3 days)" }));
     const dialog = await screen.findByRole("alertdialog");
-    expect(dialog).toHaveTextContent("Timeout Alice?");
+    expect(dialog).toHaveTextContent("Time out Alice?");
     expect(dialog).toHaveTextContent("The reported user will be unable to paint for 3 days.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Timeout (3 days)" }));
     expect(mockApi.staffPunish).toHaveBeenCalledWith(42, "timeout", "inappropriate-content", undefined);

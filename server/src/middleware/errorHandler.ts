@@ -30,10 +30,18 @@ export function handleUploadError(error: unknown, res: Response, tooLargeMessage
  * JSON answers of handleUploadError instead of reaching the default handler.
  */
 export function singleUpload(upload: multer.Multer, field: string, tooLargeMessage: string) {
-	const middleware = upload.single(field);
+	return uploaded(upload.single(field), tooLargeMessage);
+}
+
+/** The same for up to `count` files in one field. */
+export function manyUploads(upload: multer.Multer, field: string, count: number, tooLargeMessage: string) {
+	return uploaded(upload.array(field, count), tooLargeMessage);
+}
+
+function uploaded(middleware: unknown, tooLargeMessage: string) {
 	return (req: Request, res: Response, next?: NextFunction) => {
 		// multer is typed for Express; tinyhttp's request and response are compatible at run time.
-		(middleware as unknown as (req: Request, res: Response, done: (error?: unknown) => void) => void)(req, res, (error?: unknown) => {
+		(middleware as (req: Request, res: Response, done: (error?: unknown) => void) => void)(req, res, (error?: unknown) => {
 			if (error) {
 				handleUploadError(error, res, tooLargeMessage);
 				return;

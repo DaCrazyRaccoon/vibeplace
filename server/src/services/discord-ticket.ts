@@ -1,6 +1,6 @@
 import { type DiscordTicket, type DiscordTicketMessage, PrismaClient } from "@prisma/client";
 import { ValidationError } from "../utils/error.js";
-import { isFileKey, removeDiscordFiles } from "./discord-file.js";
+import { isFileKey, removeDiscordFiles, saveReplyPicture } from "./discord-file.js";
 import { emitToStaff } from "./live.js";
 import { type Transcript, when } from "./ticket-transcript.js";
 
@@ -8,7 +8,8 @@ import { type Transcript, when } from "./ticket-transcript.js";
  * Tickets of the Discord server on the website. The bot copies each ticket
  * and its messages here (POST /bot/tickets/sync); staff read them and write
  * replies, which wait as "pending" until the bot posts them in the ticket's
- * channel and confirms. Nothing of the website's own tickets goes to Discord.
+ * channel and confirms. The ticket's private staff-notes thread is copied both
+ * ways too: "note" rows come from it, "webnote" rows go to it. Nothing of the website's own tickets goes to Discord.
  */
 
 /** Messages one sync call may carry. */
@@ -18,7 +19,11 @@ export const DISCORD_TICKET_KEEP_DAYS = 365;
 export const DISCORD_TICKETS_PAGE = 20;
 const OUTBOX_LIMIT = 20;
 
-const KINDS = new Set(["opener", "member", "staff", "bot"]);
+const KINDS = new Set(["opener", "member", "staff", "bot", "note"]);
+/** Rows written on the website; what the bot copies never changes them. */
+const FROM_SITE = ["web", "webnote"];
+/** Rows that are no answer to anybody. */
+const NO_ANSWER = new Set(["bot", "note", "webnote"]);
 
 function text(value: unknown, max: number): string {
 	return typeof value === "string"
@@ -169,7 +174,7 @@ export async function syncDiscordTicket(prisma: PrismaClient, raw: unknown): Pro
 		await prisma.discordTicketMessage.createMany({ data: messages, skipDuplicates: true });
 		for (const message of messages.filter(entry => known.has(entry.discordId))) {
 			const { discordId, body: written, files, embeds, editedAt } = message;
-			await prisma.discordTicketMessage.updateMany({ where: { discordId, ticketId: id, kind: { not: "web" } }, data: { body: written, files, embeds, editedAt } });
+			await prisma.discordTicketMessage.updateMany({ where: { discordId, ticketId: id, kind: { notIn: FROM_SITE } }, data: { body: written, files, embeds, editedAt } });
 		}
 	}
 	if (deleted.length > 0) await prisma.discordTicketMessage.updateMany({ where: { ticketId: id, discordId: { in: deleted }, deletedAt: null }, data: { deletedAt: new Date() } });
@@ -192,10 +197,25 @@ export async function pruneDiscordTickets(prisma: PrismaClient, now = Date.now()
 	await prisma.discordTicket.deleteMany({ where: { id: { in: ids } } });
 }
 
-/** The replies the bot still has to post, oldest first. */
-export async function discordOutbox(prisma: PrismaClient) {
-	const rows = await prisma.discordTicketMessage.findMany({ where: { state: "pending" }, orderBy: { id: "asc" }, take: OUTBOX_LIMIT, select: { id: true, ticketId: true, authorName: true, body: true } });
-	return rows.map(row => ({ id: row.id, ticketId: row.ticketId, author: row.authorName, body: row.body }));
+/**
+ * The replies the bot still has to post, oldest first. `full` is asked by a
+ * bot that knows notes and pictures; an older one would post a note where the
+ * player reads it, so it never gets one.
+ */
+export async function discordOutbox(prisma: PrismaClient, full: boolean) {
+	const rows = await prisma.discordTicketMessage.findMany({ where: { state: "pending", ...(full ? {} : { kind: "web", files: null }) }, orderBy: { id: "asc" }, take: OUTBOX_LIMIT, select: { id: true, ticketId: true, kind: true, authorName: true, body: true, files: true } });
+	return rows.map(row => ({
+		id: row.id,
+		ticketId: row.ticketId,
+		author: row.authorName,
+		body: row.body,
+		...(full
+			? {
+					note: row.kind === "webnote", files: parsed<DiscordFile>(row.files)
+						.map(({ key, name }) => ({ key, name })) 
+				}
+			: {})
+	}));
 }
 
 /** The bot posted a reply (`discordId`), or could not (null). */
@@ -208,12 +228,21 @@ export async function settleDiscordReply(prisma: PrismaClient, id: number, disco
 	void emitToStaff("discord-ticket");
 }
 
-/** Queues a staff reply. The bot posts it as "<name>: <text>". */
-export async function replyOnDiscord(prisma: PrismaClient, ticketId: number, staff: { id: number; name: string }, body: string): Promise<void> {
+export interface DiscordReply {
+	body: string;
+	/** For the staff-notes thread instead of the player. */
+	note: boolean;
+	pictures: { bytes: Buffer; name: string }[];
+}
+
+/** Queues a staff reply or note. The bot posts it as "<name>: <text>". */
+export async function replyOnDiscord(prisma: PrismaClient, ticketId: number, staff: { id: number; name: string }, { body, note, pictures }: DiscordReply): Promise<void> {
 	const ticket = await prisma.discordTicket.findUnique({ where: { id: ticketId }, select: { status: true } });
 	if (!ticket) throw new DiscordTicketError("Ticket not found", 404);
 	if (ticket.status !== "open") throw new DiscordTicketError("This ticket is closed on Discord", 409);
-	await prisma.discordTicketMessage.create({ data: { ticketId, kind: "web", authorName: staff.name.slice(0, 100), siteUserId: staff.id, body, state: "pending" } });
+	const files: DiscordFile[] = [];
+	for (const { bytes, name } of pictures) files.push(await saveReplyPicture(bytes, name));
+	await prisma.discordTicketMessage.create({ data: { ticketId, kind: note ? "webnote" : "web", files: files.length > 0 ? JSON.stringify(files) : null, authorName: staff.name.slice(0, 100), siteUserId: staff.id, body, state: "pending" } });
 	void emitToStaff("discord-ticket");
 }
 
@@ -251,9 +280,9 @@ function fromOpener(kind: string): boolean {
 	return kind === "opener" || kind === "member";
 }
 
-/** One page of tickets, newest first; `waiting` when the opener wrote last. */
-export async function listDiscordTickets(prisma: PrismaClient, status: "open" | "closed", page: number) {
-	const where = { status };
+/** One page of tickets, newest first, or only the one with `ticketId`; `waiting` when the opener wrote last. */
+export async function listDiscordTickets(prisma: PrismaClient, status: "open" | "closed", page: number, ticketId: number | null = null) {
+	const where = ticketId === null ? { status } : { id: ticketId };
 	const [total, rows] = await Promise.all([
 		prisma.discordTicket.count({ where }),
 		prisma.discordTicket.findMany({ where, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * DISCORD_TICKETS_PAGE, take: DISCORD_TICKETS_PAGE })
@@ -264,7 +293,8 @@ export async function listDiscordTickets(prisma: PrismaClient, status: "open" | 
 	]);
 	const threads = new Map<number, { count: number; waiting: boolean }>();
 	for (const { ticketId, kind } of messages) {
-		threads.set(ticketId, { count: (threads.get(ticketId)?.count ?? 0) + 1, waiting: fromOpener(kind) });
+		const thread = threads.get(ticketId) ?? { count: 0, waiting: true };
+		threads.set(ticketId, { count: thread.count + 1, waiting: NO_ANSWER.has(kind) ? thread.waiting : fromOpener(kind) });
 	}
 	return {
 		tickets: rows.map(row => ({
@@ -328,6 +358,8 @@ export async function discordThread(prisma: PrismaClient, ticketId: number) {
 	};
 }
 
+const KIND_NOTE: Record<string, string> = { web: " (from the website)", note: " (staff note)", webnote: " (staff note, from the website)" };
+
 export async function discordTranscript(prisma: PrismaClient, ticketId: number): Promise<Transcript> {
 	const { ticket, answers, messages } = await discordThread(prisma, ticketId);
 	const number = String(ticket.id)
@@ -351,7 +383,7 @@ export async function discordTranscript(prisma: PrismaClient, ticketId: number):
 				...(message.deletedAt ? ["[deleted on Discord]"] : []),
 				...(message.state === "failed" ? ["[not delivered]"] : [])
 			];
-			return `[${when(message.createdAt)}] ${message.author}${message.kind === "web" ? " (from the website)" : ""}: ${[plainText(message.body), ...notes].filter(Boolean)
+			return `[${when(message.createdAt)}] ${message.author}${KIND_NOTE[message.kind] ?? ""}: ${[plainText(message.body), ...notes].filter(Boolean)
 				.join(" ")}`;
 		})
 	];

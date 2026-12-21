@@ -165,20 +165,20 @@ export function UserProfileModeration({
       <div className="flex flex-wrap gap-2">
         <Button
           variant="outline"
-          size="sm"
+          size="sm" className="max-sm:h-11"
           disabled={busy || staffLocked || !profile.picture}
           onClick={() => setAction({ type: "reset-pfp" })}
         >
           <ImageOff className="mr-1.5 size-4" aria-hidden />
           {t("staffProfile.resetPfp")}
         </Button>
-        <Button variant="outline" size="sm" disabled={busy || staffLocked} onClick={() => setAction({ type: "reset-name" })}>
+        <Button variant="outline" size="sm" className="max-sm:h-11" disabled={busy || staffLocked} onClick={() => setAction({ type: "reset-name" })}>
           <UserRoundX className="mr-1.5 size-4" aria-hidden />
           {t("staffProfile.resetName")}
         </Button>
         <Button
           variant="secondary"
-          size="sm"
+          size="sm" className="max-sm:h-11"
           disabled={busy || profile.timedOut || adminTarget || staffLocked}
           title={punishLockedTitle}
           onClick={() => setAction({ type: "timeout" })}
@@ -188,7 +188,7 @@ export function UserProfileModeration({
         </Button>
         <Button
           variant="destructive"
-          size="sm"
+          size="sm" className="max-sm:h-11"
           disabled={busy || profile.banned || adminTarget || staffLocked}
           title={punishLockedTitle}
           onClick={() => setAction({ type: "ban" })}

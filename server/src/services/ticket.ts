@@ -301,9 +301,10 @@ export class TicketService {
 	 * Resolves an open ticket once. `assignedReason` replaces the report
 	 * reason of a ban; the claim writes it, so only the winner of two
 	 * parallel resolutions changes it (audit B-19). `message` goes to the
-	 * reporter with the outcome, and into the conversation.
+	 * reporter with the outcome, and into the conversation. `punished`: the
+	 * player got the timeout or ban with another report of the same decision.
 	 */
-	async resolve(ticketId: string, moderatorUser: number, resolution: TicketResolution, opId?: string, assignedReason?: BanReason, message?: string) {
+	async resolve(ticketId: string, moderatorUser: number, resolution: TicketResolution, opId?: string, assignedReason?: BanReason, message?: string, punished = false) {
 		// One resolution per ticket (audit BUG-34e): a second call used to
 		// overwrite the first and apply the sanction again.
 		const claimed = await this.prisma.ticket.updateMany({
@@ -322,7 +323,7 @@ export class TicketService {
 		}
 		const ticket = await this.prisma.ticket.findUniqueOrThrow({ where: { id: ticketId } });
 
-		switch (resolution) {
+		switch (punished ? TicketResolution.Ignore : resolution) {
 		case TicketResolution.Ignore:
 			break;
 

@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import sharp from "sharp";
 import type TestAgent from "supertest/lib/agent.js";
 import { agent } from "../helpers/app.js";
 import { deletePlayerMessages } from "../../src/services/ticket-message.js";
@@ -67,6 +68,49 @@ describe("Discord tickets on the website", () => {
 			.toEqual([{ key: "a-333333333333333331", name: "a.png", type: "image/png", size: 4, state: "ok" }]);
 		expect((await mod.get("/moderator/discord-tickets")).body.tickets)
 			.toMatchObject([{ id: 7, messageCount: 3, waiting: false }]);
+	});
+
+	it("notes and pictures go to a bot that knows them, never to an older one", async () => {
+		const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: "red" } })
+			.png()
+			.toBuffer();
+		await mod.post("/moderator/discord-tickets/7/messages")
+			.send({ body: "Alt of #5", note: true });
+		const sent = await mod.post("/moderator/discord-tickets/7/messages")
+			.field("body", "")
+			.attach("pictures", png, "../my shot.exe.png");
+		expect(sent.status)
+			.toBe(200);
+		expect(sent.body.messages.slice(-2))
+			.toMatchObject([{ kind: "webnote", body: "Alt of #5" }, { kind: "web", body: "", files: [{ name: "my shot.exe.png", type: "image/png", state: "ok" }] }]);
+
+		expect((await call("get", "/bot/tickets/outbox")).body.replies)
+			.toEqual([]);
+		const { replies } = (await call("get", "/bot/tickets/outbox?full=1")).body;
+		expect(replies)
+			.toMatchObject([{ note: true, body: "Alt of #5", files: [] }, { note: false, files: [{ name: "my shot.exe.png" }] }]);
+		const file = await call("get", `/bot/tickets/files/${replies[1].files[0].key}`);
+		expect(file.headers["content-type"])
+			.toBe("image/png");
+
+		const fake = await mod.post("/moderator/discord-tickets/7/messages")
+			.field("body", "x")
+			.attach("pictures", Buffer.from("<svg/>"), "a.png");
+		expect(fake.status)
+			.toBe(400);
+		expect((await player.post("/moderator/discord-tickets/7/messages")
+			.field("body", "x")).status)
+			.toBe(403);
+	});
+
+	it("a copied staff note is no answer to the player", async () => {
+		await call("post", "/bot/tickets/sync", { ticket: ticket(), messages: [message(5, { kind: "note", authorName: "Bob", body: "looks fine" })] });
+		expect((await mod.get("/moderator/discord-tickets")).body.tickets[0])
+			.toMatchObject({ waiting: true, messageCount: 3 });
+		expect((await mod.get("/moderator/discord-tickets?ticket=7&status=closed")).body.tickets)
+			.toMatchObject([{ id: 7 }]);
+		expect((await mod.get("/moderator/discord-tickets/7/transcript")).body.text)
+			.toContain("Bob (staff note): looks fine");
 	});
 
 	it("a website reply goes to the bot with the staff name and is confirmed once", async () => {

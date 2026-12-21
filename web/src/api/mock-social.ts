@@ -107,7 +107,7 @@ export interface SocialWorld {
   viewer(): SocialUser | null;
   allianceName(id: number): string | null;
   pixelsByTile(): Record<string, Record<string, { colorId: number; userId: number; paintedAt: string }>>;
-  tickets(): Array<{ id: string; reporterId: number; reportedUserId: number; reason: string; resolution: string | null; createdAt: string; messages?: Array<{ id: number; kind: "staff" | "player" | "note"; body: string; createdAt: string }> }>;
+  tickets(): Array<{ id: string; reporterId: number; reportedUserId: number; reason: string; resolution: string | null; createdAt: string; messages?: Array<{ id: number; kind: "staff" | "player" | "note" | "warning"; body: string; createdAt: string }> }>;
   badges(user: SocialUser): { milestone?: number; topPainter?: true };
   notify(userId: number, icon: string, title: string, message: string, senderId: number): void;
   save(): void;

@@ -384,16 +384,20 @@ export interface OpenplaceApi {
   countMyModeratorTickets(): Promise<number>;
   getTicketThread(ticketId: string): Promise<import("./types").TicketThread>;
   /** To the reporter, or a note only staff see. */
-  sendTicketMessage(ticketId: string, req: { body: string; note?: boolean }): Promise<{ messages: import("./types").TicketMessage[] }>;
+  sendTicketMessage(ticketId: string, req: { body: string; note?: boolean; to?: "reported" }): Promise<{ messages: import("./types").TicketMessage[] }>;
   reopenTicket(ticketId: string): Promise<{ success: true }>;
   getTicketTranscript(ticketId: string): Promise<import("./types").TicketTranscript>;
   getUserReports(userId: number): Promise<import("./types").UserReports>;
   /** `enabled` is false on a site without the Discord bot. */
   getDiscordTicketCount(): Promise<{ enabled: boolean; open: number }>;
-  getDiscordTickets(status: "open" | "closed", page?: number): Promise<import("./types").DiscordTicketsPage>;
+  getRelatedReports(ticketId: string): Promise<import("./types").RelatedReports>;
+  /** Website and Discord tickets by words, a player or an id. */
+  searchTickets(q: string): Promise<import("./types").TicketSearchResult>;
+  /** One page, or only the ticket with that number, open or closed. */
+  getDiscordTickets(status: "open" | "closed", page?: number, ticket?: number): Promise<import("./types").DiscordTicketsPage>;
   getDiscordTicket(id: number): Promise<import("./types").DiscordTicketThread>;
   /** The bot posts it in the ticket's channel as "<name>: <text>". */
-  replyToDiscordTicket(id: number, body: string): Promise<import("./types").DiscordTicketThread>;
+  replyToDiscordTicket(id: number, reply: import("./types").DiscordReply): Promise<import("./types").DiscordTicketThread>;
   discordFileUrl(key: string): string;
   getDiscordTranscript(id: number): Promise<import("./types").TicketTranscript>;
   claimTicket(ticketId: string, claimed: boolean): Promise<{ claimedBy: import("./types").TicketClaimant | null }>;

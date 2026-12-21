@@ -54,6 +54,27 @@ describe("TicketConversation", () => {
     expect(apiMock.sendTicketMessage).toHaveBeenCalledWith("t1", { body: "watch him", note: true });
   });
 
+  it("keeps a staff note out of the messages to players", async () => {
+    await openIt();
+    await userEvent.click(screen.getByRole("radio", { name: "Staff note" }));
+    await userEvent.type(screen.getByRole("textbox"), "private");
+    await userEvent.click(screen.getByRole("radio", { name: "Reported player" }));
+    expect(screen.getByRole("textbox")).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("radio", { name: "Staff note" }));
+    expect(screen.getByRole("textbox")).toHaveValue("private");
+  });
+
+  it("messages the reported player", async () => {
+    apiMock.sendTicketMessage.mockResolvedValue({ messages: [message({ id: 2, kind: "warning", body: "stop that" })] });
+    await openIt();
+    await userEvent.click(screen.getByRole("radio", { name: "Reported player" }));
+    await userEvent.type(screen.getByRole("textbox"), "stop that");
+    await userEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(apiMock.sendTicketMessage).toHaveBeenCalledWith("t1", { body: "stop that", to: "reported" });
+    expect(await screen.findByText("Staff, to the reported player")).toBeInTheDocument();
+  });
+
   it("claims a ticket and saves its transcript", async () => {
     apiMock.claimTicket.mockResolvedValue({} as never);
     apiMock.getTicketTranscript.mockResolvedValue({ name: "ticket-t1.txt", text: "x" });

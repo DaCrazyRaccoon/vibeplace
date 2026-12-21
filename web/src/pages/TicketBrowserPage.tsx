@@ -12,9 +12,12 @@ import { Link, useSearchParams } from "react-router";
 import { ArchiveRestore, ArrowLeft, Clock3, Eraser, MapPin, RotateCcw, Ticket as TicketIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/api";
+import { ResolveTicketDialog, type TicketDecision } from "@/components/staff/ResolveTicketDialog";
 import { withPixelOpProgress } from "@/components/staff/pixel-op-progress";
+import { ReporterRecord } from "@/components/staff/ReporterRecord";
+import { TicketSearch } from "@/components/staff/TicketSearch";
 import { TicketStateBadge } from "@/components/staff/TicketStateBadge";
-import { TicketCloseMessage, TicketConversation } from "@/components/staff/TicketConversation";
+import { TicketConversation } from "@/components/staff/TicketConversation";
 import {
   BAN_REASON_MESSAGES,
   type BanReason,
@@ -40,7 +43,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
 import { useT } from "@/i18n";
 import { debounce, LIVE_REFETCH_DEBOUNCE_MS } from "@/lib/debounce";
 import { onLive } from "@/lib/live";
-import { BAN_REASONS, daysLeft, submitTicketResolution } from "@/lib/moderation";
+import { BAN_REASONS, daysLeft } from "@/lib/moderation";
 import { parsePositiveId } from "@/lib/parse";
 import { useLatestRequest } from "@/lib/use-latest-request";
 
@@ -67,10 +70,7 @@ export default function TicketBrowserPage() {
   const [data, setData] = useState<BrowseTicketsResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<{ ticket: BrowseTicket; status: TicketResolution } | null>(null);
-  /** Goes to the reporter when the ticket is closed. */
-  const [closeMessage, setCloseMessage] = useState("");
-  const [banReason, setBanReason] = useState<BanReason>("griefing");
+  const [pending, setPending] = useState<TicketDecision | null>(null);
   const [reopenTarget, setReopenTarget] = useState<BrowseTicket | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<BrowseTicket | null>(null);
 
@@ -133,24 +133,7 @@ export default function TicketBrowserPage() {
   }, [load]);
 
   const ask = (ticket: BrowseTicket, status: TicketResolution) => {
-    setCloseMessage("");
-    setPending({ ticket, status });
-  };
-
-  const resolve = () => {
-    if (!pending) return;
-    setBusy(true);
-    void submitTicketResolution({
-      ticketId: pending.ticket.id,
-      status: pending.status,
-      banReason,
-      message: closeMessage,
-      t,
-      onSuccess: () => {
-        setPending(null);
-        load();
-      },
-    }).finally(() => setBusy(false));
+    setPending({ ticketId: ticket.id, name: ticket.reportedUser.name, status });
   };
 
   const reopen = () => {
@@ -201,13 +184,14 @@ export default function TicketBrowserPage() {
         </h1>
       </div>
 
+      <TicketSearch>
       {/* Filters — deep-linkable (?status=open&reason=griefing) */}
       <Card>
         <CardContent className="flex flex-wrap items-end gap-4 pt-6">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="filter-status">{t("tickets.filter.status")}</Label>
             <Select value={status} onValueChange={(value) => setFilter({ status: value })}>
-              <SelectTrigger id="filter-status" className="w-40 max-sm:h-11">
+              <SelectTrigger id="filter-status" className="w-40 max-sm:!h-11">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -225,7 +209,7 @@ export default function TicketBrowserPage() {
               value={reason === "" ? "all" : reason}
               onValueChange={(value) => setFilter({ reason: value })}
             >
-              <SelectTrigger id="filter-reason" className="w-52 max-sm:h-11">
+              <SelectTrigger id="filter-reason" className="w-52 max-sm:!h-11">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -292,6 +276,7 @@ export default function TicketBrowserPage() {
                   <span className="text-text-muted">
                     {t("tickets.by")} {ticket.author.name}
                   </span>
+                  <ReporterRecord record={ticket.author.record} />
                   {ticket.moderator ? (
                     <span className="text-text-muted">
                       {t("tickets.resolvedBy", { name: ticket.moderator.name })}
@@ -314,6 +299,13 @@ export default function TicketBrowserPage() {
                 ) : ticket.notes ? (
                   <p className="whitespace-pre-wrap rounded-lg bg-surface-sunken/60 px-3 py-2 text-sm [overflow-wrap:anywhere]">
                     {ticket.notes}
+                  </p>
+                ) : null}
+
+                {ticket.related.player + ticket.related.place > 0 ? (
+                  <p className="flex flex-wrap gap-x-4 text-sm text-text-muted">
+                    {ticket.related.player > 0 ? <span>{t("tickets.related.player", { count: ticket.related.player })}</span> : null}
+                    {ticket.related.place > 0 ? <span>{t("tickets.related.place", { count: ticket.related.place })}</span> : null}
                   </p>
                 ) : null}
 
@@ -392,58 +384,16 @@ export default function TicketBrowserPage() {
         </div>
       )}
 
-      {/* Ignore / timeout confirmations */}
-      <ConfirmDialog
-        open={pending !== null && pending.status !== "ban"}
-        onOpenChange={(open) => !open && setPending(null)}
-        destructive={pending?.status === "timeout"}
-        busy={busy}
-        title={
-          pending?.status === "timeout"
-            ? t("moderation.resolve.confirm.timeout.title", { name: pending.ticket.reportedUser.name })
-            : t("moderation.resolve.confirm.ignore.title")
-        }
-        description={
-          pending?.status === "timeout"
-            ? t("moderation.resolve.confirm.timeout.body")
-            : t("moderation.resolve.confirm.ignore.body")
-        }
-        onConfirm={resolve}
-      >
-        <TicketCloseMessage value={closeMessage} onChange={setCloseMessage} />
-      </ConfirmDialog>
+      </TicketSearch>
 
-      {/* Ban confirmation with reason picker */}
-      <ConfirmDialog
-        open={pending?.status === "ban"}
-        onOpenChange={(open) => !open && setPending(null)}
-        destructive
-        busy={busy}
-        title={t("moderation.resolve.confirm.ban.title", { name: pending?.ticket.reportedUser.name ?? "" })}
-        description={
-          <span className="flex flex-col gap-3">
-            <span>{t("moderation.resolve.confirm.ban.body")}</span>
-            <span className="flex flex-col gap-1.5">
-              <Label htmlFor="browse-ban-reason">{t("moderation.resolve.banReason")}</Label>
-              <Select value={banReason} onValueChange={(value) => setBanReason(value as BanReason)}>
-                <SelectTrigger id="browse-ban-reason">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {BAN_REASONS.map((value) => (
-                    <SelectItem key={value} value={value}>
-                      {BAN_REASON_MESSAGES[value]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </span>
-          </span>
-        }
-        onConfirm={resolve}
-      >
-        <TicketCloseMessage value={closeMessage} onChange={setCloseMessage} />
-      </ConfirmDialog>
+      <ResolveTicketDialog
+        decision={pending}
+        onClose={() => setPending(null)}
+        onResolved={() => {
+          load();
+        }}
+      />
+
 
       <ConfirmDialog
         open={reopenTarget !== null}

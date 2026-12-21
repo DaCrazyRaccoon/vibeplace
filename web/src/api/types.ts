@@ -939,6 +939,10 @@ export interface TicketReport {
   evidence?: TicketEvidence;
   /** data URL; "" when none */
   imageUrl: string;
+  author: { userId: number; name: string; record: ReporterRecord };
+  messageCount: number;
+  waiting: boolean;
+  claimedBy: TicketClaimant | null;
   createdAt: string;
   userId: number;
   reportedByName?: string;
@@ -954,6 +958,33 @@ export interface TicketReport {
 }
 
 /** The staff member who took a ticket. */
+/** Closed reports of a player, and how many of them led to a timeout or a ban. */
+export interface ReporterRecord {
+  right: number;
+  closed: number;
+}
+
+export interface RelatedReport {
+  id: string;
+  reason: string;
+  createdAt: string;
+  author: { userId: number; name: string };
+  reportedUser: { userId: number; name: string };
+}
+
+/** Other open reports: about the same player, and about others at the same place. */
+export interface RelatedReports {
+  player: RelatedReport[];
+  place: RelatedReport[];
+}
+
+/** GET /moderator/ticket-search: at most 50 of each kind. */
+export interface TicketSearchResult {
+  site: (RelatedReport & { resolution: TicketResolution | null; snippet: string | null })[];
+  discord: { id: number; category: string; openerName: string; status: "open" | "closed"; createdAt: string; snippet: string | null }[];
+  more: boolean;
+}
+
 export interface TicketClaimant {
   userId: number;
   name: string;
@@ -961,8 +992,8 @@ export interface TicketClaimant {
 
 export interface TicketMessage {
   id: number;
-  /** staff: sent to the reporter; player: the reporter's answer; note: staff only. */
-  kind: "staff" | "player" | "note";
+  /** staff: sent to the reporter; player: the reporter's answer; note: staff only; warning: sent to the reported player. */
+  kind: "staff" | "player" | "note" | "warning";
   author: { userId: number; name: string };
   body: string;
   createdAt: string;
@@ -994,7 +1025,7 @@ export interface UserReport {
 /** The reports about a player and those they made; the newest ten of each. */
 export interface UserReports {
   about: { total: number; reports: UserReport[] };
-  filed: { total: number; reports: UserReport[] };
+  filed: { total: number; reports: UserReport[]; record?: ReporterRecord };
 }
 
 /** A ticket of the Discord server, copied by the bot. */
@@ -1038,8 +1069,8 @@ export interface DiscordEmbed {
 
 export interface DiscordTicketMessage {
   id: number;
-  /** web: written on this site and posted by the bot. */
-  kind: "opener" | "member" | "staff" | "bot" | "web";
+  /** web: written on this site and posted by the bot; note and webnote: the staff-notes thread. */
+  kind: "opener" | "member" | "staff" | "bot" | "web" | "note" | "webnote";
   author: string;
   /** With Discord's formatting; mentions are names already. */
   body: string;
@@ -1076,6 +1107,8 @@ export interface ModeratorTicket {
   reportedUser: TicketUserSummary | null;
   createdAt: string;
   reports: TicketReport[];
+  /** Open reports about other players at the same place. */
+  nearby: number;
   /** Messages and staff notes in the ticket's conversation. */
   messageCount: number;
   /** The player who reported wrote last. */
@@ -1129,6 +1162,15 @@ export interface SetTicketStatusRequest {
   message?: string;
   /** ban only: progress id for the background pixel wipe. */
   opId?: string;
+  /** Other open reports that get the same decision. */
+  alsoClose?: string[];
+}
+
+export interface DiscordReply {
+  body: string;
+  /** For the staff-notes thread instead of the player. */
+  note?: boolean;
+  pictures?: File[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -1901,7 +1943,9 @@ export interface BrowseTicket {
   latitude: number;
   longitude: number;
   zoom: number;
-  author: { userId: number; name: string };
+  author: { userId: number; name: string; record: ReporterRecord };
+  /** Other open reports: about the same player, and about others at the same place. */
+  related: { player: number; place: number };
   reportedUser: { userId: number; name: string; banned: boolean; timedOut: boolean };
   moderator: { userId: number; name: string } | null;
   /** Reported user's pixels currently in the recycle bin. */

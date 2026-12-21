@@ -472,9 +472,19 @@ export function createRealClient(): OpenplaceApi {
     getTicketTranscript: (id) => get(`/moderator/tickets/${encodeURIComponent(id)}/transcript`),
     getUserReports: (userId) => get(`/moderator/users/${userId}/reports`),
     getDiscordTicketCount: () => get("/moderator/discord-tickets/count"),
-    getDiscordTickets: (status, page) => get(withQuery("/moderator/discord-tickets", { status, page })),
+    getRelatedReports: (id) => get(`/moderator/tickets/${encodeURIComponent(id)}/related`),
+    searchTickets: (q) => get(withQuery("/moderator/ticket-search", { q })),
+    getDiscordTickets: (status, page, ticket) => get(withQuery("/moderator/discord-tickets", { status, page, ticket })),
     getDiscordTicket: (id) => get(`/moderator/discord-tickets/${id}`),
-    replyToDiscordTicket: (id, body) => post(`/moderator/discord-tickets/${id}/messages`, { body }),
+    replyToDiscordTicket: (id, { body, note, pictures = [] }) => {
+      const path = `/moderator/discord-tickets/${id}/messages`;
+      if (pictures.length === 0) return post(path, { body, ...(note ? { note } : {}) });
+      const form = new FormData();
+      form.set("body", body);
+      if (note) form.set("note", "true");
+      for (const picture of pictures) form.append("pictures", picture);
+      return request(path, { method: "POST", body: form });
+    },
     discordFileUrl: (key) => `${API_BASE}/moderator/discord-files/${encodeURIComponent(key)}`,
     getDiscordTranscript: (id) => get(`/moderator/discord-tickets/${id}/transcript`),
     claimTicket: (id, claimed) => post(`/moderator/tickets/${encodeURIComponent(id)}/claim`, { claimed }),

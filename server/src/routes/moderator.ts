@@ -11,6 +11,7 @@ import { TicketService, TicketStateError } from "../services/ticket.js";
 import { batchPreviewBounds, logModAction, renderBinPreview } from "../services/moderation-log.js";
 import { UserService } from "../services/user.js";
 import { Prisma } from "@prisma/client";
+import { byPlayer, CLOSE_TOGETHER, openReports, relatedReports, type ReporterRecord, reporterRecords } from "../services/ticket-group.js";
 import { assignNewTickets, chatField, conversationFields, openTicketsCount, severeOpenTicketsCount, ticketListReport, ticketListUser } from "./staff-tickets.js";
 import { claimedOpenTicketIds, claimsOf } from "../services/ticket-claim.js";
 import { readTicketMessage, threadSummaries, waitingTicketIds } from "../services/ticket-message.js";
@@ -116,6 +117,9 @@ function isBanReason(value: unknown): value is BanReason {
 	return typeof value === "string" && (Object.values(BanReason) as string[]).includes(value);
 }
 
+/** A player none of whose reports was closed yet. */
+const NO_RECORD: ReporterRecord = { right: 0, closed: 0 };
+
 export default function (app: App) {
 	app.get("/moderator/tickets", authMiddleware, moderatorMiddleware, async (req, res) => {
 		try {
@@ -132,17 +136,19 @@ export default function (app: App) {
 					.json({ error: "Bad Request", status: 400 });
 			}
 
-			const offset = (page - 1) * limit;
+			// The open reports about one player are one ticket: one entry and one decision.
+			const open = await openReports(prisma);
+			const players = byPlayer(open);
+			const groups = players.slice((page - 1) * limit, page * limit)
+				.map(group => group.slice(0, CLOSE_TOGETHER));
 
 			const tickets = await prisma.ticket.findMany({
 				where: {
-					resolution: null
+					id: {
+						in: groups.flat()
+							.map(report => report.id) 
+					} 
 				},
-				orderBy: {
-					createdAt: "desc"
-				},
-				skip: offset,
-				take: limit,
 				select: {
 					id: true,
 					latitude: true,
@@ -192,7 +198,7 @@ export default function (app: App) {
 			// One standing-pixel lookup serves both the reported users and the
 			// reporting authors (audit P31), cached 60 s (audit P-17); the total
 			// runs in the same round trip.
-			const [threads, claims, reportedCounts, timeoutCounts, pixelsCountMap, authorReportedCounts, sameIpData, totalCount] = await Promise.all([
+			const [threads, claims, reportedCounts, timeoutCounts, pixelsCountMap, authorReportedCounts, sameIpData, records] = await Promise.all([
 				threadSummaries(prisma, tickets.map(t => t.id)),
 				claimsOf(prisma, tickets.map(t => ({ id: t.id, reportedUserId: t.reportedUser.id, createdAt: t.createdAt }))),
 				prisma.ticket.groupBy({
@@ -215,7 +221,7 @@ export default function (app: App) {
 					where: { id: { in: userIds } },
 					select: { id: true, lastIP: true, registrationIP: true }
 				}),
-				prisma.ticket.count({ where: { resolution: null } })
+				reporterRecords(prisma, tickets.map(t => t.user.id))
 			]);
 
 			const reportedCountMap = new Map(reportedCounts.map(r => [r.reportedUserId, r._count.id]));
@@ -267,7 +273,11 @@ export default function (app: App) {
 			}
 
 
-			const formattedTickets = tickets.map((ticket) => {
+			const ticketById = new Map(tickets.map(ticket => [ticket.id, ticket]));
+			const formattedTickets = groups.flatMap((group) => {
+				const members = group.flatMap(report => ticketById.get(report.id) ?? []);
+				const ticket = members[0];
+				if (!ticket) return [];
 				const reportedUser = ticket.reportedUser;
 				const author = ticket.user;
 
@@ -279,7 +289,7 @@ export default function (app: App) {
 
 				const sameIpAccounts = sameIpCountMap.get(reportedUser.id) ?? 0;
 
-				return {
+				return [{
 					id: ticket.id,
 					...conversationFields(threads.get(ticket.id), claims.get(ticket.id)),
 					author: author
@@ -311,26 +321,31 @@ export default function (app: App) {
 							}
 						: null,
 					createdAt: ticket.createdAt,
-					reports: [
-						{
-							id: ticket.id,
-							reportedLatitude: ticket.latitude,
-							reportedLongitude: ticket.longitude,
-							zoom: ticket.zoom,
-							reason: ticket.reason,
-							notes: ticket.notes,
+					/** Open reports about other players at the same place. */
+					nearby: relatedReports(group[0]!, open).place.length,
+					reports: members.map((report) => {
+						const reporter = report.user;
+						return {
+							id: report.id,
+							reportedLatitude: report.latitude,
+							reportedLongitude: report.longitude,
+							zoom: report.zoom,
+							reason: report.reason,
+							notes: report.notes,
 							// Only on the report of an alliance chat message.
-							...chatField(ticket.notes, ticket.image !== null),
-							...evidenceField(ticket.evidence),
-							imageUrl: ticket.image
-								? `data:image/jpeg;base64,${Buffer.from(ticket.image)
+							...chatField(report.notes, report.image !== null),
+							...evidenceField(report.evidence),
+							imageUrl: report.image
+								? `data:image/jpeg;base64,${Buffer.from(report.image)
 									.toString("base64")}`
 								: "",
-							createdAt: ticket.createdAt,
+							createdAt: report.createdAt,
 							userId: reportedUser.id,
-							reportedByName: author.nickname || author.name,
-							reportedByPicture: author.picture,
-							reportedBy: author.id,
+							...conversationFields(threads.get(report.id), claims.get(report.id)),
+							author: { userId: reporter.id, name: reporter.nickname || reporter.name, record: records.get(reporter.id) ?? NO_RECORD },
+							reportedByName: reporter.nickname || reporter.name,
+							reportedByPicture: reporter.picture,
+							reportedBy: reporter.id,
 							reportedCount,
 							timeoutCount,
 							lastTimeoutReason: null,
@@ -338,9 +353,9 @@ export default function (app: App) {
 							pixelsPainted,
 							allianceId: reportedUser.allianceId ?? 0,
 							allianceName: reportedUser.alliance?.name ?? ""
-						}
-					]
-				};
+						};
+					})
+				}];
 			});
 
 			return res.status(200)
@@ -349,8 +364,8 @@ export default function (app: App) {
 					pagination: {
 						page,
 						limit,
-						total: totalCount,
-						totalPages: Math.ceil(totalCount / limit)
+						total: players.length,
+						totalPages: Math.ceil(players.length / limit)
 					},
 					status: 200
 				});
@@ -467,7 +482,7 @@ export default function (app: App) {
 
 	app.post("/moderator/set-ticket-status", authMiddleware, moderatorMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
-			const { ticketId, status, assignedReason, message } = req.body ?? {};
+			const { ticketId, status, assignedReason, message, alsoClose } = req.body ?? {};
 			if (typeof ticketId !== "string" || ticketId.length === 0) {
 				return res.status(HTTP_STATUS.BAD_REQUEST)
 					.json(createErrorResponse("Bad Request", HTTP_STATUS.BAD_REQUEST));
@@ -491,10 +506,15 @@ export default function (app: App) {
 					.json(createErrorResponse("Invalid status", HTTP_STATUS.BAD_REQUEST));
 			}
 
-			const ticket = await prisma.ticket.findUnique({
-				where: { id: ticketId },
-				select: { resolution: true, reportedUser: { select: { role: true } } }
-			});
+			// Other open reports that get the same decision (services/ticket-group.ts).
+			const others: unknown[] = Array.isArray(alsoClose) ? alsoClose : [];
+			if ((alsoClose !== undefined && !Array.isArray(alsoClose)) || others.length > CLOSE_TOGETHER || !others.every(id => typeof id === "string")) {
+				return res.status(HTTP_STATUS.BAD_REQUEST)
+					.json(createErrorResponse("Bad Request", HTTP_STATUS.BAD_REQUEST));
+			}
+
+			const ticketFields = { id: true, resolution: true, reportedUserId: true, reportedUser: { select: { role: true } } } as const;
+			const ticket = await prisma.ticket.findUnique({ where: { id: ticketId }, select: ticketFields });
 			if (!ticket) {
 				return res.status(404)
 					.json({ error: "Ticket not found", status: 404 });
@@ -505,13 +525,17 @@ export default function (app: App) {
 			}
 			// A ban/timeout resolution against an administrator would silently
 			// no-op in the service guard — tell the moderator up front instead.
-			if (resolution !== TicketResolution.Ignore && isAdminRole(ticket.reportedUser?.role)) {
+			const together = others.length === 0
+				? []
+				: await prisma.ticket.findMany({ where: { id: { in: others as string[], not: ticketId }, resolution: null }, select: ticketFields });
+			const targets = [ticket, ...together];
+			if (resolution !== TicketResolution.Ignore && targets.some(target => isAdminRole(target.reportedUser?.role))) {
 				return res.status(403)
 					.json({ error: "Administrators cannot be banned or timed out", status: 403 });
 			}
 			// Sanctioning staff through a ticket needs an admin, like
 			// /moderator/users/punish (audit B1-24, X-12).
-			if (resolution !== TicketResolution.Ignore && ticket.reportedUser && !mayActOn(req.user!.role, ticket.reportedUser.role)) {
+			if (resolution !== TicketResolution.Ignore && targets.some(target => target.reportedUser && !mayActOn(req.user!.role, target.reportedUser.role))) {
 				return res.status(403)
 					.json({ error: "Only admins can punish staff", status: 403 });
 			}
@@ -526,6 +550,16 @@ export default function (app: App) {
 			// The claim writes the chosen reason (audit B-19): written before
 			// it, the loser of two parallel resolutions changed the winner's.
 			await ticketService.resolve(ticketId, req.user!.id, resolution, parseOpId(req.body?.opId), isBanReason(assignedReason) ? assignedReason : undefined, reply);
+			const punished = new Set([ticket.reportedUserId]);
+			for (const other of together) {
+				try {
+					await ticketService.resolve(other.id, req.user!.id, resolution, undefined, isBanReason(assignedReason) ? assignedReason : undefined, reply, punished.has(other.reportedUserId));
+					punished.add(other.reportedUserId);
+				} catch (error) {
+					// Closed by someone else in the meantime: that decision stands.
+					if (!(error instanceof TicketStateError)) throw error;
+				}
+			}
 			return res.status(200)
 				.json({});
 		} catch (error) {
@@ -829,9 +863,11 @@ export default function (app: App) {
 				})
 			]);
 
-			const [threads, claims] = await Promise.all([
+			const [threads, claims, open, records] = await Promise.all([
 				threadSummaries(prisma, tickets.map(t => t.id)),
-				claimsOf(prisma, tickets.map(t => ({ id: t.id, reportedUserId: t.reportedUser.id, createdAt: t.createdAt })))
+				claimsOf(prisma, tickets.map(t => ({ id: t.id, reportedUserId: t.reportedUser.id, createdAt: t.createdAt }))),
+				tickets.some(t => t.resolution === null) ? openReports(prisma) : [],
+				reporterRecords(prisma, tickets.map(t => t.user.id))
 			]);
 
 			// The image is not read for this list; a ticket without one may be the
@@ -857,6 +893,7 @@ export default function (app: App) {
 			return res.json({
 				tickets: tickets.map(ticket => {
 					const bin = binByUser.get(ticket.reportedUser.id);
+					const related = ticket.resolution === null ? relatedReports({ ...ticket, reportedUserId: ticket.reportedUser.id }, open) : null;
 					return {
 						id: ticket.id,
 						...conversationFields(threads.get(ticket.id), claims.get(ticket.id)),
@@ -870,7 +907,9 @@ export default function (app: App) {
 						latitude: ticket.latitude,
 						longitude: ticket.longitude,
 						zoom: ticket.zoom,
-						author: { userId: ticket.user.id, name: ticket.user.nickname || ticket.user.name },
+						author: { userId: ticket.user.id, name: ticket.user.nickname || ticket.user.name, record: records.get(ticket.user.id) ?? NO_RECORD },
+						/** Other open reports: about the same player, and about others at the same place. */
+						related: { player: related?.player.length ?? 0, place: related?.place.length ?? 0 },
 						reportedUser: {
 							userId: ticket.reportedUser.id,
 							name: ticket.reportedUser.nickname || ticket.reportedUser.name,

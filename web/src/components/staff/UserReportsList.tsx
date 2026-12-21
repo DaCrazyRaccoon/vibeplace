@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api } from "@/api";
 import { BAN_REASON_MESSAGES, type BanReason, type UserReports } from "@/api/types";
+import { ReporterRecord } from "@/components/staff/ReporterRecord";
 import { TicketStateBadge } from "@/components/staff/TicketStateBadge";
 import { useT } from "@/i18n";
 
@@ -35,7 +36,10 @@ export function UserReportsList({ userId }: { userId: number }) {
         const side = reports[key];
         return (
           <section key={key} className="min-w-0">
-            <h3 className="mb-2 text-xs font-medium text-text-muted">{t(title, { count: side.total })}</h3>
+            <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h3 className="text-xs font-medium text-text-muted">{t(title, { count: side.total })}</h3>
+              {key === "filed" ? <ReporterRecord record={reports.filed.record} /> : null}
+            </div>
             {side.total === 0 ? (
               <p className="text-sm text-text-muted">{t("staffProfile.reports.none")}</p>
             ) : (

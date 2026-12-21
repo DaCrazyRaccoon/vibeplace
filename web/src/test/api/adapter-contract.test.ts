@@ -255,16 +255,16 @@ const cases: ContractCase[] = [
     },
   },
   {
-    name: "the moderator queue has one row per ticket",
+    name: "the moderator queue has one row per reported player",
     as: "moderator",
     server: [
-      // src/routes/moderator.ts GET /moderator/tickets: one row per open ticket.
+      // src/routes/moderator.ts GET /moderator/tickets: one row per player with open reports.
       {
         method: "GET",
         path: "/moderator/tickets",
         status: 200,
         body: {
-          tickets: [serverTicketRow("t-3", 4, 6), serverTicketRow("t-2", 8, 7), serverTicketRow("t-1", 4, 2)],
+          tickets: [{ ...serverTicketRow("t-3", 4, 6), reports: [...serverTicketRow("t-3", 4, 6).reports, ...serverTicketRow("t-1", 4, 2).reports] }, serverTicketRow("t-2", 8, 7), serverTicketRow("t-4", 9, 7)],
           pagination: { page: 1, limit: 20, total: 3, totalPages: 1 },
           status: 200,
         },
@@ -273,9 +273,9 @@ const cases: ContractCase[] = [
     run: async (api) => {
       const page = await api.getModeratorTickets(1, 20);
       expect(page.pagination.total).toBe(3);
-      expect(page.tickets.map((row) => row.reportedUser?.userId).sort()).toEqual([4, 4, 8]);
+      expect(page.tickets.map((row) => row.reportedUser?.userId).sort()).toEqual([4, 8, 9]);
+      expect(page.tickets.find((row) => row.reportedUser?.userId === 4)?.reports).toHaveLength(2);
       for (const row of page.tickets) {
-        expect(row.reports).toHaveLength(1);
         expect(row.reports[0].id).toBe(row.id);
       }
     },

@@ -19,7 +19,7 @@ function named(user: { id: number; name: string; nickname: string | null }): str
 	return `${user.nickname || user.name} (#${user.id})`;
 }
 
-const KIND_LABEL = { staff: "staff", player: "reporter", note: "staff note" } as const;
+const KIND_LABEL = { staff: "staff", player: "reporter", note: "staff note", warning: "staff, to the reported player" } as const;
 const OUTCOME: Record<string, string> = { ignore: "no action", timeout: "timeout", ban: "ban" };
 
 export async function ticketTranscript(prisma: PrismaClient, ticketId: string): Promise<Transcript> {

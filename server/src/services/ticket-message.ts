@@ -1,16 +1,18 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { ValidationError } from "../utils/error.js";
 import { plainName } from "./alliance-activity.js";
+import { logModAction } from "./moderation-log.js";
 import { NotificationService } from "./notification.js";
 
 /**
  * The conversation of a ticket: staff write to the player who made the
  * report (a notification carries the text), the player answers while the
- * report is open, and staff keep notes the player never sees. The player is
- * never told which staff member wrote.
+ * report is open, and staff keep notes the player never sees. A warning goes
+ * to the reported player instead, who cannot answer and is never told who
+ * reported. No player is told which staff member wrote.
  */
 
-export type TicketMessageKind = "staff" | "player" | "note";
+export type TicketMessageKind = "staff" | "player" | "note" | "warning";
 
 /** Longest message, in characters. */
 export const TICKET_MESSAGE_MAX = 1000;
@@ -54,6 +56,19 @@ export async function replyToReporter(prisma: PrismaClient, ticket: { id: string
 		.create(ticket.userId, "report", "Staff replied to your report", `Your report${about}:\n\n${plainMarkdown(body)}`, staffId);
 }
 
+/** Sends a staff message to the reported player, without a word about the reporter. */
+export async function warnReported(prisma: PrismaClient, ticket: { id: string; reportedUserId: number }, staffId: number, body: string): Promise<void> {
+	await addTicketMessage(prisma, ticket.id, staffId, "warning", body);
+	await logModAction(prisma, { actorId: staffId, action: "ticket-warn", targetUserId: ticket.reportedUserId, details: { ticketId: ticket.id, message: body } });
+	await new NotificationService(prisma)
+		.create(ticket.reportedUserId, "moderation", "Message from staff", `About your account:\n\n${plainMarkdown(body)}`, staffId);
+}
+
+/** What the reporter and staff said to each other: no notes, no warnings. */
+function inConversation(kind: string): boolean {
+	return kind === "staff" || kind === "player";
+}
+
 /** Account deletion (services/user.ts): what the player wrote goes with the account, and their Discord tickets lose the link to it. */
 export async function deletePlayerMessages(tx: Prisma.TransactionClient, userId: number): Promise<void> {
 	await tx.ticketMessage.deleteMany({ where: { authorId: userId, kind: "player" } });
@@ -62,7 +77,7 @@ export async function deletePlayerMessages(tx: Prisma.TransactionClient, userId:
 
 /** How many messages the player sent since staff last wrote. */
 export function playerMessagesInARow(kinds: string[]): number {
-	const shown = kinds.filter(kind => kind !== "note");
+	const shown = kinds.filter(kind => inConversation(kind));
 	const last = shown.lastIndexOf("staff");
 	return shown.length - 1 - last;
 }
@@ -110,7 +125,7 @@ export async function playerThreads(prisma: PrismaClient, ticketIds: string[]): 
 }
 
 export interface ThreadSummary {
-	/** Messages and notes together. */
+	/** Messages, warnings and notes together. */
 	count: number;
 	/** The player wrote last. */
 	waiting: boolean;
@@ -123,7 +138,7 @@ export async function threadSummaries(prisma: PrismaClient, ticketIds: string[])
 	for (const { ticketId, kind } of rows) {
 		const summary = summaries.get(ticketId) ?? { count: 0, waiting: false };
 		summary.count += 1;
-		if (kind !== "note") summary.waiting = kind === "player";
+		if (inConversation(kind)) summary.waiting = kind === "player";
 		summaries.set(ticketId, summary);
 	}
 	return summaries;
@@ -133,7 +148,7 @@ export async function threadSummaries(prisma: PrismaClient, ticketIds: string[])
 export async function waitingTicketIds(prisma: PrismaClient): Promise<string[]> {
 	const rows = await prisma.$queryRaw<{ ticketId: string }[]>(Prisma.sql`
 		SELECT m.ticketId FROM TicketMessage m
-		JOIN (SELECT MAX(id) AS id FROM TicketMessage WHERE kind <> 'note' GROUP BY ticketId) last ON last.id = m.id
+		JOIN (SELECT MAX(id) AS id FROM TicketMessage WHERE kind IN ('staff', 'player') GROUP BY ticketId) last ON last.id = m.id
 		WHERE m.kind = 'player'`);
 	return rows.map(row => row.ticketId);
 }

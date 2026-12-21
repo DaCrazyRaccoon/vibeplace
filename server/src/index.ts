@@ -21,6 +21,7 @@ import { archiveDir, archiveIntervalHours, runScheduledSnapshot } from "./servic
 import { prisma } from "./config/database.js";
 import { applyBaseCooldown, COOLDOWN_APPLY_TO_ALL, COOLDOWN_MS } from "./services/user.js";
 import { startDisposableDomainRefresh } from "./services/disposable-domains.js";
+import { remindHours, remindWaitingTickets } from "./services/ticket-reminder.js";
 import { discordBot } from "./discord/bot.js";
 import { drainServer, trackInFlightRequests } from "./utils/graceful-shutdown.js";
 import { loadPalette, startPaletteRefresh } from "./utils/colors.js";
@@ -111,6 +112,14 @@ const server = app.listen(port, async () => {
 		runRegionClaims(prisma)
 			.catch(error => console.error("Region claim run failed:", error));
 	}, 60 * 60 * 1000));
+
+	// Tickets that wait for staff too long (services/ticket-reminder.ts).
+	if (remindHours() > 0) {
+		timers.push(setInterval(() => {
+			remindWaitingTickets(prisma)
+				.catch(error => console.error("Ticket reminders failed:", error));
+		}, 15 * 60 * 1000));
+	}
 
 	// Accounts whose deletion grace period is over are deleted hourly.
 	timers.push(setInterval(() => {
