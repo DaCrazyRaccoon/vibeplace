@@ -139,6 +139,7 @@ describe("connection", () => {
     expect(FakeEventSource.instances[0].types()).toEqual([
       "notification",
       "ticket",
+      "discord-ticket",
       "appeal",
       "suspension",
       // Anti-bot: a new bot flag for the staff review queue.

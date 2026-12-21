@@ -93,6 +93,9 @@ describe("routes/moderator — tickets", () => {
 			expect(res.body.tickets.map((t: { id: string }) => t.id)).toEqual([open2.id, open1.id]);
 			const ticket = res.body.tickets[1];
 			expect(ticket).toEqual({
+				messageCount: 0,
+				waiting: false,
+				claimedBy: null,
 				id: open1.id,
 				author: {
 					userId: reporter.id,
@@ -284,13 +287,13 @@ describe("routes/moderator — tickets", () => {
 			expect((await mod.post("/moderator/assign-new-tickets")).body).toEqual({ newTicketsIds: [] });
 		});
 
-		it("GET /moderator/count-my-tickets is a stub answering the number 0", async () => {
+		it("GET /moderator/count-my-tickets answers 0 without a claimed ticket", async () => {
 			const res = await mod.get("/moderator/count-my-tickets");
 			expect(res.status).toBe(200);
 			expect(res.text).toBe("0");
 		});
 
-		it.todo("AUDIT B1-10: count-my-tickets and assign-new-tickets must be implemented or removed instead of serving fake data");
+		it.todo("AUDIT B1-10: assign-new-tickets must be implemented or removed instead of serving fake data");
 	});
 
 	describe("GET /moderator/:season/pixel/:tileX/:tileY", () => {
@@ -546,6 +549,9 @@ describe("routes/moderator — tickets", () => {
 			expect(res.body.tickets.map((t: { id: string }) => t.id)).toEqual([bannedB.id, ignoredA.id, openA.id]);
 			const bannedRow = await prisma.ticket.findUnique({ where: { id: bannedB.id } });
 			expect(res.body.tickets[0]).toEqual({
+				messageCount: 0,
+				waiting: false,
+				claimedBy: null,
 				id: bannedB.id,
 				reason: "griefing",
 				notes: "test notes",

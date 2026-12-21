@@ -677,7 +677,8 @@ describe("achievements", () => {
 		});
 		const own = (await a.agent.get(`/users/${a.user.id}`)).body.achievements as { code: string; progress: number }[];
 		const of = (code: string) => own.find(entry => entry.code === code)!;
-		expect([of("colors").progress, of("color-master").progress]).toEqual([3, 12]);
+		expect([of("colors").progress, of("color-master").progress])
+			.toEqual([3, 12]);
 	});
 });
 
@@ -943,7 +944,7 @@ describe("GET /report-user/mine", () => {
 		expect(res.body.reports.map((row: { id: string; status: string }) => [row.id, row.status]))
 			.toEqual([[open.id, "review"], [banned.id, "action"], [timedOut.id, "action"], [ignored.id, "none"]]);
 		expect(res.body.reports[1])
-			.toEqual({ id: banned.id, createdAt: banned.createdAt.toISOString(), reportedUserId: reported.id, reportedName: "Reported_One", reason: "bot", status: "action" });
+			.toEqual({ id: banned.id, createdAt: banned.createdAt.toISOString(), reportedUserId: reported.id, reportedName: "Reported_One", reason: "bot", status: "action", messages: [], canAnswer: false });
 		const text = JSON.stringify(res.body);
 		for (const hidden of ["secret notes", "moderator", "resolution", "latitude", "image", "severe", String(moderator.name)]) {
 			expect(text, hidden).not.toContain(hidden);

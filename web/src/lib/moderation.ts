@@ -44,16 +44,20 @@ export function submitTicketResolution(input: {
   ticketId: SetTicketStatusRequest["ticketId"];
   status: SetTicketStatusRequest["status"];
   banReason: BanReason;
+  /** Goes to the reporter with the outcome; left out when empty. */
+  message?: string;
   t: TFunction;
   onSuccess: () => void;
 }): Promise<void> {
   const { ticketId, status, banReason, t, onSuccess } = input;
+  const message = input.message?.trim();
   const banOpId = status === "ban" ? crypto.randomUUID() : undefined;
   return api
     .setTicketStatus({
       ticketId,
       status,
       ...(status === "ban" ? { assignedReason: banReason, opId: banOpId } : {}),
+      ...(message ? { message } : {}),
     })
     .then(() => {
       toast.success(t("moderation.resolve.success"));

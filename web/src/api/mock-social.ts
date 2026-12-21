@@ -13,6 +13,7 @@ import type {
   FriendState,
   KudosBlock,
   KudosView,
+  MyReportMessage,
   MyReportStatus,
   PublicProfile,
   ShowcaseEntry,
@@ -106,7 +107,7 @@ export interface SocialWorld {
   viewer(): SocialUser | null;
   allianceName(id: number): string | null;
   pixelsByTile(): Record<string, Record<string, { colorId: number; userId: number; paintedAt: string }>>;
-  tickets(): Array<{ id: string; reporterId: number; reportedUserId: number; reason: string; resolution: string | null; createdAt: string }>;
+  tickets(): Array<{ id: string; reporterId: number; reportedUserId: number; reason: string; resolution: string | null; createdAt: string; messages?: Array<{ id: number; kind: "staff" | "player" | "note"; body: string; createdAt: string }> }>;
   badges(user: SocialUser): { milestone?: number; topPainter?: true };
   notify(userId: number, icon: string, title: string, message: string, senderId: number): void;
   save(): void;
@@ -196,6 +197,11 @@ function stressSocialState(state: MockSocialState, now: number): MockSocialState
     state.showcase[1] = [berlinArt(0, "Berlin corner", 48, 48), berlinArt(1, "Berlin wide", 256, 64), berlinArt(2, "Berlin tall", 64, 256)];
   }
   return state;
+}
+
+/** A ticket's conversation as the reporter sees it: no notes, no staff names. */
+export function playerMessages(messages: ReturnType<SocialWorld["tickets"]>[number]["messages"] = []): MyReportMessage[] {
+  return messages.flatMap((m) => (m.kind === "note" ? [] : [{ id: m.id, from: m.kind === "staff" ? ("staff" as const) : ("you" as const), body: m.body, createdAt: m.createdAt }]));
 }
 
 /** Reports only the stress worlds have: every status, the longest names, a reason this build does not know. */
@@ -872,6 +878,8 @@ export function createSocialMock(world: SocialWorld): SocialApi {
             reportedName: reported ? nameOf(reported) : `#${ticket.reportedUserId}`,
             reason: ticket.reason,
             status: status(ticket.resolution),
+            messages: playerMessages(ticket.messages),
+            canAnswer: ticket.resolution === null && playerMessages(ticket.messages).slice(-3).filter((m) => m.from === "you").length < 3,
           };
         }),
         page,

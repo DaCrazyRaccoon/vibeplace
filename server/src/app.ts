@@ -27,6 +27,8 @@ import health from "./routes/health.js";
 import heatmap from "./routes/heatmap.js";
 import publicApi from "./routes/public-api.js";
 import restoreRequest from "./routes/restore-request.js";
+import ticketMessage from "./routes/ticket-message.js";
+import discordTicket from "./routes/discord-ticket.js";
 import status from "./routes/status.js";
 import leaderboard from "./routes/leaderboard.js";
 import linkPreview, { linkPreviewPages } from "./routes/link-preview.js";
@@ -338,6 +340,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	heatmap(app);
 	publicApi(app);
 	restoreRequest(app);
+	ticketMessage(app);
+	discordTicket(app);
 	status(app);
 	leaderboard(app);
 	linkPreview(app);

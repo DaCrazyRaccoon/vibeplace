@@ -64,6 +64,8 @@ export type ModerationAction =
 	| "link-decline"
 	| "link-remove"
 	| "ticket-claim"
+	| "ticket-release"
+	| "ticket-reopen"
 	| "raid-alert"
 	| "maintenance";
 

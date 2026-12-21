@@ -1,4 +1,3 @@
-import { createReadStream } from "node:fs";
 import { SESSION_COOKIE } from "../config/session-cookie.js";
 import { App, Request, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
@@ -20,6 +19,7 @@ import { castVote, closePoll, createPoll, deletePoll, listPolls, listPollsForAdm
 import { deleteEndedEvent } from "../services/game-event.js";
 import { logModAction } from "../services/moderation-log.js";
 import { rateLimiter } from "../services/rate-limiter.js";
+import { readBody, sendFile } from "../utils/send-file.js";
 import { AuthenticatedRequest } from "../types/index.js";
 
 /**
@@ -67,27 +67,6 @@ function viewerId(req: AuthenticatedRequest): Promise<number | null> {
 			}
 		};
 		void authMiddleware(req, refused as unknown as Response, () => resolve(req.user?.id ?? null));
-	});
-}
-
-/** Reads a request body as bytes, up to `limit`; null when it is larger. */
-function readBody(req: Request, limit: number): Promise<Buffer | null> {
-	return new Promise((resolve, reject) => {
-		const chunks: Buffer[] = [];
-		let size = 0;
-		let over = false;
-		req.on("data", (chunk: Buffer) => {
-			if (over) return;
-			size += chunk.length;
-			if (size > limit) {
-				over = true;
-				chunks.length = 0;
-				return;
-			}
-			chunks.push(chunk);
-		});
-		req.on("end", () => resolve(over ? null : Buffer.concat(chunks)));
-		req.on("error", reject);
 	});
 }
 
@@ -215,7 +194,6 @@ export default function (app: App) {
 			if (id === null || !info) return notFound(res);
 			const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs)
 				.toString(36)}"`;
-			res.setHeader("Accept-Ranges", "bytes");
 			res.setHeader("Cache-Control", req.query["v"] === undefined ? "public, max-age=300" : IMMUTABLE);
 			if (req.query["download"] === "1") {
 				const event = await prisma.gameEvent.findUnique({ where: { id }, select: { title: true } });
@@ -228,36 +206,7 @@ export default function (app: App) {
 			}
 			res.setHeader("ETag", etag);
 			res.setHeader("Content-Type", "video/mp4");
-			let start = 0;
-			let end = info.size - 1;
-			if (range !== undefined) {
-				// One range: "bytes=a-b", "bytes=a-" or "bytes=-n" (the last n bytes).
-				const match = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
-				const from = match?.[1] ?? "";
-				const to = match?.[2] ?? "";
-				if (!match || (from === "" && to === "")) {
-					start = -1;
-				} else if (from === "") {
-					start = Math.max(0, info.size - Number(to));
-				} else {
-					start = Number(from);
-					if (to !== "") end = Math.min(end, Number(to));
-				}
-				if (start < 0 || start > end || start >= info.size) {
-					res.setHeader("Content-Range", `bytes */${info.size}`);
-					return res.status(416)
-						.end();
-				}
-				res.status(206);
-				res.setHeader("Content-Range", `bytes ${start}-${end}/${info.size}`);
-			}
-			res.setHeader("Content-Length", String(end - start + 1));
-			const stream = createReadStream(timelapsePath(id), { start, end });
-			stream.on("error", (error) => {
-				console.error("[Events] timelapse read failed:", error);
-				res.destroy();
-			});
-			return stream.pipe(res);
+			return sendFile(req, res, timelapsePath(id), info.size);
 		} catch (error) {
 			return serverError(res, "timelapse", error);
 		}

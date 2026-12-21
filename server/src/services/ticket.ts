@@ -6,6 +6,9 @@ import { emitToStaff } from "./live.js";
 import { logModAction } from "./moderation-log.js";
 import sharp, { type Metadata } from "sharp";
 import { collectEvidence } from "./ticket-evidence.js";
+import { claimsOf } from "./ticket-claim.js";
+import { addTicketMessage, plainMarkdown, PLAYER_MESSAGES_IN_A_ROW, playerMessagesInARow, type PlayerThreadMessage, playerThreads } from "./ticket-message.js";
+import { plainName } from "./alliance-activity.js";
 
 interface ReportUserInput {
 	reportingUserId: number;
@@ -47,11 +50,12 @@ export class ReportRejectedError extends Error {
 
 /**
  * A resolution the ticket's state refuses (audit B-19): the ticket is gone
- * (404) or another moderator resolved it first (409). `status` is the HTTP
+ * (404), another moderator resolved it first (409), or it takes no more
+ * messages now (403, 429). `status` is the HTTP
  * answer.
  */
 export class TicketStateError extends Error {
-	constructor(message: string, readonly status: 404 | 409) {
+	constructor(message: string, readonly status: 403 | 404 | 409 | 429) {
 		super(message);
 		this.name = "TicketStateError";
 	}
@@ -149,6 +153,10 @@ export function reportStatus(resolution: string | null): ReportStatus {
 	return resolution === TicketResolution.Ignore ? "none" : "action";
 }
 
+function canAnswer(messages: PlayerThreadMessage[]): boolean {
+	return playerMessagesInARow(messages.map(message => (message.from === "staff" ? "staff" : "player"))) < PLAYER_MESSAGES_IN_A_ROW;
+}
+
 export class TicketService {
 	private readonly userService: UserService;
 	private readonly notificationService: NotificationService;
@@ -218,7 +226,7 @@ export class TicketService {
 	 * your report" notification does; the moderator, the notes, the picture
 	 * and the place never leave the server here.
 	 */
-	async listMine(userId: number, page: number): Promise<{ reports: { id: string; createdAt: string; reportedUserId: number; reportedName: string; reason: string; status: ReportStatus }[]; page: number; pageSize: number; total: number }> {
+	async listMine(userId: number, page: number): Promise<{ reports: { id: string; createdAt: string; reportedUserId: number; reportedName: string; reason: string; status: ReportStatus; messages: PlayerThreadMessage[]; canAnswer: boolean }[]; page: number; pageSize: number; total: number }> {
 		const [total, rows] = await Promise.all([
 			this.prisma.ticket.count({ where: { userId } }),
 			this.prisma.ticket.findMany({
@@ -236,6 +244,7 @@ export class TicketService {
 				}
 			})
 		]);
+		const threads = await playerThreads(this.prisma, rows.map(row => row.id));
 		return {
 			reports: rows.map(row => ({
 				id: row.id,
@@ -243,7 +252,9 @@ export class TicketService {
 				reportedUserId: row.reportedUserId,
 				reportedName: row.reportedUser.nickname || row.reportedUser.name,
 				reason: row.reason,
-				status: reportStatus(row.resolution)
+				status: reportStatus(row.resolution),
+				messages: threads.get(row.id) ?? [],
+				canAnswer: row.resolution === null && canAnswer(threads.get(row.id) ?? [])
 			})),
 			page,
 			pageSize: MY_REPORTS_PAGE,
@@ -251,12 +262,48 @@ export class TicketService {
 		};
 	}
 
+	/** The reporter's message on their own open report; returns the conversation. */
+	async answer(ticketId: string, userId: number, body: string): Promise<PlayerThreadMessage[]> {
+		return oneAtATime(userId, async () => {
+			const [ticket, reporter] = await Promise.all([
+				this.prisma.ticket.findFirst({ where: { id: ticketId, userId }, select: { id: true, reportedUserId: true, resolution: true, createdAt: true } }),
+				this.prisma.user.findUnique({ where: { id: userId }, select: { name: true, nickname: true, banned: true } })
+			]);
+			if (!ticket || !reporter) throw new TicketStateError("Report not found", 404);
+			if (reporter.banned) throw new TicketStateError("Banned accounts cannot write to staff here", 403);
+			if (ticket.resolution !== null) throw new TicketStateError("This report is closed", 409);
+			const thread = async () => (await playerThreads(this.prisma, [ticketId])).get(ticketId) ?? [];
+			if (!canAnswer(await thread())) throw new TicketStateError("Wait for staff to answer before writing again", 429);
+			await addTicketMessage(this.prisma, ticketId, userId, "player", body);
+			void emitToStaff("ticket");
+			const claim = (await claimsOf(this.prisma, [ticket])).get(ticketId);
+			if (claim) {
+				await this.notificationService.create(claim.id, "moderation", "A player answered on a ticket", `${plainName(reporter.nickname || reporter.name)} answered on a ticket you claimed:\n\n${plainMarkdown(body)}`);
+			}
+			return thread();
+		});
+	}
+
+	/** Opens a closed ticket again. A ban or timeout it led to stays; the reporter is told and can write again. */
+	async reopen(ticketId: string, moderatorUser: number): Promise<void> {
+		const ticket = await this.prisma.ticket.findUnique({ where: { id: ticketId }, select: { userId: true, reportedUserId: true, resolution: true } });
+		if (!ticket) throw new TicketStateError("Ticket not found", 404);
+		const opened = await this.prisma.ticket.updateMany({ where: { id: ticketId, resolution: { not: null } }, data: { resolution: null, moderatorUserId: null } });
+		if (opened.count === 0) throw new TicketStateError("Ticket is already open", 409);
+		await logModAction(this.prisma, { actorId: moderatorUser, action: "ticket-reopen", targetUserId: ticket.reportedUserId, details: { ticketId, was: ticket.resolution } });
+		if (ticket.userId !== moderatorUser) {
+			await this.notificationService.create(ticket.userId, "report", "Your report was reopened", "Staff are looking at your report again. You can add a message under My reports.", moderatorUser);
+		}
+		void emitToStaff("ticket");
+	}
+
 	/**
 	 * Resolves an open ticket once. `assignedReason` replaces the report
 	 * reason of a ban; the claim writes it, so only the winner of two
-	 * parallel resolutions changes it (audit B-19).
+	 * parallel resolutions changes it (audit B-19). `message` goes to the
+	 * reporter with the outcome, and into the conversation.
 	 */
-	async resolve(ticketId: string, moderatorUser: number, resolution: TicketResolution, opId?: string, assignedReason?: BanReason) {
+	async resolve(ticketId: string, moderatorUser: number, resolution: TicketResolution, opId?: string, assignedReason?: BanReason, message?: string) {
 		// One resolution per ticket (audit BUG-34e): a second call used to
 		// overwrite the first and apply the sanction again.
 		const claimed = await this.prisma.ticket.updateMany({
@@ -304,12 +351,16 @@ export class TicketService {
 			console.error("[ModerationLog] ticket resolution logging failed:", error);
 		}
 
-		if (resolution !== TicketResolution.Ignore && ticket.userId !== moderatorUser) {
+		if (message) await addTicketMessage(this.prisma, ticketId, moderatorUser, "staff", message);
+		if ((resolution !== TicketResolution.Ignore || message) && ticket.userId !== moderatorUser) {
+			const outcome = resolution === TicketResolution.Ignore
+				? "The moderators have reviewed your report and closed it without action."
+				: "Thank you for reporting a violation of the rules. The moderators have reviewed your report and taken appropriate action.";
 			await this.notificationService.create(
 				ticket.userId,
 				"report",
 				"Update on your report",
-				"Thank you for reporting a violation of the rules. The moderators have reviewed your report and taken appropriate action.",
+				message ? `${outcome}\n\n${plainMarkdown(message)}` : outcome,
 				moderatorUser
 			);
 		}

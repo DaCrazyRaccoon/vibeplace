@@ -953,6 +953,122 @@ export interface TicketReport {
   allianceName?: string;
 }
 
+/** The staff member who took a ticket. */
+export interface TicketClaimant {
+  userId: number;
+  name: string;
+}
+
+export interface TicketMessage {
+  id: number;
+  /** staff: sent to the reporter; player: the reporter's answer; note: staff only. */
+  kind: "staff" | "player" | "note";
+  author: { userId: number; name: string };
+  body: string;
+  createdAt: string;
+}
+
+export interface TicketThread {
+  messages: TicketMessage[];
+  claimedBy: TicketClaimant | null;
+  /** data URL; "" when none */
+  imageUrl: string;
+  evidence?: TicketEvidence;
+}
+
+/** A ticket as a small text file. */
+export interface TicketTranscript {
+  name: string;
+  text: string;
+}
+
+export interface UserReport {
+  id: string;
+  reason: string;
+  resolution: TicketResolution | null;
+  createdAt: string;
+  /** The player on the other side: the reporter, or who was reported. */
+  other: { userId: number; name: string };
+}
+
+/** The reports about a player and those they made; the newest ten of each. */
+export interface UserReports {
+  about: { total: number; reports: UserReport[] };
+  filed: { total: number; reports: UserReport[] };
+}
+
+/** A ticket of the Discord server, copied by the bot. */
+export interface DiscordTicket {
+  id: number;
+  category: string;
+  /** The site the ticket is about. */
+  site: string | null;
+  openerId: string;
+  openerName: string;
+  player: { userId: number; name: string } | null;
+  status: "open" | "closed";
+  claimedBy: string | null;
+  closedBy: string | null;
+  closeReason: string | null;
+  createdAt: string;
+  closedAt: string | null;
+}
+
+/** A file of a Discord message; the bytes are a copy on this site (api.discordFileUrl). */
+export interface DiscordFile {
+  key: string;
+  name: string;
+  type: string;
+  size: number;
+  /** large: not copied because of its size; missing: Discord no longer had it. */
+  state: "ok" | "large" | "missing";
+  sticker?: boolean;
+  spoiler?: boolean;
+}
+
+export interface DiscordEmbed {
+  title: string | null;
+  url: string | null;
+  description: string | null;
+  fields: { name: string; value: string }[];
+  footer: string | null;
+  gif: boolean;
+  file: DiscordFile | null;
+}
+
+export interface DiscordTicketMessage {
+  id: number;
+  /** web: written on this site and posted by the bot. */
+  kind: "opener" | "member" | "staff" | "bot" | "web";
+  author: string;
+  /** With Discord's formatting; mentions are names already. */
+  body: string;
+  files: DiscordFile[];
+  embeds: DiscordEmbed[];
+  /** The message this one answers. */
+  replyTo: { author: string; body: string } | null;
+  forwarded: boolean;
+  editedAt: string | null;
+  deletedAt: string | null;
+  /** pending until the bot posted it; failed when it could not. */
+  state: "pending" | "sent" | "failed";
+  createdAt: string;
+}
+
+export interface DiscordTicketThread {
+  ticket: DiscordTicket;
+  /** The form the opener filled. */
+  answers: { label: string; value: string }[];
+  messages: DiscordTicketMessage[];
+}
+
+export interface DiscordTicketsPage {
+  tickets: (DiscordTicket & { messageCount: number; waiting: boolean })[];
+  page: number;
+  pageSize: number;
+  total: number;
+}
+
 export interface ModeratorTicket {
   /** uuid */
   id: string;
@@ -960,6 +1076,11 @@ export interface ModeratorTicket {
   reportedUser: TicketUserSummary | null;
   createdAt: string;
   reports: TicketReport[];
+  /** Messages and staff notes in the ticket's conversation. */
+  messageCount: number;
+  /** The player who reported wrote last. */
+  waiting: boolean;
+  claimedBy: TicketClaimant | null;
 }
 
 export interface ModeratorTicketsPage {
@@ -1004,6 +1125,8 @@ export interface SetTicketStatusRequest {
   status: TicketResolution;
   /** written onto the ticket only when status === "ban" */
   assignedReason?: string;
+  /** Goes to the reporter with the outcome. */
+  message?: string;
   /** ban only: progress id for the background pixel wipe. */
   opId?: string;
 }
@@ -1754,10 +1877,12 @@ export interface AreaPixels {
 /* ------------------------------------------------------------------ */
 
 export interface BrowseTicketFilters {
-  status?: "all" | "open" | "closed";
+  status?: "all" | "open" | "closed" | "waiting" | "mine";
   resolution?: "ignore" | "timeout" | "ban";
   reason?: string;
   reportedUserId?: number;
+  reporterId?: number;
+  ticketId?: string;
   page?: number;
   limit?: number;
 }
@@ -1783,6 +1908,11 @@ export interface BrowseTicket {
   pixelsErased: number;
   /** When those binned pixels become unrecoverable (null = none binned). */
   appealExpiresAt: string | null;
+  /** Messages and staff notes in the ticket's conversation. */
+  messageCount: number;
+  /** The player who reported wrote last. */
+  waiting: boolean;
+  claimedBy: TicketClaimant | null;
 }
 
 export interface BrowseTicketsResponse {

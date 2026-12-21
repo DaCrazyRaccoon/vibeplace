@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Flag } from "lucide-react";
 import { api, BAN_REASON_MESSAGES, type BanReason, type MyReportStatus, type MyReportsResponse } from "@/api";
+import { ReportConversation } from "@/components/ReportConversation";
 import { PlayerLink } from "@/components/social/PlayerLink";
 import { Card, CardContent } from "@/components/ui/card";
 import { Pager } from "@/components/ui/pager";
@@ -97,6 +98,7 @@ export default function ReportsPage() {
                       </p>
                     </div>
                     <StatusBadge kind={STATUS_KIND[report.status] ?? "neutral"}>{t(`reports.status.${report.status}`)}</StatusBadge>
+                    <ReportConversation report={report} onSent={load} />
                   </CardContent>
                 </Card>
               </li>

@@ -32,6 +32,7 @@ const confirmDialog = () => screen.findByRole("alertdialog");
 
 beforeEach(() => {
   resetApiMock();
+  apiMock.getUserReports.mockResolvedValue({ about: { total: 0, reports: [] }, filed: { total: 0, reports: [] } });
   resetToastMock();
   progress.trackPixelOpProgress.mockReset();
   vi.spyOn(crypto, "randomUUID").mockReturnValue(UUID);

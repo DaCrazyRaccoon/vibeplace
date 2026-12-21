@@ -24,6 +24,7 @@ import {
 } from "../services/pixel-moderation.js";
 import { rateLimiter } from "../services/rate-limiter.js";
 import { liveStreakDays } from "../services/streak.js";
+import { claimsOf, claimTicket, type TicketClaim } from "../services/ticket-claim.js";
 import { TicketService, TicketStateError } from "../services/ticket.js";
 import { UserService } from "../services/user.js";
 import { maySeeWrapped, wrappedFor, wrappedYear } from "../services/wrapped.js";
@@ -203,59 +204,13 @@ const REPORT_TABLES = Prisma.sql`
 	JOIN User reporter ON reporter.id = t.userId
 	LEFT JOIN User moderator ON moderator.id = t.moderatorUserId`;
 
-interface Claim {
-	id: number;
-	name: string;
-	discordUserId: string | null;
-	at: string;
-}
-
-/**
- * Who claimed which report. The website has no ticket claim; a claim made
- * from Discord is a "ticket-claim" moderation log row, and the first row of a
- * ticket is its claim.
- */
-async function claimsOf(reports: { id: string; reportedUserId: number; createdAt: Date }[]): Promise<Map<string, Claim>> {
-	const claims = new Map<string, Claim>();
-	if (reports.length === 0) return claims;
-	const wanted = new Set(reports.map(report => report.id));
-	const oldest = new Date(Math.min(...reports.map(report => report.createdAt.getTime())));
-	const rows = await prisma.moderationLog.findMany({
-		where: { action: "ticket-claim", targetUserId: { in: [...new Set(reports.map(report => report.reportedUserId))] }, createdAt: { gte: oldest } },
-		orderBy: { id: "asc" },
-		take: 2000,
-		select: { actorId: true, details: true, createdAt: true }
-	});
-	const first = new Map<string, { actorId: number; at: Date }>();
-	for (const row of rows) {
-		let ticketId: unknown;
-		try {
-			ticketId = (JSON.parse(row.details) as { ticketId?: unknown }).ticketId;
-		} catch {
-			continue;
-		}
-		if (typeof ticketId === "string" && wanted.has(ticketId) && !first.has(ticketId)) first.set(ticketId, { actorId: row.actorId, at: row.createdAt });
-	}
-	if (first.size === 0) return claims;
-	const staff = await prisma.user.findMany({
-		where: { id: { in: [...new Set([...first.values()].map(claim => claim.actorId))] } },
-		select: { id: true, name: true, nickname: true, discordUserId: true }
-	});
-	const staffOf = new Map(staff.map(user => [user.id, user]));
-	for (const [ticketId, claim] of first) {
-		const user = staffOf.get(claim.actorId);
-		claims.set(ticketId, { id: claim.actorId, name: user ? user.nickname || user.name : `#${claim.actorId}`, discordUserId: user?.discordUserId ?? null, at: claim.at.toISOString() });
-	}
-	return claims;
-}
-
 function reportState(resolution: string | null): "open" | "dismissed" | "timeout" | "ban" {
 	if (resolution === null) return "open";
 	if (resolution === TicketResolution.Ignore) return "dismissed";
 	return resolution === TicketResolution.Ban ? "ban" : "timeout";
 }
 
-function reportView(row: ReportRow, claim: Claim | undefined) {
+function reportView(row: ReportRow, claim: TicketClaim | undefined) {
 	const hasImage = Boolean(Number(row.hasImage));
 	const chat = chatReportContext({ notes: row.notes, hasImage });
 	// A chat report stands at the alliance headquarters, or at 0,0 when there is none.
@@ -290,7 +245,7 @@ function reportView(row: ReportRow, claim: Claim | undefined) {
 async function reportById(id: string) {
 	const [row] = await prisma.$queryRaw<ReportRow[]>(Prisma.sql`SELECT ${REPORT_COLUMNS} FROM ${REPORT_TABLES} WHERE t.id = ${id}`);
 	if (!row) return null;
-	return reportView(row, (await claimsOf([row])).get(row.id));
+	return reportView(row, (await claimsOf(prisma, [row])).get(row.id));
 }
 
 /** GET /bot/reports: the open reports after `after`, oldest first. */
@@ -320,7 +275,7 @@ async function listReports(req: Request, res: Response) {
 			ORDER BY t.createdAt, t.id LIMIT ${limit + 1}
 		`);
 		const page = rows.slice(0, limit);
-		const claims = await claimsOf(page);
+		const claims = await claimsOf(prisma, page);
 		return res.json({
 			now: now.toISOString(),
 			reports: page.map(row => reportView(row, claims.get(row.id))),
@@ -354,18 +309,10 @@ async function claimReport(req: Request, res: Response) {
 		const ticket = await prisma.ticket.findUnique({ where: { id }, select: { id: true, reportedUserId: true, resolution: true, createdAt: true } });
 		if (!ticket) return refuse(res, 404, "Ticket not found");
 		if (ticket.resolution !== null) return refuse(res, 409, "Ticket already resolved");
-		const taken = (claim: Claim) => refuse(res, 409, "Already claimed", { claimedBy: claim });
+		const taken = (claim: TicketClaim) => refuse(res, 409, "Already claimed", { claimedBy: claim });
 
-		const before = (await claimsOf([ticket])).get(id);
-		if (before && before.id !== actor.id) return taken(before);
-		if (!before) {
-			await prisma.moderationLog.create({
-				data: { actorId: actor.id, action: "ticket-claim", targetUserId: ticket.reportedUserId, details: JSON.stringify({ ticketId: id, via: "discord" }) }
-			});
-			// Of two parallel claims the first row wins.
-			const winner = (await claimsOf([ticket])).get(id);
-			if (winner && winner.id !== actor.id) return taken(winner);
-		}
+		const claim = await claimTicket(prisma, ticket, actor.id, "discord");
+		if (claim && claim.id !== actor.id) return taken(claim);
 		return res.json({ success: true, report: await reportById(id) });
 	} catch (error) {
 		return serverError(res, "report claim", error);

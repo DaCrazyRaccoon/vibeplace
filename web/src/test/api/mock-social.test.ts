@@ -248,7 +248,7 @@ describe("mock: my reports", () => {
     expect(list.pageSize).toBe(20);
     expect(list.total).toBe(list.reports.length);
     expect(list.reports[0]).toMatchObject({ reportedUserId: 8, reason: "bot", status: "review" });
-    expect(Object.keys(list.reports[0]!).sort()).toEqual(["createdAt", "id", "reason", "reportedName", "reportedUserId", "status"]);
+    expect(Object.keys(list.reports[0]!).sort()).toEqual(["canAnswer", "createdAt", "id", "messages", "reason", "reportedName", "reportedUserId", "status"]);
     expect((await api.getMyReports(2)).reports).toEqual([]);
     expect((await failure(api.getMyReports(0))).status).toBe(400);
   });

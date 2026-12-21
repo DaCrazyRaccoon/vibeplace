@@ -20,6 +20,8 @@ const report = (overrides: Partial<MyReport>): MyReport => ({
   reportedName: "griefer",
   reason: "griefing",
   status: "review",
+  messages: [],
+  canAnswer: false,
   ...overrides,
 });
 

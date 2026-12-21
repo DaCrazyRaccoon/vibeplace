@@ -466,6 +466,18 @@ export function createRealClient(): OpenplaceApi {
     assignNewModeratorTickets: () => post("/moderator/assign-new-tickets"),
     setTicketStatus: (req) => post("/moderator/set-ticket-status", req),
     countMyModeratorTickets: () => get("/moderator/count-my-tickets"),
+    getTicketThread: (id) => get(`/moderator/tickets/${encodeURIComponent(id)}/thread`),
+    sendTicketMessage: (id, req) => post(`/moderator/tickets/${encodeURIComponent(id)}/messages`, req),
+    reopenTicket: (id) => post(`/moderator/tickets/${encodeURIComponent(id)}/reopen`, {}),
+    getTicketTranscript: (id) => get(`/moderator/tickets/${encodeURIComponent(id)}/transcript`),
+    getUserReports: (userId) => get(`/moderator/users/${userId}/reports`),
+    getDiscordTicketCount: () => get("/moderator/discord-tickets/count"),
+    getDiscordTickets: (status, page) => get(withQuery("/moderator/discord-tickets", { status, page })),
+    getDiscordTicket: (id) => get(`/moderator/discord-tickets/${id}`),
+    replyToDiscordTicket: (id, body) => post(`/moderator/discord-tickets/${id}/messages`, { body }),
+    discordFileUrl: (key) => `${API_BASE}/moderator/discord-files/${encodeURIComponent(key)}`,
+    getDiscordTranscript: (id) => get(`/moderator/discord-tickets/${id}/transcript`),
+    claimTicket: (id, claimed) => post(`/moderator/tickets/${encodeURIComponent(id)}/claim`, { claimed }),
     // Binary answer through the shared request core: timeout, 401
     // broadcast and error mapping like every other call (audit B-65).
     getPixelArea: async (season, tileX, tileY, x0, y0, x1, y1) =>
@@ -603,6 +615,7 @@ export function createRealClient(): OpenplaceApi {
     claimStreak: () => post("/me/streak/claim"),
     getWrapped: (year) => get(withQuery("/me/wrapped", { year })),
     getMyReports: (page) => get(withQuery("/report-user/mine", { page })),
+    answerReport: (id, body) => post(`/report-user/${encodeURIComponent(id)}/messages`, { body }),
 
     /* Group F: account linking */
     getLinkForm: () => get("/me/link-form"),

@@ -295,7 +295,7 @@ describe("AdminModerationLogsPage filters", () => {
     openSelect(trigger);
     const options = await screen.findAllByRole("option");
     // Every backend action (Batch 4, BUG-44/F5-12; Batch 7, B-69: the appeal decisions).
-    expect(options).toHaveLength(51);
+    expect(options).toHaveLength(53);
     expect(options[0]).toHaveTextContent("All actions");
     // Groups in alphabetical order, and the actions inside each one too.
     expect(options.slice(1).map((option) => option.textContent)).toEqual([
@@ -347,6 +347,8 @@ describe("AdminModerationLogsPage filters", () => {
       "Raid alert",
       "Ticket claimed",
       "Ticket ignored",
+      "Ticket let go",
+      "Ticket reopened",
       "Ticket: ban",
       "Ticket: timeout",
     ]);

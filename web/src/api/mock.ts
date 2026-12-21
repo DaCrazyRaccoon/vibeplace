@@ -49,6 +49,8 @@ import {
   type LeaderboardMode,
   type MeProfile,
   type ModeratorTicket,
+  type TicketMessage,
+  type DiscordTicketThread,
   type PaintRequest,
   type PixelDeletionBatch,
   type PixelInfo,
@@ -68,7 +70,7 @@ import { MAX_RESTORE_REQUEST_AREA } from "./types";
 import type { PaletteColorPatch, PaletteEntry } from "./types";
 import type { ActivityHeatmap, BotFlag, HeatmapWindow } from "./types";
 import type { OpenplaceApi } from "./interface";
-import { createSocialMock, mockMeSocialFields, seedSocialState, type MockSocialState, type SocialWorld } from "./mock-social";
+import { createSocialMock, mockMeSocialFields, playerMessages, seedSocialState, type MockSocialState, type SocialWorld } from "./mock-social";
 import { createLinkFormMock, mockFormLinked, mockLinkRequiredError, mockMeLinkFields, seedLinkState, type LinkWorld, type MockLinkState } from "./mock-link-form";
 import {
   advanceMockEvents,
@@ -538,6 +540,9 @@ interface MockTicket {
   resolvedAt?: string;
   severe: boolean;
   createdAt: string;
+  /** The conversation (absent in older persisted DBs). */
+  messages?: Array<{ id: number; kind: "staff" | "player" | "note"; authorId: number; body: string; createdAt: string }>;
+  claimedById?: number;
 }
 
 interface MockNotification {
@@ -608,6 +613,7 @@ interface MockDB {
   maintenance?: MaintenanceState;
   knownIssues?: Array<{ id: number; title: string; createdAt: string }>;
   restoreRequests?: RestoreRequest[];
+  discordTickets?: DiscordTicketThread[];
   /** The palette once the owner changed it; absent = the built-in colours. */
   palette?: PaletteEntry[];
   /** Alliance rewards paid to players (absent in older persisted DBs). */
@@ -1793,6 +1799,93 @@ function livePixelCounts(): Map<number, number> {
  * GET /moderator/tickets rows: ONE row per open ticket, newest first, in the
  * server's shape (backend src/routes/moderator.ts, audit T-18).
  */
+/** A message with text only. */
+const plain = { files: [], embeds: [], replyTo: null, forwarded: false, editedAt: null, deletedAt: null };
+
+/** Demo tickets of the Discord server (the real ones are copied by the bot). */
+function discordTickets(): DiscordTicketThread[] {
+  if (db.discordTickets) return db.discordTickets;
+  const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+  const base = { site: "vibeplace.art", claimedBy: null, closedBy: null, closeReason: null, closedAt: null };
+  const player = db.users.find((u) => u.id === 2);
+  const file = { size: 48_000, state: "ok" as const };
+  db.discordTickets = [
+    {
+      ticket: { ...base, id: 12, category: "Bug", openerId: "111111111111111111", openerName: "pixelfan", player: player ? { userId: player.id, name: displayName(player) } : null, status: "open", createdAt: at(5) },
+      answers: [
+        { label: "What went wrong?", value: "The map stays grey after I zoom out." },
+        { label: "Device and browser", value: "iPhone, Safari" },
+      ],
+      messages: [
+        { id: 1, kind: "bot", author: "vibeplace", body: "@pixelfan thanks, staff will answer here.", ...plain, state: "sent", createdAt: at(5) },
+        { id: 2, kind: "staff", author: "Anna", body: "Does it happen in a **private tab** too? <:thinking:444444444444444441>", ...plain, editedAt: at(3.9), state: "sent", createdAt: at(4) },
+        { id: 3, kind: "opener", author: "pixelfan", body: "Yes, same thing. Here is a picture.", ...plain, replyTo: { author: "Anna", body: "Does it happen in a private tab too?" }, files: [{ ...file, key: "a-333333333333333331", name: "grey-map.png", type: "image/png" }, { ...file, key: "a-333333333333333332", name: "console-log.txt", type: "text/plain" }, { ...file, key: "a-333333333333333333", name: "screen-recording.mov", type: "video/quicktime", state: "large" }], state: "sent", createdAt: at(3) },
+        { id: 4, kind: "opener", author: "pixelfan", body: "<:thinking:444444444444444441> <:thinking:444444444444444441>", ...plain, state: "sent", createdAt: at(2.9) },
+        { id: 5, kind: "opener", author: "pixelfan", body: "> It says `WebGL context lost`\nsee https://vibeplace.art/status", ...plain, deletedAt: at(2.7), state: "sent", createdAt: at(2.8) },
+      ],
+    },
+    {
+      ticket: { ...base, id: 11, category: "Other", openerId: "222222222222222222", openerName: "a-name-as-long-as-discord-allows-", player: null, status: "closed", closedBy: "Anna", closeReason: "Answered", createdAt: at(80), closedAt: at(70) },
+      answers: [{ label: "How can we help?", value: "How do I link my account?" }],
+      messages: [{ id: 1, kind: "staff", author: "Anna", body: "Use /link here.", ...plain, state: "sent", createdAt: at(79) }],
+    },
+  ];
+  return db.discordTickets;
+}
+
+function discordTicketOr404(id: number): DiscordTicketThread {
+  const ticket = discordTickets().find((tk) => tk.ticket.id === id);
+  if (!ticket) throw new ApiError(404, "Ticket not found", { error: "Ticket not found", status: 404 });
+  return ticket;
+}
+
+/** The conversation part of a ticket in the staff lists. */
+function conversationFields(ticket: MockTicket) {
+  const messages = ticket.messages ?? [];
+  const claimer = db.users.find((u) => u.id === ticket.claimedById);
+  return {
+    messageCount: messages.length,
+    waiting: messages.filter((m) => m.kind !== "note").at(-1)?.kind === "player",
+    claimedBy: claimer ? { userId: claimer.id, name: displayName(claimer) } : null,
+  };
+}
+
+function ticketMessages(ticket: MockTicket): TicketMessage[] {
+  return (ticket.messages ?? []).map((m) => {
+    const author = db.users.find((u) => u.id === m.authorId);
+    return { id: m.id, kind: m.kind, author: { userId: m.authorId, name: author ? displayName(author) : `#${m.authorId}` }, body: m.body, createdAt: m.createdAt };
+  });
+}
+
+function addTicketMessage(ticket: MockTicket, kind: TicketMessage["kind"], authorId: number, raw: unknown) {
+  const body = typeof raw === "string" ? raw.trim() : "";
+  if (body === "") throw new ApiError(400, "Write a message", { error: "Write a message", status: 400 });
+  ticket.messages = [...(ticket.messages ?? []), { id: (ticket.messages?.at(-1)?.id ?? 0) + 1, kind, authorId, body, createdAt: new Date().toISOString() }];
+  return body;
+}
+
+function ticketOr404(ticketId: string): MockTicket {
+  const ticket = db.tickets.find((t) => t.id === ticketId);
+  if (!ticket) throw new ApiError(404, "Ticket not found", { error: "Ticket not found", status: 404 });
+  return ticket;
+}
+
+function notifyReporter(ticket: MockTicket, title: string, text: string) {
+  const safe = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll("\n", "<br>");
+  db.notifications.unshift({
+    id: db.nextIds.notification++,
+    userId: ticket.reporterId,
+    read: false,
+    createdAt: new Date().toISOString(),
+    type: "report_feedback",
+    icon: "report",
+    title,
+    message: `<p>${safe}</p>`,
+    sendingUser: { id: 0, name: "Admin team" },
+    isSystem: false,
+  });
+}
+
 function moderatorTicketRows(tickets: MockTicket[]): ModeratorTicket[] {
   const pixels = livePixelCounts();
   return tickets.map((t) => {
@@ -1859,6 +1952,7 @@ function moderatorTicketRows(tickets: MockTicket[]): ModeratorTicket[] {
       reportedUser: reportedSummary,
       createdAt: t.createdAt,
       reports: [report],
+      ...conversationFields(t),
     } satisfies ModeratorTicket;
   });
 }
@@ -3439,7 +3533,7 @@ export function createMockClient(): OpenplaceApi {
       return { newTicketsIds: [] as string[] };
     },
 
-    setTicketStatus: async ({ ticketId, status, assignedReason }) => {
+    setTicketStatus: async ({ ticketId, status, assignedReason, message }) => {
       await delay();
       const staff = requireStaff();
       // Checks and texts of server routes/moderator.ts /moderator/set-ticket-status.
@@ -3477,7 +3571,10 @@ export function createMockClient(): OpenplaceApi {
       ticket.resolvedAt = new Date().toISOString();
       if (target && status === "timeout") applyTimeout(target, ticket.reason);
       if (target && status === "ban") applyBan(target, ticket.reason);
-      if (status !== "ignore" && ticket.reporterId !== staff.id) {
+      if (message) addTicketMessage(ticket, "staff", staff.id, message);
+      if (message && ticket.reporterId !== staff.id) {
+        notifyReporter(ticket, "Update on your report", message);
+      } else if (status !== "ignore" && ticket.reporterId !== staff.id) {
         db.notifications.unshift({
           id: db.nextIds.notification++,
           userId: ticket.reporterId,
@@ -3499,8 +3596,130 @@ export function createMockClient(): OpenplaceApi {
 
     countMyModeratorTickets: async () => {
       await delay();
+      const staff = requireStaff();
+      return db.tickets.filter((t) => t.resolution === null && t.claimedById === staff.id).length;
+    },
+
+    getTicketThread: async (ticketId) => {
+      await delay();
       requireStaff();
-      return 0;
+      const ticket = ticketOr404(ticketId);
+      return { messages: ticketMessages(ticket), claimedBy: conversationFields(ticket).claimedBy, imageUrl: ticket.image };
+    },
+
+    sendTicketMessage: async (ticketId, { body, note }) => {
+      await delay();
+      const staff = requireStaff();
+      const ticket = ticketOr404(ticketId);
+      const text = addTicketMessage(ticket, note ? "note" : "staff", staff.id, body);
+      if (!note && ticket.reporterId !== staff.id) notifyReporter(ticket, "Staff replied to your report", text);
+      saveDB();
+      return { messages: ticketMessages(ticket) };
+    },
+
+    claimTicket: async (ticketId, claimed) => {
+      await delay();
+      const staff = requireStaff();
+      const ticket = ticketOr404(ticketId);
+      if (claimed) ticket.claimedById ??= staff.id;
+      else delete ticket.claimedById;
+      saveDB();
+      return { claimedBy: conversationFields(ticket).claimedBy };
+    },
+
+    reopenTicket: async (ticketId) => {
+      await delay();
+      const staff = requireStaff();
+      const ticket = ticketOr404(ticketId);
+      if (ticket.resolution === null) throw new ApiError(409, "Ticket is already open", { error: "Ticket is already open", status: 409 });
+      ticket.resolution = null;
+      ticket.resolvedById = null;
+      if (ticket.reporterId !== staff.id) notifyReporter(ticket, "Your report was reopened", "Staff are looking at your report again. You can add a message under My reports.");
+      saveDB();
+      return { success: true };
+    },
+
+    getTicketTranscript: async (ticketId) => {
+      await delay();
+      requireStaff();
+      const ticket = ticketOr404(ticketId);
+      const lines = ticketMessages(ticket).map((m) => `[${m.createdAt}] ${m.author.name} (${m.kind}): ${m.body}`);
+      return { name: `ticket-${ticketId.slice(0, 8)}.txt`, text: [`Ticket ${ticketId}`, ticket.notes, "", ...lines, ""].join("\n") };
+    },
+
+    getUserReports: async (userId) => {
+      await delay();
+      requireStaff();
+      const side = (key: "reportedUserId" | "reporterId", other: "reportedUserId" | "reporterId") => {
+        const rows = db.tickets.filter((tk) => tk[key] === userId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        return {
+          total: rows.length,
+          reports: rows.slice(0, 10).map((tk) => {
+            const user = db.users.find((u) => u.id === tk[other]);
+            return { id: tk.id, reason: tk.reason, resolution: tk.resolution, createdAt: tk.createdAt, other: { userId: tk[other], name: user ? displayName(user) : `#${tk[other]}` } };
+          }),
+        };
+      };
+      return { about: side("reportedUserId", "reporterId"), filed: side("reporterId", "reportedUserId") };
+    },
+
+    getDiscordTicketCount: async () => {
+      await delay();
+      requireStaff();
+      return { enabled: true, open: discordTickets().filter((tk) => tk.ticket.status === "open").length };
+    },
+
+    getDiscordTickets: async (status, page = 1) => {
+      await delay();
+      requireStaff();
+      const rows = discordTickets().filter((tk) => tk.ticket.status === status);
+      return {
+        tickets: rows.map((tk) => {
+          const written = tk.messages.filter((m) => m.kind !== "bot");
+          return { ...tk.ticket, messageCount: written.length, waiting: status === "open" && written.at(-1)?.kind === "opener" };
+        }),
+        page,
+        pageSize: 20,
+        total: rows.length,
+      };
+    },
+
+    getDiscordTicket: async (id) => {
+      await delay();
+      requireStaff();
+      return structuredClone(discordTicketOr404(id));
+    },
+
+    replyToDiscordTicket: async (id, body) => {
+      await delay();
+      const staff = requireStaff();
+      const ticket = discordTicketOr404(id);
+      ticket.messages.push({ id: ticket.messages.length + 1, kind: "web", author: displayName(staff), body: body.trim(), ...plain, state: "sent", createdAt: new Date().toISOString() });
+      saveDB();
+      return structuredClone(ticket);
+    },
+
+    discordFileUrl: (key) => {
+      const label = key.startsWith("e-") ? "" : "<text x='12' y='30' font-size='14' fill='white'>grey map</text>";
+      return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${key.startsWith("e-") ? 64 : 360}' height='${key.startsWith("e-") ? 64 : 200}'><rect width='100%' height='100%' rx='8' fill='${key.startsWith("e-") ? "#f5b301" : "#64748b"}'/>${label}</svg>`)}`;
+    },
+
+    getDiscordTranscript: async (id) => {
+      await delay();
+      requireStaff();
+      const { messages } = discordTicketOr404(id);
+      return { name: `discord-ticket-${String(id).padStart(4, "0")}.txt`, text: `${messages.map((m) => `[${m.createdAt}] ${m.author}: ${m.body}`).join("\n")}\n` };
+    },
+
+    answerReport: async (ticketId, body) => {
+      await delay();
+      const me = currentUser();
+      const ticket = db.tickets.find((t) => t.id === ticketId && t.reporterId === me.id);
+      if (!ticket) throw new ApiError(404, "Report not found", { error: "Report not found", status: 404 });
+      if (ticket.resolution !== null) throw new ApiError(409, "This report is closed", { error: "This report is closed", status: 409 });
+      addTicketMessage(ticket, "player", me.id, body);
+      saveDB();
+      return { messages: playerMessages(ticket.messages) };
     },
 
     getPixelArea: async (_season, tileX, tileY, x0, y0, x1, y1) => {
@@ -4466,9 +4685,13 @@ export function createMockClient(): OpenplaceApi {
       let list = [...db.tickets].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       if (filters.status === "open") list = list.filter((tk) => tk.resolution === null);
       else if (filters.status === "closed") list = list.filter((tk) => tk.resolution !== null);
+      else if (filters.status === "waiting") list = list.filter((tk) => tk.resolution === null && conversationFields(tk).waiting);
+      else if (filters.status === "mine") list = list.filter((tk) => tk.resolution === null && tk.claimedById === db.currentUserId);
       if (filters.resolution) list = list.filter((tk) => tk.resolution === filters.resolution);
       if (filters.reason) list = list.filter((tk) => tk.reason === filters.reason);
       if (filters.reportedUserId) list = list.filter((tk) => tk.reportedUserId === filters.reportedUserId);
+      if (filters.reporterId) list = list.filter((tk) => tk.reporterId === filters.reporterId);
+      if (filters.ticketId) list = list.filter((tk) => tk.id === filters.ticketId);
       const total = list.length;
       const pageItems = list.slice((page - 1) * limit, page * limit);
       const binFor = (userId: number) => {
@@ -4493,6 +4716,7 @@ export function createMockClient(): OpenplaceApi {
           const bin = binFor(tk.reportedUserId);
           return {
             id: tk.id,
+            ...conversationFields(tk),
             reason: tk.reason,
             notes: tk.notes,
             ...chatField(tk),

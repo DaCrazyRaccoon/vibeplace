@@ -11,6 +11,7 @@ import { isStaffRole } from "../utils/roles.js";
  * Event types:
  *   "notification" — the receiving user has a new notification
  *   "ticket"       — a new report/ticket was filed (staff streams only)
+ *   "discord-ticket" — a Discord ticket changed (staff streams only)
  *   "appeal"       — a new appeal was submitted (staff streams only)
  *   "suspension"   — the receiving user's ban/timeout state changed
  *                    (banned, timed out, or lifted — e.g. appeal approved);

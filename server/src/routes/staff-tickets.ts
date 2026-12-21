@@ -1,6 +1,8 @@
 import { Request, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
 import { chatReportContext } from "../services/alliance-social.js";
+import type { TicketClaim } from "../services/ticket-claim.js";
+import type { ThreadSummary } from "../services/ticket-message.js";
 import { evidenceField } from "../services/ticket-evidence.js";
 
 /**
@@ -65,6 +67,15 @@ export function ticketListUser(user: { id: number; name: string; nickname: strin
 		discord: user.discord || "",
 		country: user.country,
 		banned: user.banned
+	};
+}
+
+/** A ticket's conversation in the staff lists: its length, whether the player waits for an answer, and who claimed it. */
+export function conversationFields(thread: ThreadSummary | undefined, claim: TicketClaim | undefined) {
+	return {
+		messageCount: thread?.count ?? 0,
+		waiting: thread?.waiting ?? false,
+		claimedBy: claim ? { userId: claim.id, name: claim.name } : null
 	};
 }
 

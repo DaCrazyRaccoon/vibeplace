@@ -61,6 +61,7 @@ const ModerationPage = lazy(() => import("@/pages/ModerationPage"));
 const RecycleBinPage = lazy(() => import("@/pages/RecycleBinPage"));
 const AppealsPage = lazy(() => import("@/pages/AppealsPage"));
 const RestoreRequestsPage = lazy(() => import("@/pages/RestoreRequestsPage"));
+const DiscordTicketsPage = lazy(() => import("@/pages/DiscordTicketsPage"));
 const BotFlagsPage = lazy(() => import("@/pages/BotFlagsPage"));
 const TicketBrowserPage = lazy(() => import("@/pages/TicketBrowserPage"));
 const NotFoundPage = lazy(() => import("@/pages/NotFoundPage"));
@@ -304,6 +305,14 @@ export default function App() {
           element={
             <RequireRole role="moderator">
               {page(RestoreRequestsPage)}
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/moderation/discord-tickets"
+          element={
+            <RequireRole role="moderator">
+              {page(DiscordTicketsPage)}
             </RequireRole>
           }
         />

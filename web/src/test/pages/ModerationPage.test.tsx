@@ -102,6 +102,9 @@ function ticket(overrides: Partial<ModeratorTicket> = {}): ModeratorTicket {
     },
     createdAt: "2026-09-01T10:00:00Z",
     reports: [report()],
+    messageCount: 0,
+    waiting: false,
+    claimedBy: null,
     ...overrides,
   };
 }
@@ -115,6 +118,7 @@ function statsOk() {
   mockApi.getModeratorSevereOpenTicketsCount.mockResolvedValue({ tickets: 1 });
   mockApi.countMyModeratorTickets.mockResolvedValue(2);
   mockApi.getPendingAppealCount.mockResolvedValue({ count: 0 });
+  mockApi.getDiscordTicketCount.mockResolvedValue({ enabled: false, open: 0 });
 }
 
 describe("ModerationPage", () => {
@@ -131,6 +135,7 @@ describe("ModerationPage", () => {
     mockApi.getRestoreRequestCount.mockReturnValue(pending());
     resetLive();
     vi.spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000001");
+    mockApi.getDiscordTicketCount.mockResolvedValue({ enabled: false, open: 0 });
   });
 
   describe("initial load", () => {

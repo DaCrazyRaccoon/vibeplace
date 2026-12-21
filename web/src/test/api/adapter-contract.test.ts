@@ -831,7 +831,7 @@ const cases: ContractCase[] = [
         method: "GET",
         path: "/report-user/mine",
         status: 200,
-        body: { reports: [{ id: "t1", createdAt: "2026-01-01T00:00:00.000Z", reportedUserId: 4, reportedName: "griefer", reason: "griefing", status: "review" }], page: 1, pageSize: 20, total: 1 },
+        body: { reports: [{ id: "t1", createdAt: "2026-01-01T00:00:00.000Z", reportedUserId: 4, reportedName: "griefer", reason: "griefing", status: "review", messages: [], canAnswer: true }], page: 1, pageSize: 20, total: 1 },
       },
     ],
     run: async (api) => {
@@ -839,7 +839,7 @@ const cases: ContractCase[] = [
       expect(keysOf(list)).toEqual(["page", "pageSize", "reports", "total"]);
       expect(list.pageSize).toBe(20);
       for (const report of list.reports) {
-        expect(keysOf(report)).toEqual(["createdAt", "id", "reason", "reportedName", "reportedUserId", "status"]);
+        expect(keysOf(report)).toEqual(["canAnswer", "createdAt", "id", "messages", "reason", "reportedName", "reportedUserId", "status"]);
         expect(["review", "action", "none"]).toContain(report.status);
       }
     },

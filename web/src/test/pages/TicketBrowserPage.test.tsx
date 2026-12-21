@@ -67,6 +67,9 @@ function ticket(overrides: Partial<BrowseTicket> = {}): BrowseTicket {
     reportedUser: { userId: 7, name: "griefer", banned: false, timedOut: false },
     moderator: null,
     pixelsErased: 0,
+    messageCount: 0,
+    waiting: false,
+    claimedBy: null,
     appealExpiresAt: null,
     ...overrides,
   };
@@ -141,6 +144,26 @@ describe("TicketBrowserPage", () => {
       renderAt(<TicketBrowserPage />, `${PATH}?reason=bogus`);
       expect(mockApi.browseTickets).toHaveBeenCalledWith({ status: "open", page: 1, limit: 15 });
       expect(screen.getByRole("combobox", { name: t("common.reason") })).toHaveTextContent(t("tickets.reason.all"));
+    });
+  });
+
+  describe("reopening and links from a profile", () => {
+    it("reopens a closed ticket after a confirm that says what stays", async () => {
+      mockApi.browseTickets.mockResolvedValue(page([ticket({ resolution: "ban" })]));
+      mockApi.reopenTicket.mockResolvedValue({ success: true });
+      renderAt(<TicketBrowserPage />, `${PATH}?status=closed`);
+      await userEvent.click(await screen.findByRole("button", { name: "Reopen" }));
+      const dialog = await screen.findByRole("alertdialog");
+      expect(dialog).toHaveTextContent("A ban or timeout stays in place.");
+      await userEvent.click(within(dialog).getByRole("button", { name: "Reopen" }));
+      await waitFor(() => expect(mockApi.reopenTicket).toHaveBeenCalledWith("bt-1"));
+    });
+
+    it("shows one player's reports and a way back to all", async () => {
+      renderAt(<TicketBrowserPage />, `${PATH}?status=all&reported=7`);
+      expect(mockApi.browseTickets).toHaveBeenCalledWith({ status: "all", page: 1, limit: 15, reportedUserId: 7 });
+      expect(await screen.findByText("Reports about #7")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Show all tickets" })).toHaveAttribute("href", PATH);
     });
   });
 

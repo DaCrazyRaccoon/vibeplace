@@ -9,9 +9,12 @@
 import { ChatReportQuote } from "@/components/ChatReportQuote";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArchiveRestore, ArrowLeft, Clock3, Eraser, MapPin, Ticket as TicketIcon } from "lucide-react";
-import { api } from "@/api";
+import { ArchiveRestore, ArrowLeft, Clock3, Eraser, MapPin, RotateCcw, Ticket as TicketIcon } from "lucide-react";
+import { toast } from "sonner";
+import { api, ApiError } from "@/api";
 import { withPixelOpProgress } from "@/components/staff/pixel-op-progress";
+import { TicketStateBadge } from "@/components/staff/TicketStateBadge";
+import { TicketCloseMessage, TicketConversation } from "@/components/staff/TicketConversation";
 import {
   BAN_REASON_MESSAGES,
   type BanReason,
@@ -38,28 +41,37 @@ import { useT } from "@/i18n";
 import { debounce, LIVE_REFETCH_DEBOUNCE_MS } from "@/lib/debounce";
 import { onLive } from "@/lib/live";
 import { BAN_REASONS, daysLeft, submitTicketResolution } from "@/lib/moderation";
+import { parsePositiveId } from "@/lib/parse";
 import { useLatestRequest } from "@/lib/use-latest-request";
 
 const PAGE_SIZE = 15;
+const STATUSES = ["all", "open", "waiting", "mine", "closed"] as const;
 
 export default function TicketBrowserPage() {
   const t = useT();
   const [searchParams, setSearchParams] = useSearchParams();
   // Only the known values reach the API; anything else is "open", what staff
-  // come here for. "All" and "Closed" are a choice, kept in the address.
+  // come here for. Any other is a choice, kept in the address.
   const statusParam = searchParams.get("status");
-  const status: "all" | "open" | "closed" = statusParam === "all" || statusParam === "closed" ? statusParam : "open";
+  const status = STATUSES.find((value) => value === statusParam) ?? "open";
   // Same rule for ?reason=: an unknown value is "all", so the API never gets
   // it and the select never shows an empty trigger (audit B-72).
   const reasonParam = searchParams.get("reason") ?? "";
   const reason = (BAN_REASONS as string[]).includes(reasonParam) ? reasonParam : "";
+  // One ticket or one player's reports, from the links on a staff profile.
+  const ticketId = searchParams.get("ticket") ?? "";
+  const reportedUserId = parsePositiveId(searchParams.get("reported") ?? "") ?? undefined;
+  const reporterId = parsePositiveId(searchParams.get("reporter") ?? "") ?? undefined;
   const page = Math.max(1, Number.parseInt(searchParams.get("page") ?? "1", 10) || 1);
 
   const [data, setData] = useState<BrowseTicketsResponse | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ ticket: BrowseTicket; status: TicketResolution } | null>(null);
+  /** Goes to the reporter when the ticket is closed. */
+  const [closeMessage, setCloseMessage] = useState("");
   const [banReason, setBanReason] = useState<BanReason>("griefing");
+  const [reopenTarget, setReopenTarget] = useState<BrowseTicket | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<BrowseTicket | null>(null);
 
   const setFilter = (patch: Record<string, string>) => {
@@ -77,6 +89,9 @@ export default function TicketBrowserPage() {
   const load = useCallback(() => {
     const filters: BrowseTicketFilters = { status, page, limit: PAGE_SIZE };
     if (reason) filters.reason = reason;
+    if (ticketId) filters.ticketId = ticketId;
+    if (reportedUserId) filters.reportedUserId = reportedUserId;
+    if (reporterId) filters.reporterId = reporterId;
     latest.run(
       api.browseTickets(filters),
       (result) => {
@@ -101,7 +116,7 @@ export default function TicketBrowserPage() {
       },
       () => setFailed(true),
     );
-  }, [status, reason, page, latest, setSearchParams]);
+  }, [status, reason, ticketId, reportedUserId, reporterId, page, latest, setSearchParams]);
 
   useEffect(() => {
     load();
@@ -117,6 +132,11 @@ export default function TicketBrowserPage() {
     };
   }, [load]);
 
+  const ask = (ticket: BrowseTicket, status: TicketResolution) => {
+    setCloseMessage("");
+    setPending({ ticket, status });
+  };
+
   const resolve = () => {
     if (!pending) return;
     setBusy(true);
@@ -124,6 +144,7 @@ export default function TicketBrowserPage() {
       ticketId: pending.ticket.id,
       status: pending.status,
       banReason,
+      message: closeMessage,
       t,
       onSuccess: () => {
         setPending(null);
@@ -131,6 +152,28 @@ export default function TicketBrowserPage() {
       },
     }).finally(() => setBusy(false));
   };
+
+  const reopen = () => {
+    if (!reopenTarget) return;
+    setBusy(true);
+    api
+      .reopenTicket(reopenTarget.id)
+      .then(() => {
+        toast.success(t("tickets.reopen.done"));
+        setReopenTarget(null);
+        load();
+      })
+      .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("tickets.chat.error")))
+      .finally(() => setBusy(false));
+  };
+
+  const only = ticketId
+    ? t("tickets.filter.single")
+    : reportedUserId
+      ? t("tickets.filter.reported", { id: reportedUserId })
+      : reporterId
+        ? t("tickets.filter.reporter", { id: reporterId })
+        : null;
 
   const restore = () => {
     if (!restoreTarget) return;
@@ -147,7 +190,7 @@ export default function TicketBrowserPage() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <Button asChild variant="ghost" size="icon" aria-label={t("common.back")}>
+        <Button asChild variant="ghost" size="icon" className="max-sm:size-11" aria-label={t("common.back")}>
           <Link to="/moderation">
             <ArrowLeft className="size-4" aria-hidden />
           </Link>
@@ -164,13 +207,15 @@ export default function TicketBrowserPage() {
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="filter-status">{t("tickets.filter.status")}</Label>
             <Select value={status} onValueChange={(value) => setFilter({ status: value })}>
-              <SelectTrigger id="filter-status" className="w-36">
+              <SelectTrigger id="filter-status" className="w-40 max-sm:h-11">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">{t("tickets.status.all")}</SelectItem>
-                <SelectItem value="open">{t("tickets.status.open")}</SelectItem>
-                <SelectItem value="closed">{t("tickets.status.closed")}</SelectItem>
+                {STATUSES.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {t(`tickets.status.${value}`)}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -180,7 +225,7 @@ export default function TicketBrowserPage() {
               value={reason === "" ? "all" : reason}
               onValueChange={(value) => setFilter({ reason: value })}
             >
-              <SelectTrigger id="filter-reason" className="w-52">
+              <SelectTrigger id="filter-reason" className="w-52 max-sm:h-11">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -198,6 +243,14 @@ export default function TicketBrowserPage() {
               {t("tickets.total", { count: data.pagination.total })}
             </p>
           ) : null}
+          {only ? (
+            <p className="flex w-full flex-wrap items-center gap-x-3 text-sm">
+              {only}
+              <Link to="/moderation/tickets" className="text-link underline-offset-4 hover:underline max-sm:py-3">
+                {t("tickets.filter.clear")}
+              </Link>
+            </p>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -213,17 +266,7 @@ export default function TicketBrowserPage() {
             <Card key={ticket.id}>
               <CardContent className="flex flex-col gap-2.5 pt-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  {ticket.resolution === null ? (
-                    <StatusBadge kind="pending">{t("tickets.status.open")}</StatusBadge>
-                  ) : (
-                    <StatusBadge kind={ticket.resolution === "ignore" ? "neutral" : "danger"}>
-                      {ticket.resolution === "ignore"
-                        ? t("tickets.resolution.ignore")
-                        : ticket.resolution === "timeout"
-                          ? t("tickets.resolution.timeout")
-                          : t("tickets.resolution.ban")}
-                    </StatusBadge>
-                  )}
+                  <TicketStateBadge resolution={ticket.resolution} />
                   <StatusBadge kind="warning">
                     {BAN_REASON_MESSAGES[ticket.reason as BanReason] ?? ticket.reason}
                   </StatusBadge>
@@ -258,7 +301,7 @@ export default function TicketBrowserPage() {
                   {ticket.chat ? null : (
                     <Link
                       to={`/?lat=${ticket.latitude}&lng=${ticket.longitude}&zoom=${ticket.zoom || 14}`}
-                      className="inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
+                      className="inline-flex items-center gap-1 text-xs text-link underline-offset-4 hover:underline max-sm:min-h-11"
                     >
                       <MapPin className="size-3.5" aria-hidden />
                       {t("moderation.ticket.viewOnMap")}
@@ -303,20 +346,37 @@ export default function TicketBrowserPage() {
                   </div>
                 ) : null}
 
+                <TicketConversation
+                  ticketId={ticket.id}
+                  reporterName={ticket.author.name}
+                  reportedName={ticket.reportedUser.name}
+                  open={ticket.resolution === null}
+                  messageCount={ticket.messageCount}
+                  waiting={ticket.waiting}
+                  claimedBy={ticket.claimedBy}
+                  withEvidence
+                  onChanged={load}
+                />
+
                 {/* Open tickets resolve inline */}
                 {ticket.resolution === null ? (
                   <div className="flex flex-wrap justify-end gap-2 pt-1">
-                    <Button variant="outline" size="sm" disabled={busy} onClick={() => setPending({ ticket, status: "ignore" })}>
+                    <Button variant="outline" size="sm" className="max-sm:h-11" disabled={busy} onClick={() => ask(ticket, "ignore")}>
                       {t("moderation.resolve.ignore")}
                     </Button>
-                    <Button variant="secondary" size="sm" disabled={busy} onClick={() => setPending({ ticket, status: "timeout" })}>
+                    <Button variant="secondary" size="sm" className="max-sm:h-11" disabled={busy} onClick={() => ask(ticket, "timeout")}>
                       {t("moderation.resolve.timeout")}
                     </Button>
-                    <Button variant="destructive" size="sm" disabled={busy} onClick={() => setPending({ ticket, status: "ban" })}>
+                    <Button variant="destructive" size="sm" className="max-sm:h-11" disabled={busy} onClick={() => ask(ticket, "ban")}>
                       {t("moderation.resolve.ban")}
                     </Button>
                   </div>
-                ) : null}
+                ) : (
+                  <Button variant="outline" size="sm" className="self-end max-sm:h-11" disabled={busy} onClick={() => setReopenTarget(ticket)}>
+                    <RotateCcw className="mr-1.5 size-4" aria-hidden />
+                    {t("tickets.reopen")}
+                  </Button>
+                )}
               </CardContent>
             </Card>
           ))}
@@ -349,7 +409,9 @@ export default function TicketBrowserPage() {
             : t("moderation.resolve.confirm.ignore.body")
         }
         onConfirm={resolve}
-      />
+      >
+        <TicketCloseMessage value={closeMessage} onChange={setCloseMessage} />
+      </ConfirmDialog>
 
       {/* Ban confirmation with reason picker */}
       <ConfirmDialog
@@ -379,6 +441,18 @@ export default function TicketBrowserPage() {
           </span>
         }
         onConfirm={resolve}
+      >
+        <TicketCloseMessage value={closeMessage} onChange={setCloseMessage} />
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={reopenTarget !== null}
+        onOpenChange={(open) => !open && setReopenTarget(null)}
+        busy={busy}
+        title={t("tickets.reopen.title")}
+        description={t("tickets.reopen.body")}
+        confirmLabel={t("tickets.reopen")}
+        onConfirm={reopen}
       />
 
       {/* Restore the reported user's binned pixels */}

@@ -23,6 +23,7 @@ export default {
           muted: "hsl(var(--text-muted) / <alpha-value>)",
         },
         border: "hsl(var(--border) / <alpha-value>)",
+        link: "hsl(var(--link) / <alpha-value>)",
         primary: {
           DEFAULT: "hsl(var(--primary) / <alpha-value>)",
           foreground: "hsl(var(--primary-foreground) / <alpha-value>)",

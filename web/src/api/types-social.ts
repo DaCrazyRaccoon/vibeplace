@@ -191,6 +191,13 @@ export interface WrappedWorld {
 /** review: waiting for a moderator; action: action was taken; none: no action. */
 export type MyReportStatus = "review" | "action" | "none";
 
+export interface MyReportMessage {
+  id: number;
+  from: "staff" | "you";
+  body: string;
+  createdAt: string;
+}
+
 export interface MyReport {
   id: string;
   createdAt: string;
@@ -198,6 +205,10 @@ export interface MyReport {
   reportedName: string;
   reason: string;
   status: MyReportStatus;
+  /** Oldest first. */
+  messages: MyReportMessage[];
+  /** The report is open, and staff are not three messages behind. */
+  canAnswer: boolean;
 }
 
 export interface MyReportsResponse {

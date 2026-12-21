@@ -2,6 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { badgeFields, topPainterId } from "./badges.js";
 import { liveStreakDays, meSocialFields } from "./streak.js";
 import { deleteLinkRows, meLinkFields } from "./link.js";
+import { deletePlayerMessages } from "./ticket-message.js";
 import { envNumber } from "../config/env.js";
 import { calculateChargeRecharge } from "../utils/charges.js";
 import { englishDataset, englishRecommendedTransformers, RegExpMatcher } from "obscenity";
@@ -383,6 +384,7 @@ export class UserService {
 			await tx.userTemplate.deleteMany({ where: { userId } });
 			await (await import("./friends.js")).deleteSocialRows(tx, userId);
 			await deleteLinkRows(tx, userId);
+			await deletePlayerMessages(tx, userId);
 			await tx.eventPollVote.deleteMany({ where: { userId } });
 			await tx.favoriteFolder.deleteMany({ where: { userId } });
 			await (await import("./template-gallery.js")).deleteGalleryOfUser(tx, userId);

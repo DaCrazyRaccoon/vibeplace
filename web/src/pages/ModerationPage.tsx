@@ -11,9 +11,10 @@ import { TicketEvidenceView } from "@/components/TicketEvidenceView";
 import { ChatReportQuote } from "@/components/ChatReportQuote";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { Bot, Clock3, Eraser, History, Inbox, MapPin, Scale, ShieldAlert, Trash2, UserRoundSearch } from "lucide-react";
+import { Bot, Clock3, Eraser, History, Inbox, MapPin, MessagesSquare, Scale, ShieldAlert, Trash2, UserRoundSearch } from "lucide-react";
 import { api } from "@/api";
 import { withPixelOpProgress } from "@/components/staff/pixel-op-progress";
+import { TicketCloseMessage, TicketConversation } from "@/components/staff/TicketConversation";
 import {
   BAN_REASON_MESSAGES,
   type BanReason,
@@ -85,6 +86,8 @@ export default function ModerationPage() {
     appeals: null,
   });
   const [pending, setPending] = useState<PendingResolution | null>(null);
+  /** Goes to the reporter when the ticket is closed. */
+  const [closeMessage, setCloseMessage] = useState("");
   const [banReason, setBanReason] = useState<BanReason>("griefing");
   const [busy, setBusy] = useState(false);
   /** Reported user whose pixels are about to be wiped (recycle-bin tool). */
@@ -104,6 +107,15 @@ export default function ModerationPage() {
   const [restoreRequests, setRestoreRequests] = useState(0);
   useEffect(() => {
     api.getRestoreRequestCount().then(({ count }) => setRestoreRequests(count)).catch(() => {});
+  }, []);
+  /** Discord tickets: null on a site without the bot. */
+  const [discordTickets, setDiscordTickets] = useState<number | null>(null);
+  useEffect(() => {
+    const read = () => {
+      api.getDiscordTicketCount().then(({ enabled, open }) => setDiscordTickets(enabled ? open : null)).catch(() => {});
+    };
+    read();
+    return onLive("discord-ticket", read);
   }, []);
   const loadAppealCount = useCallback(() => {
     api.getPendingAppealCount().then(({ count }) => setStats((s) => ({ ...s, appeals: count }))).catch(() => {});
@@ -185,6 +197,11 @@ export default function ModerationPage() {
     };
   }, [loadAppealCount]);
 
+  const ask = (ticket: ModeratorTicket, status: TicketResolution) => {
+    setCloseMessage("");
+    setPending({ ticket, status });
+  };
+
   const resolve = () => {
     if (!pending) return;
     setBusy(true);
@@ -192,6 +209,7 @@ export default function ModerationPage() {
       ticketId: pending.ticket.id,
       status: pending.status,
       banReason,
+      message: closeMessage,
       t,
       onSuccess: () => {
         setPending(null);
@@ -220,7 +238,7 @@ export default function ModerationPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold">{t("moderation.title")}</h1>
         <div className="flex flex-wrap gap-2">
-          <Button asChild variant="outline" className="relative">
+          <Button asChild variant="outline" className="relative max-sm:h-11">
             <Link to="/moderation/tickets">
               <Inbox className="mr-2 size-4" aria-hidden />
               {t("moderation.allTickets")}
@@ -234,13 +252,26 @@ export default function ModerationPage() {
               ) : null}
             </Link>
           </Button>
-          <Button asChild variant="outline">
+          {discordTickets !== null ? (
+            <Button asChild variant="outline" className="relative max-sm:h-11">
+              <Link to="/moderation/discord-tickets">
+                <MessagesSquare className="mr-2 size-4" aria-hidden />
+                {t("discordTickets.title")}
+                {discordTickets > 0 ? (
+                  <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
+                    {discordTickets > 9 ? "9+" : discordTickets}
+                  </span>
+                ) : null}
+              </Link>
+            </Button>
+          ) : null}
+          <Button asChild variant="outline" className="max-sm:h-11">
             <Link to="/moderation/recycle-bin">
               <Trash2 className="mr-2 size-4" aria-hidden />
               {t("moderation.recycleBin")}
             </Link>
           </Button>
-          <Button asChild variant="outline" className="relative">
+          <Button asChild variant="outline" className="relative max-sm:h-11">
             <Link to="/moderation/bot-flags">
               <Bot className="mr-2 size-4" aria-hidden />
               {t("antibot.flags.nav")}
@@ -251,7 +282,7 @@ export default function ModerationPage() {
               ) : null}
             </Link>
           </Button>
-          <Button asChild variant="outline" className="relative">
+          <Button asChild variant="outline" className="relative max-sm:h-11">
             <Link to="/moderation/restore-requests">
               <History className="mr-2 size-4" aria-hidden />
               {t("restoreRequests.nav")}
@@ -262,7 +293,7 @@ export default function ModerationPage() {
               ) : null}
             </Link>
           </Button>
-          <Button asChild variant="outline" className="relative">
+          <Button asChild variant="outline" className="relative max-sm:h-11">
             <Link to="/moderation/appeals">
               <Scale className="mr-2 size-4" aria-hidden />
               {t("appeals.nav")}
@@ -303,12 +334,12 @@ export default function ModerationPage() {
                 inputMode="numeric"
                 value={profileQuery}
                 onChange={(e) => setProfileQuery(e.target.value)}
-                className="w-32"
+                className="w-32 max-sm:h-11"
               />
             </div>
             {/* A running ticket action does not block the lookup (audit B-72:
                 the two shared one busy flag). */}
-            <Button type="submit" variant="outline">
+            <Button type="submit" variant="outline" className="max-sm:h-11">
               <UserRoundSearch className="mr-2 size-4" aria-hidden />
               {t("common.lookUp")}
             </Button>
@@ -373,7 +404,7 @@ export default function ModerationPage() {
                       {report.chat ? null : (
                         <Link
                           to={`/?lat=${report.reportedLatitude}&lng=${report.reportedLongitude}&zoom=${report.zoom || 14}`}
-                          className="inline-flex items-center gap-1 text-xs text-primary underline-offset-4 hover:underline"
+                          className="inline-flex items-center gap-1 text-xs text-link underline-offset-4 hover:underline max-sm:min-h-11"
                         >
                           <MapPin className="size-3.5" aria-hidden />
                           {t("moderation.ticket.viewOnMap")}
@@ -405,13 +436,26 @@ export default function ModerationPage() {
                   </div>
                 ))}
 
+                <TicketConversation
+                  ticketId={ticket.id}
+                  reporterName={ticket.author?.name ?? t("moderation.ticket.deletedUser")}
+                  open
+                  messageCount={ticket.messageCount}
+                  waiting={ticket.waiting}
+                  claimedBy={ticket.claimedBy}
+                  onChanged={() => {
+                    loadTickets(page);
+                    loadTicketStats();
+                  }}
+                />
+
                 <div className="flex flex-wrap justify-end gap-2 pt-1">
                   {ticket.reportedUser ? (
                     <Button
                       variant="outline"
                       size="sm"
                       disabled={busy}
-                      className="mr-auto text-danger hover:text-danger"
+                      className="mr-auto text-danger hover:text-danger max-sm:h-11"
                       onClick={() =>
                         setWipeTarget({
                           userId: ticket.reportedUser!.userId,
@@ -425,25 +469,25 @@ export default function ModerationPage() {
                   ) : null}
                   <Button
                     variant="outline"
-                    size="sm"
+                    size="sm" className="max-sm:h-11"
                     disabled={busy}
-                    onClick={() => setPending({ ticket, status: "ignore" })}
+                    onClick={() => ask(ticket, "ignore")}
                   >
                     {t("moderation.resolve.ignore")}
                   </Button>
                   <Button
                     variant="secondary"
-                    size="sm"
+                    size="sm" className="max-sm:h-11"
                     disabled={busy}
-                    onClick={() => setPending({ ticket, status: "timeout" })}
+                    onClick={() => ask(ticket, "timeout")}
                   >
                     {t("moderation.resolve.timeout")}
                   </Button>
                   <Button
                     variant="destructive"
-                    size="sm"
+                    size="sm" className="max-sm:h-11"
                     disabled={busy}
-                    onClick={() => setPending({ ticket, status: "ban" })}
+                    onClick={() => ask(ticket, "ban")}
                   >
                     {t("moderation.resolve.ban")}
                   </Button>
@@ -472,7 +516,9 @@ export default function ModerationPage() {
             : t("moderation.resolve.confirm.ignore.body")
         }
         onConfirm={resolve}
-      />
+      >
+        <TicketCloseMessage value={closeMessage} onChange={setCloseMessage} />
+      </ConfirmDialog>
 
       {/* Pixel wipe confirmation (recycle bin) */}
       <ConfirmDialog
@@ -514,7 +560,9 @@ export default function ModerationPage() {
           </span>
         }
         onConfirm={resolve}
-      />
+      >
+        <TicketCloseMessage value={closeMessage} onChange={setCloseMessage} />
+      </ConfirmDialog>
     </div>
   );
 }

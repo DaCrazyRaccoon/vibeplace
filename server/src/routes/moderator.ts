@@ -11,7 +11,10 @@ import { TicketService, TicketStateError } from "../services/ticket.js";
 import { batchPreviewBounds, logModAction, renderBinPreview } from "../services/moderation-log.js";
 import { UserService } from "../services/user.js";
 import { Prisma } from "@prisma/client";
-import { assignNewTickets, chatField, openTicketsCount, severeOpenTicketsCount, ticketListReport, ticketListUser } from "./staff-tickets.js";
+import { assignNewTickets, chatField, conversationFields, openTicketsCount, severeOpenTicketsCount, ticketListReport, ticketListUser } from "./staff-tickets.js";
+import { claimedOpenTicketIds, claimsOf } from "../services/ticket-claim.js";
+import { readTicketMessage, threadSummaries, waitingTicketIds } from "../services/ticket-message.js";
+import { ValidationError } from "../utils/error.js";
 import { evidenceField } from "../services/ticket-evidence.js";
 import {
 	listAreaPainters,
@@ -189,7 +192,9 @@ export default function (app: App) {
 			// One standing-pixel lookup serves both the reported users and the
 			// reporting authors (audit P31), cached 60 s (audit P-17); the total
 			// runs in the same round trip.
-			const [reportedCounts, timeoutCounts, pixelsCountMap, authorReportedCounts, sameIpData, totalCount] = await Promise.all([
+			const [threads, claims, reportedCounts, timeoutCounts, pixelsCountMap, authorReportedCounts, sameIpData, totalCount] = await Promise.all([
+				threadSummaries(prisma, tickets.map(t => t.id)),
+				claimsOf(prisma, tickets.map(t => ({ id: t.id, reportedUserId: t.reportedUser.id, createdAt: t.createdAt }))),
 				prisma.ticket.groupBy({
 					by: ["reportedUserId"],
 					_count: { id: true },
@@ -276,6 +281,7 @@ export default function (app: App) {
 
 				return {
 					id: ticket.id,
+					...conversationFields(threads.get(ticket.id), claims.get(ticket.id)),
 					author: author
 						? {
 								userId: author.id,
@@ -461,7 +467,7 @@ export default function (app: App) {
 
 	app.post("/moderator/set-ticket-status", authMiddleware, moderatorMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
-			const { ticketId, status, assignedReason } = req.body ?? {};
+			const { ticketId, status, assignedReason, message } = req.body ?? {};
 			if (typeof ticketId !== "string" || ticketId.length === 0) {
 				return res.status(HTTP_STATUS.BAD_REQUEST)
 					.json(createErrorResponse("Bad Request", HTTP_STATUS.BAD_REQUEST));
@@ -515,12 +521,18 @@ export default function (app: App) {
 					.json(createErrorResponse("Invalid ban reason", HTTP_STATUS.BAD_REQUEST));
 			}
 
+			const reply = message === undefined || message === null || message === "" ? undefined : readTicketMessage(message);
+
 			// The claim writes the chosen reason (audit B-19): written before
 			// it, the loser of two parallel resolutions changed the winner's.
-			await ticketService.resolve(ticketId, req.user!.id, resolution, parseOpId(req.body?.opId), isBanReason(assignedReason) ? assignedReason : undefined);
+			await ticketService.resolve(ticketId, req.user!.id, resolution, parseOpId(req.body?.opId), isBanReason(assignedReason) ? assignedReason : undefined, reply);
 			return res.status(200)
 				.json({});
 		} catch (error) {
+			if (error instanceof ValidationError) {
+				return res.status(400)
+					.json({ error: error.message, status: 400 });
+			}
 			// Another moderator resolved it first: a conflict, not a 500 (audit B-19).
 			if (error instanceof TicketStateError) {
 				return res.status(error.status)
@@ -532,10 +544,9 @@ export default function (app: App) {
 		}
 	});
 
-	app.get("/moderator/count-my-tickets", authMiddleware, moderatorMiddleware, async (_req, res) => {
+	app.get("/moderator/count-my-tickets", authMiddleware, moderatorMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
-			// TODO
-			return res.json(0);
+			return res.json((await claimedOpenTicketIds(prisma, req.user!.id)).length);
 		} catch (error) {
 			console.error("Error counting my tickets:", error);
 			return res.status(500)
@@ -755,7 +766,7 @@ export default function (app: App) {
 	 * each reported user's recycle-bin state (pixels erased? appeal time left)
 	 * so staff can restore straight from the list.
 	 */
-	app.get("/moderator/tickets/browse", authMiddleware, moderatorMiddleware, async (req, res) => {
+	app.get("/moderator/tickets/browse", authMiddleware, moderatorMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const page = Number.parseInt(req.query["page"] as string) || 1;
 			const limit = Math.min(100, Math.max(1, Number.parseInt(req.query["limit"] as string) || 20));
@@ -763,17 +774,35 @@ export default function (app: App) {
 			const resolution = req.query["resolution"] as string | undefined;
 			const reason = req.query["reason"] as string | undefined;
 			const reportedUserId = Number.parseInt(req.query["reportedUserId"] as string) || 0;
-			if (!Number.isInteger(page) || page < 1 || page > 10_000 || !["all", "open", "closed"].includes(status)) {
+			const reporterId = Number.parseInt(req.query["reporterId"] as string) || 0;
+			const ticketId = req.query["ticketId"];
+			if (!Number.isInteger(page) || page < 1 || page > 10_000 || !["all", "open", "closed", "waiting", "mine"].includes(status)) {
 				return res.status(400)
 					.json({ error: "Bad Request", status: 400 });
 			}
 
 			const where: Record<string, unknown> = {};
-			if (status === "open") where["resolution"] = null;
-			else if (status === "closed") where["resolution"] = { not: null };
+			switch (status) {
+			case "open":
+				where["resolution"] = null;
+				break;
+			case "closed":
+				where["resolution"] = { not: null };
+				break;
+			// Open tickets whose player wrote last.
+			case "waiting":
+				Object.assign(where, { resolution: null, id: { in: await waitingTicketIds(prisma) } });
+				break;
+			// Open tickets the caller claimed.
+			case "mine":
+				where["id"] = { in: await claimedOpenTicketIds(prisma, req.user!.id) };
+				break;
+			}
 			if (resolution && ["ignore", "timeout", "ban"].includes(resolution)) where["resolution"] = resolution;
 			if (reason) where["reason"] = reason;
 			if (reportedUserId > 0) where["reportedUserId"] = reportedUserId;
+			if (reporterId > 0) where["userId"] = reporterId;
+			if (typeof ticketId === "string" && ticketId !== "") where["id"] = ticketId;
 
 			const [total, tickets] = await Promise.all([
 				prisma.ticket.count({ where }),
@@ -798,6 +827,11 @@ export default function (app: App) {
 						moderatorUser: { select: { id: true, name: true, nickname: true } }
 					}
 				})
+			]);
+
+			const [threads, claims] = await Promise.all([
+				threadSummaries(prisma, tickets.map(t => t.id)),
+				claimsOf(prisma, tickets.map(t => ({ id: t.id, reportedUserId: t.reportedUser.id, createdAt: t.createdAt })))
 			]);
 
 			// The image is not read for this list; a ticket without one may be the
@@ -825,6 +859,7 @@ export default function (app: App) {
 					const bin = binByUser.get(ticket.reportedUser.id);
 					return {
 						id: ticket.id,
+						...conversationFields(threads.get(ticket.id), claims.get(ticket.id)),
 						reason: ticket.reason,
 						notes: ticket.notes,
 						...chatField(ticket.notes, !withoutImage.has(ticket.id)),

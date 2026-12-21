@@ -1248,3 +1248,66 @@ model RestoreRequest {
   @@index([status, createdAt])
   @@index([userId, createdAt])
 }
+
+/// A line of a ticket's conversation (services/ticket-message.ts).
+model TicketMessage {
+  id        Int      @id @default(autoincrement())
+  ticketId  String
+  authorId  Int
+  /// staff (sent to the reporter), player (the reporter's answer) or note (staff only).
+  kind      String   @db.VarChar(16)
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, id])
+  @@index([authorId])
+}
+
+/// A ticket of the Discord server, copied by the bot (services/discord-ticket.ts). The id is the bot's ticket number.
+model DiscordTicket {
+  id          Int       @id
+  category    String    @db.VarChar(40)
+  site        String?   @db.VarChar(100)
+  openerId    String    @db.VarChar(32)
+  openerName  String    @db.VarChar(100)
+  siteUserId  Int?
+  /// The form, JSON: [{ label, value }].
+  answers     String    @db.Text
+  /// open or closed.
+  status      String    @db.VarChar(16)
+  claimedBy   String?   @db.VarChar(100)
+  closedBy    String?   @db.VarChar(100)
+  closeReason String?   @db.VarChar(300)
+  createdAt   DateTime
+  closedAt    DateTime?
+
+  @@index([status, createdAt])
+  @@index([siteUserId])
+}
+
+model DiscordTicketMessage {
+  id         Int      @id @default(autoincrement())
+  ticketId   Int
+  /// The message on Discord; null until the bot posted a reply from the website.
+  discordId  String?  @unique @db.VarChar(32)
+  /// opener, member, staff, bot, or web (a reply written on the website).
+  kind       String   @db.VarChar(16)
+  authorName String   @db.VarChar(100)
+  siteUserId Int?
+  body       String   @db.Text
+  /// Attachments and stickers, JSON (DiscordFile); the bytes are in services/discord-file.ts.
+  files      String?  @db.MediumText
+  /// Link previews, JSON (DiscordEmbed).
+  embeds     String?  @db.MediumText
+  /// Discord id of the message this one answers.
+  replyTo    String?  @db.VarChar(32)
+  forwarded  Boolean  @default(false)
+  editedAt   DateTime?
+  deletedAt  DateTime?
+  /// pending until the bot posted it, then sent; failed when it could not.
+  state      String   @default("sent") @db.VarChar(16)
+  createdAt  DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+  @@index([state])
+}

@@ -380,7 +380,23 @@ export interface OpenplaceApi {
   getModeratorSevereOpenTicketsCount(): Promise<{ tickets: number }>;
   assignNewModeratorTickets(): Promise<{ newTicketsIds: string[] }>;
   setTicketStatus(req: SetTicketStatusRequest): Promise<Record<string, never>>;
+  /** Open tickets the caller claimed. */
   countMyModeratorTickets(): Promise<number>;
+  getTicketThread(ticketId: string): Promise<import("./types").TicketThread>;
+  /** To the reporter, or a note only staff see. */
+  sendTicketMessage(ticketId: string, req: { body: string; note?: boolean }): Promise<{ messages: import("./types").TicketMessage[] }>;
+  reopenTicket(ticketId: string): Promise<{ success: true }>;
+  getTicketTranscript(ticketId: string): Promise<import("./types").TicketTranscript>;
+  getUserReports(userId: number): Promise<import("./types").UserReports>;
+  /** `enabled` is false on a site without the Discord bot. */
+  getDiscordTicketCount(): Promise<{ enabled: boolean; open: number }>;
+  getDiscordTickets(status: "open" | "closed", page?: number): Promise<import("./types").DiscordTicketsPage>;
+  getDiscordTicket(id: number): Promise<import("./types").DiscordTicketThread>;
+  /** The bot posts it in the ticket's channel as "<name>: <text>". */
+  replyToDiscordTicket(id: number, body: string): Promise<import("./types").DiscordTicketThread>;
+  discordFileUrl(key: string): string;
+  getDiscordTranscript(id: number): Promise<import("./types").TicketTranscript>;
+  claimTicket(ticketId: string, claimed: boolean): Promise<{ claimedBy: import("./types").TicketClaimant | null }>;
   /** Bulk "who painted" — little-endian uint32 user ids, row-major. */
   getPixelArea(
     season: Season,
@@ -657,6 +673,7 @@ export interface OpenplaceApi {
   getWrapped(year?: number): Promise<import("./types-social").WrappedYear>;
   /** The caller's own reports and what became of them, 20 a page. */
   getMyReports(page?: number): Promise<import("./types-social").MyReportsResponse>;
+  answerReport(ticketId: string, body: string): Promise<{ messages: import("./types-social").MyReportMessage[] }>;
 
   /* Group F: account linking (types-link.ts) */
   /** The link form of this server, the caller's own latest request and whether the account is linked. */

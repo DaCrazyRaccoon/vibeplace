@@ -26,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { UserReportsList } from "@/components/staff/UserReportsList";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state";
 import { cn } from "@/lib/utils";
@@ -251,6 +252,8 @@ export function UserProfileModeration({
           </ul>
         )}
       </div>
+
+      <UserReportsList userId={userId} />
 
       <ConfirmDialog
         open={action !== null}
