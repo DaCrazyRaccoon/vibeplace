@@ -488,7 +488,12 @@ export function mockPublicView(event: MockEventRecord): {
   }
   if (type === "hill") {
     const config = event.config as HillEventConfig;
-    const state = event.state as { points?: Record<string, number>; top?: Array<{ userId: number; name: string; points: number }>; pixels?: number };
+    const state = event.state as {
+      points?: Record<string, number>;
+      standing?: Record<string, number>;
+      top?: Array<{ userId: number; name: string; points: number }>;
+      pixels?: number;
+    };
     const center = worldPixelToLatLng(config.tileX * TILE_SIZE + TILE_SIZE / 2, config.tileY * TILE_SIZE + TILE_SIZE / 2);
     const points = Object.values(state.points ?? {});
     return {
@@ -497,7 +502,7 @@ export function mockPublicView(event: MockEventRecord): {
       locationLng: center.lng,
       play: {
         tile: { tileX: config.tileX, tileY: config.tileY },
-        top: (state.top ?? []).slice(0, 10),
+        top: (state.top ?? []).slice(0, 10).map((player) => ({ ...player, standing: state.standing?.[player.userId] ?? 0 })),
         players: points.filter((n) => n > 0).length,
         points: points.reduce((sum, n) => sum + n, 0),
         pixels: state.pixels ?? 0,

@@ -928,6 +928,7 @@ export function createEventsExtraMock(world: EventsExtraWorld): ExtraApi {
       const event = world.events().find((entry) => entry.id === id && !entry.endedAt && entry.startsAt <= now && entry.endsAt > now);
       if (!event) throw fail(404, "This event is not running");
       const stress = stressStandings(world);
+      const standingOf = event.type === "hill" ? ((event.state as { standing?: Record<string, number> }).standing ?? {}) : null;
       const order = (stress?.order ?? [...liveStandings(world, event)].map(([userId, pixels]) => ({ userId, pixels })))
         .filter((entry) => entry.pixels > 0)
         .sort((a, b) => b.pixels - a.pixels || a.userId - b.userId);
@@ -935,7 +936,9 @@ export function createEventsExtraMock(world: EventsExtraWorld): ExtraApi {
         let first = index;
         while (first > 0 && order[first - 1].pixels === order[index].pixels) first--;
         const entry = order[index];
-        return { rank: first + 1, userId: entry.userId, name: world.nameOf(entry.userId) ?? stress?.names[entry.userId] ?? `#${entry.userId}`, pixels: entry.pixels };
+        const base = { rank: first + 1, userId: entry.userId, name: world.nameOf(entry.userId) ?? stress?.names[entry.userId] ?? `#${entry.userId}`, pixels: entry.pixels };
+        // Like the server: King of the hill rows also carry the pixels standing on the tile.
+        return standingOf ? { ...base, standing: standingOf[entry.userId] ?? 0 } : base;
       };
       const viewer = world.viewer();
       const mine = viewer ? order.findIndex((entry) => entry.userId === viewer.id) : -1;

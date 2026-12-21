@@ -76,6 +76,8 @@ export interface EventLeaderboardRow {
   userId: number;
   name: string;
   pixels: number;
+  /** King of the hill: the player's pixels standing on the tile (pixels holds the points). */
+  standing?: number;
 }
 
 /** GET /event/:id/leaderboard: a running event, rebuilt by the server every 30 s at most. */

@@ -1424,7 +1424,8 @@ export interface TreasurePlay {
 export interface HillPlay {
   tile: { tileX: number; tileY: number };
   /** Painters with the most points, most first (top 10). */
-  top: Array<{ userId: number; name: string; points: number }>;
+  /** standing: the player's pixels on the tile at the last count. */
+  top: Array<{ userId: number; name: string; points: number; standing?: number }>;
   /** Painters with any points. */
   players: number;
   /** All points scored so far. */

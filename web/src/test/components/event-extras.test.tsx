@@ -1,6 +1,6 @@
 /** components/events: the leaderboard of a running event and the template poll chip with its dialog. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { toast } from "sonner";
@@ -10,6 +10,7 @@ import { timeLeftText } from "@/components/events/event-text";
 import { translate } from "@/i18n";
 import { ApiError, type EventLeaderboard as Board, type EventPoll, type EventPollList } from "@/api/types";
 import { useAuthStore } from "@/stores/auth";
+import { useHillUnit } from "@/map/hill-unit";
 import { apiMock, deferred, resetApiMock } from "./helpers/api-mock";
 import { resetStores } from "./helpers/stores";
 
@@ -44,6 +45,27 @@ describe("EventLeaderboard", () => {
         <EventLeaderboard eventId={5} />
       </MemoryRouter>,
     );
+
+  it("King of the hill follows the panel's choice: points or the pixels standing on the tile", async () => {
+    useHillUnit.setState({ unit: "points" });
+    apiMock.getEventLeaderboard.mockResolvedValue({
+      ...board(0),
+      type: "hill",
+      counts: "points",
+      players: [
+        { rank: 1, userId: 100, name: "Ann", pixels: 11_369_326_871, standing: 1_480 },
+        { rank: 2, userId: 101, name: "Bo", pixels: 9_261_218_946, standing: 37 },
+      ],
+    });
+    show();
+    expect(await screen.findByText("11,369,326,871")).toBeInTheDocument();
+    expect(screen.getByText("Points")).toBeInTheDocument();
+    act(() => useHillUnit.getState().setUnit("pixels"));
+    expect(screen.getByText("Pixels on the tile")).toBeInTheDocument();
+    expect(screen.getByText("1,480")).toBeInTheDocument();
+    expect(screen.getByText("37")).toBeInTheDocument();
+    expect(screen.queryByText("11,369,326,871")).toBeNull();
+  });
 
   it("holds its place with skeleton rows, then lists the first ten", async () => {
     const answer = deferred<Board>();

@@ -37,6 +37,8 @@ import { cn } from "@/lib/utils";
 import { EVENT_TYPE_ICONS } from "./event-icons";
 import { EventLeaderboard } from "@/components/events/EventLeaderboard";
 import { EventPolls } from "@/components/events/EventPolls";
+import { HillUnitToggle } from "@/components/events/HillUnitToggle";
+import { useHillUnit } from "@/map/hill-unit";
 import { useTemplates } from "@/templates/store";
 
 const REFRESH_MS = 60_000;
@@ -308,11 +310,15 @@ function compactPoints(points: number): string {
 
 function HillBody({ play }: { play: HillPlay }) {
   const t = useT();
+  const unit = useHillUnit((state) => state.unit);
   return (
     <>
-      <p className="text-sm">
-        {play.top[0] ? t("event.hill.leader", { name: play.top[0].name }) : t("event.hill.nobody")}
-      </p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 text-sm">
+          {play.top[0] ? t("event.hill.leader", { name: play.top[0].name }) : t("event.hill.nobody")}
+        </p>
+        {play.top.length > 0 ? <HillUnitToggle /> : null}
+      </div>
       {play.top.length > 0 ? (
         <ol className="flex flex-col gap-1 text-sm">
           {play.top.map((player, index) => (
@@ -321,11 +327,17 @@ function HillBody({ play }: { play: HillPlay }) {
                 <span className="mr-1.5 tabular-nums text-text-muted">{index + 1}</span>
                 {player.name}
               </span>
-              <span className="shrink-0 tabular-nums text-text-muted" title={t("event.hill.exact", { points: player.points.toLocaleString() })}>
-                {play.points > 0
-                  ? t("event.hill.share", { points: compactPoints(player.points), percent: Math.floor((player.points * 100) / play.points) })
-                  : t("event.hill.points", { points: compactPoints(player.points) })}
-              </span>
+              {unit === "pixels" ? (
+                <span className="shrink-0 tabular-nums text-text-muted">
+                  {t("event.hill.pixels", { pixels: (player.standing ?? 0).toLocaleString() })}
+                </span>
+              ) : (
+                <span className="shrink-0 tabular-nums text-text-muted" title={t("event.hill.exact", { points: player.points.toLocaleString() })}>
+                  {play.points > 0
+                    ? t("event.hill.share", { points: compactPoints(player.points), percent: Math.floor((player.points * 100) / play.points) })
+                    : t("event.hill.points", { points: compactPoints(player.points) })}
+                </span>
+              )}
             </li>
           ))}
         </ol>

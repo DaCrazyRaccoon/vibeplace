@@ -1032,6 +1032,13 @@ describe("event types", () => {
 			const counted = (await eventRow(id)).state;
 			expect(counted.standing)
 				.toEqual({ [r1.user.id]: 3, [r2.user.id]: 1 });
+			// Each leader's standing pixels go out with the panel and the live leaderboard.
+			await prisma.gameEvent.update({ where: { id }, data: { state: JSON.stringify({ ...counted, top: [{ userId: r1.user.id, name: "hill_r1", points: 9 }] }) } });
+			invalidateEventCache();
+			expect((await activeEvent(id))!.play.top)
+				.toEqual([{ userId: r1.user.id, name: "hill_r1", points: 9, standing: 3 }]);
+			await prisma.gameEvent.update({ where: { id }, data: { state: JSON.stringify(counted) } });
+			invalidateEventCache();
 
 			// Two minutes pass, then the event ends.
 			await prisma.gameEvent.update({

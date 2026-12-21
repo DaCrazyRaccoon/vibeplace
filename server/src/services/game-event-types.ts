@@ -537,7 +537,9 @@ export function publicEventView(event: ViewInput): { tiles: EventTile[]; activeT
 			locationLng: center.lng,
 			play: {
 				tile: { tileX: config.tileX, tileY: config.tileY },
-				top: (state.top ?? []).slice(0, 10),
+				// Each leader's pixels standing on the tile at the last count, beside the points.
+				top: (state.top ?? []).slice(0, 10)
+					.map(player => ({ ...player, standing: Number(state.standing?.[player.userId]) || 0 })),
 				players: points.filter(n => n > 0).length,
 				points: points.reduce((sum, n) => sum + n, 0),
 				pixels: Number(state.pixels) || 0,

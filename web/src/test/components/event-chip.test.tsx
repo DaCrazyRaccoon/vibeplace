@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { EventChips } from "@/components/map/EventChip";
 import { useEventGhost } from "@/map/event-ghost";
 import { useEventChipHidden } from "@/map/event-chip-hidden";
+import { useHillUnit } from "@/map/hill-unit";
 import { useAuthStore } from "@/stores/auth";
 import type { ActiveGameEvent, MyGameEvent } from "@/api/types";
 import { PALETTE } from "@/game/palette";
@@ -103,6 +104,7 @@ function renderChips(events: ActiveGameEvent[], mine: MyGameEvent[] = []) {
 const signIn = () => useAuthStore.setState({ user: { id: 2, name: "demo" } as never });
 
 beforeEach(() => {
+  useHillUnit.setState({ unit: "points" });
   resetApiMock();
   resetStores();
   vi.clearAllMocks();
@@ -315,8 +317,8 @@ describe("EventChips", () => {
       play: {
         tile: { tileX: 300, tileY: 300 },
         top: [
-          { userId: 1, name: "Ann", points: 1_234_567 },
-          { userId: 2, name: "Bo", points: 411_523 },
+          { userId: 1, name: "Ann", points: 1_234_567, standing: 1_480 },
+          { userId: 2, name: "Bo", points: 411_523, standing: 37 },
         ],
         players: 2,
         points: 1_646_090,
@@ -335,6 +337,12 @@ describe("EventChips", () => {
     expect(within(panel).getByTitle("1,234,567 points")).toBeInTheDocument();
     expect(panel).toHaveTextContent("400 droplets are shared by points");
     expect(panel).toHaveTextContent("Painting over other players is allowed in this event's area");
+    // Pixels shows how many of each leader's pixels stand on the tile, and the choice is kept.
+    await user.click(within(panel).getByRole("radio", { name: "Pixels" }));
+    expect(panel).toHaveTextContent("1,480 px");
+    expect(panel).toHaveTextContent("37 px");
+    expect(panel).not.toHaveTextContent("1.2M pts");
+    expect(useHillUnit.getState().unit).toBe("pixels");
   });
 
   it("hides a chip from the bar, and its notification switch brings it back", async () => {

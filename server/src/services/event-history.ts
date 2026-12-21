@@ -451,9 +451,12 @@ export async function liveLeaderboard(prisma: PrismaClient, eventId: number, vie
 		while (first > 0 && board.order[first - 1]!.pixels === board.order[index]!.pixels) first--;
 		return first + 1;
 	};
+	// King of the hill ranks by points; each row also says how many of its pixels stand on the tile now.
+	const standingOf = event.type === "hill" ? (event.state as HillState).standing ?? {} : null;
 	const row = (index: number, name: string) => {
 		const entry = board.order[index]!;
-		return { rank: rankAt(index), userId: entry.userId, name, pixels: entry.pixels };
+		const base = { rank: rankAt(index), userId: entry.userId, name, pixels: entry.pixels };
+		return standingOf ? { ...base, standing: Number(standingOf[entry.userId]) || 0 } : base;
 	};
 	const mineIndex = viewerId === null ? -1 : board.order.findIndex(entry => entry.userId === viewerId);
 	let me = null;

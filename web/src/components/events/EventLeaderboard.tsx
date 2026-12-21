@@ -11,6 +11,7 @@ import { PlayerLink } from "@/components/social/PlayerLink";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLatestRequest } from "@/lib/use-latest-request";
+import { useHillUnit } from "@/map/hill-unit";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +45,7 @@ export function EventLeaderboard({ eventId, onNavigate }: { eventId: number; onN
   const [board, setBoard] = useState<Board | null>(null);
   const [failed, setFailed] = useState(false);
   const [all, setAll] = useState(false);
+  const hillUnit = useHillUnit((state) => state.unit);
 
   const load = useCallback(() => {
     latest.run(
@@ -69,12 +71,18 @@ export function EventLeaderboard({ eventId, onNavigate }: { eventId: number; onN
   const shown = board ? (all ? board.players : board.players.slice(0, LEADERBOARD_SHORT)) : [];
   const me: EventLeaderboardRow | null = board?.me ?? null;
   const pinned = me && !shown.some((row) => row.userId === me.userId) ? me : null;
+  // King of the hill can show each player's pixels on the tile in place of the points (the toggle is in the panel above).
+  const hill = board?.type === "hill";
+  const asPixels = hill && hillUnit === "pixels";
+  const valueOf = (row: EventLeaderboardRow) => (asPixels ? row.standing ?? 0 : row.pixels).toLocaleString();
 
   return (
     <section aria-label={t("eventx.board.title")} className="flex flex-col gap-1.5 border-t border-border pt-2.5">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sm font-semibold">{t("eventx.board.title")}</h3>
-        {board ? <span className="text-xs text-text-muted">{t(`eventx.board.counts.${board.counts}`)}</span> : null}
+        {board ? (
+          <span className="text-xs text-text-muted">{asPixels ? t("eventx.board.counts.standing") : t(`eventx.board.counts.${board.counts}`)}</span>
+        ) : null}
       </div>
       {failed ? (
         <div role="alert" className="flex items-center justify-between gap-2 text-sm text-text-muted">
@@ -99,12 +107,12 @@ export function EventLeaderboard({ eventId, onNavigate }: { eventId: number; onN
         <>
           <ol className="flex flex-col">
             {shown.map((row) => (
-              <RankRow key={row.userId} row={row} own={row.userId === me?.userId} value={row.pixels.toLocaleString()} onNavigate={onNavigate} />
+              <RankRow key={row.userId} row={row} own={row.userId === me?.userId} value={valueOf(row)} onNavigate={onNavigate} />
             ))}
           </ol>
           {pinned ? (
             <ol aria-label={t("eventx.board.you")} className="flex flex-col border-t border-dashed border-border pt-1">
-              <RankRow row={pinned} own value={pinned.pixels.toLocaleString()} onNavigate={onNavigate} />
+              <RankRow row={pinned} own value={valueOf(pinned)} onNavigate={onNavigate} />
             </ol>
           ) : null}
           {!all && board.players.length > LEADERBOARD_SHORT ? (
