@@ -2,27 +2,29 @@ import { App, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
 import { authMiddleware, requireRole } from "../middleware/auth.js";
 import { getGriefHeatmap } from "../services/grief-heatmap.js";
-import { isLockConflict } from "../services/pixel-moderation.js";
 import { rateLimiter } from "../services/rate-limiter.js";
 import {
 	createRestoreRequest,
 	dismissRestoreRequest,
 	listRestoreRequests,
+	openRestoreRequestCount,
 	previewRestoreRequest,
 	readRestoreRequest,
 	restoreRequestImage,
 	type RestoreRequestStatus,
 	runRestoreRequest
 } from "../services/restore-request.js";
-import { TemplateRestoreBusyError, TemplateRestoreDriftError, TemplateRestoreError, TemplateRestoreTooLargeError } from "../services/template-restore.js";
 import { AuthenticatedRequest } from "../types/index.js";
 import { ValidationError } from "../utils/error.js";
 import { isStaffRole } from "../utils/roles.js";
+import { answerRestoreError, previewRefusal, readConfirmCount, refuse, runRefusal } from "./template-restore.js";
 
 /**
- * Restore requests (services/restore-request.ts):
+ * Restore requests (services/restore-request.ts). Previews and runs count
+ * towards the same limits as the template restore (routes/template-restore.ts).
  *   POST /restore-requests                         a player files one
  *   GET  /moderator/restore-requests?status=open   the staff list
+ *   GET  /moderator/restore-requests/count         { count } of the open ones
  *   GET  /moderator/restore-requests/:id/image     the snapshot picture
  *   POST /moderator/restore-requests/:id/preview   what a restore would do
  *   POST /moderator/restore-requests/:id/restore   paints it back { confirmCount? }
@@ -36,24 +38,15 @@ export const RESTORE_REQUESTS_PER_DAY = 5;
 
 const STATUSES: ReadonlySet<string> = new Set<RestoreRequestStatus>(["open", "restored", "dismissed"]);
 
-function refuse(res: Response, status: number, error: string, extra: Record<string, unknown> = {}) {
-	return res.status(status)
-		.json({ error, status, ...extra });
-}
-
-function idOf(req: AuthenticatedRequest): number | null {
+function idOf(req: AuthenticatedRequest): number {
 	const id = Number(req.params["id"]);
-	return Number.isInteger(id) && id > 0 ? id : null;
+	if (!Number.isInteger(id) || id <= 0) throw new ValidationError("Bad id");
+	return id;
 }
 
 function answer(error: unknown, res: Response, what: string) {
-	if (error instanceof ValidationError || error instanceof TemplateRestoreError) return refuse(res, 400, error.message);
-	if (error instanceof TemplateRestoreTooLargeError) return refuse(res, 400, error.message, { ...error.preview });
-	if (error instanceof TemplateRestoreDriftError) return refuse(res, 409, error.message, { ...error.preview });
-	if (error instanceof TemplateRestoreBusyError) return refuse(res, 429, error.message);
-	if (isLockConflict(error)) return refuse(res, 503, "The canvas is busy here. Try again.");
-	console.error(`Error ${what}:`, error);
-	return refuse(res, 500, "Internal Server Error");
+	if (error instanceof ValidationError) return refuse(res, 400, error.message);
+	return answerRestoreError(error, res, what);
 }
 
 export default function (app: App) {
@@ -90,10 +83,17 @@ export default function (app: App) {
 		}
 	});
 
+	app.get("/moderator/restore-requests/count", authMiddleware, moderatorMiddleware, async (_req: AuthenticatedRequest, res) => {
+		try {
+			return res.json({ count: await openRestoreRequestCount(prisma) });
+		} catch (error) {
+			return answer(error, res, "counting restore requests");
+		}
+	});
+
 	app.get("/moderator/restore-requests/:id/image", authMiddleware, moderatorMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
-			const id = idOf(req);
-			const image = id === null ? null : await restoreRequestImage(prisma, id);
+			const image = await restoreRequestImage(prisma, idOf(req));
 			if (!image) return refuse(res, 404, "Restore request not found");
 			res.setHeader("Content-Type", "image/png");
 			res.setHeader("Cache-Control", "private, max-age=3600");
@@ -106,7 +106,8 @@ export default function (app: App) {
 	app.post("/moderator/restore-requests/:id/preview", authMiddleware, moderatorMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const id = idOf(req);
-			if (id === null) return refuse(res, 400, "Bad id");
+			const refusal = previewRefusal(req.user!.id);
+			if (refusal) return refuse(res, 429, refusal);
 			return res.json(await previewRestoreRequest(prisma, id, { id: req.user!.id, role: req.user!.role! }));
 		} catch (error) {
 			return answer(error, res, "previewing a restore request");
@@ -116,12 +117,11 @@ export default function (app: App) {
 	app.post("/moderator/restore-requests/:id/restore", authMiddleware, moderatorMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const id = idOf(req);
-			if (id === null) return refuse(res, 400, "Bad id");
-			const confirmCount = (req.body as Record<string, unknown> | undefined)?.["confirmCount"];
-			if (confirmCount !== undefined && (typeof confirmCount !== "number" || !Number.isInteger(confirmCount) || confirmCount < 0)) {
-				return refuse(res, 400, "Bad confirmCount");
-			}
-			return res.json(await runRestoreRequest(prisma, id, { id: req.user!.id, role: req.user!.role! }, confirmCount as number | undefined));
+			const confirmCount = readConfirmCount(req.body);
+			if (confirmCount === null) return refuse(res, 400, "Bad confirmCount");
+			const refusal = runRefusal(req.user!);
+			if (refusal) return refuse(res, 429, refusal);
+			return res.json(await runRestoreRequest(prisma, id, { id: req.user!.id, role: req.user!.role! }, confirmCount));
 		} catch (error) {
 			return answer(error, res, "running a restore request");
 		}
@@ -129,9 +129,7 @@ export default function (app: App) {
 
 	app.post("/moderator/restore-requests/:id/dismiss", authMiddleware, moderatorMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
-			const id = idOf(req);
-			if (id === null) return refuse(res, 400, "Bad id");
-			await dismissRestoreRequest(prisma, id, req.user!.id);
+			await dismissRestoreRequest(prisma, idOf(req), req.user!.id);
 			return res.json({ success: true });
 		} catch (error) {
 			return answer(error, res, "dismissing a restore request");

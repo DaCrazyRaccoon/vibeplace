@@ -1,5 +1,4 @@
 import type { PrismaClient } from "@prisma/client";
-import sharp, { type OverlayOptions } from "sharp";
 import { LEVEL_BASE_PIXEL, LEVEL_EXPONENT, TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
 import { isBlockedRole } from "../utils/roles.js";
 import { achievementsView } from "./achievements.js";
@@ -9,6 +8,7 @@ import { kudosView } from "./kudos.js";
 import type { LinkPreview } from "./link-preview.js";
 import { isHiddenPixel, loadBlindAreas } from "./blind-canvas.js";
 import { RegionService } from "./region.js";
+import { composeTiles } from "./tile-area.js";
 import { shownStreak, SocialError, socialSettings, syncStreak } from "./streak.js";
 import { UserService } from "./user.js";
 
@@ -233,30 +233,7 @@ const pictures = new Map<string, { at: number; image: Promise<Buffer> }>();
 async function renderArea(area: { x: number; y: number; w: number; h: number }): Promise<Buffer> {
 	// pixel.ts imports user.ts, which this file imports.
 	const { pixelService } = await import("./pixel.js");
-	const pieces: OverlayOptions[] = [];
-	const x1 = Math.floor((area.x + area.w - 1) / TILE_SIZE);
-	const y1 = Math.min(TILE_COUNT - 1, Math.floor((area.y + area.h - 1) / TILE_SIZE));
-	for (let ty = Math.floor(area.y / TILE_SIZE); ty <= y1; ty++) {
-		for (let tx = Math.floor(area.x / TILE_SIZE); tx <= x1; tx++) {
-			const left = Math.max(area.x, tx * TILE_SIZE);
-			const top = Math.max(area.y, ty * TILE_SIZE);
-			const right = Math.min(area.x + area.w, (tx + 1) * TILE_SIZE);
-			const bottom = Math.min(area.y + area.h, (ty + 1) * TILE_SIZE);
-			if (right <= left || bottom <= top) continue;
-			// Past tile 2047 the world starts again at tile 0.
-			const tile = await pixelService.getTileImage(tx % TILE_COUNT, ty);
-			const input = await sharp(tile.buffer)
-				.ensureAlpha()
-				.extract({ left: left - tx * TILE_SIZE, top: top - ty * TILE_SIZE, width: right - left, height: bottom - top })
-				.png()
-				.toBuffer();
-			pieces.push({ input, left: left - area.x, top: top - area.y });
-		}
-	}
-	return await sharp({ create: { width: area.w, height: area.h, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-		.composite(pieces)
-		.png({ compressionLevel: 9 })
-		.toBuffer();
+	return composeTiles(area, async (tileX, tileY) => (await pixelService.getTileImage(tileX, tileY)).buffer);
 }
 
 /**

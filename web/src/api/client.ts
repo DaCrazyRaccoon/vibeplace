@@ -512,6 +512,7 @@ export function createRealClient(): OpenplaceApi {
     restoreFromTemplate: (templateId, confirmCount) =>
       post("/moderator/template-restore", { templateId, ...(confirmCount === undefined ? {} : { confirmCount }) }),
     fileRestoreRequest: (req) => post("/restore-requests", req),
+    getRestoreRequestCount: () => get("/moderator/restore-requests/count"),
     getRestoreRequests: (status) => get(`/moderator/restore-requests?status=${status}`),
     restoreRequestImageUrl: (id) => `${API_BASE}/moderator/restore-requests/${id}/image`,
     previewRestoreRequest: (id) => post(`/moderator/restore-requests/${id}/preview`),

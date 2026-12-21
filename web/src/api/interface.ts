@@ -446,6 +446,8 @@ export interface OpenplaceApi {
   restoreFromTemplate(templateId: number, confirmCount?: number): Promise<TemplateRestoreResult>;
   /** Restore requests: a player asks staff to paint an area back from an archive snapshot. */
   fileRestoreRequest(req: { x0: number; y0: number; x1: number; y1: number; snapshotId: string; notes: string }): Promise<{ success: true; id: number }>;
+  /** How many restore requests are open (staff badge). */
+  getRestoreRequestCount(): Promise<{ count: number }>;
   getRestoreRequests(status: RestoreRequestStatus): Promise<{ requests: RestoreRequest[] }>;
   restoreRequestImageUrl(id: number): string;
   previewRestoreRequest(id: number): Promise<TemplateRestorePreview>;

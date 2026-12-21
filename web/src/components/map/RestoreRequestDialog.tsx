@@ -7,6 +7,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { api, ApiError, type ArchiveSnapshot, RESTORE_REQUEST_MAX_DAYS } from "@/api";
+import { eventTime } from "@/components/events/event-text";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -65,8 +66,6 @@ function RestoreRequestForm({ rect, onDone }: { rect: MeasuredRect; onDone: () =
       .finally(() => setBusy(false));
   };
 
-  const dayName = (s: ArchiveSnapshot) => new Date(s.takenAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-
   return (
     <form onSubmit={submit} className="space-y-4">
       <DialogHeader>
@@ -83,7 +82,7 @@ function RestoreRequestForm({ rect, onDone }: { rect: MeasuredRect; onDone: () =
           <select id="restore-request-day" className={FIELD} value={snapshotId} onChange={(e) => setSnapshotId(e.target.value)}>
             {days.map((s) => (
               <option key={s.id} value={s.id}>
-                {dayName(s)}
+                {eventTime(s.takenAt)}
               </option>
             ))}
           </select>

@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { ArrowLeft, History, MapPin } from "lucide-react";
 import { api, ApiError } from "@/api";
 import type { RestoreRequest, RestoreRequestStatus, TemplateRestorePreview } from "@/api/types";
+import { eventTime } from "@/components/events/event-text";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -22,7 +23,7 @@ import { mapPath } from "@/lib/social-links";
 import { useLatestRequest } from "@/lib/use-latest-request";
 
 /** The map at the middle of a request's area. */
-export function restoreRequestMapPath(request: Pick<RestoreRequest, "x0" | "y0" | "x1" | "y1">): string {
+function restoreRequestMapPath(request: Pick<RestoreRequest, "x0" | "y0" | "x1" | "y1">): string {
   const { lat, lng } = globalPixelToLngLat(Math.round((request.x0 + request.x1) / 2), Math.round((request.y0 + request.y1) / 2));
   return mapPath(lat, lng);
 }
@@ -30,7 +31,7 @@ export function restoreRequestMapPath(request: Pick<RestoreRequest, "x0" | "y0" 
 function snapshotDay(id: string): string {
   // "YYYYMMDD-HHmm", UTC.
   const at = Date.UTC(Number(id.slice(0, 4)), Number(id.slice(4, 6)) - 1, Number(id.slice(6, 8)), Number(id.slice(9, 11)), Number(id.slice(11, 13)));
-  return Number.isNaN(at) ? id : new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(at) ? id : eventTime(new Date(at).toISOString());
 }
 
 export default function RestoreRequestsPage() {
@@ -60,41 +61,40 @@ export default function RestoreRequestsPage() {
 
   const fail = (e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title"));
 
-  const check = (request: RestoreRequest) => {
+  const act = <R,>(work: Promise<R>, done: (result: R) => void) => {
     setBusy(true);
-    api
-      .previewRestoreRequest(request.id)
-      .then((preview) => setRestoring({ request, preview }))
+    work
+      .then(done)
       .catch(fail)
       .finally(() => setBusy(false));
   };
 
+  const check = (request: RestoreRequest) => act(api.previewRestoreRequest(request.id), (preview) => setRestoring({ request, preview }));
+
   const restore = () => {
     if (!restoring) return;
-    setBusy(true);
-    api
-      .runRestoreRequest(restoring.request.id, restoring.preview.toRestore)
-      .then((result) => {
-        toast.success(t("restoreRequests.done", { count: result.restored }));
-        setRestoring(null);
-        load();
-      })
-      .catch(fail)
-      .finally(() => setBusy(false));
+    act(api.runRestoreRequest(restoring.request.id, restoring.preview.toRestore), (result) => {
+      toast.success(t("restoreRequests.done", { count: result.restored }));
+      setRestoring(null);
+      load();
+    });
   };
 
   const dismiss = () => {
     if (!dismissing) return;
-    setBusy(true);
-    api
-      .dismissRestoreRequest(dismissing.id)
-      .then(() => {
-        toast.success(t("restoreRequests.dismissed"));
-        setDismissing(null);
-        load();
-      })
-      .catch(fail)
-      .finally(() => setBusy(false));
+    act(api.dismissRestoreRequest(dismissing.id), () => {
+      toast.success(t("restoreRequests.dismissed"));
+      setDismissing(null);
+      load();
+    });
+  };
+
+  const plan = restoring?.preview;
+  const confirmText = () => {
+    if (!plan) return null;
+    if (plan.overCap) return t("restoreRequests.confirm.overCap", { count: plan.toRestore, max: plan.cap });
+    if (plan.toRestore === 0) return t("restoreRequests.confirm.nothing");
+    return t("restoreRequests.confirm.body", { count: plan.toRestore });
   };
 
   return (
@@ -148,6 +148,7 @@ export default function RestoreRequestsPage() {
                     <a href={image} target="_blank" rel="noreferrer" className="shrink-0 self-start">
                       <img
                         src={image}
+                        loading="lazy"
                         alt={t("restoreRequests.picture", { day: snapshotDay(request.snapshotId) })}
                         width={160}
                         height={160}
@@ -205,17 +206,9 @@ export default function RestoreRequestsPage() {
           if (!open) setRestoring(null);
         }}
         title={t("restoreRequests.confirm.title")}
-        description={
-          restoring
-            ? restoring.preview.overCap
-              ? t("restoreRequests.confirm.overCap", { count: restoring.preview.toRestore, max: restoring.preview.cap })
-              : restoring.preview.toRestore === 0
-                ? t("restoreRequests.confirm.nothing")
-                : t("restoreRequests.confirm.body", { count: restoring.preview.toRestore })
-            : null
-        }
+        description={confirmText()}
         confirmLabel={t("restoreRequests.restore")}
-        busy={busy || (restoring !== null && (restoring.preview.overCap || restoring.preview.toRestore === 0))}
+        busy={busy || (plan !== undefined && (plan.overCap || plan.toRestore === 0))}
         onConfirm={restore}
       />
       <ConfirmDialog

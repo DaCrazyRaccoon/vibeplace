@@ -14,7 +14,7 @@ import {
 	resetEventScans,
 	settleDueEvents
 } from "../../src/services/game-event.js";
-import { CLASH_PRESETS, percentOf, validateEventConfig, worldPixelToLatLng } from "../../src/services/game-event-types.js";
+import { CLASH_PRESETS, paintColorsOf, percentOf, validateEventConfig, worldPixelToLatLng } from "../../src/services/game-event-types.js";
 import { createPainter, paint } from "../paint/helpers.js";
 import { clearSystemNotifications, createUser, paintPixels, prisma, setupDb, staffAgent, UserRole } from "./helpers.js";
 
@@ -1133,6 +1133,9 @@ describe("event types", () => {
 				.toEqual({ config: { tileX: 1, tileY: 3, prize: 5, paintColors: [5, 6] } });
 			expect(validateEventConfig("clash", { prize: 1, teams: [{ preset: "red" }, { preset: "indigo" }], paintColors: [5] }))
 				.not.toHaveProperty("config.paintColors");
+			// A treasure hunt has no area to limit, a limit stored before included.
+			expect(paintColorsOf({ type: "treasure", config: { spots: [], paintColors: [5] } }))
+				.toBeNull();
 		});
 	});
 

@@ -84,13 +84,13 @@ const MAX_TILES = 100;
 
 /** Overview pyramid level used for the tile previews: 2^3 native tiles per edge. */
 
-/** "[1463, 854] · 214, 55", "tile X,Y pixel X,Y", app link, or "lat, lng". */
 /** Adds the colour limit to a new event's config (a classic event's config is the limit alone). */
 function withColorLimit<R extends Pick<CreateGameEventRequest, "config">>(request: R, colors: number[]): R {
   if (colors.length === 0) return request;
   return { ...request, config: { ...request.config, paintColors: colors } as GameEventConfig };
 }
 
+/** "[1463, 854] · 214, 55", "tile X,Y pixel X,Y", app link, or "lat, lng". */
 function parseJumpInput(text: string): { tileX: number; tileY: number } | null {
   const trimmed = text.trim();
   if (!trimmed) return null;

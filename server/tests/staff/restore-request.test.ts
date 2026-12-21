@@ -5,10 +5,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { takeSnapshot } from "../../src/services/archive.js";
 import { resetGriefHeatmapCache } from "../../src/services/grief-heatmap.js";
 import { PixelService } from "../../src/services/pixel.js";
+import { rateLimiter } from "../../src/services/rate-limiter.js";
+import { RESTORE_RUN_LIMIT, RESTORE_RUN_WINDOW_MS } from "../../src/routes/template-restore.js";
 import { UserRole } from "../../src/types/index.js";
 import { loggedIn } from "../auth/helpers.js";
 import { createUser, ensureRegion, ensureSystemUsers, prisma, resetDb } from "../helpers/db.js";
 import { ensureTileRow } from "../paint/helpers.js";
+import { withRateLimit } from "../auth/helpers.js";
 import { staffAgent } from "./helpers.js";
 
 describe("restore requests", () => {
@@ -57,6 +60,8 @@ describe("restore requests", () => {
 			.toHaveLength(1);
 		expect(list.body.requests[0])
 			.toMatchObject({ id: filed.body.id, userName: player.user.name, notes: "Our flag was griefed", status: "open" });
+		expect((await mod.agent.get("/moderator/restore-requests/count")).body)
+			.toEqual({ count: 1 });
 		const image = await mod.agent.get(`/moderator/restore-requests/${filed.body.id}/image`);
 		expect(image.headers["content-type"])
 			.toBe("image/png");
@@ -105,6 +110,23 @@ describe("restore requests", () => {
 		const notice = await prisma.notification.findFirst({ where: { userId: player.user.id, title: "Restore request" } });
 		expect(notice?.message)
 			.toContain("left it as it is");
+	});
+
+	it("counts a moderator's runs towards the template restore limit", async () => {
+		await withRateLimit(async () => {
+			const spend = (userId: number) => {
+				for (let i = 0; i < RESTORE_RUN_LIMIT; i++) rateLimiter.checkRateLimit(String(userId), RESTORE_RUN_LIMIT, RESTORE_RUN_WINDOW_MS, "template-restore");
+			};
+			const mod = await staffAgent(UserRole.Moderator);
+			spend(mod.user.id);
+			expect((await mod.agent.post("/moderator/restore-requests/999999/restore")).status)
+				.toBe(429);
+			// Admins have no limit: this one gets as far as the missing request.
+			const admin = await staffAgent(UserRole.Admin);
+			spend(admin.user.id);
+			expect((await admin.agent.post("/moderator/restore-requests/999999/restore")).status)
+				.toBe(400);
+		});
 	});
 
 	it("counts this week's requests on the staff grief heat, weighted by tile", async () => {

@@ -301,7 +301,8 @@ function ranked(participants: EventPayout[]): RankedRow[] {
 }
 
 /** The names players go by today (a renamed or deleted account is shown as it is now). */
-async function currentNames(prisma: PrismaClient, userIds: number[]): Promise<Map<number, string>> {
+/** The names of accounts as they are now (nickname first). */
+export async function currentNames(prisma: PrismaClient, userIds: number[]): Promise<Map<number, string>> {
 	if (userIds.length === 0) return new Map();
 	const users = await prisma.user.findMany({ where: { id: { in: [...new Set(userIds)] } }, select: { id: true, name: true, nickname: true } });
 	return new Map(users.map(user => [user.id, user.nickname || user.name]));

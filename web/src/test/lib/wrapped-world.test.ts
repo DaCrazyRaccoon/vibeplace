@@ -34,7 +34,6 @@ const world = {
   busiestDay: { date: "2026-06-14", pixels: 9_000 },
   crowdedDay: { date: "2026-07-04", players: 30 },
   topPainter: { name: "Bo", pixels: 20_000 },
-  biggestEvent: { title: "Summer mosaic", players: 25 },
 };
 
 describe("the recap's whole-canvas slide", () => {
@@ -48,7 +47,7 @@ describe("the recap's whole-canvas slide", () => {
   });
 
   it("says when the player painted on the busiest day", () => {
-    const slide = wrappedSlides(year({ world, onBusiestDay: true }), t).find((s) => s.key === "world")!;
+    const slide = wrappedSlides(year({ world, days: [{ date: "2026-06-14", pixels: 40 }] }), t).find((s) => s.key === "world")!;
     expect(slide.fact).toBe("You were there on the busiest day of the year");
   });
 

@@ -57,7 +57,26 @@ export function wrappedYear(raw: unknown, now: Date = new Date()): number | null
 	return year >= WRAPPED_FIRST_YEAR && year <= current ? year : null;
 }
 
-const totals = new Map<number, { at: number; sorted: Promise<number[]> }>();
+/** A promise kept an hour per year; a failed one is forgotten. */
+function keptAnHour<T>(kept: Map<number, { at: number; value: Promise<T> }>, year: number, make: () => Promise<T>): Promise<T> {
+	const known = kept.get(year);
+	if (known && Date.now() - known.at < TOTALS_TTL_MS) return known.value;
+	const entry = { at: Date.now(), value: make() };
+	kept.set(year, entry);
+	entry.value.catch(() => {
+		if (kept.get(year) === entry) kept.delete(year);
+	});
+	return entry.value;
+}
+
+interface YearTotals {
+	/** Every player's pixels of the year, highest first. */
+	sorted: number[];
+	top: { userId: number; pixels: number } | null;
+}
+
+const totals = new Map<number, { at: number; value: Promise<YearTotals> }>();
+const records = new Map<number, { at: number; value: Promise<WorldRecords> }>();
 
 /** Tests: forget the kept yearly totals. */
 export function resetWrappedCache(): void {
@@ -65,23 +84,18 @@ export function resetWrappedCache(): void {
 	records.clear();
 }
 
-/** Every player's pixels of the year, highest first. One grouped read per year and hour. */
-function yearTotals(prisma: PrismaClient, year: number, from: Date, to: Date): Promise<number[]> {
-	const kept = totals.get(year);
-	if (kept && Date.now() - kept.at < TOTALS_TTL_MS) return kept.sorted;
-	const sorted = prisma.$queryRaw<{ pixels: unknown }[]>(Prisma.sql`
-		SELECT SUM(pixelsPainted) AS pixels FROM UserRegionStats
-		WHERE timePeriod >= ${from} AND timePeriod < ${to}
-		GROUP BY userId HAVING SUM(pixelsPainted) > 0
-	`)
-		.then(rows => rows.map(row => Number(row.pixels))
-			.sort((a, b) => b - a));
-	const entry = { at: Date.now(), sorted };
-	totals.set(year, entry);
-	sorted.catch(() => {
-		if (totals.get(year) === entry) totals.delete(year);
+/** One grouped read per year and hour. */
+function yearTotals(prisma: PrismaClient, year: number, from: Date, to: Date): Promise<YearTotals> {
+	return keptAnHour(totals, year, async () => {
+		const rows = await prisma.$queryRaw<{ userId: number; pixels: unknown }[]>(Prisma.sql`
+			SELECT userId, SUM(pixelsPainted) AS pixels FROM UserRegionStats
+			WHERE timePeriod >= ${from} AND timePeriod < ${to}
+			GROUP BY userId HAVING SUM(pixelsPainted) > 0
+		`);
+		const ranked = rows.map(row => ({ userId: Number(row.userId), pixels: Number(row.pixels) }))
+			.sort((a, b) => b.pixels - a.pixels || a.userId - b.userId);
+		return { sorted: ranked.map(row => row.pixels), top: ranked[0] ?? null };
 	});
-	return sorted;
 }
 
 /** The whole canvas's year, the same for every player: kept an hour per year like the totals. */
@@ -94,59 +108,37 @@ export interface WorldRecords {
 	/** The UTC day with the most different painters. */
 	crowdedDay: { date: string; players: number } | null;
 	topPainter: { name: string; pixels: number } | null;
-	/** The event of that year with the most rewarded players. */
-	biggestEvent: { title: string; players: number } | null;
 }
 
-const records = new Map<number, { at: number; value: Promise<WorldRecords> }>();
-
 function worldRecords(prisma: PrismaClient, year: number, from: Date, to: Date): Promise<WorldRecords> {
-	const kept = records.get(year);
-	if (kept && Date.now() - kept.at < TOTALS_TTL_MS) return kept.value;
-	const inYear = Prisma.sql`timePeriod >= ${from} AND timePeriod < ${to}`;
-	const value = Promise.all([
-		prisma.$queryRaw<{ day: string; pixels: unknown; players: unknown }[]>(Prisma.sql`
-			SELECT DATE_FORMAT(timePeriod, '%Y-%m-%d') AS day, SUM(pixelsPainted) AS pixels, COUNT(DISTINCT userId) AS players
-			FROM UserRegionStats WHERE ${inYear} GROUP BY timePeriod HAVING SUM(pixelsPainted) > 0
-		`),
-		prisma.$queryRaw<{ userId: number; pixels: unknown; painters: unknown }[]>(Prisma.sql`
-			SELECT userId, SUM(pixelsPainted) AS pixels, (SELECT COUNT(DISTINCT userId) FROM UserRegionStats WHERE ${inYear} AND pixelsPainted > 0) AS painters
-			FROM UserRegionStats WHERE ${inYear} GROUP BY userId HAVING SUM(pixelsPainted) > 0 ORDER BY pixels DESC, userId LIMIT 1
-		`),
-		prisma.$queryRaw<{ title: string; players: unknown }[]>(Prisma.sql`
-			SELECT e.title AS title, COUNT(DISTINCT a.userId) AS players FROM GameEventAward a JOIN GameEvent e ON e.id = a.eventId
-			WHERE e.startsAt >= ${from} AND e.startsAt < ${to} GROUP BY a.eventId, e.title ORDER BY players DESC, a.eventId LIMIT 1
-		`)
-	])
-		.then(async ([days, top, events]) => {
-			let pixels = 0;
-			let busiestDay: WorldRecords["busiestDay"] = null;
-			let crowdedDay: WorldRecords["crowdedDay"] = null;
-			for (const row of days) {
-				const dayPixels = Number(row.pixels);
-				const players = Number(row.players);
-				pixels += dayPixels;
-				if (!busiestDay || dayPixels > busiestDay.pixels) busiestDay = { date: String(row.day), pixels: dayPixels };
-				if (!crowdedDay || players > crowdedDay.players) crowdedDay = { date: String(row.day), players };
-			}
-			const best = top[0];
-			const painter = best ? await prisma.user.findUnique({ where: { id: best.userId }, select: { name: true, nickname: true } }) : null;
-			const biggest = events[0];
-			return {
-				pixels,
-				painters: best ? Number(best.painters) : 0,
-				busiestDay,
-				crowdedDay,
-				topPainter: best ? { name: painter?.nickname || painter?.name || `#${best.userId}`, pixels: Number(best.pixels) } : null,
-				biggestEvent: biggest && Number(biggest.players) > 0 ? { title: biggest.title, players: Number(biggest.players) } : null
-			};
-		});
-	const entry = { at: Date.now(), value };
-	records.set(year, entry);
-	value.catch(() => {
-		if (records.get(year) === entry) records.delete(year);
+	return keptAnHour(records, year, async () => {
+		const [days, { sorted, top }] = await Promise.all([
+			prisma.$queryRaw<{ day: string; pixels: unknown; players: unknown }[]>(Prisma.sql`
+				SELECT DATE_FORMAT(timePeriod, '%Y-%m-%d') AS day, SUM(pixelsPainted) AS pixels, COUNT(DISTINCT userId) AS players
+				FROM UserRegionStats WHERE timePeriod >= ${from} AND timePeriod < ${to}
+				GROUP BY timePeriod HAVING SUM(pixelsPainted) > 0
+			`),
+			yearTotals(prisma, year, from, to)
+		]);
+		let pixels = 0;
+		let busiestDay: WorldRecords["busiestDay"] = null;
+		let crowdedDay: WorldRecords["crowdedDay"] = null;
+		for (const row of days) {
+			const dayPixels = Number(row.pixels);
+			const players = Number(row.players);
+			pixels += dayPixels;
+			if (!busiestDay || dayPixels > busiestDay.pixels) busiestDay = { date: String(row.day), pixels: dayPixels };
+			if (!crowdedDay || players > crowdedDay.players) crowdedDay = { date: String(row.day), players };
+		}
+		const painter = top && await prisma.user.findUnique({ where: { id: top.userId }, select: { name: true, nickname: true } });
+		return {
+			pixels,
+			painters: sorted.length,
+			busiestDay,
+			crowdedDay,
+			topPainter: top && { name: painter?.nickname || painter?.name || `#${top.userId}`, pixels: top.pixels }
+		};
 	});
-	return value;
 }
 
 const countryOf = new Map(COUNTRIES.map(country => [country.id, country]));
@@ -156,7 +148,7 @@ export async function wrappedFor(prisma: PrismaClient, userId: number, year: num
 	const from = new Date(Date.UTC(year, 0, 1));
 	const to = new Date(Date.UTC(year + 1, 0, 1));
 	const inYear = Prisma.sql`timePeriod >= ${from} AND timePeriod < ${to}`;
-	const [days, cities, countries, awards, donated, streakPaid, friends, user] = await Promise.all([
+	const [days, cities, countries, awards, donated, streakPaid, friends, user, world] = await Promise.all([
 		prisma.$queryRaw<{ day: string; pixels: unknown }[]>(Prisma.sql`
 			SELECT DATE_FORMAT(timePeriod, '%Y-%m-%d') AS day, SUM(pixelsPainted) AS pixels
 			FROM UserRegionStats WHERE userId = ${userId} AND ${inYear}
@@ -186,10 +178,10 @@ export async function wrappedFor(prisma: PrismaClient, userId: number, year: num
 		`),
 		prisma.streakClaim.aggregate({ where: { userId, createdAt: { gte: from, lt: to } }, _sum: { droplets: true } }),
 		prisma.friendship.count({ where: { status: "accepted", acceptedAt: { gte: from, lt: to }, OR: [{ requesterId: userId }, { addresseeId: userId }] } }),
-		prisma.user.findUnique({ where: { id: userId }, select: { name: true, nickname: true, alliance: { select: { id: true, name: true } } } })
+		prisma.user.findUnique({ where: { id: userId }, select: { name: true, nickname: true, alliance: { select: { id: true, name: true } } } }),
+		worldRecords(prisma, year, from, to)
 	]);
 
-	const world = await worldRecords(prisma, year, from, to);
 	const perDay = days.map(row => ({ date: String(row.day), pixels: Number(row.pixels) }));
 	let pixels = 0;
 	let bestDay: { date: string; pixels: number } | null = null;
@@ -204,7 +196,7 @@ export async function wrappedFor(prisma: PrismaClient, userId: number, year: num
 	let rank: number | null = null;
 	let rankedPlayers: number | null = null;
 	if (pixels > 0) {
-		const sorted = await yearTotals(prisma, year, from, to);
+		const { sorted } = await yearTotals(prisma, year, from, to);
 		// Players with more pixels that year, plus one.
 		let low = 0;
 		let high = sorted.length;
@@ -254,8 +246,6 @@ export async function wrappedFor(prisma: PrismaClient, userId: number, year: num
 		streakDroplets: streakPaid._sum.droplets ?? 0,
 		friendsMade: friends,
 		/** The whole canvas's records of that year, the same for every player. */
-		world,
-		/** The player painted on the canvas's busiest day. */
-		onBusiestDay: world.busiestDay !== null && perDay.some(day => day.date === world.busiestDay!.date)
+		world
 	};
 }

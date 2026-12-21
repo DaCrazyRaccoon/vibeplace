@@ -2471,7 +2471,6 @@ export const en = {
   "wrapped.world.crowdedDay": "Most painters in a day",
   "wrapped.world.players": "{amount} on {date}",
   "wrapped.world.topPainter": "Top painter",
-  "wrapped.world.biggestEvent": "Biggest event",
   "wrapped.world.fact.busiest": "You were there on the busiest day of the year",
   "wrapped.world.fact.share": "{percent}% of the year's pixels were yours",
   "wrapped.community.caption.friends": "new friends",

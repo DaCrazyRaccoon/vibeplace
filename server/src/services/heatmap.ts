@@ -42,13 +42,49 @@ export interface Heatmap {
 	cells: [number, number, number][];
 }
 
-const cached = new Map<HeatmapWindow, { at: number; value: Heatmap }>();
-const loading = new Map<HeatmapWindow, Promise<Heatmap>>();
+/**
+ * Answers kept in memory per key: `cacheMs` says how long, one load runs at a
+ * time per key, and a failed refresh gives the last answer.
+ */
+export function keptAnswer<K, V>(cacheMs: (key: K) => number) {
+	const cached = new Map<K, { at: number; value: V }>();
+	const loading = new Map<K, Promise<V>>();
+	return {
+		reset(): void {
+			cached.clear();
+			loading.clear();
+		},
+		async get(key: K, now: Date, load: () => Promise<V>): Promise<V> {
+			const kept = cached.get(key);
+			if (kept && now.getTime() - kept.at < cacheMs(key)) return kept.value;
+			let running = loading.get(key);
+			if (!running) {
+				running = load()
+					.then((value) => {
+						cached.set(key, { at: now.getTime(), value });
+						return value;
+					})
+					.finally(() => {
+						loading.delete(key);
+					});
+				loading.set(key, running);
+			}
+			try {
+				return await running;
+			} catch (error) {
+				// A failed refresh: the last answer is better than none.
+				if (kept) return kept.value;
+				throw error;
+			}
+		}
+	};
+}
+
+const answers = keptAnswer<HeatmapWindow, Heatmap>(window => HEATMAP_WINDOWS[window].cacheMs);
 
 /** Tests: forget the kept answers. */
 export function resetHeatmapCache(): void {
-	cached.clear();
-	loading.clear();
+	answers.reset();
 }
 
 /**
@@ -95,28 +131,6 @@ async function load(prisma: PrismaClient, window: HeatmapWindow, now: Date): Pro
 }
 
 /** The heatmap of a window, kept for the window's cache time; one query at a time per window. */
-export async function getHeatmap(prisma: PrismaClient, window: HeatmapWindow, now = new Date()): Promise<Heatmap> {
-	const kept = cached.get(window);
-	if (kept && now.getTime() - kept.at < HEATMAP_WINDOWS[window].cacheMs) {
-		return kept.value;
-	}
-	let running = loading.get(window);
-	if (!running) {
-		running = load(prisma, window, now)
-			.then((value) => {
-				cached.set(window, { at: now.getTime(), value });
-				return value;
-			})
-			.finally(() => {
-				loading.delete(window);
-			});
-		loading.set(window, running);
-	}
-	try {
-		return await running;
-	} catch (error) {
-		// A failed refresh: the last answer is better than none.
-		if (kept) return kept.value;
-		throw error;
-	}
+export function getHeatmap(prisma: PrismaClient, window: HeatmapWindow, now = new Date()): Promise<Heatmap> {
+	return answers.get(window, now, () => load(prisma, window, now));
 }

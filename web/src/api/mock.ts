@@ -1607,6 +1607,22 @@ function displayName(user: MockUser): string {
   return user.nickname || user.username;
 }
 
+function restoreRefusal(status: number, error: string): never {
+  throw new ApiError(status, error, { error, status });
+}
+
+function openRestoreRequest(id: number): RestoreRequest {
+  const request = (db.restoreRequests ?? []).find((r) => r.id === id);
+  if (!request) return restoreRefusal(400, "Restore request not found");
+  if (request.status !== "open") return restoreRefusal(400, "This restore request was already handled");
+  return request;
+}
+
+function closeRestoreRequest(request: RestoreRequest, staff: MockUser, patch: Partial<RestoreRequest>): void {
+  Object.assign(request, { resolvedBy: staff.id, resolvedByName: displayName(staff), resolvedAt: new Date().toISOString(), ...patch });
+  saveDB();
+}
+
 function nameOf(id: number): string | null {
   const user = db.users.find((u) => u.id === id);
   return user ? displayName(user) : null;
@@ -3843,24 +3859,28 @@ export function createMockClient(): OpenplaceApi {
     fileRestoreRequest: async (req) => {
       await delay();
       const user = currentUser();
-      if (user.banned) throw new ApiError(403, "Banned accounts cannot file restore requests", { error: "Banned accounts cannot file restore requests", status: 403 });
+      if (user.banned) restoreRefusal(403, "Banned accounts cannot file restore requests");
       const area = (req.x1 - req.x0 + 1) * (req.y1 - req.y0 + 1);
       if (area > MAX_RESTORE_REQUEST_AREA) {
-        const error = `The area is too large for a restore request (${MAX_RESTORE_REQUEST_AREA.toLocaleString()} pixels at most)`;
-        throw new ApiError(400, error, { error, status: 400 });
+        restoreRefusal(400, `The area is too large for a restore request (${MAX_RESTORE_REQUEST_AREA.toLocaleString()} pixels at most)`);
       }
       const list = db.restoreRequests ?? [];
       if (list.filter((r) => r.userId === user.id && r.status === "open").length >= 3) {
-        const error = "You have 3 restore requests waiting already. Staff will get to them";
-        throw new ApiError(400, error, { error, status: 400 });
+        restoreRefusal(400, "You have 3 restore requests waiting already. Staff will get to them");
       }
       const id = list.reduce((max, r) => Math.max(max, r.id), 0) + 1;
       db.restoreRequests = [
         ...list,
-        { id, userId: user.id, userName: user.nickname || user.username, ...req, notes: req.notes.trim().slice(0, 500), status: "open", resolvedBy: null, resolvedByName: null, resolvedAt: null, restored: null, createdAt: new Date().toISOString() },
+        { id, userId: user.id, userName: displayName(user), ...req, notes: req.notes.trim().slice(0, 500), status: "open", resolvedBy: null, resolvedByName: null, resolvedAt: null, restored: null, createdAt: new Date().toISOString() },
       ];
       saveDB();
       return { success: true, id };
+    },
+
+    getRestoreRequestCount: async () => {
+      await delay();
+      requireStaff();
+      return { count: (db.restoreRequests ?? []).filter((r) => r.status === "open").length };
     },
 
     getRestoreRequests: async (status) => {
@@ -3876,9 +3896,8 @@ export function createMockClient(): OpenplaceApi {
     previewRestoreRequest: async (id) => {
       await delay();
       requireStaff();
-      const request = (db.restoreRequests ?? []).find((r) => r.id === id);
-      if (!request) throw new ApiError(400, "Restore request not found", { error: "Restore request not found", status: 400 });
-      const total = (request.x1 - request.x0 + 1) * (request.y1 - request.y0 + 1);
+      const { x0, y0, x1, y1 } = openRestoreRequest(id);
+      const total = (x1 - x0 + 1) * (y1 - y0 + 1);
       const toRestore = Math.ceil(total * 0.3);
       return { total, wrong: toRestore, missing: 0, toRestore, kept: 0, cap: MAX_ROLLBACK_PIXELS, overCap: false };
     },
@@ -3886,21 +3905,16 @@ export function createMockClient(): OpenplaceApi {
     runRestoreRequest: async (id) => {
       await delay();
       const staff = requireStaff();
-      const request = (db.restoreRequests ?? []).find((r) => r.id === id);
-      if (!request || request.status !== "open") throw new ApiError(400, "This restore request was already handled", { error: "This restore request was already handled", status: 400 });
+      const request = openRestoreRequest(id);
       const restored = Math.ceil((request.x1 - request.x0 + 1) * (request.y1 - request.y0 + 1) * 0.3);
-      Object.assign(request, { status: "restored", resolvedBy: staff.id, resolvedByName: staff.nickname || staff.username, resolvedAt: new Date().toISOString(), restored });
-      saveDB();
+      closeRestoreRequest(request, staff, { status: "restored", restored });
       return { restored, replaced: restored, kept: 0, batchId: null };
     },
 
     dismissRestoreRequest: async (id) => {
       await delay();
       const staff = requireStaff();
-      const request = (db.restoreRequests ?? []).find((r) => r.id === id);
-      if (!request || request.status !== "open") throw new ApiError(400, "This restore request was already handled", { error: "This restore request was already handled", status: 400 });
-      Object.assign(request, { status: "dismissed", resolvedBy: staff.id, resolvedByName: staff.nickname || staff.username, resolvedAt: new Date().toISOString() });
-      saveDB();
+      closeRestoreRequest(openRestoreRequest(id), staff, { status: "dismissed" });
       return { success: true };
     },
 

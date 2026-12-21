@@ -1,5 +1,5 @@
 /**
- * Optional colour limit of a classic, treasure, King of the hill or blind
+ * Optional colour limit of a classic, King of the hill or blind
  * event: only the picked colours can be painted in its area (owned or not).
  * Empty means every colour, as before.
  */
@@ -7,7 +7,7 @@ import { Check, Shuffle, X } from "lucide-react";
 import { MAX_EVENT_COLORS } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { PALETTE } from "@/game/palette";
+import { isPickableColor, PALETTE } from "@/game/palette";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -16,14 +16,14 @@ const RANDOM_COUNT = 4;
 
 /** Colours a player could paint (not the eraser, not a retired one). */
 function pickable(): number[] {
-  return PALETTE.filter((color) => color.index > 0 && color.enabled !== false).map((color) => color.index);
+  return PALETTE.filter((color) => isPickableColor(color.index)).map((color) => color.index);
 }
 
-export function randomColors(count: number, random: () => number = Math.random): number[] {
+function randomColors(count: number): number[] {
   const pool = pickable();
   const picked: number[] = [];
   while (picked.length < count && pool.length > 0) {
-    picked.push(pool.splice(Math.floor(random() * pool.length), 1)[0]!);
+    picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]!);
   }
   return picked.sort((a, b) => a - b);
 }

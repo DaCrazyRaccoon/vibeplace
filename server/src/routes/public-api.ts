@@ -1,13 +1,13 @@
 import { App, NextFunction, Request, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
-import { listSnapshots } from "../services/archive.js";
+import { publicSnapshots } from "../services/archive.js";
 import { HISTORY_DEFAULT_LIMIT, HISTORY_MAX_LIMIT, listHistory } from "../services/event-history.js";
 import { getActiveEvents } from "../services/game-event.js";
 import { publicEventView } from "../services/game-event-types.js";
-import { getHeatmap, isHeatmapWindow } from "../services/heatmap.js";
+import { getHeatmap, HEATMAP_WINDOWS, isHeatmapWindow } from "../services/heatmap.js";
 import { leaderboardService } from "../services/leaderboard.js";
 import { rateLimiter } from "../services/rate-limiter.js";
-import { getStatusSummary } from "../services/uptime.js";
+import { getStatusSummary, knownIssues } from "../services/uptime.js";
 
 /**
  * The public read API: a small, stable, documented set of read-only JSON
@@ -74,7 +74,7 @@ export default function (app: App) {
 		return res.json({ version: 1, limitPerMinute: PUBLIC_API_PER_MINUTE, endpoints: ENDPOINTS });
 	});
 
-	app.get("/v1/status", gate, (_req, res) => run(res, "status", () => getStatusSummary(prisma), 30));
+	app.get("/v1/status", gate, (_req, res) => run(res, "status", async () => ({ ...await getStatusSummary(prisma), knownIssues: await knownIssues(prisma) }), 30));
 
 	app.get("/v1/events/active", gate, (_req, res) => run(res, "active events", async () => {
 		const events = await getActiveEvents(prisma);
@@ -113,8 +113,8 @@ export default function (app: App) {
 	app.get("/v1/heatmap", gate, (req, res) => {
 		const window = req.query["window"] ?? "24h";
 		if (!isHeatmapWindow(window)) return fail(res, 400, "window is 1h, 24h or 7d");
-		return run(res, "heatmap", () => getHeatmap(prisma, window), 60);
+		return run(res, "heatmap", () => getHeatmap(prisma, window), HEATMAP_WINDOWS[window].cacheMs / 1000);
 	});
 
-	app.get("/v1/archive/snapshots", gate, (_req, res) => run(res, "archive", async () => ({ snapshots: await listSnapshots() }), 300));
+	app.get("/v1/archive/snapshots", gate, (_req, res) => run(res, "archive", async () => ({ snapshots: await publicSnapshots() }), 300));
 }

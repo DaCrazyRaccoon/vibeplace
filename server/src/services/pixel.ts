@@ -851,10 +851,10 @@ export class PixelService {
 			}
 		}
 
-		// A colour-limited event (classic, treasure, hill, blind): only its colours
+		// A colour-limited event (classic, hill, blind): only its colours
 		// in its area, owned or not, the eraser included. Admins are not bound.
 		const colorLimit = isAdminRole(user.role) ? null : await colorLimitFor(this.prisma, tileX, tileY);
-		if (colorLimit && colors.some(colorId => !colorLimit.colors.includes(colorId))) {
+		if (colorLimit && colors.some(colorId => !colorLimit.includes(colorId))) {
 			throw new ValidationError("Only this event's colours can be painted in its area.");
 		}
 
@@ -868,8 +868,8 @@ export class PixelService {
 
 		// A disabled or unknown colour is refused like one that is not owned.
 		for (const colorId of colors) {
-			if (clashRule?.colors?.includes(colorId) && isPaintableColor(colorId)) continue;
-			if (colorLimit?.colors.includes(colorId) && isPaintableColor(colorId)) continue;
+			// The event rules above already let only the event's colours through.
+			if ((clashRule || colorLimit) && isPaintableColor(colorId)) continue;
 			if (!checkColorUnlocked(colorId, user.extraColorsBitmap, ownedColors)) {
 				throw new Error("attempted to paint with a colour that was not purchased.");
 			}

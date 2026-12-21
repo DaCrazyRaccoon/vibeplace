@@ -33,9 +33,7 @@ const SHOWCASE_MIN_SIDE = 16;
 const SHOWCASE_MAX_SIDE = 512;
 const SHOWCASE_TITLE_MAX = 40;
 const MY_REPORTS_PAGE = 20;
-import { latestWrappedYear, WRAPPED_FIRST_YEAR } from "@/lib/wrapped";
-/** Server services/wrapped.ts WRAPPED_AUDIENCE. */
-const WRAPPED_AUDIENCE: "owner" | "everyone" = "everyone";
+import { latestWrappedYear, maySeeWrapped, WRAPPED_FIRST_YEAR } from "@/lib/wrapped";
 /** Server services/streak.ts STREAK_REWARDS. */
 const STREAK_REWARDS = [50, 100, 150, 200, 250, 300, 350] as const;
 
@@ -483,9 +481,7 @@ function stressWrapped(user: SocialUser, year: number): WrappedYear {
       busiestDay: { date: `${year}-06-14`, pixels: 98_765_432 },
       crowdedDay: { date: `${year}-12-31`, players: 1_284_921 },
       topPainter: { name: "Aleksandra Wiśniewska-Kowalczyk", pixels: 999_999_999 },
-      biggestEvent: { title: "The Great Llanfairpwllgwyngyll Mosaic of Everything", players: 1_284_921 },
     },
-    onBusiestDay: true,
   };
 }
 
@@ -514,8 +510,7 @@ function oneWrapped(user: SocialUser, year: number): WrappedYear {
     donated: 0,
     streakDroplets: 0,
     friendsMade: 0,
-    world: { pixels: 1, painters: 1, busiestDay: { date, pixels: 1 }, crowdedDay: { date, players: 1 }, topPainter: { name: nameOf(user), pixels: 1 }, biggestEvent: null },
-    onBusiestDay: true,
+    world: { pixels: 1, painters: 1, busiestDay: { date, pixels: 1 }, crowdedDay: { date, players: 1 }, topPainter: { name: nameOf(user), pixels: 1 } },
   };
 }
 
@@ -536,6 +531,7 @@ function wrapped(world: SocialWorld, user: SocialUser, year: number): WrappedYea
   const share = (part: number) => Math.floor(pixels * part);
   // Events and gifts are not kept per year either: a few for an account that painted a lot.
   const busy = pixels >= 1000;
+  const canvasPixels = ranked.reduce((sum, u) => sum + u.pixelsPainted, 0);
   return {
     year,
     name: nameOf(user),
@@ -572,14 +568,12 @@ function wrapped(world: SocialWorld, user: SocialUser, year: number): WrappedYea
     ).length,
     // The mock keeps no canvas history: the records are made from the players' totals.
     world: {
-      pixels: ranked.reduce((sum, u) => sum + u.pixelsPainted, 0),
+      pixels: canvasPixels,
       painters: ranked.length,
-      busiestDay: { date: `${year}-06-14`, pixels: Math.max(1, Math.floor(ranked.reduce((sum, u) => sum + u.pixelsPainted, 0) / 40)) },
+      busiestDay: { date: `${year}-06-14`, pixels: Math.max(1, Math.floor(canvasPixels / 40)) },
       crowdedDay: { date: `${year}-07-04`, players: Math.max(1, Math.ceil(ranked.length * 0.6)) },
       topPainter: ranked[0] ? { name: nameOf(ranked[0]), pixels: ranked[0].pixelsPainted } : null,
-      biggestEvent: busy ? { title: "Summer mosaic", players: Math.max(2, ranked.length) } : null,
     },
-    onBusiestDay: days.some((day) => day.date === `${year}-06-14`),
   };
 }
 
@@ -853,7 +847,7 @@ export function createSocialMock(world: SocialWorld): SocialApi {
     getWrapped: async (year) => {
       await world.delay();
       const me = world.me();
-      if ((WRAPPED_AUDIENCE as string) !== "everyone" && me.role !== "owner") fail(404, "Not Found");
+      if (!maySeeWrapped(me.role)) fail(404, "Not Found");
       const current = latestWrappedYear();
       const picked = year ?? current;
       if (!Number.isInteger(picked) || picked < WRAPPED_FIRST_YEAR || picked > current) fail(400, "Bad Request");

@@ -201,12 +201,11 @@ function worldSlide(data: WrappedYear, t: TFunction): WrappedSlide | null {
     stats.push({ label: t("wrapped.world.crowdedDay"), value: t("wrapped.world.players", { amount: n(world.crowdedDay.players), date: dayName(world.crowdedDay.date) }) });
   }
   if (world.topPainter) stats.push({ label: t("wrapped.world.topPainter"), value: world.topPainter.name });
-  if (world.biggestEvent) stats.push({ label: t("wrapped.world.biggestEvent"), value: world.biggestEvent.title });
   let fact: string | null = null;
-  if (data.onBusiestDay) fact = t("wrapped.world.fact.busiest");
+  if (data.days.some((day) => day.date === world.busiestDay?.date)) fact = t("wrapped.world.fact.busiest");
   else {
     const percent = percentOf(data.pixels, world.pixels);
-    if (percent !== null && data.pixels > 0) fact = t("wrapped.world.fact.share", { percent });
+    if (percent !== null) fact = t("wrapped.world.fact.share", { percent });
   }
   return {
     key: "world",
@@ -214,8 +213,7 @@ function worldSlide(data: WrappedYear, t: TFunction): WrappedSlide | null {
     hero: n(world.pixels),
     number: { value: world.pixels },
     caption: t("wrapped.world.caption"),
-    // The slide is tall enough for three records.
-    stats: stats.slice(0, 3),
+    stats,
     fact,
   };
 }

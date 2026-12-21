@@ -881,8 +881,6 @@ describe("GET /me/wrapped (one audience switch)", () => {
 			.toBeGreaterThanOrEqual(2);
 		expect(res.body.world.crowdedDay.players)
 			.toBeGreaterThanOrEqual(1);
-		expect(res.body.onBusiestDay)
-			.toBe(false);
 		expect(res.body.months)
 			.toEqual([550, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 		// One entry per painted day, oldest first, regions of a day added up.

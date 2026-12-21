@@ -268,3 +268,11 @@ export async function getStatusSummary(prisma: PrismaClient, now = new Date()): 
 	}
 	return cached!.value;
 }
+
+export const KNOWN_ISSUES_MAX = 20;
+
+/** The known issues staff listed on the status page, newest first. */
+export async function knownIssues(prisma: PrismaClient) {
+	const rows = await prisma.knownIssue.findMany({ orderBy: { createdAt: "desc" }, take: KNOWN_ISSUES_MAX });
+	return rows.map(row => ({ id: row.id, title: row.title, createdAt: row.createdAt.toISOString() }));
+}

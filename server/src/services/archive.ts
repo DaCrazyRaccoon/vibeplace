@@ -167,6 +167,11 @@ async function writeIndex(dir: string, index: Index): Promise<void> {
 	resolved.clear();
 }
 
+/** What the public routes say of the snapshots: no storage details. */
+export async function publicSnapshots(): Promise<Pick<SnapshotInfo, "id" | "takenAt" | "tiles">[]> {
+	return (await listSnapshots()).map(({ id, takenAt, tiles }) => ({ id, takenAt, tiles }));
+}
+
 /** The snapshots of the archive, oldest first. */
 export async function listSnapshots(dir = archiveDir()): Promise<SnapshotInfo[]> {
 	return (await readIndex(dir)).snapshots;

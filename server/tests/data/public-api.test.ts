@@ -39,6 +39,16 @@ describe("public read API", () => {
 			.toBe(400);
 	});
 
+	it("says the known issues, and only the public facts of a snapshot", async () => {
+		const a = await agent();
+		expect((await a.get("/api/v1/status")).body.knownIssues)
+			.toEqual([]);
+		for (const snapshot of (await a.get("/api/v1/archive/snapshots")).body.snapshots) {
+			expect(Object.keys(snapshot))
+				.toEqual(["id", "takenAt", "tiles"]);
+		}
+	});
+
 	it("answers a CORS preflight", async () => {
 		const res = await (await agent()).options("/api/v1/status")
 			.set("Origin", "https://fan-site.example")

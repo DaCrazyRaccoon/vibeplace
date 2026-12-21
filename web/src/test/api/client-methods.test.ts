@@ -257,6 +257,7 @@ const rows: Row[] = [
     path: "/restore-requests",
     body: { x0: 1, y0: 2, x1: 3, y1: 4, snapshotId: "20261220-0000", notes: "n" },
   },
+  { name: "getRestoreRequestCount", call: (a) => a.getRestoreRequestCount(), method: "GET", path: "/moderator/restore-requests/count" },
   { name: "getRestoreRequests", call: (a) => a.getRestoreRequests("open"), method: "GET", path: "/moderator/restore-requests?status=open" },
   { name: "previewRestoreRequest", call: (a) => a.previewRestoreRequest(4), method: "POST", path: "/moderator/restore-requests/4/preview" },
   { name: "runRestoreRequest", call: (a) => a.runRestoreRequest(4, 32), method: "POST", path: "/moderator/restore-requests/4/restore", body: { confirmCount: 32 } },

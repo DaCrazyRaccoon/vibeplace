@@ -177,8 +177,6 @@ export interface WrappedYear {
   friendsMade: number;
   /** The whole canvas's records of that year, the same for every player. */
   world?: WrappedWorld;
-  /** The player painted on the canvas's busiest day. */
-  onBusiestDay?: boolean;
 }
 
 export interface WrappedWorld {
@@ -188,7 +186,6 @@ export interface WrappedWorld {
   /** The day with the most different painters. */
   crowdedDay: { date: string; players: number } | null;
   topPainter: { name: string; pixels: number } | null;
-  biggestEvent: { title: string; players: number } | null;
 }
 
 /** review: waiting for a moderator; action: action was taken; none: no action. */

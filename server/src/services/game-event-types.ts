@@ -137,8 +137,6 @@ export interface TreasureSpot {
 
 export interface TreasureConfig {
 	spots: TreasureSpot[];
-	/** The only colours that can be painted in the event's area (see paintColorsOf). */
-	paintColors?: number[];
 }
 
 /** A classic event only has a config when it limits the colours. */
@@ -174,8 +172,11 @@ export type EventConfig = ClassicConfig | MosaicConfig | StopsConfig | ClashConf
 
 /** Most colours a colour-limited event allows. */
 export const MAX_PAINT_COLORS = 8;
-/** The event types that can limit the colours of their area; the others have colour rules of their own. */
-export const COLOR_LIMIT_TYPES: readonly EventType[] = ["classic", "treasure", "hill", "blind"];
+/**
+ * The event types that can limit the colours of their area. The others have
+ * colour rules of their own, or no area (a treasure hunt).
+ */
+export const COLOR_LIMIT_TYPES: readonly EventType[] = ["classic", "hill", "blind"];
 
 /** The only colours paintable in the event's area, or null when any colour goes. */
 export function paintColorsOf(event: { type: string; config: unknown }): number[] | null {
@@ -404,7 +405,6 @@ export function hillCenter(config: HillConfig): { lat: number; lng: number } {
 	return worldPixelToLatLng(config.tileX * TILE_SIZE + TILE_SIZE / 2, config.tileY * TILE_SIZE + TILE_SIZE / 2);
 }
 
-/** Checks the settings of an event of `type`; `{ error }` names what is wrong. */
 /** The optional colour limit: absent or empty means any colour, else 1 to MAX_PAINT_COLORS palette colours. */
 function readPaintColors(raw: unknown): { colors: number[] | null } | { error: string } {
 	if (raw === undefined || raw === null || (Array.isArray(raw) && raw.length === 0)) return { colors: null };
@@ -415,6 +415,7 @@ function readPaintColors(raw: unknown): { colors: number[] | null } | { error: s
 	return { colors };
 }
 
+/** Checks the settings of an event of `type`; `{ error }` names what is wrong. */
 export function validateEventConfig(type: EventType, raw: unknown): Validated<EventConfig> {
 	const object = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
 	const base = validateTypeConfig(type, object);

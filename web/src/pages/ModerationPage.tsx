@@ -100,10 +100,10 @@ export default function ModerationPage() {
     api.getModeratorSevereOpenTicketsCount().then(({ tickets }) => setStats((s) => ({ ...s, severe: tickets }))).catch(() => {});
     api.countMyModeratorTickets().then((mine) => setStats((s) => ({ ...s, mine }))).catch(() => {});
   }, []);
-  /** Open restore requests (the server lists at most 100). */
+  /** Open restore requests. */
   const [restoreRequests, setRestoreRequests] = useState(0);
   useEffect(() => {
-    api.getRestoreRequests("open").then(({ requests }) => setRestoreRequests(requests.length)).catch(() => {});
+    api.getRestoreRequestCount().then(({ count }) => setRestoreRequests(count)).catch(() => {});
   }, []);
   const loadAppealCount = useCallback(() => {
     api.getPendingAppealCount().then(({ count }) => setStats((s) => ({ ...s, appeals: count }))).catch(() => {});

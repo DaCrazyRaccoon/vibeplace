@@ -728,11 +728,11 @@ export async function clashRuleFor(prisma: PrismaClient, userId: number, tileX: 
  * some colours (paintColorsOf), or null. Inside its area those colours are the
  * only ones that can be painted, owned or not (services/pixel.ts).
  */
-export async function colorLimitFor(prisma: PrismaClient, tileX: number, tileY: number): Promise<{ eventId: number; colors: number[] } | null> {
+export async function colorLimitFor(prisma: PrismaClient, tileX: number, tileY: number): Promise<number[] | null> {
 	const active = await activeEventsCached(prisma);
 	for (const event of active) {
 		const colors = paintColorsOf(event);
-		if (colors && event.tiles.some(t => t.x === tileX && t.y === tileY)) return { eventId: event.id, colors };
+		if (colors && event.tiles.some(t => t.x === tileX && t.y === tileY)) return colors;
 	}
 	return null;
 }

@@ -1125,7 +1125,6 @@ export interface TemplateRestorePreview {
   overCap: boolean;
 }
 
-/** POST /moderator/template-restore. */
 export type RestoreRequestStatus = "open" | "restored" | "dismissed";
 
 /** A player's request to restore a griefed area from an archive snapshot (server services/restore-request.ts). */
@@ -1153,6 +1152,7 @@ export const RESTORE_REQUEST_MAX_DAYS = 14;
 /** The most pixels a request may cover. */
 export const MAX_RESTORE_REQUEST_AREA = 250_000;
 
+/** POST /moderator/template-restore. */
 export interface TemplateRestoreResult {
   /** Pixels repainted. */
   restored: number;
@@ -1500,8 +1500,8 @@ export interface ActiveGameEvent {
 
 /** Most colours a colour-limited event allows (server game-event-types.ts). */
 export const MAX_EVENT_COLORS = 8;
-/** The event types that can limit the colours of their area. */
-export const COLOR_LIMIT_TYPES: readonly GameEventType[] = ["classic", "treasure", "hill", "blind"];
+/** The event types that can limit the colours of their area (a treasure hunt has none). */
+export const COLOR_LIMIT_TYPES: readonly GameEventType[] = ["classic", "hill", "blind"];
 
 /** A classic event's config: only its colour limit. */
 export interface ClassicEventConfig {
@@ -1552,7 +1552,6 @@ export interface TreasureSpotConfig {
 
 export interface TreasureEventConfig {
   spots: TreasureSpotConfig[];
-  paintColors?: number[];
 }
 
 /** King of the hill: the tile and the prize pool, shared by points. */

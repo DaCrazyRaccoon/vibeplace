@@ -1,5 +1,5 @@
 import { App, type Response } from "@tinyhttp/app";
-import { getArchivedTile, isSnapshotId, listSnapshots, validateArchiveCoords } from "../services/archive.js";
+import { getArchivedTile, isSnapshotId, publicSnapshots, validateArchiveCoords } from "../services/archive.js";
 import { EMPTY_TILE_PNG } from "../services/overview.js";
 import { validateSeason, validateTileCoordinates } from "../validators/common.js";
 import { createErrorResponse, HTTP_STATUS } from "../utils/response.js";
@@ -16,11 +16,9 @@ const IMMUTABLE = "public, max-age=31536000, immutable";
 export default function (app: App) {
 	app.get("/archive/snapshots", async (_req, res) => {
 		try {
-			const snapshots = await listSnapshots();
+			const snapshots = await publicSnapshots();
 			res.setHeader("Cache-Control", "public, max-age=60");
-			return res.json({
-				snapshots: snapshots.map(snapshot => ({ id: snapshot.id, takenAt: snapshot.takenAt, tiles: snapshot.tiles }))
-			});
+			return res.json({ snapshots });
 		} catch (error) {
 			console.error("Error listing archive snapshots:", error);
 			return res.status(HTTP_STATUS.INTERNAL_SERVER_ERROR)

@@ -128,7 +128,7 @@ describe("ModerationPage", () => {
     mockApi.getPendingAppealCount.mockReturnValue(pending());
     mockApi.getModeratorTickets.mockReturnValue(pending());
     mockApi.getBotFlagCount.mockReturnValue(pending());
-    mockApi.getRestoreRequests.mockReturnValue(pending());
+    mockApi.getRestoreRequestCount.mockReturnValue(pending());
     resetLive();
     vi.spyOn(crypto, "randomUUID").mockReturnValue("00000000-0000-4000-8000-000000000001");
   });
