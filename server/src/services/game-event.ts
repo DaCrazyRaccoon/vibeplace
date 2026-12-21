@@ -25,6 +25,7 @@ import {
 	MosaicConfig,
 	MosaicState,
 	openTileLine,
+	paintColorsOf,
 	percentOf,
 	StopsConfig,
 	StopsState,
@@ -143,6 +144,9 @@ export function serialize(row: {
 			config = null;
 			state = null;
 		}
+	} else if (row.config) {
+		// A classic event keeps a config only for its colour limit (paintColorsOf).
+		try { config = JSON.parse(row.config) } catch { config = null }
 	}
 	return { ...row, cooldownMs: row.cooldownMs ?? EVENT_LOW_COOLDOWN_MS, tiles, payouts, type, config, state };
 }
@@ -717,6 +721,20 @@ export async function clashRuleFor(prisma: PrismaClient, userId: number, tileX: 
 	const member = await prisma.gameEventMember.findUnique({ where: { eventId_userId: { eventId: event.id, userId } } });
 	const team = member ? (event.config as ClashConfig).teams[member.team] : undefined;
 	return { eventId: event.id, colors: team ? teamColors(team) : null };
+}
+
+/**
+ * The colour limit at a tile: the first running event there that only allows
+ * some colours (paintColorsOf), or null. Inside its area those colours are the
+ * only ones that can be painted, owned or not (services/pixel.ts).
+ */
+export async function colorLimitFor(prisma: PrismaClient, tileX: number, tileY: number): Promise<{ eventId: number; colors: number[] } | null> {
+	const active = await activeEventsCached(prisma);
+	for (const event of active) {
+		const colors = paintColorsOf(event);
+		if (colors && event.tiles.some(t => t.x === tileX && t.y === tileY)) return { eventId: event.id, colors };
+	}
+	return null;
 }
 
 /* ---------------- Treasure hunt -------------------------------------- */

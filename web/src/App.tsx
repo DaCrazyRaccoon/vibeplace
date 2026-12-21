@@ -32,6 +32,7 @@ const MapPage = lazy(() => mapPageImport);
 const ArchivePage = lazy(() => import("@/pages/ArchivePage"));
 const StatusPage = lazy(() => import("@/pages/StatusPage"));
 const ChangelogPage = lazy(() => import("@/pages/ChangelogPage"));
+const ApiDocsPage = lazy(() => import("@/pages/ApiDocsPage"));
 const EmbedPage = lazy(() => import("@/pages/EmbedPage"));
 const EventsPage = lazy(() => import("@/pages/EventsPage"));
 const EventDetailPage = lazy(() => import("@/pages/EventDetailPage"));
@@ -59,6 +60,7 @@ const WrappedPage = lazy(() => import("@/pages/WrappedPage"));
 const ModerationPage = lazy(() => import("@/pages/ModerationPage"));
 const RecycleBinPage = lazy(() => import("@/pages/RecycleBinPage"));
 const AppealsPage = lazy(() => import("@/pages/AppealsPage"));
+const RestoreRequestsPage = lazy(() => import("@/pages/RestoreRequestsPage"));
 const BotFlagsPage = lazy(() => import("@/pages/BotFlagsPage"));
 const TicketBrowserPage = lazy(() => import("@/pages/TicketBrowserPage"));
 const NotFoundPage = lazy(() => import("@/pages/NotFoundPage"));
@@ -258,6 +260,7 @@ export default function App() {
         <Route path="/offline" element={page(OfflinePage)} />
         <Route path="/status" element={page(StatusPage)} />
         <Route path="/changelog" element={page(ChangelogPage)} />
+        <Route path="/developers" element={page(ApiDocsPage)} />
         <Route path="/events" element={page(EventsPage)} />
         <Route path="/events/:id" element={page(EventDetailPage)} />
         <Route path="/terms/code-of-conduct" element={page(CodeOfConductPage)} />
@@ -293,6 +296,14 @@ export default function App() {
           element={
             <RequireRole role="moderator">
               {page(AppealsPage)}
+            </RequireRole>
+          }
+        />
+        <Route
+          path="/moderation/restore-requests"
+          element={
+            <RequireRole role="moderator">
+              {page(RestoreRequestsPage)}
             </RequireRole>
           }
         />

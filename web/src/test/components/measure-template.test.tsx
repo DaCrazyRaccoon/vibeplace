@@ -97,7 +97,7 @@ describe("MeasureTool Use area menu", () => {
     useMapUi.setState({ measureActive: true, measureA: { globalX: 10, globalY: 10 }, measureB: { globalX: 17, globalY: 41 } });
     const small = render(<MeasureTool />);
     await user.click(menuButton());
-    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Make template", "Download PNG", "Copy embed code"]);
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Make template", "Download PNG", "Copy embed code", "Ask staff to restore"]);
     await user.keyboard("{Escape}");
     small.unmount();
     measure({ globalX: 1000, globalY: 2000 }, { globalX: 1063, globalY: 2031 });

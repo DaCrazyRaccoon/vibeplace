@@ -8,6 +8,7 @@ import { EventChips } from "@/components/map/EventChip";
 import { useEventGhost } from "@/map/event-ghost";
 import { useEventChipHidden } from "@/map/event-chip-hidden";
 import { useHillUnit } from "@/map/hill-unit";
+import { usePaintQueue } from "@/map/paint-queue";
 import { useAuthStore } from "@/stores/auth";
 import type { ActiveGameEvent, MyGameEvent } from "@/api/types";
 import { PALETTE } from "@/game/palette";
@@ -343,6 +344,17 @@ describe("EventChips", () => {
     expect(panel).toHaveTextContent("37 px");
     expect(panel).not.toHaveTextContent("1.2M pts");
     expect(useHillUnit.getState().unit).toBe("pixels");
+  });
+
+  it("lists a colour-limited event's colours, and a click picks one", async () => {
+    const user = userEvent.setup();
+    renderChips([{ ...base, id: 12, title: "Two tones", paintColors: [5, 7] }]);
+    await user.click(await screen.findByRole("button", { name: "Event: Two tones" }));
+    const panel = await screen.findByRole("dialog");
+    expect(panel).toHaveTextContent("Only these colours can be painted here, owned or not");
+    await user.click(within(panel).getByRole("button", { name: "Paint with Red" }));
+    expect(usePaintQueue.getState().selectedColor).toBe(7);
+    expect(within(panel).getByRole("button", { name: "Paint with Red" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("hides a chip from the bar, and its notification switch brings it back", async () => {

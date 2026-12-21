@@ -20,7 +20,7 @@ import type {
   BlindEventConfig,
   HillEventConfig,
 } from "./types";
-import { GAME_EVENT_TYPES } from "./types";
+import { COLOR_LIMIT_TYPES, GAME_EVENT_TYPES, MAX_EVENT_COLORS } from "./types";
 import { CLASH_PRESETS, MAX_CLASH_TEAM_COLORS, clashTeamColors, clashTeamName } from "@/game/clash";
 import { isPickableColor } from "@/game/palette";
 
@@ -163,6 +163,18 @@ type Validated = { config: GameEventConfig | null } | { error: string };
 /** The server's checks and texts (validateEventConfig). */
 export function validateMockEventConfig(type: GameEventType, raw: unknown): Validated {
   const object = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  const base = validateTypeConfig(type, object);
+  if (!COLOR_LIMIT_TYPES.includes(type) || "error" in base) return base;
+  const list = object.paintColors;
+  if (list === undefined || list === null || (Array.isArray(list) && list.length === 0)) return base;
+  if (!Array.isArray(list)) return { error: "The event colours must be a list" };
+  const colors = [...new Set(list.map(Number))];
+  if (colors.length > MAX_EVENT_COLORS) return { error: `An event allows at most ${MAX_EVENT_COLORS} colours` };
+  if (!colors.every((id) => isPickableColor(id))) return { error: "An event colour is not in the palette" };
+  return { config: { ...base.config, paintColors: colors } as GameEventConfig };
+}
+
+function validateTypeConfig(type: GameEventType, object: Record<string, unknown>): Validated {
   if (type === "classic") return { config: null };
   if (type === "mosaic") {
     const list = Array.isArray(object.milestones) ? object.milestones : [];
@@ -387,6 +399,7 @@ export function mockPublicView(event: MockEventRecord): {
     locationLat: event.locationLat,
     locationLng: event.locationLng,
     templateCode: event.templateCode,
+    paintColors: COLOR_LIMIT_TYPES.includes(type) ? ((event.config as { paintColors?: number[] } | null)?.paintColors ?? null) : null,
   };
   if (type === "mosaic") {
     const config = event.config as MosaicEventConfig;

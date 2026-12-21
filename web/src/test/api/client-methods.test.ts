@@ -199,6 +199,7 @@ const rows: Row[] = [
   { name: "getMaintenance", call: (a) => a.getMaintenance(), method: "GET", path: "/maintenance" },
   { name: "setMaintenance", call: (a) => a.setMaintenance({ on: true, message: "Back soon" }), method: "POST", path: "/admin/maintenance", body: { on: true, message: "Back soon" } },
   { name: "getActivityHeatmap", call: (a) => a.getActivityHeatmap("7d"), method: "GET", path: "/heatmap?window=7d" },
+  { name: "getGriefHeatmap", call: (a) => a.getGriefHeatmap(), method: "GET", path: "/moderator/grief-heatmap" },
 
   /* Notifications */
   { name: "getNotificationCount", call: (a) => a.getNotificationCount(), method: "GET", path: "/notification/count" },
@@ -249,6 +250,17 @@ const rows: Row[] = [
   { name: "previewAreaRollback", call: (a) => a.previewAreaRollback("s0", 1, 2, 3, 4, "F", "T"), method: "POST", path: "/admin/pixels/rollback/preview", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, from: "F", to: "T" } },
   { name: "rollbackArea for one player", call: (a) => a.rollbackArea("s0", 1, 2, 3, 4, "F", "T", 9), method: "POST", path: "/admin/pixels/rollback", body: { season: "s0", x0: 1, y0: 2, x1: 3, y1: 4, from: "F", to: "T", userId: 9 } },
   { name: "previewTemplateRestore", call: (a) => a.previewTemplateRestore(7), method: "POST", path: "/moderator/template-restore/preview", body: { templateId: 7 } },
+  {
+    name: "fileRestoreRequest",
+    call: (a) => a.fileRestoreRequest({ x0: 1, y0: 2, x1: 3, y1: 4, snapshotId: "20261220-0000", notes: "n" }),
+    method: "POST",
+    path: "/restore-requests",
+    body: { x0: 1, y0: 2, x1: 3, y1: 4, snapshotId: "20261220-0000", notes: "n" },
+  },
+  { name: "getRestoreRequests", call: (a) => a.getRestoreRequests("open"), method: "GET", path: "/moderator/restore-requests?status=open" },
+  { name: "previewRestoreRequest", call: (a) => a.previewRestoreRequest(4), method: "POST", path: "/moderator/restore-requests/4/preview" },
+  { name: "runRestoreRequest", call: (a) => a.runRestoreRequest(4, 32), method: "POST", path: "/moderator/restore-requests/4/restore", body: { confirmCount: 32 } },
+  { name: "dismissRestoreRequest", call: (a) => a.dismissRestoreRequest(4), method: "POST", path: "/moderator/restore-requests/4/dismiss" },
   { name: "restoreFromTemplate", call: (a) => a.restoreFromTemplate(7), method: "POST", path: "/moderator/template-restore", body: { templateId: 7 } },
   { name: "restoreFromTemplate with the confirmed count", call: (a) => a.restoreFromTemplate(7, 120), method: "POST", path: "/moderator/template-restore", body: { templateId: 7, confirmCount: 120 } },
   { name: "getAdminActivity", call: (a) => a.getAdminActivity(), method: "GET", path: "/admin/stats/activity" },
@@ -506,6 +518,7 @@ describe("JSON endpoints", () => {
       "getFavoriteLocations",
       "getNotifications",
       "moderationLogImageUrl",
+      "restoreRequestImageUrl",
       // Sync URL builder (Batch 4, BUG-49) — no request to table.
       "batchPreviewUrl",
       // Binary upload and URL builder of event templates: covered below.

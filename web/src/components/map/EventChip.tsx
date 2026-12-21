@@ -21,7 +21,8 @@ import type {
   BlindPlay,
   HillPlay,
 } from "@/api/types";
-import { getColor } from "@/game/palette";
+import { PALETTE, getColor } from "@/game/palette";
+import { usePaintQueue } from "@/map/paint-queue";
 import { clashTeamColors, clashTeamLabel } from "@/game/clash";
 import { useClashTeam } from "@/stores/clash-team";
 import { NATIVE_ZOOM } from "@/game/coords";
@@ -308,6 +309,39 @@ function compactPoints(points: number): string {
   return COMPACT.format(Math.max(0, points));
 }
 
+/** A colour-limited event: its colours, each one a button that picks it (owned or not, it paints there). */
+function EventColorsRow({ colors }: { colors: number[] }) {
+  const t = useT();
+  const selected = usePaintQueue((s) => s.selectedColor);
+  const setSelectedColor = usePaintQueue((s) => s.setSelectedColor);
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-border bg-surface-sunken px-2 py-1.5">
+      <p className="text-xs text-text-muted">{t("event.colors.only")}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {colors.map((index) => {
+          const color = PALETTE[index];
+          if (!color) return null;
+          return (
+            <button
+              key={index}
+              type="button"
+              aria-pressed={selected === index}
+              aria-label={t("event.colors.pick", { name: color.name })}
+              title={color.name}
+              onClick={() => setSelectedColor(index)}
+              className={cn(
+                "size-7 touch-manipulation rounded border border-border transition-[box-shadow] max-sm:size-9",
+                selected === index && "ring-2 ring-primary ring-offset-1 ring-offset-surface",
+              )}
+              style={{ backgroundColor: color.hex }}
+            />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function HillBody({ play }: { play: HillPlay }) {
   const t = useT();
   const unit = useHillUnit((state) => state.unit);
@@ -442,6 +476,7 @@ export function EventChips() {
               {event.type === "clash" || event.type === "hill" ? (
                 <p className="rounded-md border border-border bg-surface-sunken px-2 py-1.5 text-xs text-text-muted">{t("event.paintOver")}</p>
               ) : null}
+              {event.paintColors && event.paintColors.length > 0 ? <EventColorsRow colors={event.paintColors} /> : null}
               {event.type === "mosaic" ? <MosaicBody play={event.play as MosaicPlay} /> : null}
               {event.type === "tour" || event.type === "tilebuild" ? (
                 <StopsBody event={event} play={event.play as StopsPlay} />

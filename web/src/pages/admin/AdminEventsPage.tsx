@@ -27,7 +27,9 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { api, ApiError, API_MODE } from "@/api";
-import type { AdminGameEvent, GameEventTile, GameEventType } from "@/api/types";
+import type { AdminGameEvent, CreateGameEventRequest, GameEventConfig, GameEventTile, GameEventType } from "@/api/types";
+import { COLOR_LIMIT_TYPES } from "@/api/types";
+import { EventColorsField } from "./events/EventColorsField";
 import {
   ClashForm,
   EventTypePicker,
@@ -83,6 +85,12 @@ const MAX_TILES = 100;
 /** Overview pyramid level used for the tile previews: 2^3 native tiles per edge. */
 
 /** "[1463, 854] · 214, 55", "tile X,Y pixel X,Y", app link, or "lat, lng". */
+/** Adds the colour limit to a new event's config (a classic event's config is the limit alone). */
+function withColorLimit<R extends Pick<CreateGameEventRequest, "config">>(request: R, colors: number[]): R {
+  if (colors.length === 0) return request;
+  return { ...request, config: { ...request.config, paintColors: colors } as GameEventConfig };
+}
+
 function parseJumpInput(text: string): { tileX: number; tileY: number } | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
@@ -305,6 +313,9 @@ export default function AdminEventsPage() {
   const formPanel = useRef<HTMLElement>(null);
   const formButton = useRef<HTMLButtonElement>(null);
   const [type, setTypeRaw] = useState<GameEventType>("classic");
+  /** The optional colour limit (classic, treasure, hill, blind); empty: any colour. */
+  const [paintColors, setPaintColors] = useState<number[]>([]);
+  const limitsColors = COLOR_LIMIT_TYPES.includes(type);
   const [drafts, setDrafts] = useState<TypedDrafts>(emptyDrafts);
   const setType = (next: GameEventType) => {
     setTouched(true);
@@ -508,7 +519,7 @@ export default function AdminEventsPage() {
           title: title.trim(),
           message: message.trim() || undefined,
           templateCode: hasCode ? templateCode.trim() || undefined : undefined,
-          ...(request ?? { tiles: [...selected.values()] }),
+          ...withColorLimit(request ?? { tiles: [...selected.values()] }, limitsColors ? paintColors : []),
           endsAt: draft.endsAt,
           rewardDroplets: draft.rewardDroplets,
           lowerCooldown,
@@ -523,6 +534,7 @@ export default function AdminEventsPage() {
         setBasics(emptyBasics());
         setSelected(new Map());
         setDrafts(emptyDrafts());
+        setPaintColors([]);
         setTouched(false);
         setFormOpen(false);
         load();
@@ -671,6 +683,7 @@ export default function AdminEventsPage() {
               ) : null}
               {type === "hill" ? <HillForm value={drafts.hill} onChange={(next) => setDraft("hill", next)} /> : null}
               {type === "blind" ? <BlindForm value={drafts.blind} onChange={(next) => setDraft("blind", next)} /> : null}
+              {limitsColors ? <EventColorsField value={paintColors} onChange={setPaintColors} /> : null}
 
               {picksTiles ? (
                 <div className="flex flex-col gap-1.5">

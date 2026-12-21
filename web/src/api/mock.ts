@@ -63,7 +63,8 @@ import {
   type UserTickets,
 } from "./types";
 import type { TemplateLimits, TemplateMeta, TemplateWriteRequest } from "./types";
-import type { TemplateRestorePreview } from "./types";
+import type { RestoreRequest, TemplateRestorePreview } from "./types";
+import { MAX_RESTORE_REQUEST_AREA } from "./types";
 import type { PaletteColorPatch, PaletteEntry } from "./types";
 import type { ActivityHeatmap, BotFlag, HeatmapWindow } from "./types";
 import type { OpenplaceApi } from "./interface";
@@ -606,6 +607,7 @@ interface MockDB {
   /** The maintenance banner (absent until an admin switches it). */
   maintenance?: MaintenanceState;
   knownIssues?: Array<{ id: number; title: string; createdAt: string }>;
+  restoreRequests?: RestoreRequest[];
   /** The palette once the owner changed it; absent = the built-in colours. */
   palette?: PaletteEntry[];
   /** Alliance rewards paid to players (absent in older persisted DBs). */
@@ -3206,6 +3208,22 @@ export function createMockClient(): OpenplaceApi {
       return mockHeatmap(window);
     },
 
+    getGriefHeatmap: async () => {
+      await delay();
+      requireStaff();
+      // A few tiles with reports around the busiest painting spots.
+      const paint = mockHeatmap("7d");
+      const tiles = new Map<string, [number, number, number]>();
+      for (const [cellX, cellY] of paint.cells.slice(0, 12)) {
+        const key = `${Math.floor(cellX / 10)},${Math.floor(cellY / 10)}`;
+        const cell = tiles.get(key) ?? [Math.floor(cellX / 10), Math.floor(cellY / 10), 0];
+        cell[2] += 1 + (cell[0] % 3);
+        tiles.set(key, cell);
+      }
+      const cells = [...tiles.values()].sort((a, b) => b[2] - a[2]);
+      return { window: "grief", generatedAt: new Date().toISOString(), cellSize: 1000, max: cells[0]?.[2] ?? 0, total: cells.length * 2, cells };
+    },
+
     getRegionPoints: async () => {
       await delay();
       // Deterministic jittered grid — enough structure to draw plausible cells.
@@ -3820,6 +3838,70 @@ export function createMockClient(): OpenplaceApi {
         bumpPixelsVersion();
       }
       return { removed: hits.length, batchId, kept };
+    },
+
+    fileRestoreRequest: async (req) => {
+      await delay();
+      const user = currentUser();
+      if (user.banned) throw new ApiError(403, "Banned accounts cannot file restore requests", { error: "Banned accounts cannot file restore requests", status: 403 });
+      const area = (req.x1 - req.x0 + 1) * (req.y1 - req.y0 + 1);
+      if (area > MAX_RESTORE_REQUEST_AREA) {
+        const error = `The area is too large for a restore request (${MAX_RESTORE_REQUEST_AREA.toLocaleString()} pixels at most)`;
+        throw new ApiError(400, error, { error, status: 400 });
+      }
+      const list = db.restoreRequests ?? [];
+      if (list.filter((r) => r.userId === user.id && r.status === "open").length >= 3) {
+        const error = "You have 3 restore requests waiting already. Staff will get to them";
+        throw new ApiError(400, error, { error, status: 400 });
+      }
+      const id = list.reduce((max, r) => Math.max(max, r.id), 0) + 1;
+      db.restoreRequests = [
+        ...list,
+        { id, userId: user.id, userName: user.nickname || user.username, ...req, notes: req.notes.trim().slice(0, 500), status: "open", resolvedBy: null, resolvedByName: null, resolvedAt: null, restored: null, createdAt: new Date().toISOString() },
+      ];
+      saveDB();
+      return { success: true, id };
+    },
+
+    getRestoreRequests: async (status) => {
+      await delay();
+      requireStaff();
+      const rows = (db.restoreRequests ?? []).filter((r) => r.status === status);
+      return { requests: status === "open" ? rows : [...rows].reverse() };
+    },
+
+    // The mock keeps no snapshot pictures.
+    restoreRequestImageUrl: () => "",
+
+    previewRestoreRequest: async (id) => {
+      await delay();
+      requireStaff();
+      const request = (db.restoreRequests ?? []).find((r) => r.id === id);
+      if (!request) throw new ApiError(400, "Restore request not found", { error: "Restore request not found", status: 400 });
+      const total = (request.x1 - request.x0 + 1) * (request.y1 - request.y0 + 1);
+      const toRestore = Math.ceil(total * 0.3);
+      return { total, wrong: toRestore, missing: 0, toRestore, kept: 0, cap: MAX_ROLLBACK_PIXELS, overCap: false };
+    },
+
+    runRestoreRequest: async (id) => {
+      await delay();
+      const staff = requireStaff();
+      const request = (db.restoreRequests ?? []).find((r) => r.id === id);
+      if (!request || request.status !== "open") throw new ApiError(400, "This restore request was already handled", { error: "This restore request was already handled", status: 400 });
+      const restored = Math.ceil((request.x1 - request.x0 + 1) * (request.y1 - request.y0 + 1) * 0.3);
+      Object.assign(request, { status: "restored", resolvedBy: staff.id, resolvedByName: staff.nickname || staff.username, resolvedAt: new Date().toISOString(), restored });
+      saveDB();
+      return { restored, replaced: restored, kept: 0, batchId: null };
+    },
+
+    dismissRestoreRequest: async (id) => {
+      await delay();
+      const staff = requireStaff();
+      const request = (db.restoreRequests ?? []).find((r) => r.id === id);
+      if (!request || request.status !== "open") throw new ApiError(400, "This restore request was already handled", { error: "This restore request was already handled", status: 400 });
+      Object.assign(request, { status: "dismissed", resolvedBy: staff.id, resolvedByName: staff.nickname || staff.username, resolvedAt: new Date().toISOString() });
+      saveDB();
+      return { success: true };
     },
 
     previewTemplateRestore: async (templateId) => {

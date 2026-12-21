@@ -1,5 +1,14 @@
 [
   {
+    "date": "2026-12-21",
+    "added": [
+      "Colour-limited events",
+      "Your recap shows the whole canvas's year",
+      "Ask staff to restore a griefed area",
+      "Public API for bots and fan sites"
+    ]
+  },
+  {
     "date": "2026-12-18",
     "added": [
       "Blind canvas event",

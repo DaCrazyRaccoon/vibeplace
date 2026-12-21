@@ -1087,6 +1087,55 @@ describe("event types", () => {
 		});
 	});
 
+	describe("colour-limited events", () => {
+		it("lets only the event's colours be painted in its area, owned or not, and says so in the start notice", async () => {
+			const tile = { x: 245, y: 205 };
+			const created = await admin.post("/admin/game-events")
+				.send({ title: "Two tones", tiles: [tile], endsAt: endsAt(), rewardDroplets: 0, lowerCooldown: false, config: { paintColors: [5, 40] } });
+			expect(created.body.success)
+				.toBe(true);
+			const id = created.body.id as number;
+			expect((await eventRow(id)).config)
+				.toEqual({ paintColors: [5, 40] });
+			expect((await activeEvent(id))!)
+				.toMatchObject({ type: "classic", paintColors: [5, 40], play: null });
+			const notice = await prisma.systemNotification.findFirst({ where: { title: "Event started: Two tones" } });
+			expect(notice!.message)
+				.toMatch(/\*\*Colours\*\* Only .+ and .+ can be painted in the area\./);
+
+			const painter = await createPainter({ name: "limit_p" });
+			const wrong = await paint(painter.agent, tile, [6], [1, 1]);
+			expect(wrong.status)
+				.toBe(400);
+			expect(wrong.body.error)
+				.toBe("Only this event's colours can be painted in its area.");
+			// The eraser is a colour too.
+			expect((await paint(painter.agent, tile, [0], [1, 1])).status)
+				.toBe(400);
+			// A premium colour of the event is paintable there without owning it.
+			expect((await paint(painter.agent, tile, [5, 40], [1, 1, 2, 2])).status)
+				.toBe(200);
+			// Outside the area nothing changes.
+			expect((await paint(painter.agent, { x: 246, y: 205 }, [6], [1, 1])).status)
+				.toBe(200);
+			expect((await paint(painter.agent, { x: 246, y: 205 }, [40], [2, 2])).status)
+				.toBe(403);
+		});
+
+		it("refuses a colour limit on types with colour rules of their own, and bad colour lists", () => {
+			expect(validateEventConfig("classic", { paintColors: [1, 2, 3, 4, 5, 6, 7, 8, 9] }))
+				.toEqual({ error: "An event allows at most 8 colours" });
+			expect(validateEventConfig("classic", { paintColors: [0] }))
+				.toEqual({ error: "An event colour is not in the palette" });
+			expect(validateEventConfig("classic", { paintColors: [] }))
+				.toEqual({ config: null });
+			expect(validateEventConfig("hill", { tileX: 1, tileY: 3, prize: 5, paintColors: [5, 5, 6] }))
+				.toEqual({ config: { tileX: 1, tileY: 3, prize: 5, paintColors: [5, 6] } });
+			expect(validateEventConfig("clash", { prize: 1, teams: [{ preset: "red" }, { preset: "indigo" }], paintColors: [5] }))
+				.not.toHaveProperty("config.paintColors");
+		});
+	});
+
 	describe("classic events stay as they were", () => {
 		it("creates a classic event when no type is sent and lists every type for admins", async () => {
 			const created = await admin.post("/admin/game-events")

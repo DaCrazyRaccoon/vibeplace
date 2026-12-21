@@ -35,7 +35,7 @@ const SHOWCASE_TITLE_MAX = 40;
 const MY_REPORTS_PAGE = 20;
 import { latestWrappedYear, WRAPPED_FIRST_YEAR } from "@/lib/wrapped";
 /** Server services/wrapped.ts WRAPPED_AUDIENCE. */
-const WRAPPED_AUDIENCE: "owner" | "everyone" = "owner";
+const WRAPPED_AUDIENCE: "owner" | "everyone" = "everyone";
 /** Server services/streak.ts STREAK_REWARDS. */
 const STREAK_REWARDS = [50, 100, 150, 200, 250, 300, 350] as const;
 
@@ -477,6 +477,15 @@ function stressWrapped(user: SocialUser, year: number): WrappedYear {
     donated: 2_147_483_647,
     streakDroplets: 127_050,
     friendsMade: MOCK_MAX_FRIENDS,
+    world: {
+      pixels: 2_147_483_647,
+      painters: 48_302_117,
+      busiestDay: { date: `${year}-06-14`, pixels: 98_765_432 },
+      crowdedDay: { date: `${year}-12-31`, players: 1_284_921 },
+      topPainter: { name: "Aleksandra Wiśniewska-Kowalczyk", pixels: 999_999_999 },
+      biggestEvent: { title: "The Great Llanfairpwllgwyngyll Mosaic of Everything", players: 1_284_921 },
+    },
+    onBusiestDay: true,
   };
 }
 
@@ -505,6 +514,8 @@ function oneWrapped(user: SocialUser, year: number): WrappedYear {
     donated: 0,
     streakDroplets: 0,
     friendsMade: 0,
+    world: { pixels: 1, painters: 1, busiestDay: { date, pixels: 1 }, crowdedDay: { date, players: 1 }, topPainter: { name: nameOf(user), pixels: 1 }, biggestEvent: null },
+    onBusiestDay: true,
   };
 }
 
@@ -559,6 +570,16 @@ function wrapped(world: SocialWorld, user: SocialUser, year: number): WrappedYea
     friendsMade: world.state().friendships.filter(
       (row) => row.status === "accepted" && (row.requesterId === user.id || row.addresseeId === user.id) && (row.acceptedAt ?? row.createdAt).startsWith(String(year)),
     ).length,
+    // The mock keeps no canvas history: the records are made from the players' totals.
+    world: {
+      pixels: ranked.reduce((sum, u) => sum + u.pixelsPainted, 0),
+      painters: ranked.length,
+      busiestDay: { date: `${year}-06-14`, pixels: Math.max(1, Math.floor(ranked.reduce((sum, u) => sum + u.pixelsPainted, 0) / 40)) },
+      crowdedDay: { date: `${year}-07-04`, players: Math.max(1, Math.ceil(ranked.length * 0.6)) },
+      topPainter: ranked[0] ? { name: nameOf(ranked[0]), pixels: ranked[0].pixelsPainted } : null,
+      biggestEvent: busy ? { title: "Summer mosaic", players: Math.max(2, ranked.length) } : null,
+    },
+    onBusiestDay: days.some((day) => day.date === `${year}-06-14`),
   };
 }
 

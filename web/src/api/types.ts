@@ -1126,6 +1126,33 @@ export interface TemplateRestorePreview {
 }
 
 /** POST /moderator/template-restore. */
+export type RestoreRequestStatus = "open" | "restored" | "dismissed";
+
+/** A player's request to restore a griefed area from an archive snapshot (server services/restore-request.ts). */
+export interface RestoreRequest {
+  id: number;
+  userId: number;
+  userName: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  snapshotId: string;
+  notes: string;
+  status: RestoreRequestStatus;
+  resolvedBy: number | null;
+  resolvedByName: string | null;
+  resolvedAt: string | null;
+  /** Pixels painted back. */
+  restored: number | null;
+  createdAt: string;
+}
+
+/** The oldest snapshot a request may pick, in days. */
+export const RESTORE_REQUEST_MAX_DAYS = 14;
+/** The most pixels a request may cover. */
+export const MAX_RESTORE_REQUEST_AREA = 250_000;
+
 export interface TemplateRestoreResult {
   /** Pixels repainted. */
   restored: number;
@@ -1334,10 +1361,12 @@ export interface GameEventPayout {
 
 /** Time windows of the activity heatmap. */
 export type HeatmapWindow = "1h" | "24h" | "7d";
+/** What the heatmap layer shows: painting in a time window, or (staff) where grief was reported this week. */
+export type HeatmapRange = HeatmapWindow | "grief";
 
 /** Where painting happened in a time window (GET /heatmap). Totals per cell, never who. */
 export interface ActivityHeatmap {
-  window: HeatmapWindow;
+  window: HeatmapRange;
   /** ISO date. */
   generatedAt: string;
   /** A cell is this many canvas pixels wide and high. */
@@ -1465,6 +1494,18 @@ export interface ActiveGameEvent {
   activeTiles?: GameEventTile[];
   /** The type's progress and rules; null for a classic event. */
   play?: GameEventPlay | null;
+  /** The only colours paintable in the event's area (owned or not); null or absent: any colour. */
+  paintColors?: number[] | null;
+}
+
+/** Most colours a colour-limited event allows (server game-event-types.ts). */
+export const MAX_EVENT_COLORS = 8;
+/** The event types that can limit the colours of their area. */
+export const COLOR_LIMIT_TYPES: readonly GameEventType[] = ["classic", "treasure", "hill", "blind"];
+
+/** A classic event's config: only its colour limit. */
+export interface ClassicEventConfig {
+  paintColors: number[];
 }
 
 export interface MosaicEventConfig {
@@ -1511,6 +1552,7 @@ export interface TreasureSpotConfig {
 
 export interface TreasureEventConfig {
   spots: TreasureSpotConfig[];
+  paintColors?: number[];
 }
 
 /** King of the hill: the tile and the prize pool, shared by points. */
@@ -1518,6 +1560,7 @@ export interface HillEventConfig {
   tileX: number;
   tileY: number;
   prize: number;
+  paintColors?: number[];
 }
 
 export interface BlindEventConfig {
@@ -1529,9 +1572,10 @@ export interface BlindEventConfig {
   height: number;
   prize: number;
   minPixels: number;
+  paintColors?: number[];
 }
 
-export type GameEventConfig = MosaicEventConfig | StopsEventConfig | ClashEventConfig | TreasureEventConfig | HillEventConfig | BlindEventConfig;
+export type GameEventConfig = ClassicEventConfig | MosaicEventConfig | StopsEventConfig | ClashEventConfig | TreasureEventConfig | HillEventConfig | BlindEventConfig;
 
 export interface AdminGameEvent extends ActiveGameEvent {
   endedAt: string | null;

@@ -4,26 +4,29 @@
  * panel components/map/HeatmapPanel.
  */
 import { create } from "zustand";
-import type { ActivityHeatmap, HeatmapWindow } from "@/api/types";
+import type { ActivityHeatmap, HeatmapRange } from "@/api/types";
 import { edgeLat, edgeLng } from "@/game/coords";
 
-export const HEATMAP_RANGES: readonly HeatmapWindow[] = ["1h", "24h", "7d"];
+export const HEATMAP_RANGES: readonly HeatmapRange[] = ["1h", "24h", "7d"];
+/** Staff also get the grief heat: reports, restore requests and rollbacks of the week. */
+export const STAFF_HEATMAP_RANGES: readonly HeatmapRange[] = [...HEATMAP_RANGES, "grief"];
 
 /** How often the layer asks again while it is on: the server keeps an answer this long. */
-export const HEATMAP_REFRESH_MS: Record<HeatmapWindow, number> = {
+export const HEATMAP_REFRESH_MS: Record<HeatmapRange, number> = {
   "1h": 60_000,
   "24h": 5 * 60_000,
   "7d": 15 * 60_000,
+  grief: 5 * 60_000,
 };
 
 export const HEATMAP_RANGE_STORAGE_KEY = "openplace:map:heatmap-range";
-const DEFAULT_RANGE: HeatmapWindow = "24h";
+const DEFAULT_RANGE: HeatmapRange = "24h";
 
 /** The window picked on an earlier visit (24 hours when none is usable). */
-export function readStoredHeatmapRange(): HeatmapWindow {
+export function readStoredHeatmapRange(): HeatmapRange {
   try {
     const value = window.localStorage.getItem(HEATMAP_RANGE_STORAGE_KEY);
-    return HEATMAP_RANGES.find((range) => range === value) ?? DEFAULT_RANGE;
+    return STAFF_HEATMAP_RANGES.find((range) => range === value) ?? DEFAULT_RANGE;
   } catch {
     return DEFAULT_RANGE;
   }
@@ -32,14 +35,14 @@ export function readStoredHeatmapRange(): HeatmapWindow {
 interface HeatmapState {
   /** The layer is shown. Off on every visit. */
   on: boolean;
-  range: HeatmapWindow;
+  range: HeatmapRange;
   /** The last answer; it stays on screen while the next one loads. */
   data: ActivityHeatmap | null;
   status: "loading" | "ready" | "error";
   /** Raised by Retry: the layer asks again. */
   attempt: number;
   setOn: (on: boolean) => void;
-  setRange: (range: HeatmapWindow) => void;
+  setRange: (range: HeatmapRange) => void;
   retry: () => void;
 }
 

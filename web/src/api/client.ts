@@ -434,6 +434,7 @@ export function createRealClient(): OpenplaceApi {
 
     getRegionPoints: () => get("/region/points"),
     getActivityHeatmap: (window) => get(withQuery("/heatmap", { window })),
+    getGriefHeatmap: () => get("/moderator/grief-heatmap"),
     getArchiveSnapshots: () => get("/archive/snapshots"),
     getStatusSummary: () => get("/status/summary"),
     getMaintenance: () => get("/maintenance"),
@@ -510,6 +511,12 @@ export function createRealClient(): OpenplaceApi {
     previewTemplateRestore: (templateId) => post("/moderator/template-restore/preview", { templateId }),
     restoreFromTemplate: (templateId, confirmCount) =>
       post("/moderator/template-restore", { templateId, ...(confirmCount === undefined ? {} : { confirmCount }) }),
+    fileRestoreRequest: (req) => post("/restore-requests", req),
+    getRestoreRequests: (status) => get(`/moderator/restore-requests?status=${status}`),
+    restoreRequestImageUrl: (id) => `${API_BASE}/moderator/restore-requests/${id}/image`,
+    previewRestoreRequest: (id) => post(`/moderator/restore-requests/${id}/preview`),
+    runRestoreRequest: (id, confirmCount) => post(`/moderator/restore-requests/${id}/restore`, confirmCount === undefined ? {} : { confirmCount }),
+    dismissRestoreRequest: (id) => post(`/moderator/restore-requests/${id}/dismiss`),
     getAdminAlliance: (id) => get(`/admin/alliances/${id}`),
     getAdminAllianceFull: (id) => get(`/admin/alliances/${id}/full`),
     searchAdminAlliances: (q) => get(withQuery("/admin/alliances/search", { q })),

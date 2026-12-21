@@ -86,8 +86,7 @@ export function HeatmapLayer() {
     const load = () => {
       if (busy) return;
       busy = true;
-      api
-        .getActivityHeatmap(range)
+      (range === "grief" ? api.getGriefHeatmap() : api.getActivityHeatmap(range))
         .then((answer) => {
           if (stale) return;
           loadedAt = Date.now();

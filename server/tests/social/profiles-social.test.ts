@@ -871,6 +871,18 @@ describe("GET /me/wrapped (one audience switch)", () => {
 				streakDroplets: 0,
 				friendsMade: 0
 			});
+		// The whole canvas's year: the other player's 10,000 pixels on Feb 2 make the busiest day.
+		expect(res.body.world)
+			.toMatchObject({ busiestDay: { date: `${year}-02-02`, pixels: 10_000 }, topPainter: { pixels: 10_000 } });
+		// Other tests of this file paint too: at least these two players and their pixels.
+		expect(res.body.world.pixels)
+			.toBeGreaterThanOrEqual(10_580);
+		expect(res.body.world.painters)
+			.toBeGreaterThanOrEqual(2);
+		expect(res.body.world.crowdedDay.players)
+			.toBeGreaterThanOrEqual(1);
+		expect(res.body.onBusiestDay)
+			.toBe(false);
 		expect(res.body.months)
 			.toEqual([550, 0, 30, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 		// One entry per painted day, oldest first, regions of a day added up.

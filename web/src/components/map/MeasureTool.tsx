@@ -7,9 +7,9 @@
  */
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type * as maplibregl from "maplibre-gl";
-import { ChevronDown, ChevronUp, Download, ImagePlus, LayoutTemplate, Loader2, Trash2, X, Code2 } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, History, ImagePlus, LayoutTemplate, Loader2, Trash2, X, Code2 } from "lucide-react";
 import { toast } from "sonner";
-import { api, SEASON, type AreaPainter } from "@/api";
+import { api, MAX_RESTORE_REQUEST_AREA, SEASON, type AreaPainter } from "@/api";
 import { useMap } from "@/map";
 import { enableMiddleButtonPan } from "@/map/middle-pan";
 import { removeStyleLayers, useStyleLayers } from "@/map/style-layers";
@@ -28,6 +28,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AreaOutline } from "./AreaOutline";
 import { AreaRollback } from "./AreaRollback";
+import { RestoreRequestDialog } from "./RestoreRequestDialog";
 import { ShowcaseFromArea } from "./ShowcaseFromArea";
 import { useT } from "@/i18n";
 import { useMapUi } from "./map-ui-store";
@@ -203,6 +204,9 @@ export function MeasureTool() {
   const area = useMemo(() => (cornerA && cornerB ? measureRect(cornerA, cornerB) : null), [cornerA, cornerB]);
   /** "Add to profile" is offered to a signed-in player when every side has 16 to 512 pixels. */
   const showcaseOffered = !!user && area !== null && fitsShowcase(area);
+  /** "Ask staff to restore": a signed-in player, an area that does not cross the world's edge and fits a request. */
+  const restoreOffered = !!user && area !== null && area.x0 + area.width <= WORLD_PIXELS && area.width * area.height <= MAX_RESTORE_REQUEST_AREA;
+  const [restoreOpen, setRestoreOpen] = useState(false);
 
   // Click → place corners (crosshair cursor while active).
   useEffect(() => {
@@ -459,8 +463,25 @@ export function MeasureTool() {
                     {t("showcase.add")}
                   </DropdownMenuItem>
                 ) : null}
+                {restoreOffered ? (
+                  <DropdownMenuItem className={MENU_ROW} onSelect={() => setRestoreOpen(true)}>
+                    <History aria-hidden />
+                    {t("restoreRequest.open")}
+                  </DropdownMenuItem>
+                ) : null}
               </DropdownMenuContent>
             </DropdownMenu>
+            {area && restoreOffered ? (
+              <RestoreRequestDialog
+                rect={area}
+                open={restoreOpen}
+                onOpenChange={setRestoreOpen}
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  useAreaButton.current?.focus();
+                }}
+              />
+            ) : null}
             {area ? (
               <ShowcaseFromArea
                 rect={area}

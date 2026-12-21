@@ -129,6 +129,8 @@ function SlideVisual({
           ) : null}
         </div>
       );
+    case "world":
+      return <PixelGlyph name="globe" theme={theme} />;
     case "community":
       return (
         <PixelGlyph

@@ -4,7 +4,7 @@ import { badgeFields, topPainterId } from "./badges.js";
 import { createHash, randomUUID } from "node:crypto";
 import { closeDeletionBatch, isLockConflict, openDeletionBatch, PIXEL_APPEAL_DAYS, settleWipeChunk } from "./pixel-moderation.js";
 import { EMPTY_TILE_PNG, markOverviewDirty, OVERVIEW_TTL_MS, TILE_PNG_OPTIONS } from "./overview.js";
-import { clashRuleFor, effectiveCooldownMs, onPaintCommitted } from "./game-event.js";
+import { clashRuleFor, colorLimitFor, effectiveCooldownMs, onPaintCommitted } from "./game-event.js";
 import { ValidationError } from "../utils/error.js";
 import { logModAction, renderBinPreview } from "./moderation-log.js";
 import sharp from "sharp";
@@ -851,6 +851,13 @@ export class PixelService {
 			}
 		}
 
+		// A colour-limited event (classic, treasure, hill, blind): only its colours
+		// in its area, owned or not, the eraser included. Admins are not bound.
+		const colorLimit = isAdminRole(user.role) ? null : await colorLimitFor(this.prisma, tileX, tileY);
+		if (colorLimit && colors.some(colorId => !colorLimit.colors.includes(colorId))) {
+			throw new ValidationError("Only this event's colours can be painted in its area.");
+		}
+
 		// A premium colour outside 32 to 63 is owned through a UserColor row
 		// (utils/colors.ts); the rows are read only when the request holds one.
 		let ownedColors: ReadonlySet<number> | undefined;
@@ -862,6 +869,7 @@ export class PixelService {
 		// A disabled or unknown colour is refused like one that is not owned.
 		for (const colorId of colors) {
 			if (clashRule?.colors?.includes(colorId) && isPaintableColor(colorId)) continue;
+			if (colorLimit?.colors.includes(colorId) && isPaintableColor(colorId)) continue;
 			if (!checkColorUnlocked(colorId, user.extraColorsBitmap, ownedColors)) {
 				throw new Error("attempted to paint with a colour that was not purchased.");
 			}

@@ -3,21 +3,25 @@
  * window, what the colours mean and how many pixels were painted. Small and
  * not modal, so painting goes on with it open.
  */
+import { useEffect } from "react";
 import { X } from "lucide-react";
-import type { HeatmapWindow } from "@/api/types";
+import type { HeatmapRange } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useT, type TranslationKey } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { HEATMAP_COLORS, HEATMAP_RANGES, useHeatmap } from "@/map/heatmap";
+import { roleSatisfies } from "@/lib/roles";
+import { HEATMAP_COLORS, HEATMAP_RANGES, STAFF_HEATMAP_RANGES, useHeatmap } from "@/map/heatmap";
+import { useAuthStore } from "@/stores/auth";
 import { useTemplates } from "@/templates/store";
 import { useMapUi } from "./map-ui-store";
 
-const RANGE_LABEL: Record<HeatmapWindow, TranslationKey> = {
+const RANGE_LABEL: Record<HeatmapRange, TranslationKey> = {
   "1h": "heatmap.range.1h",
   "24h": "heatmap.range.24h",
   "7d": "heatmap.range.7d",
+  grief: "heatmap.range.grief",
 };
 
 /**
@@ -49,6 +53,12 @@ export function HeatmapPanel() {
   const measuring = useMapUi((s) => s.measureActive);
   const placing = useTemplates((s) => s.placing != null);
   const templatesOpen = useTemplates((s) => s.panelOpen);
+  const isStaff = useAuthStore((s) => !!s.user && roleSatisfies(s.user.role, "moderator"));
+  const ranges = isStaff ? STAFF_HEATMAP_RANGES : HEATMAP_RANGES;
+  // A player who is no longer staff (or another account on this browser) falls back to painting.
+  useEffect(() => {
+    if (!isStaff && range === "grief") setRange("24h");
+  }, [isStaff, range, setRange]);
 
   if (!on || placing || (isMobile && measuring)) return null;
 
@@ -62,7 +72,8 @@ export function HeatmapPanel() {
       // Non-modal panel: map shortcuts keep working inside it (hotkeys.ts).
       data-map-panel=""
       aria-label={t("heatmap.title")}
-      className={cn(PANEL, templatesOpen ? BESIDE_TEMPLATES : TOP_RIGHT)}
+      // Four choices for staff: a little wider, so none wraps.
+      className={cn(PANEL, isStaff && "sm:w-72", templatesOpen ? BESIDE_TEMPLATES : TOP_RIGHT)}
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">{t("heatmap.title")}</h2>
@@ -77,14 +88,14 @@ export function HeatmapPanel() {
       </div>
 
       <div role="group" aria-label={t("heatmap.range")} className="mt-2 flex rounded-lg bg-surface-sunken p-0.5">
-        {HEATMAP_RANGES.map((option) => (
+        {ranges.map((option) => (
           <button
             key={option}
             type="button"
             aria-pressed={option === range}
             onClick={() => setRange(option)}
             className={cn(
-              "h-8 min-w-0 flex-1 rounded-md px-1 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
+              "h-8 min-w-0 flex-1 whitespace-nowrap rounded-md px-1 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50",
               option === range ? "bg-surface-raised text-text shadow-sm" : "text-text-muted hover:text-text",
             )}
           >
@@ -103,7 +114,7 @@ export function HeatmapPanel() {
             </Button>
           </div>
         ) : current && current.cells.length === 0 ? (
-          <p className="text-sm text-text-muted">{t("heatmap.empty")}</p>
+          <p className="text-sm text-text-muted">{t(range === "grief" ? "heatmap.grief.empty" : "heatmap.empty")}</p>
         ) : (
           <>
             <div className="flex items-center gap-2 text-xs text-text-muted">
@@ -112,7 +123,7 @@ export function HeatmapPanel() {
               <span>{t("heatmap.more")}</span>
             </div>
             <div className="flex items-center justify-between gap-2 text-sm">
-              <span className="text-text-muted">{t("heatmap.total")}</span>
+              <span className="text-text-muted">{t(range === "grief" ? "heatmap.grief.total" : "heatmap.total")}</span>
               {current ? (
                 <span className="font-semibold tabular-nums">{current.total.toLocaleString()}</span>
               ) : (

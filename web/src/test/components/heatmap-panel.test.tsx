@@ -12,6 +12,8 @@ import { useMapUi } from "@/components/map/map-ui-store";
 import { HeatmapLayer } from "@/map/HeatmapLayer";
 import { HEATMAP_RANGE_STORAGE_KEY, useHeatmap } from "@/map/heatmap";
 import { useTemplates } from "@/templates/store";
+import { useAuthStore } from "@/stores/auth";
+import type { MeProfile } from "@/api/types";
 import { apiMock, deferred, resetApiMock } from "./helpers/api-mock";
 import { installLocalStorage } from "./helpers/dom";
 import { resetMapContext } from "./helpers/map-mock";
@@ -190,5 +192,25 @@ describe("heatmap panel placement", () => {
     await switchOn();
     act(() => useTemplates.setState({ placing: {} as never }));
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("staff grief heat", () => {
+  it("offers Grief to staff only, and asks the staff route for it", async () => {
+    apiMock.getGriefHeatmap.mockResolvedValue({ window: "grief", generatedAt: "2026-12-21T12:00:00Z", cellSize: 1000, max: 4, total: 9, cells: [[400, 400, 4]] });
+    useAuthStore.setState({ user: { id: 1, role: "moderator" } as MeProfile, status: "authenticated" });
+    renderHeatmap();
+    await switchOn();
+    fireEvent.click(rangeButton("Grief"));
+    await screen.findByText("Reports and rollbacks this week");
+    await waitFor(() => expect(within(panel()).getByText("9")).toBeInTheDocument());
+    expect(apiMock.getGriefHeatmap).toHaveBeenCalled();
+  });
+
+  it("players see the three time windows only", async () => {
+    useAuthStore.setState({ user: { id: 2, role: "user" } as MeProfile, status: "authenticated" });
+    renderHeatmap();
+    await switchOn();
+    expect(within(panel()).queryByRole("button", { name: "Grief" })).toBeNull();
   });
 });

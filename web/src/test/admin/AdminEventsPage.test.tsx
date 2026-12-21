@@ -603,6 +603,27 @@ describe("AdminEventsPage event types", () => {
     });
   });
 
+  it("limits a treasure hunt to the picked colours", async () => {
+    mockApi.createGameEvent.mockResolvedValue({ success: true, id: 4 });
+    await renderLoadedPage();
+    pick(/Treasure hunt/);
+    basics();
+    fireEvent.change(screen.getByLabelText("Hidden pixel"), { target: { value: "[1463, 854] · 214, 55" } });
+    fireEvent.change(screen.getByLabelText("Clue"), { target: { value: "Bridge" } });
+    fireEvent.change(screen.getByLabelText("Prize each (droplets)"), { target: { value: "250" } });
+    expect(screen.getByText(/Any colour can be painted/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Red" }));
+    fireEvent.click(screen.getByRole("button", { name: "White" }));
+    expect(screen.getByText(/Only these 2 colours/)).toBeInTheDocument();
+    fireEvent.click(startButton());
+    const dialog = await screen.findByRole("alertdialog");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Start event" }));
+    });
+    const sent = mockApi.createGameEvent.mock.calls[0]![0];
+    expect(sent.config).toMatchObject({ paintColors: [5, 7] });
+  });
+
   it("says so when the server could not make every share code", async () => {
     mockApi.getAdminGameEvents.mockResolvedValue({ events: [], shareCodes: "server" });
     mockApi.createGameEvent.mockResolvedValue({ success: true, id: 5, shareCodes: { made: 1, wanted: 3 } });

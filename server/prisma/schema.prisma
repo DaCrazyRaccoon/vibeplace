@@ -1225,3 +1225,26 @@ model KnownIssue {
   title     String   @db.VarChar(200)
   createdAt DateTime @default(now())
 }
+
+/// A player's request to restore a griefed area from a canvas archive snapshot (services/restore-request.ts).
+model RestoreRequest {
+  id         Int       @id @default(autoincrement())
+  userId     Int
+  x0         Int
+  y0         Int
+  x1         Int
+  y1         Int
+  snapshotId String    @db.VarChar(16)
+  notes      String    @default("") @db.VarChar(500)
+  /// The area as the snapshot shows it, a PNG the restore paints back.
+  image      Bytes     @db.MediumBlob
+  /// open, restored or dismissed.
+  status     String    @default("open") @db.VarChar(16)
+  resolvedBy Int?
+  resolvedAt DateTime?
+  restored   Int?
+  createdAt  DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+}

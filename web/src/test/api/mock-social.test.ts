@@ -212,11 +212,9 @@ describe("mock: daily streak", () => {
 });
 
 describe("mock: wrap-up", () => {
-  it("is for the owner alone", async () => {
+  it("is open to every player, like the server", async () => {
     await signIn("demo");
-    expect((await failure(api.getWrapped())).status).toBe(404);
-    await signIn("admin");
-    expect((await failure(api.getWrapped())).status).toBe(404);
+    expect((await api.getWrapped()).year).toBe(latestWrappedYear());
   });
 
   it("gives the owner the year with twelve months that add up", async () => {

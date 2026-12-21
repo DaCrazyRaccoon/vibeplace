@@ -823,14 +823,6 @@ const cases: ContractCase[] = [
     },
   },
   {
-    name: "the wrap-up answers 404 outside its audience",
-    as: "demo",
-    server: [{ method: "GET", path: "/me/wrapped", status: 404, body: { error: "Not Found", status: 404 } }],
-    run: async (api) => {
-      expect((await rejection(api.getWrapped())).status).toBe(404);
-    },
-  },
-  {
     name: "my reports carry a status and never the moderator",
     as: "demo",
     server: [

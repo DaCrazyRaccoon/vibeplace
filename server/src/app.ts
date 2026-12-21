@@ -25,6 +25,8 @@ import discord from "./routes/discord.js";
 import favoriteLocation from "./routes/favorite-location.js";
 import health from "./routes/health.js";
 import heatmap from "./routes/heatmap.js";
+import publicApi from "./routes/public-api.js";
+import restoreRequest from "./routes/restore-request.js";
 import status from "./routes/status.js";
 import leaderboard from "./routes/leaderboard.js";
 import linkPreview, { linkPreviewPages } from "./routes/link-preview.js";
@@ -334,6 +336,8 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	favoriteLocation(app);
 	health(app);
 	heatmap(app);
+	publicApi(app);
+	restoreRequest(app);
 	status(app);
 	leaderboard(app);
 	linkPreview(app);

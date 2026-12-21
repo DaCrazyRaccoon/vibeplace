@@ -100,6 +100,8 @@ import type {
   MaintenanceState,
   AreaRollbackPreview,
   AreaRollbackResult,
+  RestoreRequest,
+  RestoreRequestStatus,
   TemplateRestorePreview,
   TemplateRestoreResult,
   ReportUserRequest,
@@ -335,6 +337,8 @@ export interface OpenplaceApi {
 
   /** Where painting happened in the window, per 100 x 100 pixel cell (public). */
   getActivityHeatmap(window: HeatmapWindow): Promise<ActivityHeatmap>;
+  /** Staff: reports, restore requests and rollbacks of the last 7 days, one cell per tile. */
+  getGriefHeatmap(): Promise<ActivityHeatmap>;
 
   /* ---------------- Canvas archive (public) ---------------- */
   /** Snapshots of the canvas archive, oldest first. */
@@ -440,6 +444,13 @@ export interface OpenplaceApi {
   previewTemplateRestore(templateId: number): Promise<TemplateRestorePreview>;
   /** `confirmCount`: the count the preview showed; 409 with the new counts when the canvas moved since. */
   restoreFromTemplate(templateId: number, confirmCount?: number): Promise<TemplateRestoreResult>;
+  /** Restore requests: a player asks staff to paint an area back from an archive snapshot. */
+  fileRestoreRequest(req: { x0: number; y0: number; x1: number; y1: number; snapshotId: string; notes: string }): Promise<{ success: true; id: number }>;
+  getRestoreRequests(status: RestoreRequestStatus): Promise<{ requests: RestoreRequest[] }>;
+  restoreRequestImageUrl(id: number): string;
+  previewRestoreRequest(id: number): Promise<TemplateRestorePreview>;
+  runRestoreRequest(id: number, confirmCount?: number): Promise<TemplateRestoreResult>;
+  dismissRestoreRequest(id: number): Promise<{ success: true }>;
   getAdminAlliance(id: number): Promise<AdminAllianceSummary>;
   getAdminAllianceFull(id: number): Promise<AdminAllianceFull>;
   searchAdminAlliances(q: string): Promise<{ results: AdminAllianceSummary[] }>;

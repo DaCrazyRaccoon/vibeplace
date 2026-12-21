@@ -375,7 +375,7 @@ describe("game events", () => {
 				expect(res.headers["cache-control"]).toBe("public, max-age=30");
 				expect(res.body.events).toHaveLength(1);
 				const [event] = res.body.events;
-				expect(Object.keys(event).sort()).toEqual(["cooldownMs", "endsAt", "id", "locationLat", "locationLng", "lowerCooldown", "message", "rewardDroplets", "startsAt", "templateCode", "tiles", "title", "type", "play", "activeTiles"].sort());
+				expect(Object.keys(event).sort()).toEqual(["cooldownMs", "endsAt", "id", "locationLat", "locationLng", "lowerCooldown", "message", "rewardDroplets", "startsAt", "templateCode", "tiles", "title", "type", "play", "activeTiles", "paintColors"].sort());
 				expect(event).toMatchObject({ title: "Public", message: "Hi", tiles: [{ x: 3, y: 4 }], templateCode: "ABCDEF", rewardDroplets: 5, lowerCooldown: true, cooldownMs: 2000 });
 			});
 

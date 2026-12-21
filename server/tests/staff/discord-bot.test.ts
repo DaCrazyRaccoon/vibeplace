@@ -633,6 +633,7 @@ describe("Discord bot routes", () => {
 				endedAt: null,
 				tiles: [{ x: 10, y: 10 }],
 				activeTiles: [],
+				paintColors: null,
 				locationLat: 1.5,
 				locationLng: 2.5,
 				templateCode: null,

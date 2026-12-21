@@ -230,6 +230,9 @@ export default function Layout() {
             <Link className="text-text-muted underline-offset-4 hover:text-text hover:underline" to="/changelog">
               {t("shell.footer.changelog")}
             </Link>
+            <Link className="text-text-muted underline-offset-4 hover:text-text hover:underline" to="/developers">
+              {t("shell.footer.api")}
+            </Link>
           </nav>
         </div>
       </footer>

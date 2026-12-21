@@ -1,5 +1,6 @@
 import { App, Request } from "@tinyhttp/app";
 import { TILE_COUNT } from "../config/pixel.js";
+import { COLOR_PALETTE } from "../utils/colors.js";
 import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
 import { handleServiceError } from "../middleware/errorHandler.js";
@@ -44,6 +45,7 @@ import {
 	isEventType,
 	MosaicConfig,
 	openTileLine,
+	paintColorsOf,
 	publicEventView,
 	StopsConfig,
 	StopsState,
@@ -147,6 +149,16 @@ function startLines(type: EventType, config: EventConfig, reward: number): (stri
 	}
 }
 
+/** "**Colours** Only Red, Blue and Yellow can be painted in the area." for a colour-limited event. */
+function colorsLine(colors: number[] | null): string | null {
+	if (!colors) return null;
+	const names = colors.map(id => COLOR_PALETTE[id]?.name ?? `#${id}`);
+	const first = names.slice(0, -1)
+		.join(", ");
+	const list = names.length > 1 ? `${first} and ${names.at(-1)}` : names[0];
+	return `**Colours** Only ${list} can be painted in the area.`;
+}
+
 /** Rolls back the creation of a tour or tile build with nothing left to paint. */
 const ALREADY_PAINTED = new Error("already painted");
 
@@ -158,6 +170,7 @@ function startNotice(event: { message: string | null; type: EventType; config: E
 	return [
 		event.message,
 		...startLines(event.type, event.config, event.rewardDroplets),
+		colorsLine(paintColorsOf(event)),
 		event.lowerCooldown ? `**Boost** Pixel recharge is ${seconds} ${seconds === 1 ? "second" : "seconds"} for everyone while the event runs.` : null,
 		// A UTC timestamp: the site writes it in the reader's own time zone.
 		`**Ends** ${event.endsAt.toISOString()}`,

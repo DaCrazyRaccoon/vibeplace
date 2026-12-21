@@ -137,6 +137,13 @@ export interface TreasureSpot {
 
 export interface TreasureConfig {
 	spots: TreasureSpot[];
+	/** The only colours that can be painted in the event's area (see paintColorsOf). */
+	paintColors?: number[];
+}
+
+/** A classic event only has a config when it limits the colours. */
+export interface ClassicConfig {
+	paintColors: number[];
 }
 
 /** King of the hill: one whole game tile and a prize pool. */
@@ -145,6 +152,7 @@ export interface HillConfig {
 	tileY: number;
 	/** Droplets shared by points among everyone who scored. */
 	prize: number;
+	paintColors?: number[];
 }
 
 /** Blind canvas: the hidden box, inside one game tile. */
@@ -159,9 +167,22 @@ export interface BlindConfig {
 	/** Droplets for each painter with minPixels standing in the box at the end. */
 	prize: number;
 	minPixels: number;
+	paintColors?: number[];
 }
 
-export type EventConfig = MosaicConfig | StopsConfig | ClashConfig | TreasureConfig | HillConfig | BlindConfig | null;
+export type EventConfig = ClassicConfig | MosaicConfig | StopsConfig | ClashConfig | TreasureConfig | HillConfig | BlindConfig | null;
+
+/** Most colours a colour-limited event allows. */
+export const MAX_PAINT_COLORS = 8;
+/** The event types that can limit the colours of their area; the others have colour rules of their own. */
+export const COLOR_LIMIT_TYPES: readonly EventType[] = ["classic", "treasure", "hill", "blind"];
+
+/** The only colours paintable in the event's area, or null when any colour goes. */
+export function paintColorsOf(event: { type: string; config: unknown }): number[] | null {
+	if (!COLOR_LIMIT_TYPES.includes(event.type as EventType)) return null;
+	const colors = (event.config as { paintColors?: unknown } | null)?.paintColors;
+	return Array.isArray(colors) && colors.length > 0 ? colors.map(Number) : null;
+}
 
 export interface MosaicState {
 	correct: number;
@@ -384,8 +405,27 @@ export function hillCenter(config: HillConfig): { lat: number; lng: number } {
 }
 
 /** Checks the settings of an event of `type`; `{ error }` names what is wrong. */
+/** The optional colour limit: absent or empty means any colour, else 1 to MAX_PAINT_COLORS palette colours. */
+function readPaintColors(raw: unknown): { colors: number[] | null } | { error: string } {
+	if (raw === undefined || raw === null || (Array.isArray(raw) && raw.length === 0)) return { colors: null };
+	if (!Array.isArray(raw)) return { error: "The event colours must be a list" };
+	const colors = [...new Set(raw.map(Number))];
+	if (colors.length > MAX_PAINT_COLORS) return { error: `An event allows at most ${MAX_PAINT_COLORS} colours` };
+	if (!colors.every(isPaintColor)) return { error: "An event colour is not in the palette" };
+	return { colors };
+}
+
 export function validateEventConfig(type: EventType, raw: unknown): Validated<EventConfig> {
 	const object = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+	const base = validateTypeConfig(type, object);
+	if (!COLOR_LIMIT_TYPES.includes(type) || "error" in base) return base;
+	const limit = readPaintColors(object["paintColors"]);
+	if ("error" in limit) return limit;
+	if (limit.colors === null) return base;
+	return { config: { ...base.config, paintColors: limit.colors } as EventConfig };
+}
+
+function validateTypeConfig(type: EventType, object: Record<string, unknown>): Validated<EventConfig> {
 	switch (type) {
 	case "classic": return { config: null };
 	case "mosaic": return validateMosaic(object);
@@ -462,7 +502,7 @@ interface ViewInput {
  * spots are left out.
  */
 export function publicEventView(event: ViewInput): { tiles: EventTile[]; activeTiles: EventTile[]; locationLat: number; locationLng: number; templateCode: string | null; play: unknown } {
-	const base = { tiles: event.tiles, activeTiles: [] as EventTile[], locationLat: event.locationLat, locationLng: event.locationLng, templateCode: event.templateCode };
+	const base = { tiles: event.tiles, activeTiles: [] as EventTile[], locationLat: event.locationLat, locationLng: event.locationLng, templateCode: event.templateCode, paintColors: paintColorsOf(event) };
 	switch (event.type) {
 	case "classic":
 		return { ...base, play: null };

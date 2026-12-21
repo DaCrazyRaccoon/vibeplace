@@ -11,7 +11,7 @@ import { TicketEvidenceView } from "@/components/TicketEvidenceView";
 import { ChatReportQuote } from "@/components/ChatReportQuote";
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
-import { Bot, Clock3, Eraser, Inbox, MapPin, Scale, ShieldAlert, Trash2, UserRoundSearch } from "lucide-react";
+import { Bot, Clock3, Eraser, History, Inbox, MapPin, Scale, ShieldAlert, Trash2, UserRoundSearch } from "lucide-react";
 import { api } from "@/api";
 import { withPixelOpProgress } from "@/components/staff/pixel-op-progress";
 import {
@@ -99,6 +99,11 @@ export default function ModerationPage() {
     api.getModeratorOpenTicketsCount().then(({ tickets }) => setStats((s) => ({ ...s, open: tickets }))).catch(() => {});
     api.getModeratorSevereOpenTicketsCount().then(({ tickets }) => setStats((s) => ({ ...s, severe: tickets }))).catch(() => {});
     api.countMyModeratorTickets().then((mine) => setStats((s) => ({ ...s, mine }))).catch(() => {});
+  }, []);
+  /** Open restore requests (the server lists at most 100). */
+  const [restoreRequests, setRestoreRequests] = useState(0);
+  useEffect(() => {
+    api.getRestoreRequests("open").then(({ requests }) => setRestoreRequests(requests.length)).catch(() => {});
   }, []);
   const loadAppealCount = useCallback(() => {
     api.getPendingAppealCount().then(({ count }) => setStats((s) => ({ ...s, appeals: count }))).catch(() => {});
@@ -242,6 +247,17 @@ export default function ModerationPage() {
               {botFlags > 0 ? (
                 <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
                   {botFlags > 9 ? "9+" : botFlags}
+                </span>
+              ) : null}
+            </Link>
+          </Button>
+          <Button asChild variant="outline" className="relative">
+            <Link to="/moderation/restore-requests">
+              <History className="mr-2 size-4" aria-hidden />
+              {t("restoreRequests.nav")}
+              {restoreRequests > 0 ? (
+                <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
+                  {restoreRequests > 9 ? "9+" : restoreRequests}
                 </span>
               ) : null}
             </Link>

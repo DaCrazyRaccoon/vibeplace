@@ -26,7 +26,7 @@ import {
 import type { WrappedSummary } from "@/lib/wrapped-image";
 import { wrappedPalette } from "@/lib/wrapped-palettes";
 
-export type SlideKey = "pixels" | "days" | "month" | "region" | "rank" | "community";
+export type SlideKey = "pixels" | "days" | "month" | "region" | "rank" | "community" | "world";
 
 export interface SlideStat {
   label: string;
@@ -191,9 +191,38 @@ function communitySlide(data: WrappedYear, t: TFunction): WrappedSlide | null {
   };
 }
 
+/** The whole canvas's year: the same records for every player, with one line on where they fit. */
+function worldSlide(data: WrappedYear, t: TFunction): WrappedSlide | null {
+  const world = data.world;
+  if (!world || world.pixels <= 0) return null;
+  const stats: SlideStat[] = [];
+  if (world.busiestDay) stats.push({ label: t("wrapped.world.busiestDay"), value: t("wrapped.value.bestDay", { amount: n(world.busiestDay.pixels), date: dayName(world.busiestDay.date) }) });
+  if (world.crowdedDay && world.crowdedDay.players > 1) {
+    stats.push({ label: t("wrapped.world.crowdedDay"), value: t("wrapped.world.players", { amount: n(world.crowdedDay.players), date: dayName(world.crowdedDay.date) }) });
+  }
+  if (world.topPainter) stats.push({ label: t("wrapped.world.topPainter"), value: world.topPainter.name });
+  if (world.biggestEvent) stats.push({ label: t("wrapped.world.biggestEvent"), value: world.biggestEvent.title });
+  let fact: string | null = null;
+  if (data.onBusiestDay) fact = t("wrapped.world.fact.busiest");
+  else {
+    const percent = percentOf(data.pixels, world.pixels);
+    if (percent !== null && data.pixels > 0) fact = t("wrapped.world.fact.share", { percent });
+  }
+  return {
+    key: "world",
+    headline: t("wrapped.world.headline", { count: world.painters, amount: n(world.painters) }),
+    hero: n(world.pixels),
+    number: { value: world.pixels },
+    caption: t("wrapped.world.caption"),
+    // The slide is tall enough for three records.
+    stats: stats.slice(0, 3),
+    fact,
+  };
+}
+
 /** The slides of a year between the intro and the summary; a group without data gets no slide. */
 export function wrappedSlides(data: WrappedYear, t: TFunction): WrappedSlide[] {
-  return [pixelsSlide(data, t), daysSlide(data, t), monthSlide(data, t), regionSlide(data, t), rankSlide(data, t), communitySlide(data, t)].filter(
+  return [pixelsSlide(data, t), daysSlide(data, t), monthSlide(data, t), regionSlide(data, t), rankSlide(data, t), communitySlide(data, t), worldSlide(data, t)].filter(
     (slide): slide is WrappedSlide => slide !== null,
   );
 }
