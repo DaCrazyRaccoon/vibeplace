@@ -470,7 +470,7 @@ export function NotificationsPanel() {
                 <RelativeTime iso={selected.createdAt} />
               </div>
               <NotificationBody html={selected.message} />
-              <NotificationLinks icon={selected.icon} onLeave={() => setOpen(false)} />
+              <NotificationLinks key={selected.id} icon={selected.icon} sender={selected.sendingUser} onLeave={() => setOpen(false)} />
               {selected.location || selected.templateCode ? (
                 <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
                   {selected.templateCode ? (

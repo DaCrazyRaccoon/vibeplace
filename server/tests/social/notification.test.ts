@@ -142,6 +142,21 @@ describe("GET /notification/page", () => {
 		}]);
 	});
 
+	it("names the asker on a friend request only, so it can be answered from the notice", async () => {
+		const { user, agent: a } = await fresh();
+		const asker = await createUser({ name: "askerOne" });
+		await prisma.user.update({ where: { id: asker.id }, data: { nickname: "Asker" } });
+		await prisma.notification.create({ data: { userId: user.id, icon: "friend", title: "Friend request", message: "Asker wants to be your friend.", sendingUserId: asker.id } });
+		const staff = await createUser();
+		await personal(user.id, "Update", "hello", staff.id);
+		const res = await a.get("/notification/page");
+		const byIcon = Object.fromEntries(res.body.notifications.map((n: { icon: string; sendingUser: unknown }) => [n.icon, n.sendingUser]));
+		expect(byIcon["friend"])
+			.toEqual({ id: asker.id, name: "Asker" });
+		expect(byIcon["report"])
+			.toEqual({ id: 0, name: "Admin team" });
+	});
+
 	it("renders a broadcast with a negative id, the System sender, isSystem true and null attachments", async () => {
 		const { agent: a } = await fresh();
 		const row = await broadcast("Global");

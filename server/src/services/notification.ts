@@ -50,6 +50,12 @@ interface NotificationPage {
 	nextCursor?: number;
 }
 
+/** A friend request (services/friends.ts): the one notice that names its sender, so it can be answered. */
+const FRIEND_REQUEST_TITLE = "Friend request";
+function isFriendRequest(item: { icon: string; title: string }): boolean {
+	return item.icon === "friend" && item.title === FRIEND_REQUEST_TITLE;
+}
+
 export class NotificationService {
 	private readonly prisma: PrismaClient;
 	private readonly md = markdownit();
@@ -172,15 +178,16 @@ export class NotificationService {
 				orderBy: {
 					createdAt: "desc"
 				},
-				// The sender is never shown (always "Admin team" below), so
-				// it is not read (audit P-49).
+				// The sender is shown only on a friend request (the player who
+				// asked); every other notice names the team (audit P-49).
 				select: {
 					id: true,
 					read: true,
 					createdAt: true,
 					icon: true,
 					title: true,
-					message: true
+					message: true,
+					sendingUserId: true
 				},
 				take: limit
 			}),
@@ -211,6 +218,14 @@ export class NotificationService {
 			})
 		]);
 
+		// A friend request names the player who asked, so it can be answered from the notice.
+		const askerIds = [...new Set(user.filter(item => isFriendRequest(item) && item.sendingUserId > 0)
+			.map(item => item.sendingUserId))];
+		const askers = askerIds.length === 0
+			? new Map<number, string>()
+			: new Map((await this.prisma.user.findMany({ where: { id: { in: askerIds } }, select: { id: true, name: true, nickname: true } }))
+				.map(asker => [asker.id, asker.nickname || asker.name]));
+
 		const allNotifications: NotificationItem[] = [
 			...user.map(item => ({
 				id: item.id,
@@ -222,10 +237,10 @@ export class NotificationService {
 				message: this.md.render(item.message),
 				// Never reveal WHICH staff member sent a notification — the
 				// sender stays the team, not a person to retaliate against.
-				sendingUser: {
-					id: 0,
-					name: "Admin team"
-				},
+				// A friend request is the exception: its sender is the asker.
+				sendingUser: isFriendRequest(item) && askers.has(item.sendingUserId)
+					? { id: item.sendingUserId, name: askers.get(item.sendingUserId)! }
+					: { id: 0, name: "Admin team" },
 				isSystem: false
 			})),
 

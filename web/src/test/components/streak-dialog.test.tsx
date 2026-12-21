@@ -179,6 +179,39 @@ describe("notification links and player links", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("a friend request is answered from the notice: Accept, then Decline on another", async () => {
+    apiMock.acceptFriend.mockResolvedValue({ success: true, state: "friends" });
+    apiMock.declineFriend.mockResolvedValue({ success: true, state: "none" });
+    const { unmount } = render(
+      <MemoryRouter>
+        <NotificationLinks icon="friend" sender={{ id: 7, name: "Raven" }} onLeave={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Accept" }));
+    expect(apiMock.acceptFriend).toHaveBeenCalledWith(7);
+    expect(await screen.findByText("You are now friends.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    unmount();
+    render(
+      <MemoryRouter>
+        <NotificationLinks icon="friend" sender={{ id: 8, name: "Crow" }} onLeave={vi.fn()} />
+      </MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(apiMock.declineFriend).toHaveBeenCalledWith(8);
+    expect(await screen.findByText("Request declined")).toBeInTheDocument();
+  });
+
+  it("offers no answer on a friend notice without an asker (accepted, kudos)", () => {
+    render(
+      <MemoryRouter>
+        <NotificationLinks icon="friend" sender={{ id: 0, name: "Admin team" }} onLeave={vi.fn()} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Friends" })).toBeInTheDocument();
+  });
+
   it("a player's name links to the profile, and is plain text outside a router", () => {
     const { unmount } = render(
       <MemoryRouter>

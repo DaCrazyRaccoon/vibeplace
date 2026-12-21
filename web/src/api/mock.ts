@@ -1507,7 +1507,11 @@ function socialWorld(): SocialWorld {
         icon,
         title,
         message: `<p>${escapeHtml(message)}</p>`,
-        sendingUser: { id: senderId, name: nameOf(senderId) ?? `#${senderId}` },
+        // Like the server: only a friend request names its sender; the rest are from the team.
+        sendingUser:
+          icon === "friend" && title === "Friend request"
+            ? { id: senderId, name: nameOf(senderId) ?? `#${senderId}` }
+            : { id: 0, name: "Admin team" },
         isSystem: false,
       });
     },
