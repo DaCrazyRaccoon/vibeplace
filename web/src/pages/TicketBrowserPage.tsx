@@ -9,7 +9,7 @@
 import { ChatReportQuote } from "@/components/ChatReportQuote";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArchiveRestore, ArrowLeft, Clock3, Eraser, MapPin, RotateCcw, Ticket as TicketIcon } from "lucide-react";
+import { ArchiveRestore, Clock3, Eraser, MapPin, RotateCcw, Ticket as TicketIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/api";
 import { ResolveTicketDialog, type TicketDecision } from "@/components/staff/ResolveTicketDialog";
@@ -26,6 +26,7 @@ import {
   type BrowseTicketsResponse,
   type TicketResolution,
 } from "@/api/types";
+import { StaffBackLink } from "@/components/staff/StaffBackLink";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -173,11 +174,7 @@ export default function TicketBrowserPage() {
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <Button asChild variant="ghost" size="icon" className="max-sm:size-11" aria-label={t("common.back")}>
-          <Link to="/moderation">
-            <ArrowLeft className="size-4" aria-hidden />
-          </Link>
-        </Button>
+        <StaffBackLink />
         <h1 className="flex items-center gap-2 text-2xl font-semibold">
           <TicketIcon className="size-6 text-primary" aria-hidden />
           {t("tickets.title")}

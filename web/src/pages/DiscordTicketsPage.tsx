@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowLeft, ChevronDown, Download, ImagePlus, MessagesSquare, NotebookPen, Send, X } from "lucide-react";
+import { ChevronDown, Download, ImagePlus, MessagesSquare, NotebookPen, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, ApiError } from "@/api";
 import type { DiscordTicketMessage, DiscordTicketsPage as TicketsPage, DiscordTicketThread } from "@/api/types";
@@ -13,6 +13,7 @@ import { DiscordEmbedView, DiscordFileView } from "@/components/staff/DiscordMed
 import { DiscordText } from "@/components/staff/DiscordText";
 import { TicketSearch } from "@/components/staff/TicketSearch";
 import { PlayerLink } from "@/components/social/PlayerLink";
+import { StaffBackLink } from "@/components/staff/StaffBackLink";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
@@ -328,11 +329,7 @@ export default function DiscordTicketsPage() {
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Button asChild variant="ghost" size="icon" className="max-sm:size-11" aria-label={t("common.back")}>
-          <Link to="/moderation">
-            <ArrowLeft className="size-4" aria-hidden />
-          </Link>
-        </Button>
+        <StaffBackLink />
         <h1 className="text-2xl font-semibold">{t("discordTickets.title")}</h1>
       </div>
       <TicketSearch>

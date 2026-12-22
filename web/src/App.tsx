@@ -15,6 +15,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { TOAST_CLEAR_VAR } from "@/hooks/use-toast-clearance";
 import { RequireAuth, RequireRole } from "@/components/guards";
 import { PaletteSync } from "@/game/PaletteSync";
+import { StaffBackTracker } from "@/components/staff/StaffBackLink";
 import { LoadingState } from "@/components/ui/state";
 import { useAuthStore } from "@/stores/auth";
 import { onLive } from "@/lib/live";
@@ -192,6 +193,7 @@ export default function App() {
   return (
     <AppErrorBoundary>
     {IS_EMBED ? null : <PaletteSync />}
+    {IS_EMBED ? null : <StaffBackTracker />}
     {/* Over every page, the map included; nothing is reserved while it is off. */}
     {IS_EMBED ? null : <MaintenanceBanner />}
     <Routes>

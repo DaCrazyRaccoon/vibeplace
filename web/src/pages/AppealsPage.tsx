@@ -7,11 +7,11 @@
  * rejecting is final for that suspension (one appeal per suspension).
  */
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router";
 import { toast } from "sonner";
-import { ArrowLeft, MapPin, Scale, Ticket as TicketIcon } from "lucide-react";
+import { MapPin, Scale, Ticket as TicketIcon } from "lucide-react";
 import { api, ApiError } from "@/api";
 import { BAN_REASON_MESSAGES, type Appeal, type AppealStatus, type BanReason } from "@/api/types";
+import { StaffBackLink } from "@/components/staff/StaffBackLink";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -90,11 +90,7 @@ export default function AppealsPage() {
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <Button asChild variant="ghost" size="icon" aria-label={t("common.back")}>
-          <Link to="/moderation">
-            <ArrowLeft className="size-4" aria-hidden />
-          </Link>
-        </Button>
+        <StaffBackLink />
         <h1 className="flex items-center gap-2 text-2xl font-semibold">
           <Scale className="size-6 text-primary" aria-hidden />
           {t("appeals.title")}

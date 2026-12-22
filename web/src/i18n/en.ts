@@ -821,6 +821,7 @@ export const en = {
   "admin.users.role.admin": "Admin",
   "admin.users.role.owner": "Owner",
   "admin.users.role.success": "Role updated",
+  "admin.stats.moderation.hint": "Report queue & staff tools",
   "admin.stats.recycleBin.hint": "Deleted pixels & restores",
   "admin.tabs.events": "Events",
   "admin.events.create.title": "Create event",

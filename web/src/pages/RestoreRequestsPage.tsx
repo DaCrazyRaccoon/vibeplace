@@ -7,10 +7,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { ArrowLeft, History, MapPin } from "lucide-react";
+import { History, MapPin } from "lucide-react";
 import { api, ApiError } from "@/api";
 import type { RestoreRequest, RestoreRequestStatus, TemplateRestorePreview } from "@/api/types";
 import { eventTime } from "@/components/events/event-text";
+import { StaffBackLink } from "@/components/staff/StaffBackLink";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -100,11 +101,7 @@ export default function RestoreRequestsPage() {
   return (
     <div className="mx-auto flex max-w-4xl flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
-        <Button asChild variant="ghost" size="icon" aria-label={t("common.back")}>
-          <Link to="/moderation">
-            <ArrowLeft className="size-4" aria-hidden />
-          </Link>
-        </Button>
+        <StaffBackLink />
         <h1 className="flex items-center gap-2 text-2xl font-semibold">
           <History className="size-6 text-primary" aria-hidden />
           {t("restoreRequests.title")}

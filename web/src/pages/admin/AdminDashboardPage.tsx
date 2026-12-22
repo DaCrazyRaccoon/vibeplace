@@ -16,8 +16,10 @@ import {
   Info,
   Megaphone,
   Scale,
+  MessagesSquare,
   Shield,
   ShieldAlert,
+  ShieldHalf,
   Trash2,
   Wrench,
   type LucideIcon,
@@ -354,6 +356,15 @@ export default function AdminDashboardPage() {
   const [open, setOpen] = useState<number | null>(null);
   const [severe, setSevere] = useState<number | null>(null);
   const [appeals, setAppeals] = useState<number | null>(null);
+  /** Open Discord tickets: null on a site without the bot. */
+  const [discord, setDiscord] = useState<number | null>(null);
+  useEffect(() => {
+    const read = () => {
+      api.getDiscordTicketCount().then(({ enabled, open: count }) => setDiscord(enabled ? count : null)).catch(() => {});
+    };
+    read();
+    return onLive("discord-ticket", read);
+  }, []);
   const [ticketCounts, setTicketCounts] = useState<TicketCountsByReason | null>(null);
 
   const loadTicketCounts = useCallback(() => {
@@ -391,9 +402,22 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
+        <Card className="py-0 transition-colors hover:bg-surface-sunken/50">
+          <Link to="/moderation" aria-label={t("moderation.title")}>
+            <CardContent className="flex items-center gap-2.5 p-3 sm:gap-3 sm:p-4">
+              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-10 bg-info-bg text-primary">
+                <ShieldHalf className="size-5" aria-hidden />
+              </div>
+              <div className="flex flex-col">
+                <span className="text-sm font-semibold">{t("moderation.title")}</span>
+                <span className="text-xs leading-tight text-text-muted">{t("admin.stats.moderation.hint")}</span>
+              </div>
+            </CardContent>
+          </Link>
+        </Card>
         {/* Clicking the tile opens the full browser filtered to open tickets. */}
-        <Card className="flex-1 basis-48 py-0 transition-colors hover:bg-surface-sunken/50">
+        <Card className="py-0 transition-colors hover:bg-surface-sunken/50">
           <Link to="/moderation/tickets?status=open" aria-label={t("moderation.stats.open")}>
             <CardContent className="flex items-center gap-2.5 p-3 sm:gap-3 sm:p-4">
               <div className="flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-10 bg-info-bg text-primary">
@@ -406,7 +430,7 @@ export default function AdminDashboardPage() {
             </CardContent>
           </Link>
         </Card>
-        <Card className="flex-1 basis-48 py-0 transition-colors hover:bg-surface-sunken/50">
+        <Card className="py-0 transition-colors hover:bg-surface-sunken/50">
           <Link to="/moderation/tickets?status=open" aria-label={t("moderation.stats.severe")}>
             <CardContent className="flex items-center gap-2.5 p-3 sm:gap-3 sm:p-4">
               <div className="flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-10 bg-danger-bg text-danger">
@@ -421,7 +445,7 @@ export default function AdminDashboardPage() {
         </Card>
         {/* Pending appeals live on the moderation side — without this card
             an admin landing here would never see the queue filling up. */}
-        <Card className="flex-1 basis-48 py-0 transition-colors hover:bg-surface-sunken/50">
+        <Card className="py-0 transition-colors hover:bg-surface-sunken/50">
           <Link to="/moderation/appeals" aria-label={t("admin.stats.pendingAppeals")}>
             <CardContent className="flex items-center gap-2.5 p-3 sm:gap-3 sm:p-4">
               <div className="flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-10 bg-info-bg text-primary">
@@ -434,7 +458,7 @@ export default function AdminDashboardPage() {
             </CardContent>
           </Link>
         </Card>
-        <Card className="flex-1 basis-48 py-0 transition-colors hover:bg-surface-sunken/50">
+        <Card className="py-0 transition-colors hover:bg-surface-sunken/50">
           <Link to="/moderation/recycle-bin" aria-label={t("pixelbin.title")}>
             <CardContent className="flex items-center gap-2.5 p-3 sm:gap-3 sm:p-4">
               <div className="flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-10 bg-warning-bg text-warning">
@@ -447,6 +471,22 @@ export default function AdminDashboardPage() {
             </CardContent>
           </Link>
         </Card>
+        {/* Hidden on a site without the Discord bot. Last, so it moves no other tile when it loads. */}
+        {discord !== null ? (
+          <Card className="py-0 transition-colors hover:bg-surface-sunken/50">
+            <Link to="/moderation/discord-tickets" aria-label={t("discordTickets.title")}>
+              <CardContent className="flex items-center gap-2.5 p-3 sm:gap-3 sm:p-4">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg sm:size-10 bg-info-bg text-primary">
+                  <MessagesSquare className="size-5" aria-hidden />
+                </div>
+                <div className="flex flex-col">
+                  <span className="text-2xl font-semibold tabular-nums">{discord}</span>
+                  <span className="text-xs leading-tight text-text-muted">{t("discordTickets.title")}</span>
+                </div>
+              </CardContent>
+            </Link>
+          </Card>
+        ) : null}
       </div>
 
       {/* One reason card only — in this backend every report IS a ticket

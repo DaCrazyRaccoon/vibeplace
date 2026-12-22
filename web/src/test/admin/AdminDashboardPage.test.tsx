@@ -68,6 +68,7 @@ function primeCounts() {
   mockApi.getAdminOpenTicketsCount.mockResolvedValue({ tickets: 12 });
   mockApi.getAdminSevereOpenTicketsCount.mockResolvedValue({ tickets: 7 });
   mockApi.getPendingAppealCount.mockResolvedValue({ count: 9 });
+  mockApi.getDiscordTicketCount.mockResolvedValue({ enabled: true, open: 3 });
   mockApi.countAllTickets.mockResolvedValue(COUNTS);
 }
 
@@ -97,6 +98,7 @@ beforeEach(() => {
   resetApiMock(mockApi);
   vi.clearAllMocks();
   live.__handlers.clear();
+  mockApi.getDiscordTicketCount.mockReturnValue(pending());
   // The page loads these four counts on mount; a test that does not prime
   // them keeps them in flight (strict api fake, audit T-17).
   mockApi.getAdminOpenTicketsCount.mockReturnValue(pending());
@@ -159,6 +161,20 @@ describe("AdminDashboardPage counts", () => {
     );
   });
 
+  it("links to the Discord tickets only where the bot is set up", async () => {
+    primeCounts();
+    const { unmount } = renderPage();
+    expect(await screen.findByRole("link", { name: "Discord tickets" })).toHaveAttribute(
+      "href",
+      "/moderation/discord-tickets",
+    );
+    unmount();
+    mockApi.getDiscordTicketCount.mockResolvedValue({ enabled: false, open: 0 });
+    renderPage();
+    await screen.findByText("12");
+    expect(screen.queryByRole("link", { name: "Discord tickets" })).toBeNull();
+  });
+
   it("links the tiles to the ticket browser, the appeals queue and the recycle bin", () => {
     renderPage();
     expect(screen.getByRole("link", { name: "Open reports" })).toHaveAttribute(
@@ -170,6 +186,7 @@ describe("AdminDashboardPage counts", () => {
       "/moderation/tickets?status=open",
     );
     expect(screen.getByRole("link", { name: "Pending appeals" })).toHaveAttribute("href", "/moderation/appeals");
+    expect(screen.getByRole("link", { name: "Moderation" })).toHaveAttribute("href", "/moderation");
     expect(screen.getByRole("link", { name: "Pixel recycle bin" })).toHaveAttribute(
       "href",
       "/moderation/recycle-bin",
@@ -213,7 +230,7 @@ describe("AdminDashboardPage live refresh", () => {
   it("subscribes to the ticket and appeal signals", () => {
     renderPage();
     const events = live.onLive.mock.calls.map((call) => call[0]);
-    expect(events).toEqual(["ticket", "appeal"]);
+    expect([...events].sort()).toEqual(["appeal", "discord-ticket", "ticket"]);
   });
 
   it("refetches the three ticket counts once per burst of ticket signals (Batch 4, P24/F5-5)", async () => {
