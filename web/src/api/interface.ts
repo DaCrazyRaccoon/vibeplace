@@ -425,6 +425,7 @@ export interface OpenplaceApi {
   /** droplets is a DELTA added to the current balance (may be negative). */
   setAdminUserDroplets(userId: number, droplets: number): Promise<SuccessResponse>;
   /** Admin-only role management; the server rejects changing your own role. */
+  setAdminUserVpnAllowed(userId: number, allowed: boolean): Promise<SuccessResponse>;
   setAdminUserRole(userId: number, role: "user" | "moderator" | "admin"): Promise<SuccessResponse>;
   /** Admin: set a user's display name to a chosen value (3-32 chars). */
   setAdminUserName(userId: number, name: string): Promise<{ success: true; name: string }>;

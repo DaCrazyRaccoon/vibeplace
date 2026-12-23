@@ -156,7 +156,8 @@ export class AuthService {
 		this.userService = userService ?? new UserService(prisma);
 	}
 
-	async getBan({ ip, country }: { ip: string; country?: string }): Promise<Ban | null> {
+	/** `skipList`: leave out the imported VPN list (services/vpn-allowance.ts); every other rule applies. */
+	async getBan({ ip, country, skipList = false }: { ip: string; country?: string; skipList?: boolean }): Promise<Ban | null> {
 		if (BLOCK_TOR && country === "T1") {
 			return {
 				reason: BanReason.IPList
@@ -186,7 +187,7 @@ export class AuthService {
 			const row = await lookup(widths);
 			if (Number(row.maxId ?? 0) === widths.maxId) {
 				// A list row first: the old single query mostly found it first.
-				const reason = row.listReason ?? row.userReason;
+				const reason = (skipList ? null : row.listReason) ?? row.userReason;
 				return reason === null ? null : { reason: reason as BanReason };
 			}
 			// Rows were added or removed since W was read.
@@ -194,7 +195,7 @@ export class AuthService {
 			widths = await reloadListWidths(this.prisma);
 		}
 		// The table keeps changing under the check: the unbounded query.
-		const reason = await this.lookupUnbounded(cidr, isIPv6, start);
+		const reason = await this.lookupUnbounded(cidr, isIPv6, start, skipList);
 		return reason === null ? null : { reason: reason as BanReason };
 	}
 
@@ -228,13 +229,13 @@ export class AuthService {
 	}
 
 	/** The query before audit P-2: exact without W, but it can read the whole table. */
-	private async lookupUnbounded(cidr: string, isIPv6: boolean, start: bigint): Promise<string | null> {
+	private async lookupUnbounded(cidr: string, isIPv6: boolean, start: bigint, skipList: boolean): Promise<string | null> {
 		const range = isIPv6
 			? Prisma.sql`ipv6Min <= ${Buffer.from(ipv6ToUint8Array(start))} AND ipv6Max >= ${Buffer.from(ipv6ToUint8Array(start))}`
 			: Prisma.sql`ipv4Min <= ${Number(start)} AND ipv4Max >= ${Number(start)}`;
 		const rows = await this.prisma.$queryRaw<{ suspensionReason: string }[]>`
 			SELECT suspensionReason FROM BannedIP
-			WHERE (userId IS NULL OR (userId IS NOT NULL AND cidr = ${cidr})) AND ${range}
+			WHERE (${skipList ? Prisma.sql`FALSE` : Prisma.sql`userId IS NULL`} OR (userId IS NOT NULL AND cidr = ${cidr})) AND ${range}
 			LIMIT 1
 		`;
 		return rows[0]?.suspensionReason ?? null;

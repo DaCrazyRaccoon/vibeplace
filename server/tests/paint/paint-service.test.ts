@@ -421,6 +421,24 @@ describe("PixelService called directly", () => {
 			expect(await fresh.paintPixels({ userId: user.id, ip: "203.0.113.62", country: "FR" }, { ...t, colors: [5], coords: [1, 1] })).toEqual({ painted: 1 });
 		});
 
+		it("an account allowed to use a VPN paints from a listed address, but not from a banned player's address or Tor", async () => {
+			const fresh = await freshService({ BLOCK_TOR: "1" });
+			const allowed = await painterRow();
+			const other = await painterRow();
+			await prisma.vpnAllowance.create({ data: { userId: allowed.id, allowedById: other.id } });
+			const listed = "203.0.113.70";
+			await bannedAddress(listed, "ip-list");
+			const t = tile();
+			const paint = (userId: number, ip: string, country = "RU") => fresh.paintPixels({ userId, ip, country }, { ...t, colors: [5], coords: [1, 1] });
+			await expect(paint(other.id, listed)).rejects.toThrow("vpn");
+			expect(await paint(allowed.id, listed)).toEqual({ painted: 1 });
+			await expect(paint(allowed.id, listed, "T1")).rejects.toThrow("vpn");
+
+			const num = ipv4ToNumber(listed);
+			await prisma.bannedIP.create({ data: { cidr: `${listed}/32`, ipv4Min: num, ipv4Max: num, suspensionReason: "bot", userId: other.id } });
+			await expect(paint(allowed.id, listed)).rejects.toThrow("banned");
+		});
+
 		it("BLOCK_TOR=1 with BAN_ON_BANNED_IP=1: a Tor paint bans the account with the ip-list reason", async () => {
 			const fresh = await freshService({ BLOCK_TOR: "1", BAN_ON_BANNED_IP: "1" });
 			const user = await painterRow();

@@ -228,6 +228,7 @@ const rows: Row[] = [
   { name: "getAdminUserTickets", call: (a) => a.getAdminUserTickets(3), method: "GET", path: "/admin/users/tickets?id=3" },
   { name: "getAdminUserPurchases", call: (a) => a.getAdminUserPurchases(3), method: "GET", path: "/admin/users/purchases?userId=3" },
   { name: "setAdminUserDroplets (delta may be negative)", call: (a) => a.setAdminUserDroplets(3, -50), method: "POST", path: "/admin/users/set-user-droplets", body: { userId: 3, droplets: -50 } },
+  { name: "setAdminUserVpnAllowed", call: (a) => a.setAdminUserVpnAllowed(3, true), method: "POST", path: "/admin/users/set-vpn-allowed", body: { userId: 3, allowed: true } },
   { name: "setAdminUserRole", call: (a) => a.setAdminUserRole(3, "moderator"), method: "POST", path: "/admin/users/set-role", body: { userId: 3, role: "moderator" } },
   { name: "setAdminUserLoginName", call: (a) => a.setAdminUserLoginName(3, "neo_1"), method: "POST", path: "/admin/users/set-login-name", body: { userId: 3, name: "neo_1" } },
   { name: "setAdminUserName", call: (a) => a.setAdminUserName(3, "Neo"), method: "POST", path: "/admin/users/set-name", body: { userId: 3, name: "Neo" } },

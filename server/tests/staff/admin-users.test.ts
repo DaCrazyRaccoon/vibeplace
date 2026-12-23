@@ -129,6 +129,7 @@ describe("routes/admin — users", () => {
 				alliance_name: "AU Alliance",
 				pixels_painted: 34,
 				phone_validated: false,
+				vpn_allowed: false,
 				discord: "card#1"
 			});
 		});
@@ -372,6 +373,32 @@ describe("routes/admin — users", () => {
 
 		it("is admin-only (moderators cannot reach it)", async () => {
 			expect((await mod.post("/admin/users/set-role").send({ userId: 1, role: "admin" })).status).toBe(403);
+		});
+	});
+
+	describe("POST /admin/users/set-vpn-allowed", () => {
+		it("validates the payload and answers 404 for unknown users", async () => {
+			for (const body of [{}, { userId: 0, allowed: true }, { userId: 5 }, { userId: 5, allowed: "true" }]) {
+				expect((await admin.post("/admin/users/set-vpn-allowed").send(body)).status).toBe(400);
+			}
+			expect((await admin.post("/admin/users/set-vpn-allowed").send({ userId: 999_999, allowed: true })).status).toBe(404);
+		});
+
+		it("turns the allowance on and off, logs each change once and shows it on the account", async () => {
+			const user = await createUser({ name: "au_vpn" });
+			const set = (allowed: boolean) => admin.post("/admin/users/set-vpn-allowed").send({ userId: user.id, allowed });
+			expect((await set(true)).body).toEqual({ success: true });
+			expect((await set(true)).status).toBe(200);
+			expect((await admin.get(`/admin/users?id=${user.id}`)).body.vpn_allowed).toBe(true);
+			await waitForLog("vpn-allow", { targetUserId: user.id });
+			expect((await set(false)).body).toEqual({ success: true });
+			expect((await admin.get(`/admin/users?id=${user.id}`)).body.vpn_allowed).toBe(false);
+			await waitForLog("vpn-disallow", { targetUserId: user.id });
+			expect(await prisma.moderationLog.count({ where: { action: "vpn-allow", targetUserId: user.id } })).toBe(1);
+		});
+
+		it("is admin-only", async () => {
+			expect((await mod.post("/admin/users/set-vpn-allowed").send({ userId: 1, allowed: true })).status).toBe(403);
 		});
 	});
 

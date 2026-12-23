@@ -1201,6 +1201,8 @@ export interface AdminUserDetail {
   phone_validated: boolean;
   /** Group F: present (true) for an account an admin linked from its form. */
   form_linked?: boolean;
+  /** May paint from an address on the VPN list. */
+  vpn_allowed?: boolean;
   discord: string | null;
 }
 

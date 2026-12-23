@@ -204,6 +204,7 @@ interface MockUser {
   /** login name */
   username: string;
   usernameChangedAt?: string | null;
+  vpnAllowed?: boolean;
   nickname: string | null;
   country: string;
   discord: string | null;
@@ -3954,6 +3955,18 @@ export function createMockClient(): OpenplaceApi {
       return { success: true };
     },
 
+    setAdminUserVpnAllowed: async (userId, allowed) => {
+      await delay();
+      const admin = requireAdmin();
+      const user = db.users.find((u) => u.id === userId);
+      if (!user) throw new ApiError(404, "User not found", { error: "User not found", status: 404 });
+      refuseOwnerTarget(admin, user);
+      user.vpnAllowed = allowed;
+      addAudit(admin, allowed ? "user.vpn-allow" : "user.vpn-disallow", "user", userId);
+      saveDB();
+      return { success: true };
+    },
+
     setAdminUserRole: async (userId, role) => {
       await delay();
       const admin = requireAdmin();
@@ -5879,6 +5892,7 @@ function toAdminUserDetail(user: MockUser): AdminUserDetail {
     pixels_painted: user.pixelsPainted,
     phone_validated: false,
     ...(mockFormLinked(linkWorld(), user.id) ? { form_linked: true } : {}),
+    vpn_allowed: user.vpnAllowed ?? false,
     discord: user.discord,
   };
 }

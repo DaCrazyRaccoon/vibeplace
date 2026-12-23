@@ -44,6 +44,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { FormLinkAction } from "@/components/staff/FormLinkAction";
+import { VpnAllowSwitch } from "@/components/staff/VpnAllowSwitch";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StatusBadge, AccountStandingBadge } from "@/components/ui/status-badge";
@@ -766,6 +767,9 @@ export default function AdminUsersPage() {
                   </div>
                 ) : null}
               </div>
+              )}
+              {ownerLocked ? null : (
+                <VpnAllowSwitch key={user.id} user={user} disabled={busy} onChanged={() => refreshHeader(user.id)} />
               )}
             </CardContent>
           </Card>

@@ -36,6 +36,7 @@ const ACTION_GROUPS = {
   accounts: [
     "email-set", "login-name-set", "name-reset", "name-set", "password-reset", "recovery-code-check",
     "set-droplets", "set-role", "link-approve", "link-decline", "link-remove",
+    "vpn-allow", "vpn-disallow",
   ],
   alliances: ["alliance-ban-all", "alliance-image-delete", "alliance-rename", "alliance-set-owner"],
   bans: ["ban", "unban", "timeout", "remove-timeout", "appeal-approve", "appeal-reject"],

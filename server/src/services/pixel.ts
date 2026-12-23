@@ -22,6 +22,7 @@ import { liveStreakSql } from "./streak.js";
 import { dayBucket } from "../utils/day-bucket.js";
 import { bookHqCashback, hqPixelOf, paybackMultiplierOf } from "./alliance-additions.js";
 import { countPaybackPixels, heldCitiesOf } from "./region-claims.js";
+import { isVpnAllowed } from "./vpn-allowance.js";
 import { hiddenPredicate, isHiddenPixel, loadBlindAreas } from "./blind-canvas.js";
 
 /**
@@ -822,7 +823,10 @@ export class PixelService {
 			throw new Error("banned");
 		}
 
-		const ban = await this.authService.getBan(account);
+		let ban = await this.authService.getBan(account);
+		if (ban?.reason === BanReason.IPList && await isVpnAllowed(this.prisma, userId)) {
+			ban = await this.authService.getBan({ ...account, skipList: true });
+		}
 		if (ban) {
 			if (BAN_ON_BANNED_IP) {
 				// Recursive (audit X-11, owner decision Q7): the auto-ban writes no

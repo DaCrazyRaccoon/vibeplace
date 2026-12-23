@@ -30,6 +30,8 @@ export type ModerationAction =
 	| "remove-timeout"
 	| "set-droplets"
 	| "set-role"
+	| "vpn-allow"
+	| "vpn-disallow"
 	| "notify"
 	| "event-end"
 	| "event-edit"

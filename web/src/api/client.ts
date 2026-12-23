@@ -508,6 +508,7 @@ export function createRealClient(): OpenplaceApi {
     getAdminUserPurchases: (userId) => get(withQuery("/admin/users/purchases", { userId })),
     setAdminUserDroplets: (userId, droplets) =>
       post("/admin/users/set-user-droplets", { userId, droplets }),
+    setAdminUserVpnAllowed: (userId, allowed) => post("/admin/users/set-vpn-allowed", { userId, allowed }),
     setAdminUserRole: (userId, role) => post("/admin/users/set-role", { userId, role }),
     setAdminUserName: (userId, name) => post("/admin/users/set-name", { userId, name }),
     setAdminUserLoginName: (userId, name) => post("/admin/users/set-login-name", { userId, name }),

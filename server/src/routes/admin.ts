@@ -19,6 +19,7 @@ import { isAdminRole, isOwnerRole, mayActOn, OWNER_PROTECTED } from "../utils/ro
 import { RENAME_NOTIFICATION_TITLE, staffRenameNotificationMessage } from "../services/boot-checks.js";
 import { emitToUser } from "../services/live.js";
 import { isFormLinked } from "../services/link.js";
+import { isVpnAllowed, setVpnAllowed } from "../services/vpn-allowance.js";
 import { assignNewTickets, openTicketsCount, severeOpenTicketsCount, ticketListReport, ticketListUser } from "./staff-tickets.js";
 
 const REPORT_REASONS = [
@@ -211,6 +212,7 @@ export default function (app: App) {
 					phone_validated: false,
 					// Only for an account an admin linked from its form (services/link.ts).
 					...(await isFormLinked(prisma, user.id) ? { form_linked: true } : {}),
+					vpn_allowed: await isVpnAllowed(prisma, user.id),
 					discord: user.discord
 				});
 		} catch (error) {
@@ -551,6 +553,37 @@ export default function (app: App) {
 				.json({ success: true });
 		} catch (error) {
 			console.error("Error setting user droplets:", error);
+			return res.status(500)
+				.json({ error: "Internal Server Error", status: 500 });
+		}
+	});
+
+	// Let one account paint from an address on the VPN list, or stop it.
+	app.post("/admin/users/set-vpn-allowed", authMiddleware, adminMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			const userId = parsePositiveInt(req.body?.userId);
+			const allowed: unknown = req.body?.allowed;
+			if (userId === null || typeof allowed !== "boolean") {
+				return res.status(400)
+					.json({ error: "Bad Request", status: 400 });
+			}
+			const user = await prisma.user.findUnique({ where: { id: userId }, select: { role: true } });
+			if (!user) {
+				return res.status(404)
+					.json({ error: "User not found", status: 404 });
+			}
+			if (refuseOwnerTarget(req, res, user.role)) return;
+			if (await setVpnAllowed(prisma, req.user!.id, userId, allowed)) {
+				void logModAction(prisma, {
+					actorId: req.user!.id,
+					action: allowed ? "vpn-allow" : "vpn-disallow",
+					targetUserId: userId
+				});
+			}
+			return res.status(200)
+				.json({ success: true });
+		} catch (error) {
+			console.error("Error changing the VPN allowance:", error);
 			return res.status(500)
 				.json({ error: "Internal Server Error", status: 500 });
 		}

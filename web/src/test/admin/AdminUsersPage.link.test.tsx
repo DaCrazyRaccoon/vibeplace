@@ -70,6 +70,35 @@ describe("AdminUsersPage: /admin/users?user=", () => {
   });
 });
 
+describe("AdminUsersPage: allow VPN", () => {
+  const open = async () => {
+    const detail = makeAdminUser({ vpn_allowed: false });
+    prime(detail);
+    window.history.replaceState(null, "", `/admin/users?user=${detail.userId}`);
+    renderPage();
+    return { detail, toggle: await screen.findByRole("switch", { name: /Allow VPN/ }) };
+  };
+
+  it("turns on for the account and reads it again", async () => {
+    const { detail, toggle } = await open();
+    expect(toggle).not.toBeChecked();
+    mockApi.setAdminUserVpnAllowed.mockResolvedValue({ success: true });
+    mockApi.getAdminUser.mockResolvedValue(makeAdminUser({ vpn_allowed: true }));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(mockApi.setAdminUserVpnAllowed).toHaveBeenCalledWith(detail.userId, true));
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toBeChecked();
+  });
+
+  it("goes back when the server refuses", async () => {
+    const { toggle } = await open();
+    mockApi.setAdminUserVpnAllowed.mockRejectedValue(new Error("down"));
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).not.toBeChecked();
+  });
+});
+
 describe("AdminUsersPage: remove form link", () => {
   it("is offered only for an account linked by the form, and reads the account again after", async () => {
     const detail = makeAdminUser({ form_linked: true });

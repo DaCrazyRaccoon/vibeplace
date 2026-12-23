@@ -1318,3 +1318,10 @@ model TicketReminder {
   key        String   @id @db.VarChar(64)
   remindedAt DateTime
 }
+
+/// Accounts that may paint from a listed VPN address (services/vpn-allowance.ts).
+model VpnAllowance {
+  userId      Int      @id
+  allowedById Int
+  createdAt   DateTime @default(now())
+}
