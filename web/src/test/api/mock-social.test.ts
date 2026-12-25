@@ -46,7 +46,7 @@ describe("mock: public profile", () => {
     expect(profile.name).toBe("Demo Painter");
     expect(profile.own).toBeUndefined();
     expect(profile.friend).toBeUndefined();
-    expect(profile.achievements).toHaveLength(12);
+    expect(profile.achievements).toHaveLength(11);
     for (const item of profile.achievements) expect(item.progress).toBeUndefined();
     expect(profile.memberSince).toMatch(/^\d{4}-\d{2}$/);
     expect(profile.showcase.map((e) => e.title)).toEqual(["Berlin corner"]);

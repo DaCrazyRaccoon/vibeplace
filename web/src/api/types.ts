@@ -1521,9 +1521,11 @@ export interface GameEventPayout {
   userId: number;
   name: string;
   pixels: number;
-  /** Share of the event's total pixels, one decimal (e.g. 33.3). */
+  /** Share of the event's total pixels (King of the hill: points), one decimal (e.g. 33.3). */
   percent?: number;
   droplets: number;
+  /** King of the hill only. */
+  points?: number;
 }
 
 /** Time windows of the activity heatmap. */

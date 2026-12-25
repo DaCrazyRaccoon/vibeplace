@@ -150,7 +150,7 @@ interface SeedPast {
   endedDaysAgo: number;
   rewardDroplets: number;
   totalPixels: number;
-  rows: Array<[userId: number, pixels: number, droplets: number]>;
+  rows: Array<[userId: number, pixels: number, droplets: number, points?: number]>;
   result: PastEventResult;
   art: { image: string; width: number; height: number } | null;
   location: { lat: number; lng: number; zoom: number } | null;
@@ -588,11 +588,11 @@ function seedState(world: EventsExtraWorld): MockEventsExtraState {
 /* ---------------- Ranking ---------------- */
 
 function ranked(participants: GameEventPayout[], nameOf: (userId: number) => string | null): EventRankRow[] {
-  const sorted = [...participants].sort((a, b) => b.pixels - a.pixels || b.droplets - a.droplets || a.userId - b.userId);
+  const sorted = [...participants].sort((a, b) => (b.points ?? b.pixels) - (a.points ?? a.pixels) || b.droplets - a.droplets || a.userId - b.userId);
   const rows: EventRankRow[] = [];
   sorted.forEach((p, index) => {
     const before = rows[index - 1];
-    const tie = before !== undefined && before.pixels === p.pixels && before.droplets === p.droplets;
+    const tie = before !== undefined && (before.points ?? before.pixels) === (p.points ?? p.pixels) && before.droplets === p.droplets;
     rows.push({
       rank: tie ? before.rank : index + 1,
       userId: p.userId,
@@ -600,6 +600,7 @@ function ranked(participants: GameEventPayout[], nameOf: (userId: number) => str
       pixels: p.pixels,
       percent: p.percent ?? 0,
       droplets: p.droplets,
+      ...(p.points !== undefined ? { points: p.points } : {}),
     });
   });
   return rows;
@@ -700,12 +701,13 @@ function pastRows(world: EventsExtraWorld, state: MockEventsExtraState): PastRow
     .filter((seed) => !state.removedPast.includes(seed.id))
     .map((seed) => {
       const rows = ranked(
-        seed.rows.map(([userId, pixels, droplets]) => ({
+        seed.rows.map(([userId, pixels, droplets, points]) => ({
           userId,
           name: seed.names?.[userId] ?? `#${userId}`,
           pixels,
-          percent: Math.round((pixels / seed.totalPixels) * 1000) / 10,
+          percent: Math.round(((points ?? pixels) / (points === undefined ? seed.totalPixels : seed.rows.reduce((sum, row) => sum + (row[3] ?? 0), 0))) * 1000) / 10,
           droplets,
+          ...(points !== undefined ? { points } : {}),
         })),
         nameOf,
       );

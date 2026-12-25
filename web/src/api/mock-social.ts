@@ -45,7 +45,6 @@ const ACHIEVEMENTS: ReadonlyArray<{ code: string; name: string; tiers: readonly 
   { code: "days", name: "Days active", tiers: [7, 30, 100, 365] },
   { code: "regions", name: "Explorer", tiers: [3, 10, 30, 100] },
   { code: "events", name: "Events joined", tiers: [1, 5, 15, 40] },
-  { code: "event-wins", name: "Event wins", tiers: [1, 5, 15] },
   { code: "donations", name: "Alliance donor", tiers: [1000, 10_000, 50_000, 250_000] },
   { code: "friends", name: "Friends", tiers: [1, 5, 15, 50] },
   { code: "templates", name: "Template maker", tiers: [1, 3, 10] },
@@ -340,7 +339,7 @@ function targetId(raw: unknown): number {
 function achievementProgress(world: SocialWorld, user: SocialUser): Record<string, number> {
   const days = paintedDays(world, user);
   // Worst case for a big account: two kinds one step short of the top tier, the rest at it.
-  const stress = MOCK_DATASET === "worst" && user.pixelsPainted >= 1_000_000 ? { regions: 100, events: 40, "event-wins": 14, donations: 249_999 } : null;
+  const stress = MOCK_DATASET === "worst" && user.pixelsPainted >= 1_000_000 ? { regions: 100, events: 40, donations: 249_999 } : null;
   return {
     pixels: user.pixelsPainted,
     streak: runs(days, dayKey(Date.now())).best,
@@ -348,7 +347,6 @@ function achievementProgress(world: SocialWorld, user: SocialUser): Record<strin
     // The mock keeps no region stats: a rough figure from the pixel count.
     regions: Math.min(12, Math.floor(user.pixelsPainted / 2500)),
     events: 0,
-    "event-wins": 0,
     donations: 0,
     friends: friendCount(world, user.id),
     templates: user.templates?.length ?? 0,

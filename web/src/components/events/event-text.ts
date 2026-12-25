@@ -4,6 +4,12 @@ import type { useT } from "@/i18n";
 
 type T = ReturnType<typeof useT>;
 
+/** Hill points grow by the second: 12.3K and 4.5M read better than every digit. */
+const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
+export function compactPoints(points: number): string {
+  return COMPACT.format(Math.max(0, points));
+}
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;

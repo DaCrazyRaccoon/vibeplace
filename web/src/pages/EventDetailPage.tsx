@@ -13,7 +13,7 @@ import { downloadUrl } from "@/api/events-extra-urls";
 import { EVENT_TYPE_ICONS } from "@/components/map/event-icons";
 import { LEADERBOARD_SHORT } from "@/components/events/EventLeaderboard";
 import { PastEventPicture } from "@/components/events/past-event-parts";
-import { eventTime, resultLine } from "@/components/events/event-text";
+import { compactPoints, eventTime, resultLine } from "@/components/events/event-text";
 import { PlayerLink } from "@/components/social/PlayerLink";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -64,9 +64,10 @@ function Row({ row, own }: { row: EventRankRow; own: boolean }) {
           <PlayerLink id={row.userId} name={row.name} className="max-sm:-my-3 max-sm:py-3" />
         </span>
       </td>
+      {row.points !== undefined ? <td className="py-2 pr-2 text-right tabular-nums max-sm:hidden">{row.pixels.toLocaleString()}</td> : null}
       <td className="py-2 text-right tabular-nums sm:pr-2">
-        {row.pixels.toLocaleString()}
-        {/* A phone has no room for a droplets column beside a 16-letter name: they go under the pixels. */}
+        {row.points !== undefined ? compactPoints(row.points) : row.pixels.toLocaleString()}
+        {/* A phone has no room for a droplets column beside a 16-letter name: they go under the score. */}
         <span className="flex items-center justify-end gap-0.5 text-xs font-normal text-text-muted sm:hidden">
           <Droplet className="size-3 shrink-0" aria-hidden />
           <span className="sr-only">{t("events.col.droplets")}</span>
@@ -84,6 +85,8 @@ function Leaderboard({ event }: { event: PastGameEventDetail }) {
   const [all, setAll] = useState(false);
   const shown = all ? event.leaderboard : event.leaderboard.slice(0, LEADERBOARD_SHORT);
   const me = event.me;
+  // King of the hill is ranked and paid by points; the standing pixels are only extra there.
+  const byPoints = event.leaderboard.some((row) => row.points !== undefined);
   const pinned = me && !shown.some((row) => row.userId === me.userId) ? me : null;
   return (
     <Card>
@@ -98,7 +101,8 @@ function Leaderboard({ event }: { event: PastGameEventDetail }) {
                 <tr className="text-left text-xs text-text-muted">
                   <th scope="col" className="w-10 pb-1.5 pr-2 text-right font-normal">{t("events.col.rank")}</th>
                   <th scope="col" className="pb-1.5 pr-2 font-normal">{t("events.col.player")}</th>
-                  <th scope="col" className="w-24 pb-1.5 text-right font-normal sm:w-28 sm:pr-2">{t("events.col.pixels")}</th>
+                  {byPoints ? <th scope="col" className="w-20 pb-1.5 pr-2 text-right font-normal max-sm:hidden">{t("events.col.pixels")}</th> : null}
+                  <th scope="col" className={cn("w-24 pb-1.5 text-right font-normal sm:pr-2", byPoints ? "sm:w-20" : "sm:w-28")}>{t(byPoints ? "events.col.points" : "events.col.pixels")}</th>
                   <th scope="col" className="w-16 pb-1.5 pr-2 text-right font-normal max-sm:hidden">{t("events.col.share")}</th>
                   <th scope="col" className="w-28 pb-1.5 text-right font-normal max-sm:hidden">{t("events.col.droplets")}</th>
                 </tr>

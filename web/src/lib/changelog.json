@@ -1,5 +1,15 @@
 [
   {
+    "date": "2026-12-25",
+    "changed": [
+      "Event wins merged into Events joined: taking part is enough"
+    ],
+    "fixed": [
+      "King of the hill results rank by points",
+      "Every event you painted in counts as joined"
+    ]
+  },
+  {
     "date": "2026-12-21",
     "added": [
       "Colour-limited events",

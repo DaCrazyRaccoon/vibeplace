@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type TestAgent from "supertest/lib/agent.js";
 import { agent } from "../helpers/app.js";
 import { login } from "../helpers/session.js";
+import { achievementProgress } from "../../src/services/achievements.js";
 import {
 	advanceEvents,
 	checkTargetUpload,
@@ -1074,6 +1075,26 @@ describe("event types", () => {
 			const notice = await prisma.notification.findFirst({ where: { userId: r1.user.id }, orderBy: { id: "desc" } });
 			expect(notice?.message)
 				.toContain("scored the most points.");
+			expect(notice?.message)
+				.toContain(`**Points** ${p1.toLocaleString()}\n\n**Pixels** 3\n\n**Share** 75% of the event`);
+			// The results rank and share by points, not by the pixels left standing.
+			// Payouts stored without points (before this rule) are read the same way.
+			const stored = JSON.parse((await prisma.gameEvent.findUniqueOrThrow({ where: { id } })).payouts!);
+			const old = stored.participants.map((p: { userId: number }) => ({
+				...p, points: undefined, pixels: p.userId === r1.user.id ? 1 : 50, percent: p.userId === r1.user.id ? 2 : 98
+			}));
+			await prisma.gameEvent.update({ where: { id }, data: { payouts: JSON.stringify({ ...stored, participants: old }) } });
+			const page = await admin.get(`/event/history/${id}`);
+			expect(page.body.leaderboard)
+				.toMatchObject([
+					{ rank: 1, userId: r1.user.id, pixels: 1, points: p1, percent: 75, droplets: 675 },
+					{ rank: 2, userId: r2.user.id, pixels: 50, points: p2, percent: 25, droplets: 225 }
+				]);
+			// Everyone who scored took part.
+			expect(await achievementProgress(prisma, r1.user.id))
+				.toMatchObject({ events: 1 });
+			expect(await achievementProgress(prisma, r2.user.id))
+				.toMatchObject({ events: 1 });
 			view = await activeEvent(id);
 			expect(view)
 				.toBeUndefined();

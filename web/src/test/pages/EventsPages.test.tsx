@@ -159,6 +159,23 @@ describe("EventDetailPage", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(14);
   });
 
+  it("shows King of the hill results by points, with the pixels beside them", async () => {
+    const hill = (rank: number, userId: number, name: string, pixels: number, points: number, percent: number) => ({ ...row(rank, userId, name, pixels), points, percent });
+    mockApi.getEventHistoryDetail.mockResolvedValue({
+      ...DETAIL,
+      type: "hill",
+      result: { kind: "hill", leader: "Ann", top: [] },
+      leaderboard: [hill(1, 1, "Ann", 100, 63_655_946_844, 77.1), hill(2, 2, "Bo", 900, 18_900_000_000, 22.9)],
+      me: null,
+    });
+    show();
+    const table = await screen.findByRole("table");
+    expect(within(table).getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual(["#", "Player", "Pixels", "Points", "Share", "Droplets"]);
+    const [, ann, bo] = within(table).getAllByRole("row");
+    expect(ann).toHaveTextContent(/^1Ann10063\.7B.*77\.1%/);
+    expect(bo).toHaveTextContent(/^2Bo90018\.9B.*22\.9%/);
+  });
+
   it("leaves out what the event does not have", async () => {
     mockApi.getEventHistoryDetail.mockResolvedValue({ ...HUNT, message: null, location: null, leaderboard: [], me: null, noRewards: true });
     const { container } = show("/events/6");

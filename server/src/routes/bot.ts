@@ -262,6 +262,8 @@ async function listEvents(req: Request, res: Response) {
 							pixels: p.pixels,
 							percent: p.percent,
 							droplets: p.droplets,
+							// King of the hill only.
+							...(p.points !== undefined && { points: p.points }),
 							discordUserId: discordIdOf.get(p.userId) ?? null
 						})),
 						clash,

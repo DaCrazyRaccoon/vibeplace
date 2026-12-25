@@ -92,9 +92,11 @@ export interface EventPayout {
 	userId: number;
 	name: string;
 	pixels: number;
-	/** Share of the event's total pixels, one decimal (e.g. 33.3). */
+	/** Share of the event's total pixels (King of the hill: points), one decimal (e.g. 33.3). */
 	percent: number;
 	droplets: number;
+	/** King of the hill only: what the event is ranked and paid by. */
+	points?: number;
 }
 
 export interface SerializedEvent {
@@ -117,6 +119,21 @@ export interface SerializedEvent {
 	type: EventType;
 	config: EventConfig;
 	state: EventState;
+}
+
+/**
+ * King of the hill is won by points, so its payouts carry them and the share
+ * is a share of the points. The points come from the event's final count,
+ * which also covers events that ended before payouts stored them.
+ */
+function withPoints(participants: EventPayout[], state: HillState): EventPayout[] {
+	const points = state.points ?? {};
+	const total = Object.values(points)
+		.reduce((sum, n) => sum + n, 0);
+	return participants.map(p => {
+		const mine = points[p.userId] ?? 0;
+		return { ...p, points: mine, percent: total > 0 ? Math.round((mine / total) * 1000) / 10 : 0 };
+	});
 }
 
 export function serialize(row: {
@@ -148,6 +165,7 @@ export function serialize(row: {
 		// A classic event keeps a config only for its colour limit (paintColorsOf).
 		try { config = JSON.parse(row.config) } catch { config = null }
 	}
+	if (type === "hill" && payouts) payouts = { ...payouts, participants: withPoints(payouts.participants ?? [], state as HillState) };
 	return { ...row, cooldownMs: row.cooldownMs ?? EVENT_LOW_COOLDOWN_MS, tiles, payouts, type, config, state };
 }
 
@@ -1131,8 +1149,8 @@ interface TypedOutcome {
 	pixels: Map<number, number>;
 	/** Clash only: the result for the end notices. */
 	clash?: { scores: number[]; winners: number[]; names: string[]; teamOf: Map<number, number> };
-	/** King of the hill only: the painter with the most points, null when nobody scored. */
-	hill?: { leader: string | null };
+	/** King of the hill only: the painter with the most points (null when nobody scored) and the final count. */
+	hill?: { leader: string | null; state: HillState };
 }
 
 /** The final payouts of a typed event, inside the settlement transaction. */
@@ -1199,7 +1217,7 @@ async function settleTyped(tx: Prisma.TransactionClient, event: SerializedEvent)
 			if (droplets > 0) awards.push({ userId: Number(userId), kind: "hill", refKey: "points", droplets, pixels: final.standing[userId] ?? 0 });
 		}
 		await payAwards(tx, event.id, awards);
-		return { pixels, hill: { leader: final.top[0]?.name ?? null } };
+		return { pixels, hill: { leader: final.top[0]?.name ?? null, state: final } };
 	}
 	if (event.type === "blind") {
 		const config = event.config as BlindConfig;
@@ -1246,7 +1264,7 @@ function settleTransaction(prisma: PrismaClient, eventId: number) {
 			const userIds = [...new Set([...outcome.pixels.keys(), ...earned.keys()])];
 			const names = await namesOf(tx, userIds);
 			const totalPixels = [...outcome.pixels.values()].reduce((sum, n) => sum + n, 0);
-			const participants: EventPayout[] = userIds.map(userId => {
+			const rows: EventPayout[] = userIds.map(userId => {
 				const pixels = outcome.pixels.get(userId) ?? 0;
 				return {
 					userId,
@@ -1255,8 +1273,9 @@ function settleTransaction(prisma: PrismaClient, eventId: number) {
 					percent: totalPixels > 0 ? Math.round((pixels / totalPixels) * 1000) / 10 : 0,
 					droplets: earned.get(userId) ?? 0
 				};
-			})
-				.sort((a, b) => b.droplets - a.droplets || b.pixels - a.pixels || a.userId - b.userId);
+			});
+			const participants = (outcome.hill ? withPoints(rows, outcome.hill.state) : rows)
+				.sort((a, b) => b.droplets - a.droplets || eventScore(b) - eventScore(a) || b.pixels - a.pixels || a.userId - b.userId);
 			await tx.gameEvent.update({ where: { id: eventId }, data: { payouts: JSON.stringify({ totalPixels, participants }) } });
 			return { event, totalPixels, participants, clash: outcome.clash, hill: outcome.hill };
 		}
@@ -1340,7 +1359,7 @@ async function announceSettlement(prisma: PrismaClient, eventId: number, settled
 	}
 	// The recap under the sentence: one labelled line per personal number
 	// (lib/notification-body.ts lays "**Label** value" out as a field). Rank
-	// is by pixels, the order of the event page's leaderboard.
+	// is the order of the event page's leaderboard.
 	const ranked = rankParticipants(participants);
 	const rankOf = new Map(ranked.map((p, index) => [p.userId, index + 1]));
 	const mosaic = event.type === "mosaic" ? await mosaicRecap(prisma, event) : null;
@@ -1353,6 +1372,7 @@ async function announceSettlement(prisma: PrismaClient, eventId: number, settled
 		const team = clash?.teamOf.get(p.userId);
 		return [
 			`**Rank** ${rankOf.get(p.userId) ?? participants.length} of ${participants.length}`,
+			p.points === undefined ? null : `**Points** ${p.points.toLocaleString()}`,
 			`**Pixels** ${p.pixels.toLocaleString()}`,
 			`**Share** ${p.percent}% of the event`,
 			`**Droplets** ${p.droplets.toLocaleString()}`,
@@ -1427,12 +1447,17 @@ export function eventPagePath(eventId: number): string {
 	return `/events/${eventId}`;
 }
 
+/** What an event ranks its players by: points on the hill, pixels everywhere else. */
+export function eventScore(p: EventPayout): number {
+	return p.points ?? p.pixels;
+}
+
 /**
- * The order of an ended event's leaderboard: most pixels first, then most
+ * The order of an ended event's leaderboard: the best score first, then most
  * droplets, then the older account. A copy; the stored payouts keep theirs.
  */
 export function rankParticipants(participants: EventPayout[]): EventPayout[] {
-	return participants.toSorted((a, b) => b.pixels - a.pixels || b.droplets - a.droplets || a.userId - b.userId);
+	return participants.toSorted((a, b) => eventScore(b) - eventScore(a) || b.droplets - a.droplets || a.userId - b.userId);
 }
 
 /** Mosaic recap: how much of the template stood at the end and which milestones were paid. */

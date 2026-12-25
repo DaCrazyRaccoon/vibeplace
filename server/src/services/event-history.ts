@@ -5,7 +5,7 @@ import { inflateSync } from "node:zlib";
 import { PrismaClient } from "@prisma/client";
 import sharp, { OverlayOptions } from "sharp";
 import { aroundTheEdge, TILE_COUNT, TILE_SIZE } from "../config/pixel.js";
-import { EventPayout, getActiveEvents, liveStandings, rankParticipants, serialize, SerializedEvent } from "./game-event.js";
+import { EventPayout, eventScore, getActiveEvents, liveStandings, rankParticipants, serialize, SerializedEvent } from "./game-event.js";
 import { BlindState, ClashConfig, ClashState, HillState, MosaicState, StopsConfig, StopsState, teamName, TreasureConfig, TreasureState, usesTargets } from "./game-event-types.js";
 import { eventSpot } from "./link-preview.js";
 import { EMPTY_TILE_PNG, getOverviewTile, MAX_OVERVIEW_LEVEL } from "./overview.js";
@@ -233,6 +233,8 @@ export interface RankedRow {
 	pixels: number;
 	percent: number;
 	droplets: number;
+	/** King of the hill only: the rank and the share go by these. */
+	points?: number;
 }
 
 export type HistoryResult =
@@ -288,16 +290,35 @@ export function historyResult(event: SerializedEvent): HistoryResult {
 	return null;
 }
 
-/** Ranks as shown: most pixels first. Players with the same pixels and droplets share a rank. */
+/** Ranks as shown: the best score first. Players with the same score and droplets share a rank. */
 function ranked(participants: EventPayout[]): RankedRow[] {
 	const rows: RankedRow[] = [];
 	for (const [index, p] of rankParticipants(participants)
 		.entries()) {
 		const before = rows[index - 1];
-		const tie = before !== undefined && before.pixels === p.pixels && before.droplets === p.droplets;
-		rows.push({ rank: tie ? before.rank : index + 1, userId: p.userId, name: p.name, pixels: p.pixels, percent: p.percent, droplets: p.droplets });
+		const tie = before !== undefined && eventScore(before) === eventScore(p) && before.droplets === p.droplets;
+		rows.push({ rank: tie ? before.rank : index + 1, userId: p.userId, name: p.name, pixels: p.pixels, percent: p.percent, droplets: p.droplets, ...(p.points !== undefined && { points: p.points }) });
 	}
 	return rows;
+}
+
+/** Who took part in each ended event. It never changes, so each event is read once (key: id and end time). */
+const endedPlayers = new Map<string, Set<number>>();
+
+/** The ended events a player took part in: everyone on the event's leaderboard, paid or not. */
+export async function endedEventsJoined(prisma: PrismaClient, userId: number): Promise<number[]> {
+	const ended = await prisma.gameEvent.findMany({ where: { endedAt: { not: null } }, select: { id: true, endedAt: true } });
+	const keyOf = (event: { id: number; endedAt: Date | null }) => `${event.id}|${event.endedAt!.getTime()}`;
+	const missing = ended.filter(event => !endedPlayers.has(keyOf(event)))
+		.map(event => event.id);
+	if (missing.length > 0) {
+		for (const row of await prisma.gameEvent.findMany({ where: { id: { in: missing }, endedAt: { not: null } } })) {
+			endedPlayers.set(keyOf(row), new Set((serialize(row).payouts?.participants ?? []).map(p => p.userId)));
+		}
+	}
+	return ended.filter(event => endedPlayers.get(keyOf(event))
+		?.has(userId))
+		.map(event => event.id);
 }
 
 /** The names players go by today (a renamed or deleted account is shown as it is now). */

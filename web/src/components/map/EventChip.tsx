@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { Check, Circle, EyeOff, History, MapPin, Puzzle } from "lucide-react";
+import { compactPoints } from "@/components/events/event-text";
 import { useEventChipHidden } from "@/map/event-chip-hidden";
 import { api } from "@/api";
 import type {
@@ -301,12 +302,6 @@ function BlindBody({ play }: { play: BlindPlay }) {
       </p>
     </>
   );
-}
-
-/** Hill points grow by the second: 12.3K and 4.5M read better than every digit. */
-const COMPACT = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
-function compactPoints(points: number): string {
-  return COMPACT.format(Math.max(0, points));
 }
 
 /** A colour-limited event: its colours, each one a button that picks it (owned or not, it paints there). */

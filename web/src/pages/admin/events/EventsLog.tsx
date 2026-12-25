@@ -5,6 +5,7 @@
  * and status chips that narrow it. An ended event is one line that opens on
  * click; a running one starts open. Each row has one menu for its actions.
  */
+import { compactPoints } from "@/components/events/event-text";
 import { memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import {
@@ -229,6 +230,7 @@ function EventDetails({ event, id }: { event: AdminGameEvent; id: string }) {
                       {p.name} <span className="text-text-muted">#{p.userId}</span>
                     </span>
                     <span className="text-text-muted">
+                      {p.points !== undefined ? `${t("event.hill.points", { points: compactPoints(p.points) })} · ` : null}
                       {t("admin.events.payouts.row", {
                         pixels: p.pixels.toLocaleString(),
                         percent,

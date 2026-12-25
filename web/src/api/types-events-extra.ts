@@ -5,16 +5,18 @@
  */
 import type { GameEventType } from "./types";
 
-/** One row of an ended event's leaderboard. Rows with the same pixels and droplets share a rank. */
+/** One row of an ended event's leaderboard. Rows with the same score and droplets share a rank. */
 export interface EventRankRow {
   rank: number;
   userId: number;
   /** The name the player goes by today. */
   name: string;
   pixels: number;
-  /** Share of the event's pixels, one decimal. */
+  /** Share of the event's pixels (King of the hill: points), one decimal. */
   percent: number;
   droplets: number;
+  /** King of the hill only: the rank and the share go by these. */
+  points?: number;
 }
 
 /** What an ended event came to, by type; null for a classic event. */

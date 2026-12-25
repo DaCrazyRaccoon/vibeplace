@@ -5,7 +5,7 @@ import { agent } from "../helpers/app.js";
 import { createUser, ensureRegion, ensureSystemUsers, prisma, resetDb } from "../helpers/db.js";
 import { solidPng } from "../helpers/png.js";
 import { createTicket, liveProbe, staffAgent, UserRole } from "../staff/helpers.js";
-import { ACHIEVEMENTS, evaluateAchievements, resetAchievementMemo, tiersReached } from "../../src/services/achievements.js";
+import { achievementProgress, ACHIEVEMENTS, evaluateAchievements, resetAchievementMemo, tiersReached } from "../../src/services/achievements.js";
 import { MAX_FRIENDS, MAX_OUTGOING_REQUESTS } from "../../src/services/friends.js";
 import { resetProfileCaches } from "../../src/services/profile.js";
 import { advanceStreak, dayKey, longestRun, previousDay, resetStreakMemo, STREAK_REWARDS, streakReward } from "../../src/services/streak.js";
@@ -627,7 +627,7 @@ describe("achievements", () => {
 			.toBeLessThanOrEqual(2);
 	});
 
-	it("counts events, wins, donations and friends from the game's own tables", async () => {
+	it("counts events, donations and friends from the game's own tables", async () => {
 		const a = await signedIn();
 		const b = await signedIn();
 		await friends(a, b);
@@ -649,10 +649,10 @@ describe("achievements", () => {
 		});
 		const own = (await a.agent.get(`/users/${a.user.id}`)).body.achievements as { code: string; tier: number; progress: number; unlockedAt: string | null }[];
 		const of = (code: string) => own.find(entry => entry.code === code)!;
-		expect([of("events").progress, of("event-wins").progress, of("donations").progress, of("friends").progress])
-			.toEqual([3, 2, 1100, 1]);
-		expect([of("events").tier, of("event-wins").tier, of("donations").tier, of("friends").tier])
-			.toEqual([1, 1, 1, 1]);
+		expect([of("events").progress, of("donations").progress, of("friends").progress])
+			.toEqual([3, 1100, 1]);
+		expect([of("events").tier, of("donations").tier, of("friends").tier])
+			.toEqual([1, 1, 1]);
 		expect(of("events").unlockedAt)
 			.toBeTypeOf("string");
 		expect(of("templates"))
@@ -660,6 +660,26 @@ describe("achievements", () => {
 		// No droplets for achievements.
 		expect((await prisma.user.findUniqueOrThrow({ where: { id: a.user.id } })).droplets)
 			.toBe(0);
+	});
+
+	it("counts every ended event the player painted in, classic ones and unpaid ones too", async () => {
+		const a = await signedIn();
+		const b = await signedIn();
+		const event = (participants: object[], extra: object = {}) => prisma.gameEvent.create({
+			data: {
+				title: "Classic", tiles: "[]", locationLat: 0, locationLng: 0, rewardDroplets: 0, lowerCooldown: false, createdBy: a.user.id,
+				startsAt: new Date(Date.now() - 7_200_000), endsAt: new Date(Date.now() - 3_600_000), endedAt: new Date(),
+				payouts: JSON.stringify({ totalPixels: 10, participants }), ...extra
+			}
+		});
+		await event([{ userId: a.user.id, name: "a", pixels: 9, percent: 90, droplets: 0 }, { userId: b.user.id, name: "b", pixels: 1, percent: 10, droplets: 0 }]);
+		await event([{ userId: a.user.id, name: "a", pixels: 5, percent: 100, droplets: 0 }]);
+		// Still running: nothing yet.
+		await event([], { endedAt: null, payouts: null });
+		expect(await achievementProgress(prisma, a.user.id))
+			.toMatchObject({ events: 2 });
+		expect(await achievementProgress(prisma, b.user.id))
+			.toMatchObject({ events: 1 });
 	});
 
 	it("counts colours and the most used colour from the player's standing pixels", async () => {
