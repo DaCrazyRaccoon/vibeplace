@@ -381,12 +381,12 @@ export function TemplateLayer() {
     /* Progress: measure what has none, then what is on screen, on a timer and after a paint. */
     let measureTimer = 0;
     const measure = (all: boolean) => {
-      const { templates, progress, placing, panelOpen } = useTemplates.getState();
+      const { templates, progress, placing, panelOpen, settings } = useTemplates.getState();
       const now = Date.now();
       for (const t of templates) {
         if (placing?.id === t.id) continue;
         const at = progress[t.id]?.at;
-        const due = at == null || (all && (t.visible ? renderer.inView(t) : false)) || (panelOpen && now - at > STALE_MS);
+        const due = at == null || (progress[t.id]?.outline ?? "off") !== settings.outline || (all && (t.visible ? renderer.inView(t) : false)) || (panelOpen && now - at > STALE_MS);
         if (due) void measureTemplate(t.id).catch(() => {});
       }
     };
@@ -406,6 +406,8 @@ export function TemplateLayer() {
       if (state.templates !== before.templates || state.placing?.id !== before.placing?.id || state.settings !== before.settings) request();
       else if (state.settings.missingOnly && state.progress !== before.progress) request();
       if (state.templates !== before.templates || state.panelOpen !== before.panelOpen || state.placing?.id !== before.placing?.id) measureSoon(false, 600);
+      // The counts are about the pixels drawn: another outline mode counts again, at once.
+      if (state.settings.outline !== before.settings.outline) measure(false);
     });
     const unsubscribeColor = usePaintQueue.subscribe((state, before) => {
       if (state.selectedColor !== before.selectedColor && useTemplates.getState().settings.onlySelectedColor) request();

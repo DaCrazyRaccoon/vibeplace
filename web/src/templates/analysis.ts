@@ -6,10 +6,10 @@
  * The grid is computed once per image and size; measuring reads the canvas
  * tiles under the template. One job runs at a time.
  */
-import { paletteVersion } from "@/game/palette";
+import { PALETTE, paletteVersion } from "@/game/palette";
 import { WORLD_PIXELS } from "@/game/coords";
-import type { Template } from "./model";
-import { computeProgress, withoutColors, stepMissing } from "./progress";
+import type { OutlineMode, Template } from "./model";
+import { computeProgress, outlinedPixels, withoutColors, stepMissing } from "./progress";
 import { quantizeTemplate, readCanvasRegion } from "./raster";
 import { useTemplates } from "./store";
 
@@ -37,6 +37,8 @@ interface Runtime {
   gridPromise?: Promise<Grid>;
   /** `grid.indices` without the left-out colours. */
   target?: { key: string; indices: Int16Array; of: Int16Array };
+  /** `target` with only the pixels the outline mode draws. */
+  outlined?: { mode: OutlineMode; indices: Int16Array; of: Int16Array };
   measured?: Measured;
   /** The missing pixel visited last, per colour. */
   cursor?: { color: number; p: number };
@@ -82,6 +84,29 @@ export function targetOf(t: Template, grid: Grid): Int16Array {
   return indices;
 }
 
+/** The wanted pixels the chosen outline mode draws: what the counts are about. */
+function drawnOf(t: Template, target: Int16Array, mode: OutlineMode): Int16Array {
+  if (mode === "off") return target;
+  const entry = runtime(t.id);
+  if (entry.outlined?.of === target && entry.outlined.mode === mode) return entry.outlined.indices;
+  const indices = outlinedPixels(target, t.w, t.h, mode);
+  entry.outlined = { mode, indices, of: target };
+  return indices;
+}
+
+/** Drawn pixels per palette colour. A left-out colour counts as if every colour were in. */
+export function colorTotals(t: Pick<Template, "w" | "h" | "disabled">, indices: Int16Array, mode: OutlineMode): Int32Array {
+  const totals = new Int32Array(PALETTE.length);
+  if (mode === "off") {
+    for (const index of indices) if (index >= 0) totals[index]!++;
+    return totals;
+  }
+  const off = new Set(t.disabled);
+  for (const index of outlinedPixels(withoutColors(indices, t.disabled), t.w, t.h, mode)) if (index >= 0) totals[index]!++;
+  for (const index of outlinedPixels(indices, t.w, t.h, mode)) if (index >= 0 && off.has(index)) totals[index]!++;
+  return totals;
+}
+
 /** Forget a template that left the list. */
 export function dropRuntime(id: string) {
   runtimes.delete(id);
@@ -103,11 +128,22 @@ export function measureTemplate(id: string): Promise<void> {
     const canvas = await readCanvasRegion(t.gx, t.gy, t.w, t.h);
     const now = useTemplates.getState().templates.find((entry) => entry.id === id);
     if (!now || now.gx !== t.gx || now.gy !== t.gy || now.w !== t.w || now.h !== t.h || now.image !== t.image || now.disabled.join(",") !== t.disabled.join(",")) return;
-    const { correctMask, ...summary } = computeProgress(target, canvas);
+    // The mask covers every wanted pixel (Easy paint uses it); the counts only what is drawn.
+    const { correctMask, ...whole } = computeProgress(target, canvas);
+    const outline = useTemplates.getState().settings.outline;
+    let summary = whole;
+    if (outline !== "off") {
+      const { correctMask: _drawnMask, ...drawn } = computeProgress(drawnOf(t, target, outline), canvas);
+      summary = drawn;
+    }
     runtime(id).measured = { gx: t.gx, gy: t.gy, w: t.w, h: t.h, disabledKey: t.disabled.join(","), correctMask };
     // The colours left out are counted too: the list shows them in their place.
-    const everyColor = target === grid.indices ? undefined : computeProgress(grid.indices, canvas).colors;
-    useTemplates.getState().setProgress(id, { ...summary, ...(everyColor ? { everyColor } : {}), at: Date.now() });
+    let everyColor = target === grid.indices ? undefined : computeProgress(outlinedPixels(grid.indices, t.w, t.h, outline), canvas).colors;
+    if (everyColor && outline !== "off") {
+      // Leaving a colour out gives its neighbours new edges: their counts are the drawn ones.
+      everyColor = [...summary.colors, ...everyColor.filter((color) => t.disabled.includes(color.index))];
+    }
+    useTemplates.getState().setProgress(id, { ...summary, ...(everyColor ? { everyColor } : {}), outline, at: Date.now() });
   });
   chain = job.catch(() => {});
   return job;
@@ -132,7 +168,7 @@ export function stepMissingPixel(t: Template, colorIndex: number, back = false):
   if (!m || !target || m.gx !== t.gx || m.gy !== t.gy || m.w !== t.w || m.h !== t.h || m.disabledKey !== t.disabled.join(",")) return null;
   if (target.length !== m.correctMask.length) return null;
   const cursor = entry.cursor?.color === colorIndex ? entry.cursor.p : null;
-  const step = stepMissing(target, m.correctMask, colorIndex, cursor, back);
+  const step = stepMissing(drawnOf(t, target, useTemplates.getState().settings.outline), m.correctMask, colorIndex, cursor, back);
   if (!step) return null;
   entry.cursor = { color: colorIndex, p: step.p };
   return { gx: (t.gx + (step.p % t.w)) % WORLD_PIXELS, gy: t.gy + Math.floor(step.p / t.w), at: step.at, count: step.count };

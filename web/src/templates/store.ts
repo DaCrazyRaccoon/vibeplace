@@ -38,6 +38,8 @@ export interface ProgressSummary {
   colors: ColorProgress[];
   /** The same for every colour of the image, the left-out ones included (absent: nothing is left out). */
   everyColor?: ColorProgress[];
+  /** The outline mode the counts are for (absent: every pixel). */
+  outline?: OutlineMode;
   /** When it was measured, ms. */
   at: number;
 }

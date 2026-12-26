@@ -25,11 +25,11 @@ import { roleSatisfies } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import { useMap, usePaintQueue } from "@/map";
 import { useAuthStore } from "@/stores/auth";
-import { OUTLINE_MODES, TEMPLATE_LIMITS, type Template } from "./model";
+import { OUTLINE_MODES, TEMPLATE_LIMITS, type OutlineMode, type Template } from "./model";
 import { missingStepLimit, progressPercent } from "./progress";
 import { TEMPLATE_FILE_ACCEPT, useAddTemplateFile } from "./add-file";
 import { zoomToFit } from "./share";
-import { stepMissingPixel, templateGrid } from "./analysis";
+import { colorTotals, stepMissingPixel, templateGrid } from "./analysis";
 import { deviceOnlyReason, syncTemplates, useTemplates, type ColorSort, type ProgressSummary } from "./store";
 import { TemplateRestore } from "./TemplateRestore";
 import { useGallery } from "./gallery";
@@ -44,18 +44,18 @@ const ICON_BUTTON =
 
 const SORTS: readonly ColorSort[] = ["left", "leftAsc", "total", "totalAsc", "id", "name"];
 
-/** Pixels per palette colour in the template's image, left-out colours included; null until counted. */
+/** Drawn pixels per palette colour (every pixel, or the outline's), left-out colours included; null until counted. */
 function useColorTotals(template: Template): Int32Array | null {
-  const [counted, setCounted] = useState<{ key: string; totals: Int32Array } | null>(null);
-  const key = `${template.id}|${template.w}x${template.h}|${template.image.length}`;
+  const [counted, setCounted] = useState<{ base: string; totals: Int32Array } | null>(null);
+  const outline = useTemplates((s) => s.settings.outline);
+  const base = `${template.id}|${template.w}x${template.h}|${template.image.length}|${outline}`;
+  // Leaving a colour out changes the outlines around it; without outlines the totals stay.
+  const key = outline === "off" ? base : `${base}|${template.disabled.join(",")}`;
   useEffect(() => {
     let live = true;
     templateGrid(template)
       .then((grid) => {
-        if (!live) return;
-        const totals = new Int32Array(PALETTE.length);
-        for (const index of grid.indices) if (index >= 0) totals[index]!++;
-        setCounted({ key, totals });
+        if (live) setCounted({ base, totals: colorTotals(template, grid.indices, outline) });
       })
       .catch(() => {});
     return () => {
@@ -64,7 +64,7 @@ function useColorTotals(template: Template): Int32Array | null {
     // The key names everything of the template the count depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
-  return counted?.key === key ? counted.totals : null;
+  return counted?.base === base ? counted.totals : null;
 }
 
 /**
@@ -72,10 +72,10 @@ function useColorTotals(template: Template): Int32Array | null {
  * template again: until that is done the row keeps what it showed, and the
  * colours keep their counts (a colour's count does not depend on which other
  * colours are ticked), so nothing in the list moves. A template that moved
- * or changed its image starts again from nothing.
+ * or changed its image, or another outline mode, starts again from nothing.
  */
-function useSteadyProgress(template: Template, progress: ProgressSummary | undefined) {
-  const key = `${template.id}|${template.gx},${template.gy}|${template.w}x${template.h}|${template.image.length}`;
+function useSteadyProgress(template: Template, progress: ProgressSummary | undefined, outline: OutlineMode) {
+  const key = `${template.id}|${template.gx},${template.gy}|${template.w}x${template.h}|${template.image.length}|${outline}`;
   const [seen, setSeen] = useState<{ key: string; from: ProgressSummary | undefined; last: ProgressSummary | undefined; left: ReadonlyMap<number, number> }>({
     key: "",
     from: undefined,
@@ -284,8 +284,10 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
   const t = useT();
   const isMobile = useIsMobile();
   const { flyTo } = useMap();
-  const progress = useTemplates((s) => s.progress[template.id]);
-  const steady = useSteadyProgress(template, progress);
+  const outline = useTemplates((s) => s.settings.outline);
+  // Counts of another outline mode are not shown: the new ones are a moment away.
+  const progress = useTemplates((s) => ((s.progress[template.id]?.outline ?? "off") === outline ? s.progress[template.id] : undefined));
+  const steady = useSteadyProgress(template, progress, outline);
   const expanded = useTemplates((s) => s.expandedId === template.id);
   const setExpanded = useTemplates((s) => s.setExpanded);
   const update = useTemplates((s) => s.update);

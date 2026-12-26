@@ -11,7 +11,7 @@ vi.mock("@/templates/raster", () => ({ quantizeTemplate, readCanvasRegion }));
 
 import { WORLD_PIXELS } from "@/game/coords";
 import { PALETTE } from "@/game/palette";
-import { dropRuntime, measureTemplate, resetAnalysisForTests, templateColorAt, templateGrid, templateTargetAt } from "@/templates/analysis";
+import { colorTotals, dropRuntime, measureTemplate, resetAnalysisForTests, templateColorAt, templateGrid, stepMissingPixel, templateTargetAt } from "@/templates/analysis";
 import { normalizeTemplate, type Template } from "@/templates/model";
 import { resetTemplatesForTests, useTemplates } from "@/templates/store";
 
@@ -226,6 +226,48 @@ describe("measureTemplate", () => {
     show({ ...t, disabled: [] });
     await measureTemplate("a");
     expect(useTemplates.getState().progress.a).not.toHaveProperty("everyColor");
+  });
+
+  it("counts only the pixels an outline mode draws, per colour too", async () => {
+    // 5 x 5 red with one white pixel in the middle: 16 border pixels, 8 around the white one.
+    const pixels = Array.from({ length: 25 }, (_, p) => (p === 12 ? WHITE : RED));
+    const t = template("a", 5, 5, pixels);
+    show(t);
+    // Painted: the top row and the inner ring's first pixel.
+    readCanvasRegion.mockResolvedValue(canvas(...pixels.map((_, p) => (p < 5 || p === 6 ? RED : null))));
+    const seen = () => useTemplates.getState().progress.a!;
+    await measureTemplate("a");
+    expect(seen()).toMatchObject({ outline: "off", total: 25, correct: 6 });
+
+    useTemplates.getState().setSettings({ outline: "outer" });
+    await measureTemplate("a");
+    expect(seen()).toMatchObject({ outline: "outer", total: 16, correct: 5, colors: [{ index: RED, total: 16, correct: 5 }] });
+    const outer = colorTotals(t, Int16Array.from(pixels), "outer");
+    expect([outer[RED], outer[WHITE]]).toEqual([16, 0]);
+    // Going to a missing pixel stays on the outline; Easy paint still knows the pixels inside.
+    expect(stepMissingPixel(t, RED)).toMatchObject({ count: 11 });
+    expect(stepMissingPixel(t, WHITE)).toBeNull();
+    expect(templateTargetAt(101, 201)).toEqual({ target: RED, correct: true });
+
+    useTemplates.getState().setSettings({ outline: "all" });
+    await measureTemplate("a");
+    expect(seen()).toMatchObject({ total: 25, correct: 6 });
+  });
+
+  it("with an outline mode, a colour left out keeps a count and gives its neighbours an edge", async () => {
+    const pixels = Array.from({ length: 25 }, (_, p) => (p === 12 ? WHITE : RED));
+    const t = template("a", 5, 5, pixels, { disabled: [WHITE] });
+    show(t);
+    useTemplates.getState().setSettings({ outline: "outer" });
+    await measureTemplate("a");
+    expect(useTemplates.getState().progress.a!.colors).toEqual([{ index: RED, total: 24, correct: 0 }]);
+    expect(colorTotals(t, Int16Array.from(pixels), "outer")[RED]).toBe(24);
+    useTemplates.getState().setSettings({ outline: "all" });
+    await measureTemplate("a");
+    expect(useTemplates.getState().progress.a!.everyColor).toEqual([
+      { index: RED, total: 24, correct: 0 },
+      { index: WHITE, total: 1, correct: 0 },
+    ]);
   });
 
   it("a measurement stops counting once the template moves or its colours change", async () => {

@@ -7,7 +7,8 @@
     ],
     "changed": [
       "Dithering in the image editor keeps colours truer",
-      "Dithering plans its mix from the palette you picked"
+      "Dithering plans its mix from the palette you picked",
+      "Template counts follow Outline and Inner outlines"
     ],
     "fixed": [
       "Grainy zoomed-out preview in the image editor"

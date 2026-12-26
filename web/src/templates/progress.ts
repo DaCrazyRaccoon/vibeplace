@@ -7,6 +7,7 @@
  * The backend has the same idea for link previews (template-progress.ts).
  */
 import { PALETTE, TRANSPARENT_INDEX, paletteDerived } from "@/game/palette";
+import type { OutlineMode } from "./model";
 
 /** Alpha at or below this is "no pixel", as everywhere in the game. */
 export const ALPHA_CUTOFF = 128;
@@ -64,6 +65,33 @@ export function withoutColors(indices: Int16Array, disabled: readonly number[]):
   const target = Int16Array.from(indices);
   for (let p = 0; p < target.length; p++) if (target[p]! >= 0 && off.has(target[p]!)) target[p] = -1;
   return target;
+}
+
+/**
+ * Is the pixel on an edge? "outer": it touches a transparent pixel or the
+ * image border (corners count). "all": it also touches another colour.
+ */
+export function isEdgePixel(indices: Int16Array, w: number, h: number, x: number, y: number, mode: OutlineMode): boolean {
+  if (x === 0 || y === 0 || x === w - 1 || y === h - 1) return true;
+  const own = indices[y * w + x]!;
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const other = indices[(y + dy) * w + x + dx]!;
+      if (other < 0 || (mode === "all" && other !== own)) return true;
+    }
+  }
+  return false;
+}
+
+/** The pixels an outline mode draws: the rest are -1 (the same array when every pixel is drawn). */
+export function outlinedPixels(indices: Int16Array, w: number, h: number, mode: OutlineMode): Int16Array {
+  if (mode === "off") return indices;
+  const out = Int16Array.from(indices);
+  for (let p = 0; p < out.length; p++) {
+    if (out[p]! >= 0 && !isEdgePixel(indices, w, h, p % w, Math.floor(p / w), mode)) out[p] = -1;
+  }
+  return out;
 }
 
 export interface ColorProgress {

@@ -10,7 +10,7 @@ import { PALETTE } from "@/game/palette";
 import { nativeTileUrl } from "@/map/constants";
 import { ASE_MAX_FILE_BYTES, AsepriteError, asepriteToCanvas, isAsepriteName } from "./aseprite";
 import { TEMPLATE_LIMITS, fitSize, type OutlineMode, type Template } from "./model";
-import { indicesFromRgba } from "./progress";
+import { indicesFromRgba, isEdgePixel } from "./progress";
 
 /** The largest picture the app will draw (the old template tool took up to 16 M pixels). */
 export const MAX_DECODE_SIDE = 8192;
@@ -78,23 +78,6 @@ export async function quantizeTemplate(t: Pick<Template, "image" | "w" | "h">): 
 }
 
 /** The palette grid as a canvas: one opaque palette colour per wanted pixel. */
-/**
- * Is the pixel on an edge? "outer": it touches a transparent pixel or the
- * image border (corners count). "all": it also touches another colour.
- */
-export function isEdgePixel(indices: Int16Array, w: number, h: number, x: number, y: number, mode: OutlineMode): boolean {
-  if (x === 0 || y === 0 || x === w - 1 || y === h - 1) return true;
-  const own = indices[y * w + x]!;
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      if (dx === 0 && dy === 0) continue;
-      const other = indices[(y + dy) * w + x + dx]!;
-      if (other < 0 || (mode === "all" && other !== own)) return true;
-    }
-  }
-  return false;
-}
-
 /**
  * `skip`: 1 for a pixel to leave out (the canvas already has it: "missing
  * pixels only"). `grow`: also paint a square of this radius around each drawn

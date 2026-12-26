@@ -7,7 +7,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/api", async () => (await import("../components/helpers/api-mock")).apiModule());
 
-import { MAX_DECODE_PIXELS, MAX_DECODE_SIDE, gridRgba, isEdgePixel, loadImage } from "@/templates/raster";
+import { MAX_DECODE_PIXELS, MAX_DECODE_SIDE, gridRgba, loadImage } from "@/templates/raster";
+import { isEdgePixel } from "@/templates/progress";
 import { markerRadius } from "@/templates/TemplateLayer";
 
 /** What the next decoded image reports: its size, or "error" when it cannot be decoded. */
