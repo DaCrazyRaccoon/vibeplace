@@ -50,6 +50,30 @@ describe("ditherRgba", () => {
     }
   });
 
+  it("a colour the palette cannot reach does not smear over what follows it", () => {
+    // 60 rows of pure blue, then 20 of mid gray, in black, white, indigo and gray.
+    const w = 40;
+    const data = new Uint8ClampedArray(w * 80 * 4);
+    for (let p = 0; p < w * 80; p++) data.set(p < w * 60 ? [0, 0, 255, 255] : [120, 120, 120, 255], p * 4);
+    for (const dither of ["floyd", "stucki", "atkinson"] as const) {
+      const out = data.slice();
+      ditherRgba(out, w, 80, [BLACK, WHITE, 3, 21], dither, 1);
+      const late = indicesFromRgba(out).slice(w * 66);
+      expect(late.filter((index) => index === 3).length / late.length, dither).toBeGreaterThan(0.95);
+    }
+  });
+
+  it("a picture already in palette colours comes out unchanged, for every error diffusion", () => {
+    const data = new Uint8ClampedArray(32 * 32 * 4);
+    // Dark Gray beside Dark Slate: the closest pair of the palette.
+    for (let p = 0; p < 1024; p++) data.set((p >> 2) % 2 ? [60, 60, 60, 255] : [51, 57, 65, 255], p * 4);
+    for (const dither of ["floyd", "atkinson", "jjn", "stucki", "burkes", "sierra", "sierraLite"] as const) {
+      const out = data.slice();
+      ditherRgba(out, 32, 32, ALL_COLORS, dither, 1);
+      expect(out, dither).toEqual(data);
+    }
+  });
+
   it("at strength 0 a dither is the nearest colour", () => {
     const flat = picture(8, 8, () => [120, 120, 120, 255]);
     const plain = Uint8ClampedArray.from(flat);

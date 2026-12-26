@@ -1,5 +1,14 @@
 [
   {
+    "date": "2026-12-26",
+    "changed": [
+      "Dithering in the image editor keeps colours truer"
+    ],
+    "fixed": [
+      "Grainy zoomed-out preview in the image editor"
+    ]
+  },
+  {
     "date": "2026-12-25",
     "changed": [
       "Event wins merged into Events joined: taking part is enough"

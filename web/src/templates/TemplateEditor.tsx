@@ -6,7 +6,7 @@
  * by side. The result is added as a new template, replaces the image of the
  * template the editor was opened on, or is downloaded.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { Download, FlipHorizontal2, FlipVertical2, ImageUp, Loader2, Lock, RotateCcw, RotateCw, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,7 @@ import { useAuthStore } from "@/stores/auth";
 import { TEMPLATE_FILE_ACCEPT, isTemplateFile } from "./add-file";
 import { ALL_COLORS, COLOR_SETS, DITHERS, colorSet, ditherHasStrength, ditherRgba, editedSize, matchColorSet, type ColorSet, type Dither, type Turn } from "./editor";
 import { TEMPLATE_LIMITS, fitSize } from "./model";
-import { ImageFileError, editorSourceFromFile, editorSourceFromImage, paintRgba, sampledRgba, templatePng, turnedCanvas } from "./raster";
+import { ImageFileError, editorSourceFromFile, editorSourceFromImage, paintRgba, sampledRgba, scaledRgba, templatePng, turnedCanvas } from "./raster";
 import { useTemplates } from "./store";
 
 type Editing = NonNullable<ReturnType<typeof useTemplates.getState>["editing"]>;
@@ -101,6 +101,28 @@ export function TemplateEditor() {
         {last ? <EditorBody key={last.session} editing={last} /> : null}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * A pane's picture shown smaller than it is: averaged down in halves first, so
+ * a dither blends into the colours it stands for instead of turning to grain.
+ */
+function Shrunk({ of, size, at, halvings, version }: { of: RefObject<HTMLCanvasElement | null>; size: { w: number; h: number }; at: View; halvings: number; version: string }) {
+  const small = useRef<HTMLCanvasElement>(null);
+  const w = Math.max(1, Math.ceil(size.w / 2 ** halvings));
+  const h = Math.max(1, Math.ceil(size.h / 2 ** halvings));
+  useEffect(() => {
+    const full = of.current;
+    if (small.current && full?.width && full.height) paintRgba(small.current, scaledRgba(full, full.width, full.height, w, h), w, h);
+  }, [of, w, h, version]);
+  return (
+    <canvas
+      ref={small}
+      aria-hidden
+      className="pointer-events-none absolute left-0 top-0 origin-top-left"
+      style={{ transform: `translate(${at.x}px, ${at.y}px) scale(${(at.zoom * size.w) / w}, ${(at.zoom * size.h) / h})` }}
+    />
   );
 }
 
@@ -354,6 +376,7 @@ function EditorBody({ editing }: { editing: Editing }) {
   };
 
   const canvasStyle = { transform: `translate(${at.x}px, ${at.y}px) scale(${at.zoom})` };
+  const halvings = at.zoom < 1 ? Math.floor(Math.log2(1 / at.zoom)) : 0;
 
   return (
     <>
@@ -414,7 +437,8 @@ function EditorBody({ editing }: { editing: Editing }) {
             )}
           >
             <div ref={firstPane} data-pane="" className={cn("overflow-hidden", CHECKER, view === "split" ? "absolute inset-0" : "relative")}>
-              <canvas ref={before} className={CANVAS} style={canvasStyle} />
+              <canvas ref={before} className={cn(CANVAS, at.zoom < 1 && "invisible")} style={canvasStyle} />
+              {source && at.zoom < 1 ? <Shrunk of={before} size={size} at={at} halvings={halvings} version={converted} /> : null}
               {source ? <span className={cn(PANE_LABEL, "left-2")}>{t("tpl.editor.before")}</span> : null}
             </div>
             <div
@@ -422,7 +446,8 @@ function EditorBody({ editing }: { editing: Editing }) {
               className={cn("overflow-hidden", CHECKER, view === "split" ? "absolute inset-0" : "relative")}
               style={view === "split" ? { clipPath: `inset(0 0 0 ${split}%)` } : undefined}
             >
-              <canvas ref={after} data-testid="template-editor-after" className={CANVAS} style={canvasStyle} />
+              <canvas ref={after} data-testid="template-editor-after" className={cn(CANVAS, at.zoom < 1 && "invisible")} style={canvasStyle} />
+              {source && at.zoom < 1 ? <Shrunk of={after} size={size} at={at} halvings={halvings} version={converted} /> : null}
               {source ? <span className={cn(PANE_LABEL, "right-2")}>{t("tpl.editor.after")}</span> : null}
             </div>
 

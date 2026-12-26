@@ -23,6 +23,12 @@ const DIFFUSION: Partial<Record<Dither, { div: number; k: readonly (readonly [nu
   sierraLite: { div: 4, k: [[1, 0, 2], [-1, 1, 1], [0, 1, 1]] },
 };
 
+/**
+ * The widest random nudge (0-255 scale) an error diffusion gives a pixel before
+ * it picks a colour. It breaks up the stripes and mazes a flat area turns into.
+ */
+const DIFFUSION_NOISE = 32;
+
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 // prettier-ignore
 const BAYER8 = [
@@ -94,15 +100,15 @@ export function ditherRgba(data: Uint8ClampedArray, w: number, h: number, colors
     pg[i] = rgba[1];
     pb[i] = rgba[2];
   });
-  // A whole-number colour is looked up once: flat areas are most of any picture.
-  const memo = new Map<number, number>();
+  // Every whole-number colour is looked up once: a byte each, the colour's place in the list + 1 (0: not yet).
+  const memo = new Uint8Array(1 << 24);
   const nearest = (r: number, g: number, b: number): number => {
     const ri = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
     const gi = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
     const bi = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
     const key = (ri << 16) | (gi << 8) | bi;
-    let best = memo.get(key);
-    if (best === undefined) {
+    let best = memo[key]! - 1;
+    if (best < 0) {
       let distance = Infinity;
       best = 0;
       for (let i = 0; i < n; i++) {
@@ -115,7 +121,7 @@ export function ditherRgba(data: Uint8ClampedArray, w: number, h: number, colors
           best = i;
         }
       }
-      if (memo.size < 262_144) memo.set(key, best);
+      memo[key] = best + 1;
     }
     return best;
   };
@@ -167,6 +173,8 @@ export function ditherRgba(data: Uint8ClampedArray, w: number, h: number, colors
     gf[p] = data[p * 4 + 1]!;
     bf[p] = data[p * 4 + 2]!;
   }
+  // The same picture and settings always give the same result.
+  let seed = 1;
   for (let y = 0; y < h; y++) {
     // Rows alternate direction, so the error does not drift to one side.
     const ltr = y % 2 === 0;
@@ -178,10 +186,22 @@ export function ditherRgba(data: Uint8ClampedArray, w: number, h: number, colors
         clear(i);
         continue;
       }
-      const c = nearest(rf[p]!, gf[p]!, bf[p]!);
-      const er = (rf[p]! - pr[c]!) * s;
-      const eg = (gf[p]! - pg[c]!) * s;
-      const eb = (bf[p]! - pb[c]!) * s;
+      // Kept inside 0-255: where the palette cannot reach a colour (deep blue, dark
+      // green) the error would grow without end and smear over everything after it.
+      const r = Math.min(255, Math.max(0, rf[p]!));
+      const g = Math.min(255, Math.max(0, gf[p]!));
+      const b = Math.min(255, Math.max(0, bf[p]!));
+      let c = nearest(r, g, b);
+      // The nudge is never wider than the miss, so a pixel already in a palette colour keeps it.
+      const miss = Math.max(Math.abs(r - pr[c]!), Math.abs(g - pg[c]!), Math.abs(b - pb[c]!));
+      if (miss > 0) {
+        seed = (Math.imul(seed, 1_664_525) + 1_013_904_223) >>> 0;
+        const nudge = (seed / 4_294_967_296 - 0.5) * Math.min(DIFFUSION_NOISE, miss * 2) * s;
+        c = nearest(r + nudge, g + nudge, b + nudge);
+      }
+      const er = (r - pr[c]!) * s;
+      const eg = (g - pg[c]!) * s;
+      const eb = (b - pb[c]!) * s;
       put(i, c);
       for (let j = 0; j < kf.length; j++) {
         const nx = x + (ltr ? kx[j]! : -kx[j]!);
