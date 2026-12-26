@@ -6,7 +6,7 @@
  * by side. The result is added as a new template, replaces the image of the
  * template the editor was opened on, or is downloaded.
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { Download, FlipHorizontal2, FlipVertical2, ImageUp, Loader2, Lock, RotateCcw, RotateCw, Undo2, ZoomIn, ZoomOut } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -112,7 +112,8 @@ function Shrunk({ of, size, at, halvings, version }: { of: RefObject<HTMLCanvasE
   const small = useRef<HTMLCanvasElement>(null);
   const w = Math.max(1, Math.ceil(size.w / 2 ** halvings));
   const h = Math.max(1, Math.ceil(size.h / 2 ** halvings));
-  useEffect(() => {
+  // Before the browser paints: the new scale and the redrawn picture must show in the same frame.
+  useLayoutEffect(() => {
     const full = of.current;
     if (small.current && full?.width && full.height) paintRgba(small.current, scaledRgba(full, full.width, full.height, w, h), w, h);
   }, [of, w, h, version]);
