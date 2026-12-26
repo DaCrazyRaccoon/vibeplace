@@ -3,7 +3,8 @@
     "date": "2026-12-26",
     "added": [
       "Blue noise dithering in the image editor",
-      "Clean up slider for stray pixels in the image editor"
+      "Clean up slider for stray pixels in the image editor",
+      "Highlight missing pixels: your colour in pink, the rest dark"
     ],
     "changed": [
       "Dithering in the image editor keeps colours truer",

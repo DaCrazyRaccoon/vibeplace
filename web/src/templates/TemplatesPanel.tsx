@@ -39,6 +39,9 @@ import { isAllianceTemplate } from "./alliance-sync";
 /** A row action whose state is on (hidden). */
 const ICON_BUTTON_ON = "bg-surface-raised text-text";
 
+const DISPLAY_ROW = "flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm max-sm:min-h-11";
+const DISPLAY_ROW_OFF = "cursor-default opacity-50";
+
 const ICON_BUTTON =
   "flex size-9 shrink-0 items-center justify-center rounded-md text-text-muted outline-none transition-[color,background-color,transform] duration-150 ease-out hover:bg-surface-raised hover:text-text focus-visible:ring-[3px] focus-visible:ring-ring/50 active:scale-[0.96] disabled:pointer-events-none disabled:opacity-40 max-sm:size-11";
 
@@ -470,7 +473,7 @@ function TemplateRow({ template, onDelete }: { template: Template; onDelete: (te
  */
 function ColorFilterChip({ className }: { className?: string }) {
   const t = useT();
-  const on = useTemplates((s) => s.settings.onlySelectedColor);
+  const on = useTemplates((s) => s.settings.onlySelectedColor && !s.settings.highlight);
   const setSettings = useTemplates((s) => s.setSettings);
   const selectedColor = usePaintQueue((s) => s.selectedColor);
   const color = on && selectedColor > 0 ? PALETTE[selectedColor] : undefined;
@@ -597,19 +600,33 @@ function PanelBody() {
               ))}
             </div>
           </div>
-          <label htmlFor="template-display-dots" className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm max-sm:min-h-11">
+          <label htmlFor="template-display-highlight" className="flex min-h-9 cursor-pointer items-center justify-between gap-3 py-1 text-sm max-sm:min-h-11">
+            <span className="min-w-0">
+              {t("tpl.display.highlight")}
+              <span id="template-display-highlight-note" className="block text-xs text-text-muted">{t("tpl.display.highlight.note")}</span>
+            </span>
+            <Switch
+              id="template-display-highlight"
+              aria-label={t("tpl.display.highlight")}
+              aria-describedby="template-display-highlight-note"
+              checked={settings.highlight}
+              onCheckedChange={(highlight) => setSettings({ highlight })}
+            />
+          </label>
+          {/* The highlight decides these three itself. */}
+          <label htmlFor="template-display-dots" className={cn(DISPLAY_ROW, settings.highlight && DISPLAY_ROW_OFF)}>
             {t("tpl.display.dots")}
-            <Switch id="template-display-dots" checked={settings.dots} onCheckedChange={(dots) => setSettings({ dots })} />
+            <Switch id="template-display-dots" disabled={settings.highlight} checked={settings.dots} onCheckedChange={(dots) => setSettings({ dots })} />
           </label>
-          <label htmlFor="template-display-color" className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm max-sm:min-h-11">
+          <label htmlFor="template-display-color" className={cn(DISPLAY_ROW, settings.highlight && DISPLAY_ROW_OFF)}>
             {t("tpl.display.onlyColor")}
-            <Switch id="template-display-color" checked={settings.onlySelectedColor} onCheckedChange={(onlySelectedColor) => setSettings({ onlySelectedColor })} />
+            <Switch id="template-display-color" disabled={settings.highlight} checked={settings.onlySelectedColor} onCheckedChange={(onlySelectedColor) => setSettings({ onlySelectedColor })} />
           </label>
-          <label htmlFor="template-display-missing" className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm max-sm:min-h-11">
+          <label htmlFor="template-display-missing" className={cn(DISPLAY_ROW, settings.highlight && DISPLAY_ROW_OFF)}>
             {t("tpl.display.missingOnly")}
-            <Switch id="template-display-missing" checked={settings.missingOnly} onCheckedChange={(missingOnly) => setSettings({ missingOnly })} />
+            <Switch id="template-display-missing" disabled={settings.highlight} checked={settings.missingOnly} onCheckedChange={(missingOnly) => setSettings({ missingOnly })} />
           </label>
-          <label htmlFor="template-display-done" className="flex min-h-9 cursor-pointer items-center justify-between gap-3 text-sm max-sm:min-h-11">
+          <label htmlFor="template-display-done" className={DISPLAY_ROW}>
             {t("tpl.display.hideDone")}
             <Switch id="template-display-done" checked={settings.hideDone} onCheckedChange={(hideDone) => setSettings({ hideDone })} />
           </label>

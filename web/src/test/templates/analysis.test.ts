@@ -11,7 +11,7 @@ vi.mock("@/templates/raster", () => ({ quantizeTemplate, readCanvasRegion }));
 
 import { WORLD_PIXELS } from "@/game/coords";
 import { PALETTE } from "@/game/palette";
-import { colorTotals, dropRuntime, measureTemplate, resetAnalysisForTests, templateColorAt, templateGrid, stepMissingPixel, templateTargetAt } from "@/templates/analysis";
+import { colorTotals, dropRuntime, measureTemplate, notePainted, resetAnalysisForTests, templateColorAt, templateGrid, stepMissingPixel, templateTargetAt } from "@/templates/analysis";
 import { normalizeTemplate, type Template } from "@/templates/model";
 import { resetTemplatesForTests, useTemplates } from "@/templates/store";
 
@@ -268,6 +268,20 @@ describe("measureTemplate", () => {
       { index: RED, total: 24, correct: 0 },
       { index: WHITE, total: 1, correct: 0 },
     ]);
+  });
+
+  it("knows the pixels just painted before the canvas is read again", async () => {
+    const t = template("a", 2, 1, [RED, RED]);
+    show(t);
+    readCanvasRegion.mockResolvedValue(canvas(null, RED));
+    await measureTemplate("a");
+    notePainted([
+      { globalX: 100, globalY: 200, colorIndex: RED },
+      { globalX: 101, globalY: 200, colorIndex: BLACK },
+      { globalX: 5, globalY: 5, colorIndex: RED },
+    ]);
+    expect(templateTargetAt(100, 200).correct).toBe(true);
+    expect(templateTargetAt(101, 200).correct).toBe(false);
   });
 
   it("a measurement stops counting once the template moves or its colours change", async () => {

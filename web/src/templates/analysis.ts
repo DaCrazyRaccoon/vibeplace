@@ -85,7 +85,7 @@ export function targetOf(t: Template, grid: Grid): Int16Array {
 }
 
 /** The wanted pixels the chosen outline mode draws: what the counts are about. */
-function drawnOf(t: Template, target: Int16Array, mode: OutlineMode): Int16Array {
+export function drawnOf(t: Template, target: Int16Array, mode: OutlineMode): Int16Array {
   if (mode === "off") return target;
   const entry = runtime(t.id);
   if (entry.outlined?.of === target && entry.outlined.mode === mode) return entry.outlined.indices;
@@ -181,8 +181,26 @@ export function correctMaskFor(t: Template): Uint8Array | null {
   return m.correctMask.length === t.w * t.h ? m.correctMask : null;
 }
 
+/** Pixels the player just painted: known at once, before the canvas is read again. */
+export function notePainted(pixels: readonly { globalX: number; globalY: number; colorIndex: number }[]) {
+  for (const t of useTemplates.getState().templates) {
+    const entry = runtime(t.id);
+    const mask = correctMaskFor(t);
+    if (!mask || !entry.measured || !gridFits(entry.grid, t)) continue;
+    const target = targetOf(t, entry.grid);
+    let next: Uint8Array | null = null;
+    for (const pixel of pixels) {
+      const p = indexIn(t, pixel.globalX, pixel.globalY);
+      if (p < 0 || target[p]! < 0) continue;
+      next ??= mask.slice();
+      next[p] = target[p] === pixel.colorIndex ? 1 : 0;
+    }
+    if (next) entry.measured = { ...entry.measured, correctMask: next };
+  }
+}
+
 /** Index of world pixel (gx, gy) inside the template, or -1 when outside. X wraps around the world. */
-function indexIn(t: Pick<Template, "gx" | "gy" | "w" | "h">, gx: number, gy: number): number {
+export function indexIn(t: Pick<Template, "gx" | "gy" | "w" | "h">, gx: number, gy: number): number {
   const dx = (((gx - t.gx) % WORLD_PIXELS) + WORLD_PIXELS) % WORLD_PIXELS;
   const dy = gy - t.gy;
   if (dx >= t.w || dy < 0 || dy >= t.h) return -1;

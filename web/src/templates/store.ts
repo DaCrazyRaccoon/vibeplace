@@ -73,10 +73,12 @@ export interface TemplateSettings {
   hideDone: boolean;
   /** Draw only the pixels the canvas does not have yet, marked larger when zoomed out. */
   missingOnly: boolean;
+  /** The selected colour's missing pixels in bright pink, the rest dark (highlight.ts). Goes before dots, onlySelectedColor and missingOnly. */
+  highlight: boolean;
 }
 
 export const TEMPLATE_SETTINGS_KEY = "openplace:templates:settings";
-const DEFAULT_SETTINGS: TemplateSettings = { dots: true, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false, missingOnly: false };
+const DEFAULT_SETTINGS: TemplateSettings = { dots: true, onlySelectedColor: false, outline: "off", colorSort: "left", hideDone: false, missingOnly: false, highlight: false };
 
 function readSettings(): TemplateSettings {
   try {
@@ -88,6 +90,7 @@ function readSettings(): TemplateSettings {
         onlySelectedColor: typeof r.onlySelectedColor === "boolean" ? r.onlySelectedColor : DEFAULT_SETTINGS.onlySelectedColor,
         hideDone: typeof r.hideDone === "boolean" ? r.hideDone : DEFAULT_SETTINGS.hideDone,
         missingOnly: typeof r.missingOnly === "boolean" ? r.missingOnly : DEFAULT_SETTINGS.missingOnly,
+        highlight: typeof r.highlight === "boolean" ? r.highlight : DEFAULT_SETTINGS.highlight,
         outline: OUTLINE_MODES.includes(r.outline as OutlineMode) ? (r.outline as OutlineMode) : DEFAULT_SETTINGS.outline,
         colorSort: typeof r.colorSort === "string" && COLOR_SORTS.includes(r.colorSort) ? (r.colorSort as ColorSort) : DEFAULT_SETTINGS.colorSort,
       };

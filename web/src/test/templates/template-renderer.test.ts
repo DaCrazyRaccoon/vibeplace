@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/templates/analysis", () => ({
   templateGrid: vi.fn(async (t: { image: string; w: number; h: number }) => ({ image: t.image, w: t.w, h: t.h, indices: new Int16Array(t.w * t.h) })),
   targetOf: vi.fn((_t: unknown, grid: { indices: Int16Array }) => grid.indices),
+  drawnOf: vi.fn((_t: unknown, target: Int16Array) => target),
+  correctMaskFor: vi.fn(() => null),
+  indexIn: vi.fn((t: Template, gx: number, gy: number) => (gy - t.gy) * t.w + (gx - t.gx)),
   dropRuntime: vi.fn(),
   measureTemplate: vi.fn(async () => {}),
   resetAnalysisForTests: vi.fn(),
@@ -114,6 +117,35 @@ describe("TemplateRenderer", () => {
     await settle();
     expect(vi.mocked(gridCanvas).mock.calls.length).toBe(calls + 1);
     expect(vi.mocked(gridCanvas).mock.lastCall?.[4]).toBe("all");
+  });
+
+  it("highlights further out than a template is drawn, and redraws when a pixel is placed", async () => {
+    const map = fakeMap();
+    map.getZoom = () => 6;
+    const renderer = new TemplateRenderer(map as never);
+    const list = [template("near", 500_000, 500_000)];
+    renderer.sync(list, null, true, null);
+    await settle();
+    expect(map.layers()).toEqual([]);
+    // The real grid is kept per template: the same one every time.
+    const { templateGrid } = await import("@/templates/analysis");
+    const grid = await templateGrid(list[0]!);
+    vi.mocked(templateGrid).mockResolvedValueOnce(grid).mockResolvedValueOnce(grid).mockResolvedValueOnce(grid);
+    const put = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      putImageData: put,
+      createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    } as never);
+    const highlight = (queue: { globalX: number; globalY: number; colorIndex: number }[]) => renderer.sync(list, null, true, null, "off", false, { color: 0, queue });
+    highlight([]);
+    await settle();
+    expect(map.layers()).toEqual(["op-template-lyr-near-500-500"]);
+    highlight([]);
+    await settle();
+    expect(put).toHaveBeenCalledTimes(1);
+    highlight([{ globalX: 500_003, globalY: 500_002, colorIndex: 0 }]);
+    await settle();
+    expect(put).toHaveBeenCalledTimes(2);
   });
 
   it("removes a template that left the list", async () => {

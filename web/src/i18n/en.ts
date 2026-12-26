@@ -1669,6 +1669,8 @@ export const en = {
   "tpl.display.onlyColor.off": "Showing {name} only. Show every colour",
   "tpl.display.hideDone": "Hide finished colours",
   "tpl.display.missingOnly": "Missing pixels only",
+  "tpl.display.highlight": "Highlight missing pixels",
+  "tpl.display.highlight.note": "Your selected colour in pink, the rest dark",
   "tpl.display.outline": "Pixels shown",
   "tpl.display.outline.off": "All pixels",
   "tpl.display.outline.all": "Inner outlines",

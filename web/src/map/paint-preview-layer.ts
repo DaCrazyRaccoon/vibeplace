@@ -44,6 +44,14 @@ export function borderWidth(size: number): number {
 
 const PALETTE_SIZE = 256;
 
+let placedDimmed = false;
+/** Draw the queued pixels dark (the template highlight is on). True when that changed: the caller asks for the frame. */
+export function setPlacedDimmed(on: boolean): boolean {
+  const changed = placedDimmed !== on;
+  placedDimmed = on;
+  return changed;
+}
+
 /** Shared with the staff outline (area-outline-layer.ts): a unit quad to chunk texels. */
 export const VERTEX = `
 attribute vec2 a_pos;
@@ -67,6 +75,8 @@ uniform float u_scale;
 // Border width in device pixels, and its strength at this zoom (0..1).
 uniform float u_line;
 uniform float u_border;
+// 1: placed pixels go dark (a template highlights what is still missing).
+uniform float u_dim;
 varying vec2 v_px;
 void main() {
   vec2 cell = min(floor(v_px), ${CHUNK - 1}.0);
@@ -82,6 +92,7 @@ void main() {
   float light = step(0.6, dot(color, vec3(0.299, 0.587, 0.114)));
   vec3 ink = mix(vec3(1.0), vec3(0.07), light);
   vec3 rgb = mix(color, ink, line * mix(0.9, 0.65, light));
+  rgb = mix(rgb, rgb * 0.45, u_dim);
   float alpha = mix(0.9, 1.0, line);
   // Eraser marks: the app's danger red (#C22730), light inside so the pixel shows.
   vec3 red = vec3(0.761, 0.153, 0.188);
@@ -101,6 +112,7 @@ interface Program {
   scale: WebGLUniformLocation | null;
   line: WebGLUniformLocation | null;
   border: WebGLUniformLocation | null;
+  dim: WebGLUniformLocation | null;
 }
 
 export type GL = WebGLRenderingContext | WebGL2RenderingContext;
@@ -285,6 +297,7 @@ export class PaintPreviewLayer implements maplibregl.CustomLayerInterface {
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(gpu.index, 0);
     gl.uniform1i(gpu.paletteUnit, 1);
+    gl.uniform1f(gpu.dim, placedDimmed ? 1 : 0);
 
     const { ratio, shiftX, shiftY } = viewGeometry(map, gl);
     const main = args.defaultProjectionData.mainMatrix;
@@ -330,6 +343,7 @@ export class PaintPreviewLayer implements maplibregl.CustomLayerInterface {
         scale: gl.getUniformLocation(program, "u_scale"),
         line: gl.getUniformLocation(program, "u_line"),
         border: gl.getUniformLocation(program, "u_border"),
+        dim: gl.getUniformLocation(program, "u_dim"),
       };
       this.paletteSig = "";
       return this.gpu;

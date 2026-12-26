@@ -15,7 +15,10 @@ import { onPaintEvent, useMap, usePaintQueue } from "@/map";
 import { isMapUsable } from "@/map/map-utils";
 import { watchStyleLayers } from "@/map/style-layers";
 import { useAuthStore } from "@/stores/auth";
-import { correctMaskFor, dropRuntime, measureTemplate, targetOf, templateGrid } from "./analysis";
+import { setPlacedDimmed } from "@/map/paint-preview-layer";
+import type { QueuedPixel } from "@/map/paint-queue";
+import { correctMaskFor, drawnOf, dropRuntime, indexIn, measureTemplate, notePainted, targetOf, templateGrid } from "./analysis";
+import { GROW_BELOW, MIN_HIGHLIGHT_ZOOM, changedPixels, highlightKinds, highlightRgba, kindOf, type HighlightInput } from "./highlight";
 import type { Template } from "./model";
 import { gridCanvas } from "./raster";
 import type { OutlineMode } from "./model";
@@ -51,9 +54,28 @@ interface Piece {
   sig: string;
 }
 
+/** What "Highlight missing pixels" needs of the paint queue. */
+export interface HighlightRequest {
+  color: number;
+  queue: readonly Pick<QueuedPixel, "globalX" | "globalY" | "colorIndex">[];
+}
+
+/** A template drawn as highlight (highlight.ts). */
+interface Highlighted {
+  input: HighlightInput;
+  kinds: Uint8Array;
+  /** The template pixels placed in their colour, waiting in the paint queue. */
+  placed: Set<number>;
+  /** Changes with everything but the queue. */
+  rev: number;
+}
+
+let highlightRev = 0;
+
 interface Drawn {
   pieces: Map<string, Piece>;
   grid?: { sig: string; canvas: HTMLCanvasElement };
+  highlight?: Highlighted;
   /** Bumped per render request: an older pass stops when it sees a newer one. */
   version: number;
 }
@@ -112,8 +134,8 @@ export class TemplateRenderer {
     return wrappedDistance(gx + w / 2 - c.globalX) <= halfW && Math.abs(gy + h / 2 - c.globalY) <= halfH;
   }
 
-  inView(t: Template): boolean {
-    return this.map.getZoom() >= MIN_TEMPLATE_ZOOM && this.near(t.gx, t.gy, t.w, t.h);
+  inView(t: Template, minZoom = MIN_TEMPLATE_ZOOM): boolean {
+    return this.map.getZoom() >= minZoom && this.near(t.gx, t.gy, t.w, t.h);
   }
 
   private beforeId(): string | undefined {
@@ -162,7 +184,7 @@ export class TemplateRenderer {
   }
 
   /** Bring the map in step with the list. */
-  sync(templates: readonly Template[], hiddenId: string | null, dots: boolean, onlyColor: number | null, outline: OutlineMode = "off", missingOnly = false) {
+  sync(templates: readonly Template[], hiddenId: string | null, dots: boolean, onlyColor: number | null, outline: OutlineMode = "off", missingOnly = false, highlight: HighlightRequest | null = null) {
     const ids = new Set(templates.map((t) => t.id));
     const reordered = this.order.length !== templates.length || templates.some((t, i) => this.order[i] !== t.id);
     this.order = templates.map((t) => t.id);
@@ -176,10 +198,15 @@ export class TemplateRenderer {
       let entry = this.drawn.get(t.id);
       if (!entry) this.drawn.set(t.id, (entry = { pieces: new Map(), version: 0 }));
       entry.version++;
-      if (!t.visible || t.id === hiddenId || !this.inView(t)) {
+      if (!t.visible || t.id === hiddenId || !this.inView(t, highlight ? MIN_HIGHLIGHT_ZOOM : undefined)) {
         this.clear(t.id);
         continue;
       }
+      if (highlight) {
+        void this.renderHighlight(t, entry, entry.version, outline, highlight).catch(() => {});
+        continue;
+      }
+      entry.highlight = undefined;
       const grow = missingOnly ? markerRadius(this.map.getZoom()) : 0;
       void this.render(t, entry, entry.version, dots && this.map.getZoom() >= DOT_ZOOM, onlyColor, outline, missingOnly, grow).catch(() => {});
     }
@@ -223,6 +250,10 @@ export class TemplateRenderer {
       if (entry.grid) entry.grid.canvas.width = 0;
       entry.grid = { sig: gridSig, canvas: gridCanvas(targetOf(t, grid), t.w, t.h, onlyColor, outline, mask, grow) };
     }
+    this.tryPlace(t, entry, dots, gridSig);
+  }
+
+  private tryPlace(t: Template, entry: Drawn, dots: boolean, gridSig: string) {
     if (!isMapUsable(this.map)) return;
     // Drawn whether or not the map is still loading tiles: isStyleLoaded()
     // is false for as long as any source is busy, and waiting for that left
@@ -235,9 +266,37 @@ export class TemplateRenderer {
     }
   }
 
+  private async renderHighlight(t: Template, entry: Drawn, version: number, outline: OutlineMode, { color, queue }: HighlightRequest) {
+    const grid = await templateGrid(t);
+    if (entry.version !== version) return;
+    const wanted = drawnOf(t, targetOf(t, grid), outline);
+    const correct = correctMaskFor(t);
+    const placed = new Set<number>();
+    for (const pixel of queue) {
+      const p = indexIn(t, pixel.globalX, pixel.globalY);
+      if (p >= 0 && wanted[p] === pixel.colorIndex) placed.add(p);
+    }
+    const last = entry.highlight;
+    if (last && last.input.image === grid.indices && last.input.wanted === wanted && last.input.correct === correct && last.input.color === color) {
+      // Only the queue changed: draw the pieces with those pixels again.
+      for (const p of changedPixels(last.placed, placed)) {
+        last.kinds[p] = kindOf(last.input, p, placed.has(p));
+        const piece = entry.pieces.get(`${Math.floor((t.gx + (p % t.w)) / TILE_SIZE)}-${Math.floor((t.gy + Math.floor(p / t.w)) / TILE_SIZE)}`);
+        if (piece) piece.sig = "";
+      }
+      last.placed = placed;
+    } else {
+      const input = { image: grid.indices, wanted, correct, color };
+      entry.highlight = { input, kinds: highlightKinds(input, placed), placed, rev: ++highlightRev };
+    }
+    this.tryPlace(t, entry, false, `highlight:${entry.highlight!.rev}`);
+  }
+
   private place(t: Template, entry: Drawn, dots: boolean, gridSig: string) {
-    if (!entry.grid) return;
-    const source = entry.grid.canvas;
+    const highlight = entry.highlight;
+    const source = entry.grid?.canvas;
+    if (!highlight && !source) return;
+    const opacity = highlight ? 1 : t.opacity;
     const scale = this.scale();
     const before = this.beforeId();
     const needed = new Set<string>();
@@ -263,7 +322,7 @@ export class TemplateRenderer {
         const ch = dots ? oh * DOT_SCALE : scale < 1 ? Math.max(1, Math.floor(oh * scale)) : oh;
         // A power-of-two texture gets mipmaps and blurs: keep it off that size.
         if (isPowerOfTwo(cw) && isPowerOfTwo(ch)) cw *= 3;
-        const sig = `${gridSig}|${dots ? "dots" : "fill"}|${x0},${y0},${ow},${oh}|${cw}x${ch}`;
+        const sig = `${gridSig}|${highlight ? (scale < 1 ? "far" : scale < GROW_BELOW ? "mid" : "near") : dots ? "dots" : "fill"}|${x0},${y0},${ow},${oh}|${cw}x${ch}`;
         let piece = entry.pieces.get(key);
         const fresh = !piece;
         if (!piece) {
@@ -277,7 +336,12 @@ export class TemplateRenderer {
           const ctx = piece.canvas.getContext("2d", { willReadFrequently: dots });
           if (!ctx) continue;
           ctx.imageSmoothingEnabled = false;
-          if (dots) drawDots(ctx, source, x0 - t.gx, y0 - t.gy, ow, oh);
+          if (highlight) {
+            const image = ctx.createImageData(cw, ch);
+            image.data.set(highlightRgba(highlight.kinds, highlight.input.wanted, t.w, { x: x0 - t.gx, y: y0 - t.gy, w: ow, h: oh, cw, ch, scale }));
+            ctx.putImageData(image, 0, 0);
+          } else if (!source) continue;
+          else if (dots) drawDots(ctx, source, x0 - t.gx, y0 - t.gy, ow, oh);
           else ctx.drawImage(source, x0 - t.gx, y0 - t.gy, ow, oh, 0, 0, cw, ch);
           piece.sig = sig;
         }
@@ -295,7 +359,7 @@ export class TemplateRenderer {
               id: piece.layerId,
               type: "raster",
               source: piece.sourceId,
-              paint: { "raster-opacity": t.opacity, "raster-resampling": "nearest", "raster-fade-duration": 0 },
+              paint: { "raster-opacity": opacity, "raster-resampling": "nearest", "raster-fade-duration": 0 },
             },
             before,
           );
@@ -308,7 +372,7 @@ export class TemplateRenderer {
             this.map.triggerRepaint();
             window.setTimeout(() => existing.pause(), 0);
           }
-          this.map.setPaintProperty(piece.layerId, "raster-opacity", t.opacity);
+          this.map.setPaintProperty(piece.layerId, "raster-opacity", opacity);
         }
       }
     }
@@ -367,9 +431,11 @@ export function TemplateLayer() {
       if (!isMapUsable(map)) return;
       const { templates, placing, settings } = useTemplates.getState();
       const paint = usePaintQueue.getState();
+      const highlight = settings.highlight ? { color: paint.selectedColor > 0 ? paint.selectedColor : paint.brushColor, queue: paint.queue } : null;
+      if (setPlacedDimmed(highlight != null && templates.some((t) => t.visible))) map.triggerRepaint();
       const onlyColor = settings.onlySelectedColor && paint.selectedColor > 0 ? paint.selectedColor : null;
       try {
-        renderer.sync(templates, placing?.id ?? null, settings.dots, onlyColor, settings.outline, settings.missingOnly);
+        renderer.sync(templates, placing?.id ?? null, settings.dots, onlyColor, settings.outline, settings.missingOnly, highlight);
       } catch {
         // The style is being swapped: "styledata" below runs this again.
       }
@@ -404,13 +470,20 @@ export function TemplateLayer() {
     });
     const unsubscribe = useTemplates.subscribe((state, before) => {
       if (state.templates !== before.templates || state.placing?.id !== before.placing?.id || state.settings !== before.settings) request();
-      else if (state.settings.missingOnly && state.progress !== before.progress) request();
+      else if ((state.settings.missingOnly || state.settings.highlight) && state.progress !== before.progress) request();
       if (state.templates !== before.templates || state.panelOpen !== before.panelOpen || state.placing?.id !== before.placing?.id) measureSoon(false, 600);
       // The counts are about the pixels drawn: another outline mode counts again, at once.
       if (state.settings.outline !== before.settings.outline) measure(false);
     });
     const unsubscribeColor = usePaintQueue.subscribe((state, before) => {
-      if (state.selectedColor !== before.selectedColor && useTemplates.getState().settings.onlySelectedColor) request();
+      // A commit sent these: right on the canvas now, before it is read again.
+      if (before.committing && !state.committing && state.queue !== before.queue) {
+        const left = new Set(state.queue);
+        notePainted(before.queue.filter((pixel) => !left.has(pixel)));
+      }
+      const { settings } = useTemplates.getState();
+      if (state.selectedColor !== before.selectedColor && (settings.onlySelectedColor || settings.highlight)) request();
+      else if (settings.highlight && state.queue !== before.queue) request();
     });
     // The tiles a commit changed are regenerated a moment later.
     const offPaint = onPaintEvent((_event, detail) => {
@@ -431,6 +504,7 @@ export function TemplateLayer() {
       offPaint();
       map.off("moveend", request);
       map.off("zoomend", request);
+      setPlacedDimmed(false);
       renderer.dispose();
     };
   }, [map]);
