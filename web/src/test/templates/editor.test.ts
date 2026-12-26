@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 import { PALETTE } from "@/game/palette";
 import { TEMPLATE_LIMITS } from "@/templates/model";
 import { indicesFromRgba } from "@/templates/progress";
-import { ALL_COLORS, COLOR_SETS, DITHERS, colorSet, ditherRgba, editedSize, matchColorSet } from "@/templates/editor";
+import { blueNoise } from "@/templates/blue-noise";
+import { ALL_COLORS, COLOR_SETS, DITHERS, cleanRgba, colorSet, ditherRgba, editedSize, matchColorSet } from "@/templates/editor";
 
 const BLACK = 1;
 const WHITE = 5;
@@ -17,6 +18,42 @@ function picture(w: number, h: number, at: (x: number, y: number) => [number, nu
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set(at(x, y), (y * w + x) * 4);
   return data;
 }
+
+describe("blueNoise", () => {
+  it("holds every rank once", () => {
+    expect(new Set(blueNoise()).size).toBe(4096);
+  });
+});
+
+describe("cleanRgba", () => {
+  const RED: [number, number, number, number] = [237, 28, 36, 255];
+  const BLUE: [number, number, number, number] = [64, 147, 228, 255];
+
+  it("melts specks into what surrounds them and keeps larger patches", () => {
+    const at = (x: number, y: number) => (x === 2 && y === 2) || (x >= 6 && y >= 6);
+    const data = picture(10, 10, (x, y) => (at(x, y) ? RED : BLUE));
+    cleanRgba(data, 10, 10, 6);
+    expect(data).toEqual(picture(10, 10, (x, y) => (x >= 6 && y >= 6 ? RED : BLUE)));
+  });
+
+  it("keeps a slanted line one pixel wide", () => {
+    const line = picture(12, 12, (x, y) => (x === y ? RED : BLUE));
+    const out = line.slice();
+    cleanRgba(out, 12, 12, 6);
+    expect(out).toEqual(line);
+  });
+
+  it("leaves transparent pixels and lone islands alone, and does nothing at 0", () => {
+    const island = picture(5, 5, (x, y) => (x === 2 && y === 2 ? RED : [0, 0, 0, 0]));
+    const out = island.slice();
+    cleanRgba(out, 5, 5, 6);
+    expect(out).toEqual(island);
+    const speck = picture(5, 5, (x, y) => (x === 2 && y === 2 ? RED : BLUE));
+    const same = speck.slice();
+    cleanRgba(same, 5, 5, 0);
+    expect(same).toEqual(speck);
+  });
+});
 
 describe("ditherRgba", () => {
   it("gives every opaque pixel one of the chosen colours and clears the rest, for every dither", () => {
@@ -41,7 +78,7 @@ describe("ditherRgba", () => {
     const [br, bg, bb] = PALETTE[BLACK]!.rgba;
     const [wr, wg, wb] = PALETTE[WHITE]!.rgba;
     const mid = (): [number, number, number, number] => [(br + wr) / 2, (bg + wg) / 2, (bb + wb) / 2, 255];
-    for (const dither of ["floyd", "bayer8"] as const) {
+    for (const dither of ["floyd", "blue", "bayer4", "bayer8"] as const) {
       const data = picture(32, 32, mid);
       ditherRgba(data, 32, 32, [BLACK, WHITE], dither, 1);
       const white = [...indicesFromRgba(data)].filter((index) => index === WHITE).length;
@@ -63,21 +100,52 @@ describe("ditherRgba", () => {
     }
   });
 
-  it("a picture already in palette colours comes out unchanged, for every error diffusion", () => {
+  it("a picture already in palette colours comes out unchanged, for every dither", () => {
     const data = new Uint8ClampedArray(32 * 32 * 4);
     // Dark Gray beside Dark Slate: the closest pair of the palette.
     for (let p = 0; p < 1024; p++) data.set((p >> 2) % 2 ? [60, 60, 60, 255] : [51, 57, 65, 255], p * 4);
-    for (const dither of ["floyd", "atkinson", "jjn", "stucki", "burkes", "sierra", "sierraLite"] as const) {
+    for (const dither of DITHERS) {
       const out = data.slice();
       ditherRgba(out, 32, 32, ALL_COLORS, dither, 1);
       expect(out, dither).toEqual(data);
     }
   });
 
+  it("keeps the colours of a full spectrum, for every dither", () => {
+    const w = 96;
+    const h = 48;
+    const channel = (x: number, y: number, k: number) => {
+      const hue = 255 * Math.min(1, Math.max(0, Math.abs((((x / w) * 6 - k + 6) % 6) - 3) - 1));
+      const t = (y / (h - 1)) * 2;
+      return Math.round(t < 1 ? 255 + (hue - 255) * t : hue * (2 - t));
+    };
+    const data = picture(w, h, (x, y) => [channel(x, y, 0), channel(x, y, 2), channel(x, y, 4), 255]);
+    for (const dither of DITHERS) {
+      if (dither === "none") continue;
+      const out = data.slice();
+      ditherRgba(out, w, h, ALL_COLORS, dither, 1);
+      // Compared as the eye blends them: averages of 8 x 8 blocks.
+      let miss = 0;
+      for (let by = 0; by < h; by += 8) {
+        for (let bx = 0; bx < w; bx += 8) {
+          for (let k = 0; k < 3; k++) {
+            let sum = 0;
+            for (let y = by; y < by + 8; y++) for (let x = bx; x < bx + 8; x++) sum += out[(y * w + x) * 4 + k]! - data[(y * w + x) * 4 + k]!;
+            miss += Math.abs(sum / 64);
+          }
+        }
+      }
+      expect(miss / ((w / 8) * (h / 8) * 3), dither).toBeLessThan(16);
+    }
+  });
+
   it("at strength 0 a dither is the nearest colour", () => {
     const flat = picture(8, 8, () => [120, 120, 120, 255]);
     const plain = Uint8ClampedArray.from(flat);
-    ditherRgba(flat, 8, 8, [BLACK, WHITE], "floyd", 0);
+    ditherRgba(flat, 8, 8, [BLACK, WHITE], "blue", 0);
+    const diffused = picture(8, 8, () => [100, 100, 100, 255]);
+    ditherRgba(diffused, 8, 8, [BLACK, WHITE], "floyd", 0);
+    expect(diffused).toEqual(flat);
     ditherRgba(plain, 8, 8, [BLACK, WHITE], "none", 1);
     expect(flat).toEqual(plain);
   });

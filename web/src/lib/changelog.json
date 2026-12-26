@@ -1,8 +1,13 @@
 [
   {
     "date": "2026-12-26",
+    "added": [
+      "Blue noise dithering in the image editor",
+      "Clean up slider for stray pixels in the image editor"
+    ],
     "changed": [
-      "Dithering in the image editor keeps colours truer"
+      "Dithering in the image editor keeps colours truer",
+      "Dithering plans its mix from the palette you picked"
     ],
     "fixed": [
       "Grainy zoomed-out preview in the image editor"

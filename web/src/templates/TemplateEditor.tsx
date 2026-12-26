@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { useMap } from "@/map";
 import { useAuthStore } from "@/stores/auth";
 import { TEMPLATE_FILE_ACCEPT, isTemplateFile } from "./add-file";
-import { ALL_COLORS, COLOR_SETS, DITHERS, colorSet, ditherHasStrength, ditherRgba, editedSize, matchColorSet, type ColorSet, type Dither, type Turn } from "./editor";
+import { ALL_COLORS, CLEAN_MAX, COLOR_SETS, DITHERS, cleanRgba, colorSet, ditherHasStrength, ditherRgba, editedSize, matchColorSet, type ColorSet, type Dither, type Turn } from "./editor";
 import { TEMPLATE_LIMITS, fitSize } from "./model";
 import { ImageFileError, editorSourceFromFile, editorSourceFromImage, paintRgba, sampledRgba, scaledRgba, templatePng, turnedCanvas } from "./raster";
 import { useTemplates } from "./store";
@@ -141,6 +141,7 @@ function EditorBody({ editing }: { editing: Editing }) {
   const [colors, setColors] = useState<ReadonlySet<number>>(() => new Set(ALL_COLORS));
   const [dither, setDither] = useState<Dither>("none");
   const [strength, setStrength] = useState(100);
+  const [clean, setClean] = useState(0);
   const [smooth, setSmooth] = useState(true);
   const [view, setView] = useState<"split" | "side">("split");
   const [split, setSplit] = useState(50);
@@ -225,7 +226,7 @@ function EditorBody({ editing }: { editing: Editing }) {
   }
 
   const colorList = useMemo(() => [...colors].sort((a, b) => a - b), [colors]);
-  const wanted = source ? `${source.version}|${size.w}x${size.h}|${colorList.join(",")}|${dither}|${ditherHasStrength(dither) ? strength : 0}|${smooth}` : "";
+  const wanted = source ? `${source.version}|${size.w}x${size.h}|${colorList.join(",")}|${dither}|${ditherHasStrength(dither) ? strength : clean}|${smooth}` : "";
   const working = source != null && converted !== wanted;
 
   useEffect(() => {
@@ -235,6 +236,7 @@ function EditorBody({ editing }: { editing: Editing }) {
         const rgba = sampledRgba(source.canvas, size.w, size.h, smooth);
         if (before.current) paintRgba(before.current, rgba, size.w, size.h);
         ditherRgba(rgba, size.w, size.h, colorList, dither, strength / 100);
+        if (!ditherHasStrength(dither)) cleanRgba(rgba, size.w, size.h, clean);
         if (after.current) paintRgba(after.current, colorList.length ? rgba : new Uint8ClampedArray(rgba.length), size.w, size.h);
       } finally {
         setConverted(wanted);
@@ -582,20 +584,36 @@ function EditorBody({ editing }: { editing: Editing }) {
                   ))}
                 </select>
               </label>
-              <label className={cn("flex items-center gap-2 text-sm", !ditherHasStrength(dither) && "opacity-50")}>
-                <span className="shrink-0">{t("tpl.editor.strength")}</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  step={5}
-                  value={strength}
-                  disabled={!ditherHasStrength(dither)}
-                  onChange={(event) => setStrength(Number(event.target.value))}
-                  className="h-9 min-w-0 flex-1 accent-primary max-sm:h-11"
-                />
-                <span className="w-9 shrink-0 text-right text-xs tabular-nums text-text-muted">{strength}%</span>
-              </label>
+              {/* Cleaning would melt a dither back into flat areas, so it is for undithered pictures. */}
+              {ditherHasStrength(dither) ? (
+                <label className={"flex items-center gap-2 text-sm"}>
+                  <span className="shrink-0">{t("tpl.editor.strength")}</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={strength}
+                    onChange={(event) => setStrength(Number(event.target.value))}
+                    className="h-9 min-w-0 flex-1 accent-primary max-sm:h-11"
+                  />
+                  <span className="w-9 shrink-0 text-right text-xs tabular-nums text-text-muted">{strength}%</span>
+                </label>
+              ) : (
+                <label className="flex items-center gap-2 text-sm" title={t("tpl.editor.clean.title")}>
+                  <span className="shrink-0">{t("tpl.editor.clean")}</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={CLEAN_MAX}
+                    value={clean}
+                    aria-valuetext={clean ? t("tpl.editor.clean.value", { count: clean }) : t("tpl.editor.clean.off")}
+                    onChange={(event) => setClean(Number(event.target.value))}
+                    className="h-9 min-w-0 flex-1 accent-primary max-sm:h-11"
+                  />
+                  <span className="w-9 shrink-0 text-right text-xs tabular-nums text-text-muted">{clean ? t("tpl.editor.clean.value", { count: clean }) : t("tpl.editor.clean.off")}</span>
+                </label>
+              )}
             </div>
 
             <label className="block space-y-1.5">
