@@ -8,7 +8,7 @@ import { useEffect } from "react";
 import type * as maplibregl from "maplibre-gl";
 import { toast } from "sonner";
 import type { PaintArea } from "@/api/types";
-import { edgeLat, edgeLng, TILE_COUNT, TILE_SIZE } from "@/game/coords";
+import { edgeLat, edgeLng, pixelRectPolygon, TILE_COUNT, TILE_SIZE } from "@/game/coords";
 import { useSiteConfig } from "@/lib/site-config";
 import { useTheme } from "@/lib/theme";
 import { useT } from "@/i18n";
@@ -29,8 +29,8 @@ export function paintAreaShapes(area: PaintArea): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = [];
   const closed = (x0: number, y0: number, x1: number, y1: number) => {
     if (x0 >= x1 || y0 >= y1) return;
-    const [w, e, n, s] = [lng(x0), lng(x1), lat(y0), lat(y1)];
-    features.push({ type: "Feature", properties: { kind: "closed" }, geometry: { type: "Polygon", coordinates: [[[w, n], [e, n], [e, s], [w, s], [w, n]]] } });
+    const geometry = pixelRectPolygon(x0 * TILE_SIZE, y0 * TILE_SIZE, x1 * TILE_SIZE, y1 * TILE_SIZE);
+    features.push({ type: "Feature", properties: { kind: "closed" }, geometry });
   };
   const border = (coordinates: [number, number][]) =>
     features.push({ type: "Feature", properties: { kind: "border" }, geometry: { type: "LineString", coordinates } });
@@ -63,6 +63,9 @@ export function PaintAreaLayer() {
     let alive = true;
     let drawn = false;
     const light = mode !== "satellite" && resolvedTheme !== "dark";
+    const opacity = light ? 0.3 : 0.55;
+    const lineColor = light ? "#0f172a" : "#ffffff";
+    let saidAt = 0;
     const apply = () => {
       if (!alive || !isMapUsable(map)) return;
       try {
@@ -76,18 +79,18 @@ export function PaintAreaLayer() {
             type: "fill",
             source: SOURCE_ID,
             filter: ["==", ["get", "kind"], "closed"],
-            paint: { "fill-color": "#0b1120", "fill-opacity": light ? 0.3 : 0.55, "fill-antialias": false },
+            paint: { "fill-color": "#0b1120", "fill-opacity": opacity, "fill-antialias": false },
           } as maplibregl.LayerSpecification);
           map.addLayer({
             id: LINE_ID,
             type: "line",
             source: SOURCE_ID,
             filter: ["==", ["get", "kind"], "border"],
-            paint: { "line-color": light ? "#0f172a" : "#ffffff", "line-width": 2 },
+            paint: { "line-color": lineColor, "line-width": 2 },
           } as maplibregl.LayerSpecification);
         } else {
-          map.setPaintProperty(FILL_ID, "fill-opacity", light ? 0.3 : 0.55);
-          map.setPaintProperty(LINE_ID, "line-color", light ? "#0f172a" : "#ffffff");
+          map.setPaintProperty(FILL_ID, "fill-opacity", opacity);
+          map.setPaintProperty(LINE_ID, "line-color", lineColor);
         }
       } catch {
         // Style mid-(re)load: the styledata listener applies it again.
@@ -95,7 +98,9 @@ export function PaintAreaLayer() {
     };
     const unwatch = watchStyleLayers(map, apply);
     const unsubscribe = useSiteConfig.subscribe((state, before) => {
-      if (state.outside === before.outside) return;
+      // A drag outside asks on every move; once in a while is enough.
+      if (state.outside === before.outside || Date.now() - saidAt < 2000) return;
+      saidAt = Date.now();
       toast.info(t("paintArea.outside"), {
         id: "paint-area",
         action: {

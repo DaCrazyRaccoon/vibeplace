@@ -6,6 +6,7 @@ vi.hoisted(() => {
 });
 
 import { paintArea, tileInPaintArea } from "../../src/config/paint-area.js";
+import { smtpConfigured } from "../../src/services/account-security.js";
 import { agent } from "../helpers/app.js";
 import { ensureRegion, ensureSystemUsers, prisma, resetDb } from "../helpers/db.js";
 import { signedIn } from "../social/helpers.js";
@@ -74,6 +75,16 @@ describe("PAINT_AREA", () => {
 });
 
 describe("EMAIL_ENABLED=false", () => {
+	it("sends no mail, even with SMTP settings left behind", () => {
+		vi.stubEnv("SMTP_HOST", "smtp.example.com");
+		expect(smtpConfigured())
+			.toBe(true);
+		process.env["EMAIL_ENABLED"] = "false";
+		expect(smtpConfigured())
+			.toBe(false);
+		vi.unstubAllEnvs();
+	});
+
 	const signup = async (name: string, email?: string) => (await agent()).post("/register")
 		.send({ username: name, password: "password123", rulesAccepted: true, ageConfirmed: true, ...(email ? { email } : {}) });
 

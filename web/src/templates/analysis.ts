@@ -222,7 +222,7 @@ export interface TemplateTarget {
  * A template whose grid is not ready yet is asked to make it and skipped.
  */
 export function templateTargetAt(gx: number, gy: number, easyOnly = false): TemplateTarget {
-  const { templates, placing } = useTemplates.getState();
+  const { templates, placing, settings } = useTemplates.getState();
   for (const t of templates) {
     if (!t.visible || placing?.id === t.id) continue;
     const at = indexIn(t, gx, gy);
@@ -232,10 +232,11 @@ export function templateTargetAt(gx: number, gy: number, easyOnly = false): Temp
       if (!entry.gridPromise) void templateGrid(t).catch(() => {});
       continue;
     }
-    const target = targetOf(t, entry.grid)[at]!;
+    const targets = targetOf(t, entry.grid);
+    const target = targets[at]!;
     if (target < 0) continue;
     // Easy paint selects what is on screen: with an outline mode, only the outline.
-    if (easyOnly && drawnOf(t, targetOf(t, entry.grid), useTemplates.getState().settings.outline)[at]! < 0) continue;
+    if (easyOnly && drawnOf(t, targets, settings.outline)[at]! < 0) continue;
     if (easyOnly && !t.easyPaint) break;
     const m = entry.measured;
     const measured = !!m && m.gx === t.gx && m.gy === t.gy && m.w === t.w && m.h === t.h && m.disabledKey === t.disabled.join(",");

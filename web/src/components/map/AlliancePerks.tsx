@@ -482,52 +482,31 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
   const [target, setTarget] = useState<{ lat: number; lng: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const { hq, costs, treasury } = alliance;
+  /** Paid once: showing it again is free. */
+  const showCost = alliance.hqPaid ? 0 : costs.hqShow;
 
   const fail = (e: unknown) => toast.error(messageOf(e, t("alliance.error.action")));
 
+  const run = (request: Promise<unknown>, done: string) => {
+    setBusy(true);
+    request
+      .then(() => {
+        toast.success(done);
+        setConfirm(null);
+        onChanged();
+      })
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
   const setHeadquarters = (place: { lat: number; lng: number } | null | undefined) => {
-    if (!place) return;
-    setBusy(true);
-    api
-      .updateAllianceHeadquarters(place.lat, place.lng)
-      .then(() => {
-        toast.success(t("alliance.hq.saved"));
-        setConfirm(null);
-        onChanged();
-      })
-      .catch(fail)
-      .finally(() => setBusy(false));
+    if (place) run(api.updateAllianceHeadquarters(place.lat, place.lng), t("alliance.hq.saved"));
   };
-
-  const show = () => {
-    setBusy(true);
-    api
-      .showAllianceHeadquarters()
-      .then(() => {
-        toast.success(t("alliance.hq.show.done"));
-        setConfirm(null);
-        onChanged();
-      })
-      .catch(fail)
-      .finally(() => setBusy(false));
-  };
-
-  const hide = () => {
-    setBusy(true);
-    api
-      .hideAllianceHeadquarters()
-      .then(() => {
-        toast.success(t("alliance.hq.hide.done"));
-        setConfirm(null);
-        onChanged();
-      })
-      .catch(fail)
-      .finally(() => setBusy(false));
-  };
+  const show = () => run(api.showAllianceHeadquarters(), t("alliance.hq.show.done"));
+  const hide = () => run(api.hideAllianceHeadquarters(), t("alliance.hq.hide.done"));
 
   /** A paid step opens its question, or says what the treasury lacks. */
   const ask = (step: "move" | "show") => {
-    const cost = step === "move" ? costs.hqMove : costs.hqShow;
+    const cost = step === "move" ? costs.hqMove : showCost;
     if (treasury < cost) {
       toast.error(t(`alliance.hq.${step}.low`, { cost: count(cost), treasury: count(treasury) }));
       return;
@@ -579,12 +558,8 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
           <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => setConfirm("hide")} disabled={busy}>
             {t("alliance.hq.hide")}
           </Button>
-        ) : hq && alliance.hqPaid ? (
-          <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => setConfirm("show")} disabled={busy}>
-            {t("alliance.hq.show")}
-          </Button>
         ) : hq ? (
-          <PriceButton text={t("alliance.hq.show")} name={t("alliance.hq.show")} cost={costs.hqShow} treasury={treasury} onClick={() => ask("show")} disabled={busy} />
+          <PriceButton text={t("alliance.hq.show")} name={t("alliance.hq.show")} cost={showCost} treasury={treasury} onClick={() => ask("show")} disabled={busy} />
         ) : null}
       </div>
       <ConfirmDialog

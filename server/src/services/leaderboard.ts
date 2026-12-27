@@ -2,7 +2,7 @@ import { prisma } from "../config/database.js";
 import { dayBucket, startOfUtcMonth, startOfUtcWeekWindow } from "../utils/day-bucket.js";
 import { moderationStatsVersion } from "./pixel-moderation.js";
 import { badgeFields, topPainterId } from "./badges.js";
-import { hiddenDiscordIds } from "./discord-visibility.js";
+import { withoutHiddenDiscord } from "./discord-visibility.js";
 
 export type LeaderboardType = "player" | "alliance" | "country" | "region" | "regionPlayers" | "regionAlliances";
 export type LeaderboardMode = "today" | "week" | "month" | "all-time";
@@ -250,9 +250,8 @@ export class LeaderboardService {
 				}
 			});
 
-			const userMap = new Map(users.map(u => [u.id, u]));
+			const userMap = new Map((await withoutHiddenDiscord(prisma, users)).map(u => [u.id, u]));
 			const topId = await topPainterId();
-			const discordHidden = await hiddenDiscordIds(prisma, users.map(user => user.id));
 
 			const result = stats
 				.filter((stat: any) => (stat._sum.pixelsPainted || 0) > 0) // Filter out users with 0 pixels
@@ -269,7 +268,7 @@ export class LeaderboardService {
 						allianceName: user.alliance?.name || "",
 						...(user.picture && { picture: user.picture }),
 						...(user.equippedFlag && { equippedFlag: user.equippedFlag }),
-						...(user.discord && !discordHidden.has(user.id) && { discord: user.discord }),
+						...(user.discord && { discord: user.discord }),
 						...badgeFields(user.id, user.pixelsPainted, topId)
 					};
 
@@ -381,15 +380,14 @@ export class LeaderboardService {
 				});
 
 				const topId = await topPainterId();
-				const discordHidden = await hiddenDiscordIds(prisma, users.map(user => user.id));
-				return users.map(user => ({
+				return (await withoutHiddenDiscord(prisma, users)).map(user => ({
 					id: user.id,
 					name: user.nickname || user.name, // Use nickname as name, fallback to name
 					...(user.picture && { picture: user.picture }),
 					...(user.allianceId && { allianceId: user.allianceId }),
 					...(user.alliance?.name && { allianceName: user.alliance.name }),
 					...(user.equippedFlag && { equippedFlag: user.equippedFlag }),
-					...(user.discord && !discordHidden.has(user.id) && { discord: user.discord }),
+					...(user.discord && { discord: user.discord }),
 					pixelsPainted: user.pixelsPainted,
 					...badgeFields(user.id, user.pixelsPainted, topId)
 				}));
@@ -472,9 +470,8 @@ export class LeaderboardService {
 			}
 		});
 
-		const userMap = new Map(users.map(u => [u.id, u]));
+		const userMap = new Map((await withoutHiddenDiscord(prisma, users)).map(u => [u.id, u]));
 		const topId = await topPainterId();
-		const discordHidden = await hiddenDiscordIds(prisma, users.map(user => user.id));
 
 		return viewEntries.map(entry => {
 			const user = userMap.get(entry.entityId);
@@ -487,7 +484,7 @@ export class LeaderboardService {
 				...(user.allianceId && { allianceId: user.allianceId }),
 				...(user.alliance?.name && { allianceName: user.alliance.name }),
 				...(user.equippedFlag && { equippedFlag: user.equippedFlag }),
-				...(user.discord && !discordHidden.has(user.id) && { discord: user.discord }),
+				...(user.discord && { discord: user.discord }),
 				pixelsPainted: entry.pixelsPainted,
 				...badgeFields(user.id, user.pixelsPainted, topId)
 			};

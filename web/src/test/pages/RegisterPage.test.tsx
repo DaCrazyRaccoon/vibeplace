@@ -65,6 +65,14 @@ describe("RegisterPage", () => {
       expect(screen.getByLabelText(t("common.email"))).toBeInTheDocument();
     });
 
+    it("waits for the server's settings, so the email field never appears and leaves", () => {
+      useSiteConfig.setState({ pending: true });
+      renderAt(<RegisterPage />, "/login/register");
+      expect(screen.queryByLabelText(t("common.username"))).toBeNull();
+      act(() => useSiteConfig.setState({ pending: false }));
+      expect(screen.getByLabelText(t("common.username"))).toBeInTheDocument();
+    });
+
     it("renders every field with its hint and the sign-in link", () => {
       renderAt(<RegisterPage />, "/login/register");
       expect(screen.getByText(t("auth.register.title"), { selector: "div" })).toBeInTheDocument();

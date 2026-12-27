@@ -1,7 +1,7 @@
 import { BanReason } from "../types/index.js";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { badgeFields, topPainterId } from "./badges.js";
-import { hiddenDiscordIds } from "./discord-visibility.js";
+import { withoutHiddenDiscord } from "./discord-visibility.js";
 import { createHash, randomUUID } from "node:crypto";
 import { closeDeletionBatch, isLockConflict, openDeletionBatch, PIXEL_APPEAL_DAYS, settleWipeChunk } from "./pixel-moderation.js";
 import { EMPTY_TILE_PNG, markOverviewDirty, OVERVIEW_TTL_MS, TILE_PNG_OPTIONS } from "./overview.js";
@@ -331,8 +331,10 @@ export class PixelService {
 				if (pixel.user.banned || pixel.user.timeoutUntil.getTime() > Date.now()) {
 					paintedBy.push({ ...BANNED_PAINTER, paintedAt: pixel.paintedAt });
 				} else {
-					const discordHidden = !params.viewerStaff && params.viewerId !== pixel.user.id
-						&& (await hiddenDiscordIds(this.prisma, [pixel.user.id])).size > 0;
+					// Staff and the painter always see the Discord name.
+					const [painter] = params.viewerStaff || params.viewerId === pixel.user.id
+						? [pixel.user]
+						: await withoutHiddenDiscord(this.prisma, [pixel.user]);
 					paintedBy.push({
 						id: pixel.user.id,
 						name: pixel.user.nickname || pixel.user.name,
@@ -340,12 +342,12 @@ export class PixelService {
 						allianceName: pixel.user.alliance?.name || "",
 						equippedFlag: pixel.user.equippedFlag,
 						picture: pixel.user.picture,
-						discord: discordHidden ? null : pixel.user.discord,
+						discord: painter!.discord,
 						// Kept (audit X-23, owner decision Q8i): the upstream Nuxt
 						// frontend (frontend2 PixelInfo.vue, UserLine.vue) links
 						// the painter's Discord profile with it. The painter can hide
 						// both (UserSocialSettings.showDiscord).
-						discordUserId: discordHidden ? null : pixel.user.discordUserId,
+						discordUserId: painter!.discordUserId,
 						verified: pixel.user.verified,
 						paintedAt: pixel.paintedAt,
 						...badgeFields(pixel.user.id, pixel.user.pixelsPainted, await topPainterId())
@@ -408,16 +410,15 @@ export class PixelService {
 				});
 			// One entry object per painter, shared by that painter's cells.
 			const topId = painters.length > 0 ? await topPainterId() : null;
-			const discordHidden = await hiddenDiscordIds(this.prisma, painters.map(user => user.id));
-			const entries = new Map(painters.map(user => [user.id, {
+			const entries = new Map((await withoutHiddenDiscord(this.prisma, painters)).map(user => [user.id, {
 				id: user.id,
 				name: user.nickname || user.name,
 				allianceId: user.allianceId || 0,
 				allianceName: user.alliance?.name || "",
 				equippedFlag: user.equippedFlag,
 				picture: user.picture,
-				discord: discordHidden.has(user.id) ? null : user.discord,
-				discordUserId: discordHidden.has(user.id) ? null : user.discordUserId,
+				discord: user.discord,
+				discordUserId: user.discordUserId,
 				...badgeFields(user.id, user.pixelsPainted, topId)
 			}]));
 

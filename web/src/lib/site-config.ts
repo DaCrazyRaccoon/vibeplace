@@ -12,16 +12,27 @@ const DEFAULTS: SiteConfig = { signupEmail: true, email: true, paintArea: null }
 
 export const useSiteConfig = create<{
   config: SiteConfig;
+  /** True while the first answer is on its way: signup waits, so no field appears and leaves again. */
+  pending: boolean;
   /** Goes up each time pixels outside the paint area were left out (map/PaintAreaLayer.tsx says so). */
   outside: number;
-}>(() => ({ config: DEFAULTS, outside: 0 }));
+}>(() => ({ config: DEFAULTS, pending: false, outside: 0 }));
+
+/** A slow server must not hold the signup form back for long. */
+const PENDING_MS = 2000;
 
 export function loadSiteConfig(): void {
+  const settle = () => useSiteConfig.setState({ pending: false });
+  useSiteConfig.setState({ pending: true });
+  const timer = setTimeout(settle, PENDING_MS);
   void (async () => {
     try {
       useSiteConfig.setState({ config: { ...DEFAULTS, ...(await api.getSiteConfig()) } });
     } catch {
       /* an older server, or offline: the defaults stay, and the server still checks */
+    } finally {
+      clearTimeout(timer);
+      settle();
     }
   })();
 }

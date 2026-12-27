@@ -16,7 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ErrorState } from "@/components/ui/state";
+import { ErrorState, LoadingState } from "@/components/ui/state";
 import { useT } from "@/i18n";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
 import { useSiteConfig } from "@/lib/site-config";
@@ -34,6 +34,7 @@ export default function RegisterPage() {
   const [confirm, setConfirm] = useState("");
   // A server without email asks for none.
   const asksEmail = useSiteConfig((s) => s.config.signupEmail);
+  const configPending = useSiteConfig((s) => s.pending);
   const [agreed, setAgreed] = useState(false);
   const [ofAge, setOfAge] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,6 +128,8 @@ export default function RegisterPage() {
       </div>
     );
   }
+
+  if (configPending) return <LoadingState label={t("common.loading")} />;
 
   return (
     <div className="mx-auto flex max-w-md flex-col gap-6">

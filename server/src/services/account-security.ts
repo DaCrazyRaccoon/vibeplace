@@ -213,8 +213,9 @@ async function issueResetToken(prisma: PrismaClient, userId: number): Promise<st
 	return `${process.env["EXTERNAL_URL"] ?? ""}/login/set-password?token=${token.id}`;
 }
 
-function smtpConfigured(): boolean {
-	return Boolean(process.env["SMTP_HOST"]);
+/** The one gate of every mail: SMTP is set up and email is not turned off. */
+export function smtpConfigured(): boolean {
+	return emailEnabled() && Boolean(process.env["SMTP_HOST"]);
 }
 
 /** Read on every call, so a test can switch it (audit X-14). */
