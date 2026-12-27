@@ -29,6 +29,8 @@ vi.mock("@/lib/live", async () => {
   return { onLive: onLiveMock, setLiveSession: vi.fn() };
 });
 
+// The owner's switches have their own test (lib/site-config.test.ts).
+vi.mock("@/lib/site-config", async (load) => ({ ...(await load<typeof import("@/lib/site-config")>()), loadSiteConfig: vi.fn() }));
 vi.mock("@/pages/MapPage", async () => (await import("./page-stubs")).stubPage("MapPage"));
 vi.mock("@/pages/auth/LoginPage", async () => (await import("./page-stubs")).stubPage("LoginPage"));
 vi.mock("@/pages/auth/RegisterPage", async () => (await import("./page-stubs")).stubPage("RegisterPage"));

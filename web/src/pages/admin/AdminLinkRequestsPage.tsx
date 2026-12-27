@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { Link2 } from "lucide-react";
 import { api, ApiError } from "@/api";
 import type { AdminLinkRequest, AdminLinkRequestsPage as LinkRequestsPage, LinkRequestFilter } from "@/api/types-link";
+import { DiscordAccount } from "@/components/social/DiscordAccount";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -249,6 +250,8 @@ export default function AdminLinkRequestsPage() {
                       {t("admin.linking.pixels", { count: request.pixelsPainted, amount: request.pixelsPainted.toLocaleString() })}
                     </span>
                   </p>
+
+                  {request.discordUserId ? <DiscordAccount name={request.discord} /> : null}
 
                   <dl className="flex flex-col gap-2 rounded-lg bg-surface-sunken px-3 py-2 text-sm">
                     {request.answers.map((row, i) => (

@@ -151,7 +151,8 @@ async function readAnswer(fallback, hidden) {
 		console.log("");
 		return fallback;
 	}
-	const answer = String(next.value).trim();
+	// Some terminals break accented letters when one is erased; the broken half never belongs in a setting.
+	const answer = String(next.value).replaceAll("\uFFFD", "").trim();
 	// Typed answers are shown by the terminal; answers from a pipe or a file are shown here.
 	if (!process.stdin.isTTY) console.log(cyan(hidden && answer !== "" ? "(hidden)" : answer));
 	return answer === "" ? fallback : answer;
@@ -225,7 +226,8 @@ function oldDomain() {
 }
 
 /** Email or Discord is set up, so accounts can be linked without the form. */
-const hasEmail = a => (a.smtp?.host ?? oldApp.SMTP_HOST ?? "") !== "";
+// A server that turned email off cannot link accounts by email, whatever SMTP settings remain.
+const hasEmail = a => String(oldApp.EMAIL_ENABLED ?? "").trim().toLowerCase() !== "false" && (a.smtp?.host ?? oldApp.SMTP_HOST ?? "") !== "";
 const hasDiscord = () => Boolean(oldApp.DISCORD_CLIENT_ID);
 const cannotPaint = a => nobodyCanPaint({ ...linkAnswers(a, oldApp), email: hasEmail(a), discord: hasDiscord() });
 

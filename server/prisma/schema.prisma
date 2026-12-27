@@ -989,6 +989,8 @@ model UserSocialSettings {
   userId              Int     @id
   showOnline          Boolean @default(true)
   allowFriendRequests Boolean @default(true)
+  /// Other players see the linked Discord account (services/discord-visibility.ts).
+  showDiscord         Boolean @default(true)
 }
 
 /// A favourite artwork on a profile (services/profile.ts): a rectangle of

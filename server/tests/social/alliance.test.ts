@@ -57,6 +57,7 @@ describe("GET /alliance", () => {
 			// Alliance additions (tests/social/alliance-additions.test.ts).
 			treasury: 0,
 			hqPublic: false,
+			hqPaid: false,
 			avatarHash: null,
 			bannerHash: null,
 			costs: { avatar: 5000, banner: 10_000, hqShow: 10_000, hqMove: 5000 },

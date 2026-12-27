@@ -15,6 +15,7 @@ export { RegionModeToggle } from "./RegionModeToggle";
 export { PixelDimToggle } from "./PixelDimToggle";
 export { TileGridToggle } from "./TileGridToggle";
 export { TileGridLayer } from "./TileGridLayer";
+export { PaintAreaLayer } from "./PaintAreaLayer";
 export {
   usePaintQueue,
   onPaintEvent,

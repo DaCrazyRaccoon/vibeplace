@@ -63,6 +63,8 @@ export interface PerksAlliance {
   treasury?: number;
   treasuryLog?: AllianceTreasuryEntry[];
   hqPublic?: boolean;
+  /** It was public before a leader hid it. */
+  hqShown?: boolean;
   avatar?: MockAllianceImage | null;
   banner?: MockAllianceImage | null;
 }
@@ -142,6 +144,7 @@ export function allianceExtras(alliance: PerksAlliance) {
   return {
     treasury: alliance.treasury ?? 0,
     hqPublic: alliance.hqPublic === true,
+    hqPaid: headquartersPaid(alliance),
     avatarHash: alliance.avatar?.hash ?? null,
     bannerHash: alliance.banner?.hash ?? null,
     costs: {
@@ -300,12 +303,26 @@ export function payHeadquartersMove(user: PerksUser, alliance: PerksAlliance) {
   spend(alliance, user, "hq-move", cost, `The treasury needs ${cost} droplets to move the headquarters`);
 }
 
+/** Paid once: a demo headquarters that is public counts as paid. */
+function headquartersPaid(alliance: PerksAlliance): boolean {
+  return alliance.hqPublic === true || alliance.hqShown === true || (alliance.treasuryLog ?? []).some((entry) => entry.kind === "hq-show");
+}
+
+export function hideHeadquarters(user: PerksUser, alliance: PerksAlliance) {
+  requireLeader(user);
+  if (alliance.hqPublic) alliance.hqShown = true;
+  alliance.hqPublic = false;
+  return { success: true as const };
+}
+
 export function showHeadquarters(user: PerksUser, alliance: PerksAlliance) {
   requireLeader(user);
   if (alliance.hqLatitude == null || alliance.hqLongitude == null) fail(400, "Set a headquarters first");
   if (alliance.hqPublic) fail(409, "The headquarters is already on the map");
-  const cost = allianceCost(alliance, "hqShow");
-  spend(alliance, user, "hq-show", cost, `The treasury needs ${cost} droplets to show the headquarters`);
+  if (!headquartersPaid(alliance)) {
+    const cost = allianceCost(alliance, "hqShow");
+    spend(alliance, user, "hq-show", cost, `The treasury needs ${cost} droplets to show the headquarters`);
+  }
   alliance.hqPublic = true;
   return { success: true as const, treasury: alliance.treasury ?? 0 };
 }

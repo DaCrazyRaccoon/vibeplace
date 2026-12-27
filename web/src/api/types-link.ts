@@ -70,6 +70,9 @@ export interface AdminLinkRequest {
   accountCreatedAt: string | null;
   pixelsPainted: number;
   banned: boolean;
+  /** The linked Discord account, if there is one. */
+  discord?: string | null;
+  discordUserId?: string | null;
   /** The account has a form link right now. */
   formLinked: boolean;
   answers: LinkAnswer[];

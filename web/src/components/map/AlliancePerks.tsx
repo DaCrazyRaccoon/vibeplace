@@ -477,7 +477,7 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
   const { map } = useMap();
   // The region chip of the map already knows the name of the centre.
   const region = useMapUi((s) => s.centerRegion);
-  const [confirm, setConfirm] = useState<"move" | "show" | null>(null);
+  const [confirm, setConfirm] = useState<"move" | "show" | "hide" | null>(null);
   // The centre when the question opened: the place it names is the place paid for.
   const [target, setTarget] = useState<{ lat: number; lng: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -505,6 +505,19 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
       .showAllianceHeadquarters()
       .then(() => {
         toast.success(t("alliance.hq.show.done"));
+        setConfirm(null);
+        onChanged();
+      })
+      .catch(fail)
+      .finally(() => setBusy(false));
+  };
+
+  const hide = () => {
+    setBusy(true);
+    api
+      .hideAllianceHeadquarters()
+      .then(() => {
+        toast.success(t("alliance.hq.hide.done"));
         setConfirm(null);
         onChanged();
       })
@@ -563,11 +576,13 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
           </Button>
         )}
         {hq && alliance.hqPublic ? (
-          // As tall as the button it replaces: nothing moves after the payment.
-          <span className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface-sunken px-3 text-sm font-medium text-text-muted max-sm:h-11">
-            <Check className="size-4" aria-hidden />
-            {t("alliance.hq.public")}
-          </span>
+          <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => setConfirm("hide")} disabled={busy}>
+            {t("alliance.hq.hide")}
+          </Button>
+        ) : hq && alliance.hqPaid ? (
+          <Button variant="outline" size="sm" className="max-sm:h-11" onClick={() => setConfirm("show")} disabled={busy}>
+            {t("alliance.hq.show")}
+          </Button>
         ) : hq ? (
           <PriceButton text={t("alliance.hq.show")} name={t("alliance.hq.show")} cost={costs.hqShow} treasury={treasury} onClick={() => ask("show")} disabled={busy} />
         ) : null}
@@ -585,10 +600,19 @@ export function AllianceHqControls({ alliance, onChanged }: { alliance: Alliance
         open={confirm === "show"}
         onOpenChange={(open) => !open && setConfirm(null)}
         title={t("alliance.hq.show.title")}
-        description={`${t("alliance.hq.show.body", { cost: count(costs.hqShow) })} ${balance}`}
+        description={alliance.hqPaid ? t("alliance.hq.show.free") : `${t("alliance.hq.show.body", { cost: count(costs.hqShow) })} ${balance}`}
         confirmLabel={t("alliance.hq.show")}
         busy={busy}
         onConfirm={show}
+      />
+      <ConfirmDialog
+        open={confirm === "hide"}
+        onOpenChange={(open) => !open && setConfirm(null)}
+        title={t("alliance.hq.hide.title")}
+        description={t("alliance.hq.hide.body")}
+        confirmLabel={t("alliance.hq.hide")}
+        busy={busy}
+        onConfirm={hide}
       />
     </div>
   );

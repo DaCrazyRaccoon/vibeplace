@@ -889,7 +889,7 @@ const cases: ContractCase[] = [
         body: {
           requests: [
             {
-              id: 3, userId: 10, name: "Newbie", username: "newbie", accountCreatedAt: "2026-01-01T00:00:00.000Z", pixelsPainted: 5, banned: false, formLinked: false,
+              id: 3, userId: 10, name: "Newbie", username: "newbie", accountCreatedAt: "2026-01-01T00:00:00.000Z", pixelsPainted: 5, banned: false, discord: null, discordUserId: null, formLinked: false,
               answers: [{ question: "Who are you and how did you find this server?", answer: "A friend" }],
               status: "pending", staffNote: null, decidedBy: null, decidedByName: null, createdAt: "2026-12-01T00:00:00.000Z", decidedAt: null,
             },
@@ -909,7 +909,7 @@ const cases: ContractCase[] = [
       expect(list.requests).toHaveLength(1);
       for (const request of list.requests) {
         expect(keysOf(request)).toEqual([
-          "accountCreatedAt", "answers", "banned", "createdAt", "decidedAt", "decidedBy", "decidedByName", "formLinked", "id", "name", "pixelsPainted", "staffNote", "status", "userId", "username",
+          "accountCreatedAt", "answers", "banned", "createdAt", "decidedAt", "decidedBy", "decidedByName", "discord", "discordUserId", "formLinked", "id", "name", "pixelsPainted", "staffNote", "status", "userId", "username",
         ]);
         expect(request.status).toBe("pending");
         expect(keysOf(request.answers[0])).toEqual(["answer", "question"]);

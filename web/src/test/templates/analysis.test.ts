@@ -378,3 +378,16 @@ describe("templateColorAt", () => {
     expect(await templateColorAt(100, 200)).toBeNull();
   });
 });
+
+describe("Easy paint with an outline mode", () => {
+  it("wants only the pixels the mode draws, and a template below shows through", async () => {
+    show(template("a", 3, 3, Array(9).fill(RED), { easyPaint: true }));
+    templateTargetAt(100, 200);
+    await vi.waitFor(() => expect(templateTargetAt(101, 201, true).target).toBe(RED));
+    useTemplates.setState((s) => ({ settings: { ...s.settings, outline: "outer" } }));
+    expect(templateTargetAt(100, 200, true).target).toBe(RED);
+    expect(templateTargetAt(101, 201, true)).toEqual(NONE);
+    // The rest of the page still knows the whole template.
+    expect(templateTargetAt(101, 201).target).toBe(RED);
+  });
+});

@@ -60,6 +60,20 @@ onLive("cooldown", () => {
   void useAuthStore.getState().refresh();
 });
 
+/** A tab that was away at least this long reads /me again when it comes back. */
+const AWAY_MS = 5_000;
+
+// Back on a tab that slept, or a page the browser kept: charges may have been
+// spent or won elsewhere meanwhile, so the number is read again at once.
+function onReturn(): void {
+  if (document.visibilityState !== "visible" || !snap || Date.now() - snap.at < AWAY_MS) return;
+  void useAuthStore.getState().refresh();
+}
+document.addEventListener("visibilitychange", onReturn);
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) onReturn();
+});
+
 /** Live fractional charge value, or null when signed out. */
 function currentValue(): { value: number; snap: Snapshot } | null {
   const charges = useAuthStore.getState().user?.charges;

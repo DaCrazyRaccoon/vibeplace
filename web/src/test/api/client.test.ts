@@ -56,12 +56,18 @@ afterEach(() => {
 describe("request init", () => {
   it("GET sends credentials: include with no method, body or content-type", async () => {
     fetchMock.mockResolvedValue(json({ ok: 1 }));
-    await api.getMe();
+    await api.getPalette();
     const { url, init } = lastCall();
-    expect(url).toBe("/me");
+    expect(url).toBe("/palette");
     expect(init).toEqual({ credentials: "include", headers: {}, signal: expect.any(AbortSignal) });
     expect(init.method).toBeUndefined();
     expect(init.body).toBeUndefined();
+  });
+
+  it("GET /me never takes a copy the browser kept: the charge count would be old", async () => {
+    fetchMock.mockResolvedValue(json({ ok: 1 }));
+    await api.getMe();
+    expect(lastCall().init).toMatchObject({ cache: "no-store" });
   });
 
   it("POST with a body sends application/json and the serialized body", async () => {

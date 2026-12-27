@@ -113,6 +113,7 @@ import {
   removeAllianceImage,
   seedPaintDay,
   setAllianceImage,
+  hideHeadquarters,
   showHeadquarters,
   treasuryView,
   type AllianceClaim,
@@ -278,6 +279,7 @@ interface MockAlliance {
   treasury?: PerksAlliance["treasury"];
   treasuryLog?: PerksAlliance["treasuryLog"];
   hqPublic?: boolean;
+  hqShown?: boolean;
   avatar?: PerksAlliance["avatar"];
   banner?: PerksAlliance["banner"];
   createdAt: string;
@@ -2190,6 +2192,7 @@ function createUnlockedClient(): OpenplaceApi {
 
     /* ---------------- Anti-bot ---------------- */
     // The mock has no human check: no site key, no step-up, no ticket.
+    getSiteConfig: async () => ({ signupEmail: true, email: true, paintArea: null }),
     getAntibotConfig: async () => ({ turnstileSiteKey: null, stepUp: false, paintTicket: false }),
     getPaintTicket: async () => {
       await delay();
@@ -2830,7 +2833,13 @@ function createUnlockedClient(): OpenplaceApi {
       saveDB();
       return result;
     },
-
+    hideAllianceHeadquarters: async () => {
+      await delay();
+      const { user, alliance } = myAlliance();
+      const result = hideHeadquarters(user, alliance);
+      saveDB();
+      return result;
+    },
     // Alliance social (group A): chat, activity, requests, invite limits, public page.
     ...createAllianceSocialMock({
       db: () => db,

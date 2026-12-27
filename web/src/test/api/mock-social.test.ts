@@ -130,10 +130,10 @@ describe("mock: friends", () => {
 
   it("the privacy switches hide the online dot and close the requests", async () => {
     await signIn("pixelpro");
-    expect((await api.getMe()).social).toEqual({ showOnline: true, allowFriendRequests: true });
+    expect((await api.getMe()).social).toEqual({ showOnline: true, allowFriendRequests: true, showDiscord: true });
     expect(await api.setSocialSettings({ showOnline: false, allowFriendRequests: false })).toEqual({
       success: true,
-      social: { showOnline: false, allowFriendRequests: false },
+      social: { showOnline: false, allowFriendRequests: false, showDiscord: true },
     });
     expect((await failure(api.setSocialSettings({}))).status).toBe(400);
     await signIn("demo");

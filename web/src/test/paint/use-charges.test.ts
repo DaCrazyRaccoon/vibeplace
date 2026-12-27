@@ -11,6 +11,7 @@ vi.mock("@/api", async () => {
   return { ...types, API_MODE: "real", api: { paint: vi.fn(), getMe: vi.fn() } };
 });
 
+import { api } from "@/api";
 import { formatCountdown, formatWait, getAvailableCharges, spendCharges, useCharges } from "@/components/paint/use-charges";
 import { useAuthStore } from "@/stores/auth";
 import type { Charges } from "@/api/types";
@@ -400,5 +401,29 @@ describe("useCharges: no empty first frame", () => {
     expect(result.current).toBeNull();
     act(() => signIn({ count: 4 }));
     expect(result.current).toMatchObject({ available: 4, max: 10 });
+  });
+});
+
+describe("coming back to the tab", () => {
+  const comeBack = () => document.dispatchEvent(new Event("visibilitychange"));
+
+  it("reads the count again after the tab was away, once", async () => {
+    const getMe = vi.mocked(api.getMe);
+    getMe.mockReset().mockResolvedValue(makeUser({ charges: { count: 2, max: 10, cooldownMs: 30_000, boost: null } }));
+    signIn({ count: 10 });
+    comeBack();
+    expect(getMe).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(60_000);
+    comeBack();
+    expect(getMe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(getAvailableCharges()).toBe(2);
+  });
+
+  it("asks nothing while signed out", () => {
+    vi.mocked(api.getMe).mockReset();
+    vi.advanceTimersByTime(60_000);
+    comeBack();
+    expect(api.getMe).not.toHaveBeenCalled();
   });
 });

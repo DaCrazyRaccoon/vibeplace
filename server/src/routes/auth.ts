@@ -35,7 +35,8 @@ import {
 	isValidEmail,
 	maybeSendSecurityNudge,
 	sendEmailVerification,
-	sendSelfServeReset
+	sendSelfServeReset,
+	signupEmailRequired
 } from "../services/account-security.js";
 
 // Minimum 1: "0" keeps meaning the default, as with the old parseInt(x) || default (audit R-54).
@@ -328,7 +329,7 @@ export default function (app: App) {
 			// resets + the recovery-code backup all ride on it). Servers
 			// without EMAIL_ENCRYPTION_KEY can't store addresses — they skip
 			// the requirement rather than brick registration entirely.
-			if (emailCryptoConfigured()) {
+			if (signupEmailRequired()) {
 				if (email === "" || !isValidEmail(email)) {
 					return res.status(400)
 						.json({ error: "A valid email address is required" });
@@ -379,7 +380,7 @@ export default function (app: App) {
 					.json({ error: "Username already exists" });
 			}
 
-			const emailHash = emailCryptoConfigured() ? hashEmail(email) : null;
+			const emailHash = signupEmailRequired() ? hashEmail(email) : null;
 			if (emailHash) {
 				const emailTaken = await prisma.user.findFirst({
 					where: { emailHash },

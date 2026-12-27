@@ -19,6 +19,7 @@ import { Label } from "@/components/ui/label";
 import { ErrorState } from "@/components/ui/state";
 import { useT } from "@/i18n";
 import { TurnstileWidget } from "@/components/auth/TurnstileWidget";
+import { useSiteConfig } from "@/lib/site-config";
 import { useTurnstileSiteKey } from "@/hooks/use-turnstile-site-key";
 import { NAME_PATTERN } from "@/lib/names";
 
@@ -31,6 +32,8 @@ export default function RegisterPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  // A server without email asks for none.
+  const asksEmail = useSiteConfig((s) => s.config.signupEmail);
   const [agreed, setAgreed] = useState(false);
   const [ofAge, setOfAge] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +50,7 @@ export default function RegisterPage() {
       setError(t("auth.register.invalidUsername"));
       return;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    if (asksEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setError(t("auth.register.invalidEmail"));
       return;
     }
@@ -145,18 +148,20 @@ export default function RegisterPage() {
               />
               <p className="text-xs text-text-muted">{t("auth.register.usernameHint")}</p>
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="email">{t("common.email")}</Label>
-              <Input
-                id="email"
-                type="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-              <p className="text-xs text-text-muted">{t("auth.register.emailHint")}</p>
-            </div>
+            {asksEmail ? (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="email">{t("common.email")}</Label>
+                <Input
+                  id="email"
+                  type="email"
+                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+                <p className="text-xs text-text-muted">{t("auth.register.emailHint")}</p>
+              </div>
+            ) : null}
             <div className="flex flex-col gap-2">
               <Label htmlFor="password">{t("common.password")}</Label>
               <Input

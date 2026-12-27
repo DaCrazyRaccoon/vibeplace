@@ -168,7 +168,7 @@ export default function (app: App) {
 		}
 	});
 
-	// The two switches of the friends list: { showOnline?, allowFriendRequests? }.
+	// The privacy switches: { showOnline?, allowFriendRequests?, showDiscord? }.
 	app.post("/me/social-settings", authMiddleware, writeLimit, async (req: AuthenticatedRequest, res) => {
 		try {
 			return res.json({ success: true, social: await setSocialSettings(prisma, req.user!.id, req.body) });

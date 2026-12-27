@@ -15,6 +15,7 @@ import { CheckCircle2, ExternalLink, Mail, MailWarning, MessageCircle, ShieldChe
 import { discordInvite } from "@/brand";
 import { api, ApiError } from "@/api";
 import type { DiscordLinkCode } from "@/api/types";
+import { useSiteConfig } from "@/lib/site-config";
 import { useAuthStore } from "@/stores/auth";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -38,6 +39,7 @@ export default function AccountPage() {
   const user = useAuthStore((s) => s.user);
   const refresh = useAuthStore((s) => s.refresh);
   const patchUser = useAuthStore((s) => s.patchUser);
+  const siteEmail = useSiteConfig((s) => s.config.email);
   const [emailDraft, setEmailDraft] = useState("");
   const [busy, setBusy] = useState(false);
   // null = not known yet: no "not configured" flash before the answer (audit B-72).
@@ -192,9 +194,9 @@ export default function AccountPage() {
         <h1 className="text-2xl font-semibold">{t("account.title")}</h1>
       </div>
 
-      {!hasRecovery ? (
+      {!hasRecovery && (siteEmail || discordAvailable) ? (
         <p className="rounded-lg border border-warning/50 bg-warning-bg px-3 py-2 text-sm">
-          {discordAvailable ? t("account.noRecovery") : t("account.noRecoveryEmail")}
+          {t(!siteEmail ? "account.noRecoveryDiscord" : discordAvailable ? "account.noRecovery" : "account.noRecoveryEmail")}
         </p>
       ) : null}
 
@@ -203,65 +205,67 @@ export default function AccountPage() {
 
       {/* Email — chosen once, verified by clicking the emailed link;
           changes afterwards go through staff. */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Mail className="size-4 text-primary" aria-hidden />
-            {t("account.email.title")}
-            {user.email ? (
-              user.emailVerified ? (
-                <StatusBadge kind="success">{t("account.email.verified")}</StatusBadge>
-              ) : (
-                <StatusBadge kind="warning">{t("account.email.unverified")}</StatusBadge>
-              )
-            ) : null}
-          </CardTitle>
-          <CardDescription>{t("account.email.body")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {user.email ? (
-            <>
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="flex items-center gap-1.5 text-sm">
-                  {user.emailVerified ? (
-                    <CheckCircle2 className="size-4 text-success" aria-hidden />
-                  ) : (
-                    <MailWarning className="size-4 text-warning" aria-hidden />
-                  )}
-                  {user.email}
-                </span>
-                {!user.emailVerified ? (
-                  <Button variant="outline" size="sm" disabled={busy} onClick={resendVerification}>
-                    {t("account.email.resend")}
-                  </Button>
-                ) : null}
-              </div>
-              {!user.emailVerified ? (
-                <p className="text-sm text-text-muted">{t("account.email.checkInbox")}</p>
+      {siteEmail || user.email ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Mail className="size-4 text-primary" aria-hidden />
+              {t("account.email.title")}
+              {user.email ? (
+                user.emailVerified ? (
+                  <StatusBadge kind="success">{t("account.email.verified")}</StatusBadge>
+                ) : (
+                  <StatusBadge kind="warning">{t("account.email.unverified")}</StatusBadge>
+                )
               ) : null}
-              <p className="text-xs text-text-muted">{t("account.email.staffOnly")}</p>
-            </>
-          ) : (
-            <form onSubmit={linkEmail} className="flex flex-wrap items-end gap-2">
-              <div className="flex min-w-56 flex-1 flex-col gap-1.5">
-                <Label htmlFor="account-email">{t("common.email")}</Label>
-                <Input
-                  id="account-email"
-                  type="email"
-                  required
-                  placeholder={t("account.email.placeholder")}
-                  value={emailDraft}
-                  onChange={(e) => setEmailDraft(e.target.value)}
-                />
-              </div>
-              <Button type="submit" disabled={busy || emailDraft.trim().length === 0}>
-                {t("account.email.link")}
-              </Button>
-              <p className="basis-full text-xs text-text-muted">{t("account.email.onceHint")}</p>
-            </form>
-          )}
-        </CardContent>
-      </Card>
+            </CardTitle>
+            <CardDescription>{t("account.email.body")}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-3">
+            {user.email ? (
+              <>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="flex items-center gap-1.5 text-sm">
+                    {user.emailVerified ? (
+                      <CheckCircle2 className="size-4 text-success" aria-hidden />
+                    ) : (
+                      <MailWarning className="size-4 text-warning" aria-hidden />
+                    )}
+                    {user.email}
+                  </span>
+                  {!user.emailVerified ? (
+                    <Button variant="outline" size="sm" disabled={busy} onClick={resendVerification}>
+                      {t("account.email.resend")}
+                    </Button>
+                  ) : null}
+                </div>
+                {!user.emailVerified ? (
+                  <p className="text-sm text-text-muted">{t("account.email.checkInbox")}</p>
+                ) : null}
+                <p className="text-xs text-text-muted">{t("account.email.staffOnly")}</p>
+              </>
+            ) : (
+              <form onSubmit={linkEmail} className="flex flex-wrap items-end gap-2">
+                <div className="flex min-w-56 flex-1 flex-col gap-1.5">
+                  <Label htmlFor="account-email">{t("common.email")}</Label>
+                  <Input
+                    id="account-email"
+                    type="email"
+                    required
+                    placeholder={t("account.email.placeholder")}
+                    value={emailDraft}
+                    onChange={(e) => setEmailDraft(e.target.value)}
+                  />
+                </div>
+                <Button type="submit" disabled={busy || emailDraft.trim().length === 0}>
+                  {t("account.email.link")}
+                </Button>
+                <p className="basis-full text-xs text-text-muted">{t("account.email.onceHint")}</p>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Discord */}
       <Card>

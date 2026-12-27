@@ -127,6 +127,7 @@ export interface LinkUser {
   timeoutUntil: string | null;
   pixelsPainted: number;
   discordUserId: string | null;
+  discord?: string | null;
   email?: string | null;
   emailVerified?: boolean;
   createdAt: string;
@@ -452,6 +453,8 @@ export function createLinkFormMock(world: LinkWorld): LinkApi {
       accountCreatedAt: user?.createdAt ?? null,
       pixelsPainted: user?.pixelsPainted ?? 0,
       banned: user?.banned ?? false,
+      discord: user?.discordUserId ? (user.discord ?? null) : null,
+      discordUserId: user?.discordUserId ?? null,
       formLinked: stateOf(world).linked.includes(row.userId),
       answers: row.answers.map((answer) => ({ ...answer })),
       status: row.status,

@@ -340,7 +340,7 @@ describe("friends", () => {
 		const b = await signedIn();
 		expect((await b.agent.post("/me/social-settings")
 			.send({ allowFriendRequests: false })).body)
-			.toEqual({ success: true, social: { showOnline: true, allowFriendRequests: false } });
+			.toEqual({ success: true, social: { showOnline: true, allowFriendRequests: false, showDiscord: true } });
 		expect((await ask(a.agent, b.user.id)).status)
 			.toBe(403);
 		expect((await (await agent()).get(`/users/${b.user.id}`)).body.acceptsFriendRequests)
@@ -360,7 +360,7 @@ describe("friends", () => {
 			probe.close();
 		}
 		expect((await b.agent.get("/me")).body.social)
-			.toEqual({ showOnline: false, allowFriendRequests: false });
+			.toEqual({ showOnline: false, allowFriendRequests: false, showDiscord: true });
 	});
 
 	it("validates the settings", async () => {
@@ -371,7 +371,7 @@ describe("friends", () => {
 				.toBe(400);
 		}
 		expect((await a.agent.get("/me")).body.social)
-			.toEqual({ showOnline: true, allowFriendRequests: true });
+			.toEqual({ showOnline: true, allowFriendRequests: true, showDiscord: true });
 	});
 
 	it("caps friends and open requests", async () => {

@@ -33,6 +33,7 @@ import {
   PixelDimToggle,
   PixelSelectionLayer,
   TileGridLayer,
+  PaintAreaLayer,
   TileGridToggle,
   RegionLinesLayer,
   RegionModeToggle,
@@ -302,6 +303,7 @@ export default function MapChrome() {
       <TemplateLayer />
       <RegionLinesLayer />
       <TileGridLayer />
+      <PaintAreaLayer />
       <EventOutlineLayer />
       <BlindOverlayLayer />
       <PaintInputLayer />

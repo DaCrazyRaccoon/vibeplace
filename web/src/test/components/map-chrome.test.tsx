@@ -38,6 +38,7 @@ vi.mock("@/map", async () => {
     MapView: Nothing,
     PaintLayer: Nothing,
     RegionLinesLayer: Nothing,
+    PaintAreaLayer: Nothing,
     EventOutlineLayer: Nothing,
     BlindOverlayLayer: Nothing,
     RegionModeToggle: () => <span data-testid="region-mode-toggle" />,

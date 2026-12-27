@@ -6,6 +6,7 @@ import { api, ApiError } from "@/api";
 import { resetAntibotForTests, type TurnstileApi } from "@/lib/antibot";
 import type { MockApi } from "./helpers";
 import { translate as t } from "@/i18n";
+import { useSiteConfig } from "@/lib/site-config";
 import { useAuthStore } from "@/stores/auth";
 import RegisterPage from "@/pages/auth/RegisterPage";
 import { deferred, makeUser, renderAt, stubClipboard } from "./helpers";
@@ -55,6 +56,15 @@ describe("RegisterPage", () => {
   });
 
   describe("form", () => {
+    it("asks for no email on a server without email", () => {
+      useSiteConfig.setState({ config: { signupEmail: false, email: false, paintArea: null } });
+      renderAt(<RegisterPage />, "/login/register");
+      expect(screen.queryByLabelText(t("common.email"))).toBeNull();
+      expect(screen.getByLabelText(t("common.username"))).toBeInTheDocument();
+      act(() => useSiteConfig.setState({ config: { signupEmail: true, email: true, paintArea: null } }));
+      expect(screen.getByLabelText(t("common.email"))).toBeInTheDocument();
+    });
+
     it("renders every field with its hint and the sign-in link", () => {
       renderAt(<RegisterPage />, "/login/register");
       expect(screen.getByText(t("auth.register.title"), { selector: "div" })).toBeInTheDocument();

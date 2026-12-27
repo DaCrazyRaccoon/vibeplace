@@ -1,6 +1,7 @@
 import { BanReason } from "../types/index.js";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { badgeFields, topPainterId } from "./badges.js";
+import { hiddenDiscordIds } from "./discord-visibility.js";
 import { createHash, randomUUID } from "node:crypto";
 import { closeDeletionBatch, isLockConflict, openDeletionBatch, PIXEL_APPEAL_DAYS, settleWipeChunk } from "./pixel-moderation.js";
 import { EMPTY_TILE_PNG, markOverviewDirty, OVERVIEW_TTL_MS, TILE_PNG_OPTIONS } from "./overview.js";
@@ -18,6 +19,7 @@ import { UserService } from "./user.js";
 import { WplaceBitMap } from "../utils/bitmap.js";
 import { prisma as sharedPrisma } from "../config/database.js";
 import { accountCooldownMs } from "../config/cooldown.js";
+import { paintArea, tileInPaintArea } from "../config/paint-area.js";
 import { liveStreakSql } from "./streak.js";
 import { dayBucket } from "../utils/day-bucket.js";
 import { bookHqCashback, hqPixelOf, paybackMultiplierOf } from "./alliance-additions.js";
@@ -182,6 +184,8 @@ export type PixelInfoParams = {
 	tileY: number;
 	/** The signed-in viewer: inside a running blind canvas only their own pixels are shown. */
 	viewerId?: number | undefined;
+	/** Staff see the Discord account of a player who hides it. */
+	viewerStaff?: boolean;
 } & ({
 	x0: number;
 	y0: number;
@@ -327,6 +331,8 @@ export class PixelService {
 				if (pixel.user.banned || pixel.user.timeoutUntil.getTime() > Date.now()) {
 					paintedBy.push({ ...BANNED_PAINTER, paintedAt: pixel.paintedAt });
 				} else {
+					const discordHidden = !params.viewerStaff && params.viewerId !== pixel.user.id
+						&& (await hiddenDiscordIds(this.prisma, [pixel.user.id])).size > 0;
 					paintedBy.push({
 						id: pixel.user.id,
 						name: pixel.user.nickname || pixel.user.name,
@@ -334,11 +340,12 @@ export class PixelService {
 						allianceName: pixel.user.alliance?.name || "",
 						equippedFlag: pixel.user.equippedFlag,
 						picture: pixel.user.picture,
-						discord: pixel.user.discord,
+						discord: discordHidden ? null : pixel.user.discord,
 						// Kept (audit X-23, owner decision Q8i): the upstream Nuxt
 						// frontend (frontend2 PixelInfo.vue, UserLine.vue) links
-						// the painter's Discord profile with it.
-						discordUserId: pixel.user.discordUserId,
+						// the painter's Discord profile with it. The painter can hide
+						// both (UserSocialSettings.showDiscord).
+						discordUserId: discordHidden ? null : pixel.user.discordUserId,
 						verified: pixel.user.verified,
 						paintedAt: pixel.paintedAt,
 						...badgeFields(pixel.user.id, pixel.user.pixelsPainted, await topPainterId())
@@ -401,6 +408,7 @@ export class PixelService {
 				});
 			// One entry object per painter, shared by that painter's cells.
 			const topId = painters.length > 0 ? await topPainterId() : null;
+			const discordHidden = await hiddenDiscordIds(this.prisma, painters.map(user => user.id));
 			const entries = new Map(painters.map(user => [user.id, {
 				id: user.id,
 				name: user.nickname || user.name,
@@ -408,8 +416,8 @@ export class PixelService {
 				allianceName: user.alliance?.name || "",
 				equippedFlag: user.equippedFlag,
 				picture: user.picture,
-				discord: user.discord,
-				discordUserId: user.discordUserId,
+				discord: discordHidden.has(user.id) ? null : user.discord,
+				discordUserId: discordHidden.has(user.id) ? null : user.discordUserId,
 				...badgeFields(user.id, user.pixelsPainted, topId)
 			}]));
 
@@ -840,6 +848,12 @@ export class PixelService {
 			// suspension of the account: the player is told to turn it off.
 			// The address of a banned player stays "banned".
 			throw new Error(ban.reason === BanReason.IPList ? "vpn" : "banned");
+		}
+
+		// PAINT_AREA: the owner opened only some tiles. Admins are not bound.
+		const area = isAdminRole(user.role) ? null : paintArea();
+		if (area && !tileInPaintArea(area, tileX, tileY)) {
+			throw new ValidationError("Painting is only open inside the marked area.");
 		}
 
 		// Colour clash (services/game-event.ts): inside its area a player paints

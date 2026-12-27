@@ -286,7 +286,7 @@ export function mockStreak(world: SocialWorld, user: SocialUser, now = Date.now(
 
 export function mockSocialSettings(world: SocialWorld, userId: number): SocialSettings {
   const kept = world.state().settings[userId];
-  return { showOnline: kept?.showOnline ?? true, allowFriendRequests: kept?.allowFriendRequests ?? true };
+  return { showOnline: kept?.showOnline ?? true, allowFriendRequests: kept?.allowFriendRequests ?? true, showDiscord: kept?.showDiscord ?? true };
 }
 
 /** The two GET /me fields of this group. */
@@ -819,7 +819,7 @@ export function createSocialMock(world: SocialWorld): SocialApi {
       await world.delay();
       const me = world.me();
       const next: Partial<SocialSettings> = {};
-      for (const field of ["showOnline", "allowFriendRequests"] as const) {
+      for (const field of ["showOnline", "allowFriendRequests", "showDiscord"] as const) {
         const value: unknown = patch?.[field];
         if (value === undefined) continue;
         if (typeof value !== "boolean") fail(400, `${field} must be true or false`);

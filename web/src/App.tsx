@@ -19,6 +19,7 @@ import { PaletteSync } from "@/game/PaletteSync";
 import { StaffBackTracker } from "@/components/staff/StaffBackLink";
 import { LoadingState } from "@/components/ui/state";
 import { useAuthStore } from "@/stores/auth";
+import { loadSiteConfig } from "@/lib/site-config";
 import { onLive } from "@/lib/live";
 import { startAutoBuy } from "@/lib/auto-buy";
 import { translate, useT } from "@/i18n";
@@ -172,6 +173,9 @@ export default function App() {
     if (IS_EMBED) return;
     void refresh();
   }, [refresh]);
+
+  // The owner's switches: signup without email, the area open for painting.
+  useEffect(() => (IS_EMBED ? undefined : loadSiteConfig()), []);
 
   // Suspension changes (banned, timed out, or lifted — e.g. an approved
   // appeal) arrive over SSE: refetch /me so every gate in the app flips

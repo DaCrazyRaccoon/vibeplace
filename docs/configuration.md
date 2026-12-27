@@ -78,6 +78,8 @@ A number that is empty, not a number or below its minimum uses the default.
 | `ANTIBOT_SIGNUP_48_ATTEMPTS` | `6` | Signups per signup window from one IPv6 /48 (with `ANTIBOT_ENABLED`). |
 | `REQUIRE_LINKED_TO_PAINT` | `false` | `true` = only linked accounts can paint. Needs a way to link: email, Discord or the form below. Without one, nobody can paint. |
 | `REQUIRE_LINKED_FOR_SOCIAL` | `false` | `true` = chat, friend requests, kudos, new alliances, treasury donations, votes, gallery uploads and pictures need a linked account. Event droplets of other players wait until they link. |
+| `EMAIL_ENABLED` | on | `false` = the site never asks for an email address: signup, account page and linking hide it. For servers that cannot send email. |
+| `PAINT_AREA` | empty | Painting is only open inside this block of tiles: `left,top,right,bottom`, both ends included. Example: `PAINT_AREA="1100,670,1103,672"`. Empty = the whole map. Admins can paint everywhere. |
 | `LINK_FORM_ENABLED` | `false` | `true` = players can link with a form that an admin reviews. For servers without email or a Discord bot. |
 | `LINK_FORM_QUESTIONS` | empty | The questions of that form: up to 5, separated by `\|`. Example: `LINK_FORM_QUESTIONS="Who invited you?\|What will you paint?"` |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URL` | unset | Discord account linking. |
@@ -106,6 +108,14 @@ paint. `./vibeplace.sh setup` asks about all three and warns when no way to link
 
 **Painting for everyone, the rest for linked accounts.** Set `REQUIRE_LINKED_FOR_SOCIAL=true` in
 `app.env`. It keeps throwaway accounts out of chat, votes and event rewards.
+
+**A server without email.** Set `EMAIL_ENABLED=false` in `app.env`. Nobody is asked for an email
+address. A forgotten password can then only be reset by an admin or through the Discord bot.
+
+**A smaller map to paint on.** Click a pixel in the top left corner of the area you want, then one
+in the bottom right corner. The first two numbers in the pixel panel are the tile, for example
+`[1100, 670]`. Put both together in `app.env`: `PAINT_AREA="1100,670,1103,672"`. The rest of the
+map is dimmed and stays visible.
 
 **A private site for friends.** Keep the test mode and share it on your home network, or put a
 public site behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/).

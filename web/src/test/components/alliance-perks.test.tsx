@@ -493,11 +493,30 @@ describe("alliance headquarters", () => {
     apiMock.getMyAlliance.mockResolvedValue({ ...LEADER, treasury: 2000, hqPublic: true });
     await user.click(within(question).getByRole("button", { name: "Make public" }));
     await waitFor(() => expect(apiMock.showAllianceHeadquarters).toHaveBeenCalledTimes(1));
-    // A badge as tall as the button it replaces: the row keeps its height.
-    const badge = await screen.findByText("Public");
-    expect(badge).toHaveClass("h-8", "max-sm:h-11");
+    expect(await screen.findByRole("button", { name: "Make private" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Make public/ })).toBeNull();
     expect(toastMock.success).toHaveBeenCalledWith("The headquarters is public.");
+  });
+
+  it("hides a public headquarters after a question, and shows it again for free", async () => {
+    apiMock.getMyAlliance.mockResolvedValue({ ...LEADER, treasury: 0, hqPublic: true, hqPaid: true });
+    apiMock.hideAllianceHeadquarters.mockResolvedValue({ success: true });
+    apiMock.showAllianceHeadquarters.mockResolvedValue({ success: true, treasury: 0 });
+    const user = userEvent.setup();
+    openDialog();
+    await goTo(user, "settings");
+    await user.click(await screen.findByRole("button", { name: "Make private" }));
+    const question = await screen.findByRole("alertdialog", { name: "Make the headquarters private?" });
+    expect(question).toHaveTextContent("You can make it public again for free.");
+    apiMock.getMyAlliance.mockResolvedValue({ ...LEADER, treasury: 0, hqPublic: false, hqPaid: true });
+    await user.click(within(question).getByRole("button", { name: "Make private" }));
+    await waitFor(() => expect(apiMock.hideAllianceHeadquarters).toHaveBeenCalledTimes(1));
+    // No price, and an empty treasury does not stop it.
+    await user.click(await screen.findByRole("button", { name: "Make public" }));
+    const again = await screen.findByRole("alertdialog", { name: "Make the headquarters public?" });
+    expect(again).not.toHaveTextContent("droplets");
+    await user.click(within(again).getByRole("button", { name: "Make public" }));
+    await waitFor(() => expect(apiMock.showAllianceHeadquarters).toHaveBeenCalledTimes(1));
   });
 
   it("has no marker button before there is a headquarters", async () => {

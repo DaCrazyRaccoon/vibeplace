@@ -234,6 +234,8 @@ export function templateTargetAt(gx: number, gy: number, easyOnly = false): Temp
     }
     const target = targetOf(t, entry.grid)[at]!;
     if (target < 0) continue;
+    // Easy paint selects what is on screen: with an outline mode, only the outline.
+    if (easyOnly && drawnOf(t, targetOf(t, entry.grid), useTemplates.getState().settings.outline)[at]! < 0) continue;
     if (easyOnly && !t.easyPaint) break;
     const m = entry.measured;
     const measured = !!m && m.gx === t.gx && m.gy === t.gy && m.w === t.w && m.h === t.h && m.disabledKey === t.disabled.join(",");

@@ -86,7 +86,8 @@ describe("alliance additions: who may do what", () => {
 		["put", "/alliance/banner", { image: dataUrl(solidPng(4, 4, [255, 0, 0, 255])) }],
 		["delete", "/alliance/avatar"],
 		["delete", "/alliance/banner"],
-		["post", "/alliance/hq/show"]
+		["post", "/alliance/hq/show"],
+		["post", "/alliance/hq/hide"]
 	];
 
 	it("needs a session", async () => {
@@ -852,6 +853,35 @@ describe("headquarters", () => {
 			.toBe(15_000);
 		expect((await a.get("/alliance/treasury")).body.entries.map((entry: { kind: string; amount: number }) => [entry.kind, entry.amount]))
 			.toEqual([["hq-show", -10_000]]);
+	});
+
+	it("POST /alliance/hq/hide takes it off the map, and showing it again is free", async () => {
+		const { agent: a } = await signedIn();
+		const allianceId = await createAllianceVia(a);
+		const listed = async () => ((await a.get("/alliances/hq")).body as { id: number }[]).some(entry => entry.id === allianceId);
+		await hq(a, 40, 3);
+		await fund(allianceId, 10_000);
+		expect((await a.get("/alliance")).body)
+			.toMatchObject({ hqPublic: false, hqPaid: false });
+		expect((await a.post("/alliance/hq/show")).status)
+			.toBe(200);
+		expect(await listed())
+			.toBe(true);
+		expect((await a.post("/alliance/hq/hide")).body)
+			.toEqual({ success: true });
+		expect(await listed())
+			.toBe(false);
+		expect((await a.get("/alliance")).body)
+			.toMatchObject({ hqPublic: false, hqPaid: true, treasury: 0 });
+		expect((await a.post("/alliance/hq/show")).body)
+			.toEqual({ success: true, treasury: 0 });
+		expect(await listed())
+			.toBe(true);
+
+		const member = await signedIn();
+		await prisma.user.update({ where: { id: member.user.id }, data: { allianceId, allianceRole: "member" } });
+		expect((await member.agent.post("/alliance/hq/hide")).status)
+			.toBe(403);
 	});
 
 	it("GET /alliances/hq lists the shown headquarters to anyone", async () => {

@@ -54,7 +54,7 @@ export async function buildDataExport(prisma: PrismaClient, userId: number): Pro
 		prisma.linkRequest.findMany({ where, select: { answers: true, status: true, createdAt: true, decidedAt: true } }),
 		prisma.eventPollVote.findMany({ where, select: { pollId: true, optionId: true, createdAt: true } }),
 		prisma.gameEventAward.findMany({ where, select: { eventId: true, kind: true, droplets: true, pixels: true, createdAt: true } }),
-		prisma.userSocialSettings.findUnique({ where: { userId }, select: { showOnline: true, allowFriendRequests: true } }),
+		prisma.userSocialSettings.findUnique({ where: { userId }, select: { showOnline: true, allowFriendRequests: true, showDiscord: true } }),
 		prisma.pixel.count({ where: { paintedBy: userId, season: 0 } }),
 		prisma.pixel.findMany({ where: { paintedBy: userId, season: 0 }, select: { tileX: true, tileY: true, x: true, y: true, colorId: true, paintedAt: true }, orderBy: { paintedAt: "desc" }, take: EXPORT_PIXEL_LIMIT })
 	]);

@@ -70,7 +70,7 @@ describe("GET /me", () => {
 			// The only painter of this database leads the all-time board.
 			topPainter: true,
 			streak: { current: 0, best: 0, paintedToday: false, claimedToday: false, nextReward: 50, rewards: [50, 100, 150, 200, 250, 300, 350], resetsAt: expect.any(String) },
-			social: { showOnline: true, allowFriendRequests: true },
+			social: { showOnline: true, allowFriendRequests: true, showDiscord: true },
 			linked: false,
 			linkMethods: { email: false, discord: false, form: false },
 			linkForm: { enabled: false, status: "none" },

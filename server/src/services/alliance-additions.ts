@@ -182,16 +182,19 @@ export async function treasuryView(prisma: PrismaClient, userId: number) {
 
 /** What GET /alliance adds to the alliance of a member. */
 export async function allianceAdditionsSummary(prisma: PrismaClient, allianceId: number) {
-	const [extra, images, alliance] = await Promise.all([
+	const [extra, images, alliance, hqPaid] = await Promise.all([
 		prisma.allianceExtra.findUnique({ where: { allianceId } }),
 		prisma.allianceImage.findMany({ where: { allianceId }, select: { kind: true, hash: true } }),
-		prisma.alliance.findUnique({ where: { id: allianceId }, select: { pixelsPainted: true } })
+		prisma.alliance.findUnique({ where: { id: allianceId }, select: { pixelsPainted: true } }),
+		headquartersPaid(prisma, allianceId)
 	]);
 	const level = allianceLevel(Math.max(0, alliance?.pixelsPainted ?? 0));
 	const price = (base: number) => discountedCost(base, level);
 	return {
 		treasury: extra?.treasury ?? 0,
 		hqPublic: extra?.hqPublic ?? false,
+		// Paid for already: making it public again is free.
+		hqPaid,
 		avatarHash: images.find(image => image.kind === "avatar")?.hash ?? null,
 		bannerHash: images.find(image => image.kind === "banner")?.hash ?? null,
 		// What this alliance pays at its level, and the prices before the discount.
@@ -502,7 +505,15 @@ export async function setHeadquarters(prisma: PrismaClient, userId: number, lati
 	return { success: result.success, treasury: result.treasury };
 }
 
-/** Puts the headquarters of the caller's alliance on the public map, paid once from the treasury (leaders). */
+/** The one payment stands in the ledger, which is kept as long as the alliance. */
+async function headquartersPaid(db: PrismaClient | Prisma.TransactionClient, allianceId: number): Promise<boolean> {
+	return await db.allianceLedger.findFirst({ where: { allianceId, kind: "hq-show" }, select: { id: true } }) !== null;
+}
+
+/**
+ * Puts the headquarters of the caller's alliance on the public map (leaders).
+ * Paid once from the treasury; after hiding it, showing it again is free.
+ */
 export async function showHeadquarters(prisma: PrismaClient, userId: number) {
 	const result = await prisma.$transaction(async (tx) => {
 		const member = await lockMember(tx, userId);
@@ -512,16 +523,31 @@ export async function showHeadquarters(prisma: PrismaClient, userId: number) {
 		if (member.hqLatitude === null || member.hqLongitude === null) {
 			throw new AllianceActionError("Set a headquarters first", 400);
 		}
-		const extra = await tx.allianceExtra.findUnique({ where: { allianceId: member.allianceId }, select: { hqPublic: true } });
+		const extra = await tx.allianceExtra.findUnique({ where: { allianceId: member.allianceId }, select: { hqPublic: true, treasury: true } });
 		if (extra?.hqPublic) {
 			throw new AllianceActionError("The headquarters is already shown", 409);
 		}
-		const treasury = await spend(tx, member, "hq-show", ALLIANCE_COSTS.hqShow, "show the headquarters");
+		const treasury = await headquartersPaid(tx, member.allianceId)
+			? extra?.treasury ?? 0
+			: await spend(tx, member, "hq-show", ALLIANCE_COSTS.hqShow, "show the headquarters");
 		await tx.allianceExtra.update({ where: { allianceId: member.allianceId }, data: { hqPublic: true } });
 		return { success: true, treasury };
 	}, MEMBERSHIP_TX);
 	resetPublicHqCache();
 	return result;
+}
+
+/** Takes the headquarters of the caller's alliance off the public map (leaders). Free. */
+export async function hideHeadquarters(prisma: PrismaClient, userId: number) {
+	await prisma.$transaction(async (tx) => {
+		const member = await lockMember(tx, userId);
+		if (!member.leader) {
+			throw new Error("Forbidden");
+		}
+		await tx.allianceExtra.updateMany({ where: { allianceId: member.allianceId }, data: { hqPublic: false } });
+	}, MEMBERSHIP_TX);
+	resetPublicHqCache();
+	return { success: true };
 }
 
 export interface PublicHeadquarters {

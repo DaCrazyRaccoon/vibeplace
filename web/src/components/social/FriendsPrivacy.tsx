@@ -1,4 +1,4 @@
-/** Account settings: the two friends privacy switches. */
+/** Account settings: what other players see of this account. */
 import { useState } from "react";
 import { toast } from "sonner";
 import { Users } from "lucide-react";
@@ -32,6 +32,9 @@ export function FriendsPrivacy({ user }: { user: MeProfile }) {
   const rows: Array<{ field: keyof SocialSettings; label: string; hint: string }> = [
     { field: "showOnline", label: t("friends.privacy.showOnline"), hint: t("friends.privacy.showOnline.hint") },
     { field: "allowFriendRequests", label: t("friends.privacy.allowRequests"), hint: t("friends.privacy.allowRequests.hint") },
+    ...(user.discordUserId
+      ? [{ field: "showDiscord" as const, label: t("friends.privacy.showDiscord"), hint: t("friends.privacy.showDiscord.hint") }]
+      : []),
   ];
 
   return (
@@ -47,7 +50,7 @@ export function FriendsPrivacy({ user }: { user: MeProfile }) {
               {row.label}
               <Switch
                 id={`friends-privacy-${row.field}`}
-                checked={social[row.field]}
+                checked={social[row.field] !== false}
                 disabled={busy}
                 onCheckedChange={(value) => change(row.field, value)}
               />

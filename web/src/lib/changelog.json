@@ -1,5 +1,19 @@
 [
   {
+    "date": "2026-12-27",
+    "added": [
+      "Linked Discord on the pixel panel, with a switch to hide it",
+      "Make a public alliance headquarters private again"
+    ],
+    "changed": [
+      "Easy paint follows Outline and Inner outlines"
+    ],
+    "fixed": [
+      "The robot check when you share a template",
+      "Charge count after you come back to the tab"
+    ]
+  },
+  {
     "date": "2026-12-26",
     "added": [
       "Pop-up when a notification arrives or an event changes",

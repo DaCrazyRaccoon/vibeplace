@@ -25,6 +25,20 @@ export function emailCryptoConfigured(): boolean {
 	return RAW_KEY.length >= 16;
 }
 
+/**
+ * EMAIL_ENABLED=false: a server without email. Signup asks for no address, an
+ * account is not linked by email and no mail goes out. Unset = on.
+ */
+export function emailEnabled(): boolean {
+	return process.env["EMAIL_ENABLED"]?.trim()
+		.toLowerCase() !== "false";
+}
+
+/** Signup asks for an address: email is on and can be stored. */
+export function signupEmailRequired(): boolean {
+	return emailEnabled() && emailCryptoConfigured();
+}
+
 let cachedKeys: { enc: Buffer; mac: Buffer } | null = null;
 
 function keys(): { enc: Buffer; mac: Buffer } {
@@ -215,7 +229,7 @@ function isProduction(): boolean {
  * owner decision Q8h). Dev and test keep the fallbacks.
  */
 export function emailDeliveryAvailable(): boolean {
-	return smtpConfigured() || !isProduction();
+	return emailEnabled() && (smtpConfigured() || !isProduction());
 }
 
 export const EMAIL_DELIVERY_UNAVAILABLE = "Email delivery is not available";

@@ -9,6 +9,7 @@ import {
 	type AllianceImageKind,
 	claimReward,
 	donateToTreasury,
+	hideHeadquarters,
 	progressView,
 	publicHeadquarters,
 	removeAllianceImage,
@@ -103,6 +104,14 @@ export default function (app: App) {
 	app.post("/alliance/hq/show", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			return res.json(await showHeadquarters(prisma, req.user!.id));
+		} catch (error) {
+			return handleAllianceError(error, res);
+		}
+	});
+
+	app.post("/alliance/hq/hide", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			return res.json(await hideHeadquarters(prisma, req.user!.id));
 		} catch (error) {
 			return handleAllianceError(error, res);
 		}

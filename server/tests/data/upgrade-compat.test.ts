@@ -683,6 +683,7 @@ describe("5. the patched game reads the upgraded data", () => {
 			// Alliance additions: an upstream alliance starts with nothing.
 			treasury: 0,
 			hqPublic: false,
+			hqPaid: false,
 			avatarHash: null,
 			bannerHash: null,
 			costs: { avatar: 5000, banner: 10_000, hqShow: 10_000, hqMove: 5000 },

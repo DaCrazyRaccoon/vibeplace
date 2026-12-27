@@ -690,6 +690,8 @@ Leader = alliance role `admin`. Errors are `{ error, status }`.
 - `POST /alliance/hq/show` (leader): pays `costs.hqShow` once and sets `hqPublic`:
   `{ success: true, treasury }`. 400 `Set a headquarters first`, 409 `The headquarters is already
   shown`, 403 `The treasury needs 10000 droplets to show the headquarters`.
+- `POST /alliance/hq/hide` (leader): takes it off the map, free: `{ success: true }`. Showing it again
+  is free too: the payment stands in the ledger (`GET /alliance` answers `hqPaid`).
 - `GET /alliances/hq` (public, `Cache-Control: public, max-age=60`, kept 60 s on the server):
   `[{ id, name, latitude, longitude, avatarHash }]` for alliances with `hqPublic` and a
   headquarters.
@@ -822,13 +824,14 @@ Deleting an account deletes its rows of the six tables.
 | `POST /friends/accept` | session, not suspended | `{ userId }`: accepts that player's request (`404` without one, `409` when a list is full). The sender gets a notification. |
 | `POST /friends/decline` | session | `{ userId }`: removes that player's request. No notification. |
 | `POST /friends/remove` | session | `{ userId }`: ends the friendship, or takes back the caller's own request. No notification. |
-| `POST /me/social-settings` | session | `{ showOnline?, allowFriendRequests? }` (booleans, at least one). Answers `{ success, social }`. Both are on without a row. |
+| `POST /me/social-settings` | session | `{ showOnline?, allowFriendRequests?, showDiscord? }` (booleans, at least one). Answers `{ success, social }`. All are on without a row. `showDiscord` off (migration `20261227000000_show_discord`): `discord` and `discordUserId` of the pixel info and `discord` of the leaderboards stay empty, except for staff and the player. |
 | `POST /me/streak/claim` | session, not suspended | Pays today's streak reward once: `{ success, reward, droplets, streak }`. `400` before a pixel was painted today (UTC), `409` when today was claimed. |
 | `GET /me/wrapped` | session, owner only for now | The caller's year (`?year=`, 2025 to the current year; the current one by default): `pixels`, `activeDays`, `bestDay`, `longestStreak`, `busiestMonth`, `months` (12 numbers), `topRegions`, `topCountries`, `countries`, `rank` (among all players by pixels of that year), `events` (`{ joined, droplets }`, typed events), `alliance` (the current one), `donated`, `streakDroplets`, `friendsMade`. Anyone outside the audience gets `404`. The audience is `WRAPPED_AUDIENCE` in `src/services/wrapped.ts` (`"owner"`; set `"everyone"` to release it). |
 | `GET /report-user/mine` | session | The caller's own reports, newest first, 20 a page (`?page=`): `{ reports, page, pageSize, total }`, a report being `{ id, createdAt, reportedUserId, reportedName, reason, status }`. `status` is `review` (open), `action` (timeout or ban, not told apart) or `none` (ignored). Never the moderator, the notes, the picture or the place. |
 
 `GET /me` adds `streak` (`{ current, best, paintedToday, claimedToday, nextReward, rewards, resetsAt }`)
-and `social` (`{ showOnline, allowFriendRequests }`).
+and `social` (`{ showOnline, allowFriendRequests, showDiscord }`). `GET /me` is sent with `no-store`.
+`GET /site/config` (public) answers `{ signupEmail, email, paintArea: { x0, y0, x1, y1 } | null }`.
 
 - **Friends.** One `Friendship` row per pair. Both players get the live signal `friends` after a
   change and refetch `GET /friends`.
@@ -857,6 +860,8 @@ link form (a `UserLink` row). `isLinkedAccount` in the service is the one rule.
 |---|---|---|
 | `REQUIRE_LINKED_TO_PAINT` | `false` | `true`: `POST /:season/pixel/:tileX/:tileY` answers `403 { error, code: "link_required", status }` for an account that is not linked. Staff (moderators, admins, the owner) are exempt. Checked after the suspension checks, before the human check. At start the server logs a warning when this is on and no way to link exists (no `SMTP_HOST`, no Discord, form off). |
 | `REQUIRE_LINKED_FOR_SOCIAL` | `false` | `true`: `403 { error, code: "link_required", status }` for an account that is not linked on `POST /alliance`, `/alliance/treasury/donate`, `/alliance/chat`, `/users/:id/kudos`, `/friends/request`, `/event/polls/:pollId/vote`, `/gallery`, `/me/profile-picture` and `PUT /me/showcase/:slot`. Event droplets of such an account go to `HeldDroplets` (migration `20261226000100_held_droplets`) and are paid by the event sweep within 30 seconds of linking. Staff are exempt. `GET /me` answers `socialRequiresLink` and `heldDroplets`. |
+| `EMAIL_ENABLED` | `true` | `false`: `POST /register` neither needs nor stores an email, `/me/email` answers 503, no mail goes out and `linkMethodsOffered().email` is false. Accounts that verified an email before stay linked. |
+| `PAINT_AREA` | empty | `x0,y0,x1,y1` in tiles, corners included; `x0` above `x1` goes round the edge of the world. A paint outside answers 400 `Painting is only open inside the marked area.` (admins are exempt). A value that cannot be read limits nothing and is logged. |
 | `LINK_FORM_ENABLED` | `false` | `true`: players can send the link form. |
 | `LINK_FORM_QUESTIONS` | one question | Up to 5 questions separated by `\|`, 120 characters each. Default: "Who are you and how did you find this server?" |
 

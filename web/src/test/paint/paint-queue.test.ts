@@ -28,6 +28,7 @@ import {
   type QueuedPixelInput,
 } from "@/map/paint-queue";
 import { useMapUi } from "@/components/map/map-ui-store";
+import { useSiteConfig } from "@/lib/site-config";
 import { useAuthStore } from "@/stores/auth";
 import { encodeFlagsBitmap } from "@/game/flags";
 import { TILE_SIZE, WORLD_PIXELS } from "@/game/coords";
@@ -1479,5 +1480,22 @@ describe("commit: a tile with more pixels than the server takes in one request",
     usePaintQueue.getState().enqueueMany(pixels);
     await expect(usePaintQueue.getState().commit()).rejects.toBeInstanceOf(ApiError);
     expect(usePaintQueue.getState().queue).toHaveLength(5);
+  });
+});
+
+describe("the owner's paint area", () => {
+  afterEach(() => useSiteConfig.setState({ config: { signupEmail: true, email: true, paintArea: null }, outside: 0 }));
+
+  it("leaves pixels outside out of the queue and says so; an admin is not bound", () => {
+    useSiteConfig.setState({ config: { signupEmail: true, email: true, paintArea: { x0: 1, y0: 1, x1: 1, y1: 1 } } });
+    withCharges(50);
+    const inside = px(TILE_SIZE, TILE_SIZE);
+    const outside = px(TILE_SIZE - 1, TILE_SIZE);
+    expect(usePaintQueue.getState().enqueueMany([inside, outside])).toEqual({ added: 1, rejected: 0 });
+    expect(coords()).toEqual([[TILE_SIZE, TILE_SIZE]]);
+    expect(useSiteConfig.getState().outside).toBe(1);
+    withCharges(50, { role: "admin" });
+    usePaintQueue.getState().enqueue(outside);
+    expect(coords()).toHaveLength(2);
   });
 });

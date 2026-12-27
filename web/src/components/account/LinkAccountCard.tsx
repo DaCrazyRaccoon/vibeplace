@@ -23,6 +23,7 @@ import { StatusBadge, type StatusKind } from "@/components/ui/status-badge";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "@/i18n";
 import { formatDateTime } from "@/lib/format-time";
+import { useSiteConfig } from "@/lib/site-config";
 import { useLatestRequest } from "@/lib/use-latest-request";
 import { useAuthStore } from "@/stores/auth";
 
@@ -125,6 +126,7 @@ function MethodRow({ label, done, children }: { label: string; done: boolean; ch
 export function LinkAccountCard({ user }: { user: MeProfile }) {
   const t = useT();
   const refresh = useAuthStore((s) => s.refresh);
+  const siteEmail = useSiteConfig((s) => s.config.email);
   const location = useLocation();
   const anchor = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<LinkFormView | null>(null);
@@ -175,6 +177,7 @@ export function LinkAccountCard({ user }: { user: MeProfile }) {
 
   const methods = user.linkMethods ?? { email: false, discord: false, form: false };
   const offered = view?.offered;
+  const emailOffered = siteEmail && offered?.email !== false;
   const showForm = formEnabled || methods.form;
   const questions = view?.questions ?? [];
   const max = view?.maxAnswerLength ?? 500;
@@ -225,7 +228,7 @@ export function LinkAccountCard({ user }: { user: MeProfile }) {
           <p className="text-sm font-medium">{t("linking.held", { count: user.heldDroplets.toLocaleString() })}</p>
         ) : null}
         <ul className="flex flex-col">
-          {methods.email || offered?.email !== false ? <MethodRow label={t("linking.method.email")} done={methods.email} /> : null}
+          {methods.email || emailOffered ? <MethodRow label={t("linking.method.email")} done={methods.email} /> : null}
           {methods.discord || offered?.discord !== false ? (
             <MethodRow label={t("linking.method.discord")} done={methods.discord} />
           ) : null}

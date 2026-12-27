@@ -288,6 +288,24 @@ export interface RandomTileResponse {
 }
 
 /** POST /:season/pixel/:tileX/:tileY request body (extra fields tolerated). */
+/** Tiles players may paint on, corners included. x0 above x1 goes round the edge of the world. */
+export interface PaintArea {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** GET /site/config */
+export interface SiteConfig {
+  /** Signup asks for an email. */
+  signupEmail: boolean;
+  /** Accounts can be linked and recovered by email. */
+  email: boolean;
+  /** null = the whole world. */
+  paintArea: PaintArea | null;
+}
+
 /** GET /antibot/config — what the SPA needs to show the human check. */
 export interface AntibotConfig {
   /** Public Turnstile site key; null = no human check on this server. */
@@ -471,6 +489,8 @@ export interface Alliance {
   treasury: number;
   /** The headquarters is a marker on everyone's map (paid once). */
   hqPublic: boolean;
+  /** Paid for already: making it public again is free. */
+  hqPaid?: boolean;
   avatarHash: string | null;
   bannerHash: string | null;
   /** Treasury prices, sent by the server so the UI never hard-codes them. */

@@ -1,5 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import { emailDeliveryAvailable } from "./account-security.js";
+import { emailDeliveryAvailable, emailEnabled } from "./account-security.js";
 import { heldTotal } from "./held-droplets.js";
 import { emitToStaff, emitToUser } from "./live.js";
 import { logModAction } from "./moderation-log.js";
@@ -89,7 +89,7 @@ export function warnIfNobodyCanLink(log: Pick<Console, "warn"> = console): boole
 	if (!requireLinkedToPaint() && !requireLinkedForSocial()) return false;
 	const offered = linkMethodsOffered();
 	// Dev and test accept an email without SMTP; a real server needs SMTP_HOST.
-	const email = Boolean(process.env["SMTP_HOST"]);
+	const email = emailEnabled() && Boolean(process.env["SMTP_HOST"]);
 	if (email || offered.discord || offered.form) return false;
 	if (requireLinkedForSocial()) {
 		log.warn("[config] REQUIRE_LINKED_FOR_SOCIAL is on, but players have no way to link an account: chat, friends, votes, pictures and event droplets stay locked for everyone but staff. Set LINK_FORM_ENABLED=true or turn REQUIRE_LINKED_FOR_SOCIAL off.");
@@ -304,7 +304,7 @@ export async function listLinkRequests(prisma: PrismaClient, status: LinkRequest
 	const ids = [...new Set(rows.flatMap(row => [row.userId, ...(row.decidedBy === null ? [] : [row.decidedBy])]))];
 	const [users, links] = ids.length > 0
 		? await Promise.all([
-			prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, nickname: true, createdAt: true, pixelsPainted: true, banned: true } }),
+			prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, nickname: true, createdAt: true, pixelsPainted: true, banned: true, discord: true, discordUserId: true } }),
 			prisma.userLink.findMany({ where: { userId: { in: ids } }, select: { userId: true } })
 		])
 		: [[], []];
@@ -322,6 +322,9 @@ export async function listLinkRequests(prisma: PrismaClient, status: LinkRequest
 				accountCreatedAt: user?.createdAt.toISOString() ?? null,
 				pixelsPainted: user?.pixelsPainted ?? 0,
 				banned: user?.banned ?? false,
+				// The Discord account that is linked now, by name when it is known.
+				discord: user?.discordUserId ? user.discord : null,
+				discordUserId: user?.discordUserId ?? null,
 				formLinked: linked.has(row.userId),
 				answers: parseAnswers(row.answers),
 				status: row.status,

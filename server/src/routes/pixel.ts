@@ -97,7 +97,7 @@ export default function (app: App) {
 					.json(createErrorResponse(validationError, HTTP_STATUS.BAD_REQUEST));
 			}
 
-			const result = await pixelService.getPixelInfo({ season: 0, tileX, tileY, x, y, viewerId: req.user?.id });
+			const result = await pixelService.getPixelInfo({ season: 0, tileX, tileY, x, y, viewerId: req.user?.id, viewerStaff: isStaffRole(req.user?.role) && !req.user?.suspended });
 			return res.json({
 				region: result.region,
 				paintedBy: result.paintedBy?.[0]

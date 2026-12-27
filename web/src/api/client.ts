@@ -189,8 +189,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 }
 
-function get<T>(path: string): Promise<T> {
-  return request<T>(path);
+function get<T>(path: string, options?: RequestOptions): Promise<T> {
+  return request<T>(path, options);
 }
 
 function post<T>(path: string, body?: unknown): Promise<T> {
@@ -233,6 +233,7 @@ export function createRealClient(): OpenplaceApi {
     addPaletteColor: (input) => post("/owner/palette", input),
     updatePaletteColor: (id, patch) => request(`/owner/palette/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
 
+    getSiteConfig: () => get("/site/config"),
     getAntibotConfig: () => get("/antibot/config"),
     getPaintTicket: () => get("/antibot/ticket"),
     verifyHuman: (token) => post("/antibot/verify", { token }),
@@ -243,7 +244,8 @@ export function createRealClient(): OpenplaceApi {
     resetPassword: (req) => post("/auth/reset-password", req),
 
     /* /me */
-    getMe: () => get("/me"),
+    // Never a kept copy: a tab the browser restores would show an old charge count.
+    getMe: () => get("/me", { cache: "no-store" }),
     updateMe: (req: UpdateMeRequest) => post("/me/update", req),
     getProfilePictures: () => get("/me/profile-pictures"),
     uploadProfilePicture: (image) => {
@@ -363,6 +365,7 @@ export function createRealClient(): OpenplaceApi {
     removeAllianceImage: (kind) => request(`/alliance/${kind}`, { method: "DELETE" }),
     allianceImageUrl: (hash) => `${API_BASE}/alliance/image/${encodeURIComponent(hash)}`,
     showAllianceHeadquarters: () => post("/alliance/hq/show"),
+    hideAllianceHeadquarters: () => post("/alliance/hq/hide"),
     getAllianceHqs: () => get("/alliances/hq"),
     /* Alliance social (group A) */
     getAllianceChat: (before) => get(before == null ? "/alliance/chat" : `/alliance/chat?before=${before}`),

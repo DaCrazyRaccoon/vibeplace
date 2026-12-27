@@ -29,6 +29,8 @@ export interface StreakClaimResponse {
 export interface SocialSettings {
   showOnline: boolean;
   allowFriendRequests: boolean;
+  /** Other players see the linked Discord account. Missing from an older server. */
+  showDiscord?: boolean;
 }
 
 /** One achievement kind with the tiers reached. */

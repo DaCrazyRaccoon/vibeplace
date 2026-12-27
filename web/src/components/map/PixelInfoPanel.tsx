@@ -7,6 +7,7 @@
  */
 import { AllianceCrest } from "@/components/map/AllianceCrest";
 import { CopyValue } from "@/components/ui/copy-value";
+import { DiscordAccount } from "@/components/social/DiscordAccount";
 import {useEffect, useState } from "react";
 import { BadgeCheck, Flag as FlagIcon, Heart, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -223,6 +224,7 @@ function PixelInfoBody() {
                 </div>
                 {painter.equippedFlag ? <Flag id={painter.equippedFlag} /> : null}
               </div>
+              {painter.discordUserId ? <DiscordAccount name={painter.discord} /> : null}
               {painter.paintedAt ? <PaintTime iso={painter.paintedAt} /> : null}
             </div>
           ) : null}

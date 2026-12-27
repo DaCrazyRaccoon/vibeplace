@@ -132,6 +132,8 @@ const rows: Row[] = [
   { name: "removeAllianceImage avatar", call: (a) => a.removeAllianceImage("avatar"), method: "DELETE", path: "/alliance/avatar" },
   { name: "removeAllianceImage banner", call: (a) => a.removeAllianceImage("banner"), method: "DELETE", path: "/alliance/banner" },
   { name: "showAllianceHeadquarters", call: (a) => a.showAllianceHeadquarters(), method: "POST", path: "/alliance/hq/show" },
+  { name: "hideAllianceHeadquarters", call: (a) => a.hideAllianceHeadquarters(), method: "POST", path: "/alliance/hq/hide" },
+  { name: "getSiteConfig", call: (a) => a.getSiteConfig(), method: "GET", path: "/site/config" },
   { name: "getAllianceHqs", call: (a) => a.getAllianceHqs(), method: "GET", path: "/alliances/hq" },
   /* Alliance social (group A) */
   { name: "getAllianceChat", call: (a) => a.getAllianceChat(), method: "GET", path: "/alliance/chat" },

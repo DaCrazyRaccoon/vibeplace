@@ -32,6 +32,26 @@ beforeEach(() => {
   writeText = installClipboard();
 });
 
+describe("the painter's Discord", () => {
+  const open = async (discord: string | null, discordUserId: string | null) => {
+    apiMock.getPixelInfo.mockResolvedValue(makePixelInfo({ paintedBy: makePainter({ discord, discordUserId }) }));
+    openPanel();
+    render(<PixelInfoPanel />);
+    await screen.findByText(/^Painted/);
+  };
+
+  it("shows and copies the linked account", async () => {
+    await open("sam", "123");
+    fireEvent.click(screen.getByRole("button", { name: "Copy Discord name: sam" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("sam"));
+  });
+
+  it("shows nothing for a name that was only typed", async () => {
+    await open("sam", null);
+    expect(screen.queryByText("sam")).toBeNull();
+  });
+});
+
 describe("PixelInfoPanel shell", () => {
   it("renders nothing on desktop while closed", () => {
     render(<PixelInfoPanel />);

@@ -43,6 +43,7 @@ import store from "./routes/store.js";
 import userTemplates from "./routes/user-templates.js";
 import users from "./routes/users.js";
 import link from "./routes/link.js";
+import siteConfig from "./routes/site-config.js";
 import templateRestore from "./routes/template-restore.js";
 import { TEMPLATE_BODY_LIMIT } from "./services/user-templates.js";
 import { isCrossSiteWrite } from "./utils/cross-site.js";
@@ -356,6 +357,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	userTemplates(app);
 	users(app);
 	link(app);
+	siteConfig(app);
 	templateRestore(app);
 	
 	// Static SPA frontend (React build in ./frontend), for GET and HEAD only.

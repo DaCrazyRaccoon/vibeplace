@@ -146,6 +146,7 @@ function requestShareProof(labels: ShareCheckLabels): Promise<string> {
       clearTimeout(timeout);
       window.removeEventListener("message", receive);
       window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("focusout", keepFocus, true);
       root.remove();
       if (error) reject(error);
       else resolve(proof!);
@@ -157,10 +158,22 @@ function requestShareProof(labels: ShareCheckLabels): Promise<string> {
       if (data.type === "openplace-template-share-error") finish(new Error("share check failed"));
     };
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") finish(new ShareCheckCancelled("share check cancelled"));
+      if (event.key !== "Escape") return;
+      // Only this check closes, not the dialog under it.
+      event.stopPropagation();
+      finish(new ShareCheckCancelled("share check cancelled"));
     };
+    // The template dialog under this box is modal: it takes the pointer from
+    // the rest of the page, closes on a press outside and pulls focus back.
+    // None of that may reach the check.
+    const keepFocus = (event: FocusEvent) => {
+      if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) event.stopImmediatePropagation();
+    };
+    for (const type of ["pointerdown", "mousedown", "touchstart", "focusin"]) {
+      root.addEventListener(type, (event) => event.stopPropagation());
+    }
     const timeout = setTimeout(() => finish(new Error("share check timed out")), PROOF_TIMEOUT_MS);
-    root.className = "fixed inset-0 z-[2147483647] grid place-items-center bg-black/60 p-4";
+    root.className = "pointer-events-auto fixed inset-0 z-[2147483647] grid place-items-center bg-black/60 p-4";
     root.setAttribute("role", "dialog");
     root.setAttribute("aria-modal", "true");
     root.setAttribute("aria-label", labels.title);
@@ -175,10 +188,13 @@ function requestShareProof(labels: ShareCheckLabels): Promise<string> {
     cancel.addEventListener("click", () => finish(new ShareCheckCancelled("share check cancelled")));
     window.addEventListener("message", receive);
     window.addEventListener("keydown", onKey, true);
+    window.addEventListener("focusout", keepFocus, true);
     frame.src = `${SHARE_SERVICE_ORIGIN}/v1/challenge`;
     box.append(title, frame, cancel);
     root.appendChild(box);
     document.body.appendChild(root);
+    // The keyboard starts in this box, not in the dialog under it.
+    cancel.focus();
   });
 }
 

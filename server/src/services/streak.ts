@@ -225,18 +225,20 @@ export async function claimStreak(prisma: PrismaClient, userId: number, now: Dat
 export interface SocialSettings {
 	showOnline: boolean;
 	allowFriendRequests: boolean;
+	/** Other players see the linked Discord account. */
+	showDiscord: boolean;
 }
 
 export async function socialSettings(db: Db, userId: number): Promise<SocialSettings> {
 	const row = await db.userSocialSettings.findUnique({ where: { userId } });
-	return { showOnline: row?.showOnline ?? true, allowFriendRequests: row?.allowFriendRequests ?? true };
+	return { showOnline: row?.showOnline ?? true, allowFriendRequests: row?.allowFriendRequests ?? true, showDiscord: row?.showDiscord ?? true };
 }
 
-/** Changes one or both switches. Anything but a boolean is refused. */
+/** Changes one or more switches. Anything but a boolean is refused. */
 export async function setSocialSettings(prisma: PrismaClient, userId: number, body: unknown): Promise<SocialSettings> {
 	const input = (body !== null && typeof body === "object" ? body : {}) as Record<string, unknown>;
 	const data: Partial<SocialSettings> = {};
-	for (const field of ["showOnline", "allowFriendRequests"] as const) {
+	for (const field of ["showOnline", "allowFriendRequests", "showDiscord"] as const) {
 		if (input[field] === undefined) continue;
 		if (typeof input[field] !== "boolean") {
 			throw new SocialError(`${field} must be true or false`, 400);
@@ -265,7 +267,7 @@ export async function meSocialFields(prisma: PrismaClient, userId: number): Prom
 					.getTime() + DAY_MS)
 					.toISOString() 
 			},
-			social: { showOnline: true, allowFriendRequests: true }
+			social: { showOnline: true, allowFriendRequests: true, showDiscord: true }
 		};
 	}
 }

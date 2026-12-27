@@ -130,6 +130,8 @@ export interface OpenplaceApi {
   }): Promise<SuccessResponse & { recoveryCode?: string }>;
 
   /* ---------------- Anti-bot (routes/antibot.ts in the backend patch) ---------------- */
+  /** The owner's switches that change what the pages show. */
+  getSiteConfig(): Promise<import("./types").SiteConfig>;
   getAntibotConfig(): Promise<AntibotConfig>;
   /** A short-lived signed paint ticket for this session. */
   getPaintTicket(): Promise<{ ticket: string; expiresAt: number }>;
@@ -250,6 +252,8 @@ export interface OpenplaceApi {
   allianceImageUrl(hash: string): string;
   /** Leader: show the headquarters on everyone's map (paid once from the treasury). */
   showAllianceHeadquarters(): Promise<{ success: true; treasury: number }>;
+  /** Off the public map (leaders). Free, and showing it again is free too. */
+  hideAllianceHeadquarters(): Promise<{ success: true }>;
   /** Public: every headquarters shown on the map. */
   getAllianceHqs(): Promise<AllianceHqMarker[]>;
   /* Alliance social (group A) */

@@ -193,6 +193,8 @@ export default function (app: App) {
 	app.get("/me", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			const result = await userService.getUserProfile(req.user!.id);
+			// Holds the charge count of this moment: a tab the browser restores must not get a kept copy.
+			res.setHeader("Cache-Control", "private, no-store");
 			return res.json(result);
 		} catch (error) {
 			return handleServiceError(error as Error, res);

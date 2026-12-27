@@ -19,6 +19,7 @@
  */
 import { create } from "zustand";
 import { api, ApiError, SEASON, type PaintResponse } from "@/api";
+import { pixelsInArea, useSiteConfig } from "@/lib/site-config";
 import { useAuthStore } from "@/stores/auth";
 import { isAdminRole } from "@/lib/roles";
 import { getAvailableCharges, spendCharges } from "@/components/paint/use-charges";
@@ -283,6 +284,15 @@ interface QueueSlice {
   queueCost: number;
 }
 
+/** The pixels a player may paint: all of them, or those in the owner's paint area (admins are not bound). */
+function insidePaintArea(pixels: QueuedPixelInput[], role: string | undefined): QueuedPixelInput[] {
+  const area = useSiteConfig.getState().config.paintArea;
+  if (!area || isAdminRole(role)) return pixels;
+  const inside = pixelsInArea(area, pixels);
+  if (inside.length < pixels.length) useSiteConfig.setState((state) => ({ outside: state.outside + 1 }));
+  return inside;
+}
+
 /**
  * Enqueue into a queue (pure; the store's enqueueMany rules). Returns the
  * same slice when nothing was added or recoloured, so the store does not
@@ -302,7 +312,7 @@ function enqueueInto(slice: QueueSlice, pixels: QueuedPixelInput[]): QueueSlice 
   let cost = slice.queueCost;
   let added = 0;
   let rejected = 0;
-  for (const p of pixels) {
+  for (const p of insidePaintArea(pixels, user?.role)) {
     const key = coordKey(p);
     const at = index.get(key);
     if (at !== undefined) {

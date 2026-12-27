@@ -236,7 +236,7 @@ describe("migration files (prisma/migrations)", () => {
 				}
 			}
 		}
-		expect(droppedColumns).toBe(34);
+		expect(droppedColumns).toBe(35);
 	});
 
 	it("a rollback.sql with a pre-check runs every pre-check before its first change (it stops before any change)", () => {
