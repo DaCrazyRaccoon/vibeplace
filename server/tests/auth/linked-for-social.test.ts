@@ -60,24 +60,26 @@ describe("REQUIRE_LINKED_FOR_SOCIAL", () => {
 	it("refuses every locked action to an account that is not linked, and leaves the rest open", async () => {
 		const { agent: a } = await session();
 		const other = await createUser();
-		const answers = await Promise.all([
-			a.post("/alliance")
+		// One at a time: supertest closes the server they share when the first one ends.
+		const locked = [
+			() => a.post("/alliance")
 				.send({ name: "locked" }),
-			a.post("/alliance/treasury/donate")
+			() => a.post("/alliance/treasury/donate")
 				.send({ amount: 1 }),
-			a.post("/alliance/chat")
+			() => a.post("/alliance/chat")
 				.send({ body: "hi" }),
-			a.post(`/users/${other.id}/kudos`),
-			a.put("/me/showcase/0")
+			() => a.post(`/users/${other.id}/kudos`),
+			() => a.put("/me/showcase/0")
 				.send({ title: "x", x: 0, y: 0, w: 10, h: 10 }),
-			a.post("/friends/request")
+			() => a.post("/friends/request")
 				.send({ userId: other.id }),
-			a.post("/event/polls/1/vote")
+			() => a.post("/event/polls/1/vote")
 				.send({ optionId: 1 }),
-			a.post("/gallery")
+			() => a.post("/gallery")
 				.send({ templateId: 1, title: "x" })
-		]);
-		for (const res of answers) {
+		];
+		for (const send of locked) {
+			const res = await send();
 			expect(res.status, res.text)
 				.toBe(403);
 			expect(res.body)
