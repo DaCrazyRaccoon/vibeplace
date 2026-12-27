@@ -170,7 +170,7 @@ describe("link form: who may call what", () => {
 		expect(res.status)
 			.toBe(200);
 		expect(res.body)
-			.toEqual({ paintRequiresLink: true, methods: { email: true, discord: false, form: true } });
+			.toEqual({ paintRequiresLink: true, socialRequiresLink: false, methods: { email: true, discord: false, form: true } });
 	});
 });
 

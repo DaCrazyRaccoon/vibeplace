@@ -6,6 +6,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { api, ApiError, type ShowcaseEntry } from "@/api";
+import { showedLinkRefusal } from "@/components/account/social-link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -58,7 +59,7 @@ function ShowcaseForm({ rect, userId, onDone }: { rect: MeasuredRect; userId: nu
         toast.success(t("showcase.added"));
         onDone();
       })
-      .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
+      .catch((e: unknown) => showedLinkRefusal(e) || toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
       .finally(() => setBusy(false));
   };
 

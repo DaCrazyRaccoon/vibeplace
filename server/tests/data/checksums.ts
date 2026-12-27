@@ -104,6 +104,7 @@ export const TABLES_IN_FK_ORDER = [
 	"DiscordTicketMessage",
 	"TicketReminder",
 	"VpnAllowance",
+	"HeldDroplets",
 	"Kudos",
 	"AllianceRegionClaim",
 	"FavoriteFolder",
@@ -117,7 +118,7 @@ export const MIGRATIONS_TABLE = "_prisma_migrations";
 /** Columns folded into the per-row CRC of Pixel: identity, position, colour and painter. */
 export const PIXEL_CRC_COLUMNS = ["id", "tileX", "tileY", "x", "y", "colorId", "paintedBy"] as const;
 
-const IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const IDENTIFIER = /^[A-Z_a-z]\w*$/;
 
 /** Backtick-quotes a table or column name; refuses anything that is not a plain identifier. */
 export function quoteIdentifier(name: string): string {
@@ -623,7 +624,8 @@ export function localMigrations(migrationsDir: string): LocalMigration[] {
 		.filter(entry => {
 			const full = path.join(migrationsDir, entry);
 			return statSync(full)
-				.isDirectory() && statSync(path.join(full, "migration.sql"), { throwIfNoEntry: false })?.isFile() === true;
+				.isDirectory() && statSync(path.join(full, "migration.sql"), { throwIfNoEntry: false })
+				?.isFile() === true;
 		})
 		.sort()
 		.map(name => {
@@ -802,10 +804,21 @@ async function digestCommand(rest: string[]): Promise<void> {
 	let columnsFrom: DigestSnapshot | undefined;
 	let chunkSize: number | undefined;
 	for (let i = 0; i < rest.length; i++) {
-		if (rest[i] === "--tables") tables = rest[++i]!.split(",");
-		else if (rest[i] === "--columns-from") columnsFrom = JSON.parse(readFileSync(rest[++i]!, "utf8")) as DigestSnapshot;
-		else if (rest[i] === "--chunk") chunkSize = Number(rest[++i]);
-		else usage();
+		switch (rest[i]) {
+		case "--tables":
+			tables = rest[++i]!.split(",");
+			break;
+		
+		case "--columns-from":
+			columnsFrom = JSON.parse(readFileSync(rest[++i]!, "utf8")) as DigestSnapshot;
+			break;
+		
+		case "--chunk":
+			chunkSize = Number(rest[++i]);
+			break;
+		
+		default: usage();
+		}
 	}
 	const { PrismaClient } = await import("@prisma/client");
 	const prisma = new PrismaClient({ datasourceUrl: url });
@@ -818,8 +831,10 @@ async function digestCommand(rest: string[]): Promise<void> {
 			digests.push(await tableDigest(prisma, table, { ...(columns ? { columns } : {}), ...(chunkSize ? { chunkSize } : {}) }));
 			console.error(`${table}: ${digests.at(-1)!.rows} rows, ${Date.now() - started} ms`);
 		}
-		const result: DigestSnapshot = { takenAt: new Date()
-			.toISOString(), digests, migrations: await appliedMigrations(prisma) };
+		const result: DigestSnapshot = {
+			takenAt: new Date()
+				.toISOString(), digests, migrations: await appliedMigrations(prisma) 
+		};
 		process.stdout.write(`${JSON.stringify(result, null, 1)}\n`);
 	} finally {
 		await prisma.$disconnect();

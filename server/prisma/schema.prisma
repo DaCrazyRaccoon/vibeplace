@@ -1327,3 +1327,17 @@ model VpnAllowance {
   allowedById Int
   createdAt   DateTime @default(now())
 }
+
+/// Event droplets kept for an account until it is linked (services/held-droplets.ts).
+model HeldDroplets {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  eventId   Int
+  droplets  Int
+  createdAt DateTime  @default(now())
+  /** When they went to the balance; null while they are held. */
+  paidAt    DateTime?
+
+  @@index([paidAt, userId])
+  @@index([eventId])
+}

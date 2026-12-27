@@ -856,6 +856,7 @@ link form (a `UserLink` row). `isLinkedAccount` in the service is the one rule.
 | Setting (`.env`) | Default | Meaning |
 |---|---|---|
 | `REQUIRE_LINKED_TO_PAINT` | `false` | `true`: `POST /:season/pixel/:tileX/:tileY` answers `403 { error, code: "link_required", status }` for an account that is not linked. Staff (moderators, admins, the owner) are exempt. Checked after the suspension checks, before the human check. At start the server logs a warning when this is on and no way to link exists (no `SMTP_HOST`, no Discord, form off). |
+| `REQUIRE_LINKED_FOR_SOCIAL` | `false` | `true`: `403 { error, code: "link_required", status }` for an account that is not linked on `POST /alliance`, `/alliance/treasury/donate`, `/alliance/chat`, `/users/:id/kudos`, `/friends/request`, `/event/polls/:pollId/vote`, `/gallery`, `/me/profile-picture` and `PUT /me/showcase/:slot`. Event droplets of such an account go to `HeldDroplets` (migration `20261226000100_held_droplets`) and are paid by the event sweep within 30 seconds of linking. Staff are exempt. `GET /me` answers `socialRequiresLink` and `heldDroplets`. |
 | `LINK_FORM_ENABLED` | `false` | `true`: players can send the link form. |
 | `LINK_FORM_QUESTIONS` | one question | Up to 5 questions separated by `\|`, 120 characters each. Default: "Who are you and how did you find this server?" |
 

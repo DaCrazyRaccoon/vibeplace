@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { Check, Vote } from "lucide-react";
 import { api, ApiError } from "@/api";
 import type { EventPoll, EventPollList, EventPollOption } from "@/api/types";
+import { showedLinkRefusal } from "@/components/account/social-link";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -199,7 +200,7 @@ export function EventPolls({
         refresh();
       })
       .catch((error: unknown) => {
-        toast.error(error instanceof ApiError && error.status < 500 && error.message ? error.message : t("poll.voteError"));
+        if (!showedLinkRefusal(error)) toast.error(error instanceof ApiError && error.status < 500 && error.message ? error.message : t("poll.voteError"));
         refresh();
       })
       .finally(() => setBusy(null));

@@ -13,6 +13,7 @@
  * leader allows them back, and the member list is for leaders only (members
  * see the ranking, which lists members who painted since they joined).
  */
+import { LinkNotice, showedLinkRefusal, useSocialNeedsLink } from "@/components/account/social-link";
 import { AllianceCrest } from "@/components/map/AllianceCrest";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
@@ -130,6 +131,7 @@ function RowSkeleton() {
 
 function NoAlliance({ onJoined }: { onJoined: () => void }) {
   const t = useT();
+  const needsLink = useSocialNeedsLink();
   const [name, setName] = useState("");
   const [invite, setInvite] = useState("");
   const [busy, setBusy] = useState(false);
@@ -142,6 +144,7 @@ function NoAlliance({ onJoined }: { onJoined: () => void }) {
         onJoined();
       })
       .catch((e: unknown) => {
+        if (showedLinkRefusal(e)) return;
         const forbidden = e instanceof ApiError && e.status === 403;
         toast.error(t(forbidden ? "alliance.error.banned" : errorKey(e, failed)));
       })
@@ -180,24 +183,28 @@ function NoAlliance({ onJoined }: { onJoined: () => void }) {
           </Button>
         </div>
       </form>
-      <form onSubmit={create} className="space-y-1.5">
-        <Label htmlFor="alliance-name">{t("alliance.create.label")}</Label>
-        <div className="flex gap-2">
-          <Input
-            id="alliance-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={ALLIANCE_NAME_MAX}
-            placeholder={t("alliance.create.placeholder")}
-            autoComplete="off"
-            enterKeyHint="done"
-            className="h-10 min-w-0 flex-1 max-sm:h-11"
-          />
-          <Button type="submit" variant="outline" className="h-10 max-sm:h-11" disabled={busy || name.trim().length === 0}>
-            {t("alliance.create")}
-          </Button>
-        </div>
-      </form>
+      {needsLink ? (
+        <LinkNotice text="linking.social.alliance" />
+      ) : (
+        <form onSubmit={create} className="space-y-1.5">
+          <Label htmlFor="alliance-name">{t("alliance.create.label")}</Label>
+          <div className="flex gap-2">
+            <Input
+              id="alliance-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={ALLIANCE_NAME_MAX}
+              placeholder={t("alliance.create.placeholder")}
+              autoComplete="off"
+              enterKeyHint="done"
+              className="h-10 min-w-0 flex-1 max-sm:h-11"
+            />
+            <Button type="submit" variant="outline" className="h-10 max-sm:h-11" disabled={busy || name.trim().length === 0}>
+              {t("alliance.create")}
+            </Button>
+          </div>
+        </form>
+      )}
     </div>
   );
 }

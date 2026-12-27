@@ -77,6 +77,7 @@ A number that is empty, not a number or below its minimum uses the default.
 | `ANTIBOT_LOG_DAYS` | `30` | Days the paint log is kept. |
 | `ANTIBOT_SIGNUP_48_ATTEMPTS` | `6` | Signups per signup window from one IPv6 /48 (with `ANTIBOT_ENABLED`). |
 | `REQUIRE_LINKED_TO_PAINT` | `false` | `true` = only linked accounts can paint. Needs a way to link: email, Discord or the form below. Without one, nobody can paint. |
+| `REQUIRE_LINKED_FOR_SOCIAL` | `false` | `true` = chat, friend requests, kudos, new alliances, treasury donations, votes, gallery uploads and pictures need a linked account. Event droplets of other players wait until they link. |
 | `LINK_FORM_ENABLED` | `false` | `true` = players can link with a form that an admin reviews. For servers without email or a Discord bot. |
 | `LINK_FORM_QUESTIONS` | empty | The questions of that form: up to 5, separated by `\|`. Example: `LINK_FORM_QUESTIONS="Who invited you?\|What will you paint?"` |
 | `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `DISCORD_REDIRECT_URL` | unset | Discord account linking. |
@@ -102,6 +103,9 @@ canvas snapshots and the event media survive a restart and an update.
 **Only linked accounts paint.** Set `REQUIRE_LINKED_TO_PAINT=true`. Players then link an
 account with an email, with Discord or with the form (`LINK_FORM_ENABLED=true`) before they
 paint. `./vibeplace.sh setup` asks about all three and warns when no way to link is set up.
+
+**Painting for everyone, the rest for linked accounts.** Set `REQUIRE_LINKED_FOR_SOCIAL=true` in
+`app.env`. It keeps throwaway accounts out of chat, votes and event rewards.
 
 **A private site for friends.** Keep the test mode and share it on your home network, or put a
 public site behind [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/).

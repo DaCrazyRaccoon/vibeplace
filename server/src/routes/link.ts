@@ -3,7 +3,7 @@ import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
 import {
 	cleanStaffNote, decideLinkRequest, LinkError, linkFormView, linkMethodsOffered, LinkRequestFilter, listLinkRequests,
-	pendingLinkRequests, removeFormLink, requireLinkedToPaint, submitLinkRequest
+	pendingLinkRequests, removeFormLink, requireLinkedForSocial, requireLinkedToPaint, submitLinkRequest
 } from "../services/link.js";
 import { rateLimiter } from "../services/rate-limiter.js";
 import { AuthenticatedRequest } from "../types/index.js";
@@ -38,7 +38,7 @@ export default function (app: App) {
 	/** Public: whether painting needs a linked account and which ways to link exist. No secrets. */
 	app.get("/link/config", (_req, res) => {
 		res.setHeader("Cache-Control", "no-store");
-		return res.json({ paintRequiresLink: requireLinkedToPaint(), methods: linkMethodsOffered() });
+		return res.json({ paintRequiresLink: requireLinkedToPaint(), socialRequiresLink: requireLinkedForSocial(), methods: linkMethodsOffered() });
 	});
 
 	app.get("/me/link-form", authMiddleware, async (req: AuthenticatedRequest, res) => {

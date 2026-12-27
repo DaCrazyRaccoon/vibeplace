@@ -13,6 +13,7 @@ import { Link } from "react-router";
 import { toast } from "sonner";
 import { api } from "@/api";
 import { ApiError, type GalleryEntry, type GalleryLimits, type GallerySort } from "@/api/types";
+import { LinkNotice, showedLinkRefusal, useSocialNeedsLink } from "@/components/account/social-link";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CopyValue } from "@/components/ui/copy-value";
@@ -431,6 +432,7 @@ function Mine({ onChanged }: { onChanged: () => void }) {
   const titleOk = [...cleanTitle].length >= limits.titleMin;
   const tagsOk = tagList.length <= limits.maxTags && tagList.every((tag) => [...tag].length >= limits.tagMin && [...tag].length <= limits.tagMax && /^[\p{L}\p{N}-]+$/u.test(tag));
 
+  const needsLink = useSocialNeedsLink();
   const publish = () => {
     if (!chosen || chosen.remoteId == null) return;
     setPublishing(true);
@@ -445,6 +447,7 @@ function Mine({ onChanged }: { onChanged: () => void }) {
         refetch();
       })
       .catch((error: unknown) => {
+        if (showedLinkRefusal(error)) return;
         const key = error instanceof ApiError ? PUBLISH_ERRORS[error.status] : undefined;
         toast.error(t(key ?? "gallery.publish.error", { max: limits.maxEntries, hours: limits.minAccountAgeHours, pixels: limits.minPixels.toLocaleString() }));
       })
@@ -477,7 +480,9 @@ function Mine({ onChanged }: { onChanged: () => void }) {
         }}
       >
         <h3 className="text-sm font-semibold">{t("gallery.publish.title")}</h3>
-        {publishable.length === 0 ? (
+        {needsLink ? (
+          <LinkNotice text="linking.social.publish" />
+        ) : publishable.length === 0 ? (
           <p className="text-sm text-text-muted">{t("gallery.publish.none")}</p>
         ) : (
           <>

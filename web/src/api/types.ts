@@ -220,6 +220,8 @@ export interface MeProfile {
   linkMethods?: import("./types-link").LinkMethods;
   linkForm?: { enabled: boolean; status: import("./types-link").LinkFormStatus };
   paintRequiresLink?: boolean;
+  socialRequiresLink?: boolean;
+  heldDroplets?: number;
 }
 
 export interface UpdateMeRequest {
@@ -2097,7 +2099,7 @@ export class ApiError extends Error {
     return this.status === 403 && this.body?.code === "vpn_blocked";
   }
 
-  /** 403 "link_required": this server lets only linked accounts paint (Group F). */
+  /** 403 "link_required": this action needs a linked account (Group F). */
   get needsLink(): boolean {
     return this.status === 403 && this.body?.code === "link_required";
   }

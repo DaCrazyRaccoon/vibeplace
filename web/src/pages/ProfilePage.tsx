@@ -3,6 +3,7 @@
  * name, badges, alliance, numbers, achievements and showcase; a signed-in
  * visitor can send a friend request, and the owner can remove artworks.
  */
+import { showedLinkRefusal } from "@/components/account/social-link";
 import { AllianceCrest } from "@/components/map/AllianceCrest";
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
@@ -78,7 +79,7 @@ function FriendActions({ profile, onChanged }: { profile: PublicProfile; onChang
         setConfirmRemove(false);
         onChanged(result.state);
       })
-      .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
+      .catch((e: unknown) => showedLinkRefusal(e) || toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
       .finally(() => setBusy(false));
   };
   const button = "touch-manipulation select-none max-sm:h-11";
@@ -162,7 +163,7 @@ function KudosButton({ profile, onGiven }: { profile: PublicProfile; onGiven: (c
             toast.success(t("kudos.sent", { name: profile.name }));
             onGiven(result.count);
           })
-          .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
+          .catch((e: unknown) => showedLinkRefusal(e) || toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
           .finally(() => setBusy(false));
       }}
     >

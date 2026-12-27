@@ -25,6 +25,7 @@ import { useAuthStore } from "@/stores/auth";
 import { useMap } from "@/map";
 import { countryById } from "@/game/countries";
 import { useMapUi } from "./map-ui-store";
+import { LinkNotice, showedLinkRefusal, useSocialNeedsLink } from "@/components/account/social-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -633,7 +634,7 @@ function GiveForm({ onChanged }: { onChanged: () => void }) {
       })
       .catch((e: unknown) => {
         setConfirmOpen(false);
-        toast.error(messageOf(e, t("alliance.error.action")));
+        if (!showedLinkRefusal(e)) toast.error(messageOf(e, t("alliance.error.action")));
       })
       .finally(() => setBusy(false));
   };
@@ -696,6 +697,7 @@ const ENTRY_SKELETON = "h-[3.375rem]";
 
 export function AllianceTreasuryTab({ alliance, onChanged }: { alliance: Alliance; onChanged: () => void }) {
   const t = useT();
+  const needsLink = useSocialNeedsLink();
   const [entries, setEntries] = useState<AllianceTreasuryEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -721,7 +723,7 @@ export function AllianceTreasuryTab({ alliance, onChanged }: { alliance: Allianc
 
   return (
     <div className="space-y-4">
-      <GiveForm onChanged={onChanged} />
+      {needsLink ? <LinkNotice text="linking.social.donate" /> : <GiveForm onChanged={onChanged} />}
       <div className="space-y-1.5">
         <h3 className={HEADING}>{t("alliance.treasury.entries")}</h3>
         {failed ? (

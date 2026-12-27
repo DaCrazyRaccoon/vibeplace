@@ -1,6 +1,7 @@
 import { App } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { linkedForSocial } from "../middleware/linked.js";
 import { AllianceActionError } from "../services/alliance-additions.js";
 import {
 	activityPage,
@@ -70,7 +71,7 @@ export default function (app: App, allianceService: AllianceService) {
 		}
 	});
 
-	app.post("/alliance/chat", authMiddleware, async (req: AuthenticatedRequest, res) => {
+	app.post("/alliance/chat", authMiddleware, linkedForSocial, async (req: AuthenticatedRequest, res) => {
 		try {
 			countWrite(req, "alliance-chat", CHAT_RATE_LIMIT, CHAT_RATE_WINDOW_MS, "You are sending messages too fast. Wait a few seconds.");
 			return res.json(await postChat(prisma, req.user!.id, req.body?.body, req.user!.suspended !== false));

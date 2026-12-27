@@ -1,6 +1,7 @@
 import { deflateSync, inflateSync } from "node:zlib";
 import { Prisma, PrismaClient } from "@prisma/client";
 import sharp from "sharp";
+import { HELD_LINE, heldPlayers, payEventDroplets } from "./held-droplets.js";
 import { emitToAll } from "./live.js";
 import { resetBlindAreas } from "./blind-canvas.js";
 import { NotificationService } from "./notification.js";
@@ -403,11 +404,7 @@ async function payAwards(tx: Prisma.TransactionClient, eventId: number, awards: 
 	const fresh = awards.filter(a => !taken.has(`${a.userId}|${a.kind}|${a.refKey}`));
 	if (fresh.length === 0) return [];
 	await tx.gameEventAward.createMany({ data: fresh.map(a => ({ eventId, ...a })) });
-	// In id order, so two transactions never wait for each other's rows.
-	for (const award of fresh.filter(a => a.droplets > 0)
-		.toSorted((a, b) => a.userId - b.userId)) {
-		await tx.user.update({ where: { id: award.userId }, data: { droplets: { increment: award.droplets } } });
-	}
+	await payEventDroplets(tx, eventId, fresh);
 	return fresh;
 }
 
@@ -487,11 +484,18 @@ async function namesOf(db: Db, userIds: number[]): Promise<Map<number, string>> 
 	return new Map(users.map(u => [u.id, u.nickname || u.name]));
 }
 
-async function notifyMany(prisma: PrismaClient, items: { userId: number; title: string; message: string }[]): Promise<void> {
+/** Payout notices of one event; droplets that are held say so. */
+async function notifyMany(prisma: PrismaClient, eventId: number, items: { userId: number; title: string; message: string }[]): Promise<void> {
 	if (items.length === 0) return;
 	try {
+		const held = await heldPlayers(prisma, eventId);
 		await new NotificationService(prisma)
-			.createMany(items.map(item => ({ ...item, icon: "event", sendingUserId: item.userId })));
+			.createMany(items.map(item => ({
+				...item,
+				message: held.has(item.userId) ? `${item.message}\n\n${HELD_LINE}` : item.message,
+				icon: "event",
+				sendingUserId: item.userId
+			})));
 	} catch (error) {
 		console.error("[GameEvent] notifications failed:", error);
 	}
@@ -523,7 +527,7 @@ async function payMilestones(prisma: PrismaClient, eventId: number): Promise<voi
 	}, PLAY_TX);
 	if (!paid) return;
 	invalidateEventCache();
-	await notifyMany(prisma, paid.written.map(award => ({
+	await notifyMany(prisma, eventId, paid.written.map(award => ({
 		userId: award.userId,
 		title: `Milestone reached: ${paid.event.title}`,
 		message: `The event "${paid.event.title}" reached ${award.refKey}%. You earned **${award.droplets.toLocaleString()} droplets**. Keep painting!`
@@ -629,7 +633,7 @@ async function completeStop(prisma: PrismaClient, eventId: number, stopIndex: nu
 	const { event, config, written, last } = done;
 	const what = event.type === "tilebuild" ? "Tile" : "Stop";
 	const label = `${what} ${stopIndex + 1} of ${config.stops.length}`;
-	await notifyMany(prisma, written.map(award => ({
+	await notifyMany(prisma, eventId, written.map(award => ({
 		userId: award.userId,
 		title: `${what} complete: ${event.title}`,
 		message: `${label} of "${event.title}" is complete. You placed ${award.pixels.toLocaleString()} pixel(s) of it and earned **${award.droplets.toLocaleString()} droplets**.`
@@ -790,7 +794,7 @@ async function claimSpot(prisma: PrismaClient, eventId: number, spotIndex: numbe
 	if (!claimed) return;
 	invalidateEventCache();
 	const { event, spot, winners, spotFull, allFound } = claimed;
-	await notifyMany(prisma, [{
+	await notifyMany(prisma, eventId, [{
 		userId,
 		title: `Treasure found: ${event.title}`,
 		message: `You found treasure ${spotIndex + 1} of "${event.title}" and earned **${spot.droplets.toLocaleString()} droplets**.`
@@ -1303,14 +1307,7 @@ function settleTransaction(prisma: PrismaClient, eventId: number) {
 		}))
 			.sort((a, b) => b.pixels - a.pixels);
 
-		// In id order, so two transactions never wait for each other's rows.
-		const paid = participants.filter(p => p.droplets > 0);
-		for (const p of paid.toSorted((a, b) => a.userId - b.userId)) {
-			await tx.user.update({
-				where: { id: p.userId },
-				data: { droplets: { increment: p.droplets } }
-			});
-		}
+		await payEventDroplets(tx, eventId, participants);
 		await tx.gameEvent.update({
 			where: { id: eventId },
 			data: { payouts: JSON.stringify({ totalPixels, participants }) }
@@ -1372,6 +1369,7 @@ async function announceSettlement(prisma: PrismaClient, eventId: number, settled
 	const ranked = rankParticipants(participants);
 	const rankOf = new Map(ranked.map((p, index) => [p.userId, index + 1]));
 	const mosaic = event.type === "mosaic" ? await mosaicRecap(prisma, event) : null;
+	const held = await heldPlayers(prisma, event.id);
 	const teamResult = (team: number): string => {
 		if (!clash || clash.winners.length === 0) return "No team scored";
 		if (!clash.winners.includes(team)) return "Did not win";
@@ -1385,6 +1383,7 @@ async function announceSettlement(prisma: PrismaClient, eventId: number, settled
 			`**Pixels** ${p.pixels.toLocaleString()}`,
 			`**Share** ${p.percent}% of the event`,
 			`**Droplets** ${p.droplets.toLocaleString()}`,
+			held.has(p.userId) ? HELD_LINE : null,
 			clash && team !== undefined ? `**Team** ${clash.names[team] ?? `Team ${team + 1}`}` : null,
 			clash && team !== undefined
 				? `**Team result** ${teamResult(team)}, ${(clash.scores[team] ?? 0).toLocaleString()} pixel(s)`

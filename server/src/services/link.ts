@@ -1,5 +1,6 @@
 import { Prisma, PrismaClient } from "@prisma/client";
 import { emailDeliveryAvailable } from "./account-security.js";
+import { heldTotal } from "./held-droplets.js";
 import { emitToStaff, emitToUser } from "./live.js";
 import { logModAction } from "./moderation-log.js";
 import { NotificationService } from "./notification.js";
@@ -26,6 +27,11 @@ function flag(name: string): boolean {
 /** REQUIRE_LINKED_TO_PAINT: only linked accounts (and staff) paint. */
 export function requireLinkedToPaint(): boolean {
 	return flag("REQUIRE_LINKED_TO_PAINT");
+}
+
+/** REQUIRE_LINKED_FOR_SOCIAL: social actions and event droplets need a linked account (middleware/linked.ts, held-droplets.ts). */
+export function requireLinkedForSocial(): boolean {
+	return flag("REQUIRE_LINKED_FOR_SOCIAL");
 }
 
 /** LINK_FORM_ENABLED: players may ask an admin for a link with a form. */
@@ -80,11 +86,15 @@ export function linkMethodsOffered(): { email: boolean; discord: boolean; form: 
  * nobody but staff could paint. Returns true when it warned.
  */
 export function warnIfNobodyCanLink(log: Pick<Console, "warn"> = console): boolean {
-	if (!requireLinkedToPaint()) return false;
+	if (!requireLinkedToPaint() && !requireLinkedForSocial()) return false;
 	const offered = linkMethodsOffered();
 	// Dev and test accept an email without SMTP; a real server needs SMTP_HOST.
 	const email = Boolean(process.env["SMTP_HOST"]);
 	if (email || offered.discord || offered.form) return false;
+	if (requireLinkedForSocial()) {
+		log.warn("[config] REQUIRE_LINKED_FOR_SOCIAL is on, but players have no way to link an account: chat, friends, votes, pictures and event droplets stay locked for everyone but staff. Set LINK_FORM_ENABLED=true or turn REQUIRE_LINKED_FOR_SOCIAL off.");
+	}
+	if (!requireLinkedToPaint()) return true;
 	log.warn("[config] REQUIRE_LINKED_TO_PAINT is on, but players have no way to link an account: no SMTP_HOST, no Discord (DISCORD_CLIENT_ID or BOT_API_KEY) and LINK_FORM_ENABLED is off. Only staff can paint. Set LINK_FORM_ENABLED=true or turn REQUIRE_LINKED_TO_PAINT off.");
 	return true;
 }
@@ -149,8 +159,10 @@ function retryAtOf(row: { status: string; decidedAt: Date | null } | null): Date
 export async function meLinkFields(db: Db, user: { id: number; emailVerified: boolean; discordUserId: string | null }) {
 	let formLinked = false;
 	let latest: { status: string } | null = null;
+	let heldDroplets = 0;
 	try {
 		formLinked = await isFormLinked(db, user.id);
+		if (!isLinkedAccount(user, formLinked)) heldDroplets = await heldTotal(db, user.id);
 		if (!formLinked && linkFormEnabled()) {
 			latest = await db.linkRequest.findFirst({ where: { userId: user.id }, orderBy: { id: "desc" }, select: { status: true } });
 		}
@@ -161,7 +173,10 @@ export async function meLinkFields(db: Db, user: { id: number; emailVerified: bo
 		linked: isLinkedAccount(user, formLinked),
 		linkMethods: { email: user.emailVerified, discord: user.discordUserId !== null, form: formLinked },
 		linkForm: { enabled: linkFormEnabled(), status: statusOf(latest, formLinked) },
-		paintRequiresLink: requireLinkedToPaint()
+		paintRequiresLink: requireLinkedToPaint(),
+		socialRequiresLink: requireLinkedForSocial(),
+		// Event droplets that wait for the link (services/held-droplets.ts).
+		heldDroplets
 	};
 }
 
@@ -393,4 +408,5 @@ export async function removeFormLink(prisma: PrismaClient, actorId: number, user
 export async function deleteLinkRows(tx: Prisma.TransactionClient, userId: number): Promise<void> {
 	await tx.linkRequest.deleteMany({ where: { userId } });
 	await tx.userLink.deleteMany({ where: { userId } });
+	await tx.heldDroplets.deleteMany({ where: { userId } });
 }

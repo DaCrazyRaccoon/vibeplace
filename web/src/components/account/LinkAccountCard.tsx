@@ -218,9 +218,12 @@ export function LinkAccountCard({ user }: { user: MeProfile }) {
             <StatusBadge kind="warning">{t("linking.badge.unlinked")}</StatusBadge>
           )}
         </CardTitle>
-        <CardDescription>{t(user.paintRequiresLink ? "linking.body.required" : "linking.body")}</CardDescription>
+        <CardDescription>{t(user.paintRequiresLink ? "linking.body.required" : user.socialRequiresLink && !user.linked ? "linking.body.social" : "linking.body")}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
+        {!user.linked && user.heldDroplets ? (
+          <p className="text-sm font-medium">{t("linking.held", { count: user.heldDroplets.toLocaleString() })}</p>
+        ) : null}
         <ul className="flex flex-col">
           {methods.email || offered?.email !== false ? <MethodRow label={t("linking.method.email")} done={methods.email} /> : null}
           {methods.discord || offered?.discord !== false ? (

@@ -75,6 +75,8 @@ describe("GET /me", () => {
 			linkMethods: { email: false, discord: false, form: false },
 			linkForm: { enabled: false, status: "none" },
 			paintRequiresLink: false,
+			socialRequiresLink: false,
+			heldDroplets: 0,
 			showLastPixel: true,
 			chargesFullDm: false,
 			autoBuyProduct: null,

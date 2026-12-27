@@ -42,6 +42,7 @@ import {
   type AllianceJoinRequests,
   type AllianceLevelStep,
 } from "@/api";
+import { LinkNotice, showedLinkRefusal, useSocialNeedsLink } from "@/components/account/social-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -236,6 +237,7 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const needsLink = useSocialNeedsLink();
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [deleting, setDeleting] = useState<AllianceChatMessage | null>(null);
@@ -366,7 +368,7 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
         scrollPlan.current = { kind: "bottom" };
         setMessages((current) => mergeMessages(current ?? [], [message]));
       })
-      .catch((error: unknown) => toast.error(t(chatErrorKey(error))))
+      .catch((error: unknown) => showedLinkRefusal(error) || toast.error(t(chatErrorKey(error))))
       .finally(() => setSending(false));
   };
 
@@ -500,22 +502,26 @@ export function AllianceChat({ myId, onSeen }: { myId: number; onSeen: (latestId
           </Button>
         ) : null}
       </div>
-      <form onSubmit={send} className="flex items-center gap-2">
-        <Input
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          maxLength={ALLIANCE_CHAT_MAX}
-          aria-label={t("alliance.chat.label")}
-          placeholder={t("alliance.chat.placeholder")}
-          autoComplete="off"
-          enterKeyHint="send"
-          className="max-sm:h-11"
-        />
-        <Button type="submit" className="shrink-0 max-sm:h-11" disabled={!body || sending} aria-label={t("alliance.chat.send")}>
-          <Send className="size-4" aria-hidden />
-          <span className="max-sm:hidden">{t("alliance.chat.send")}</span>
-        </Button>
-      </form>
+      {needsLink ? (
+        <LinkNotice text="linking.social.chat" />
+      ) : (
+        <form onSubmit={send} className="flex items-center gap-2">
+          <Input
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            maxLength={ALLIANCE_CHAT_MAX}
+            aria-label={t("alliance.chat.label")}
+            placeholder={t("alliance.chat.placeholder")}
+            autoComplete="off"
+            enterKeyHint="send"
+            className="max-sm:h-11"
+          />
+          <Button type="submit" className="shrink-0 max-sm:h-11" disabled={!body || sending} aria-label={t("alliance.chat.send")}>
+            <Send className="size-4" aria-hidden />
+            <span className="max-sm:hidden">{t("alliance.chat.send")}</span>
+          </Button>
+        </form>
+      )}
       <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}

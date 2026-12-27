@@ -54,13 +54,16 @@ export interface MockLinkSettings {
   formEnabled: boolean;
   /** REQUIRE_LINKED_TO_PAINT */
   required: boolean;
+  /** REQUIRE_LINKED_FOR_SOCIAL */
+  social: boolean;
 }
 
 const LINK_MODES = {
-  default: { formEnabled: true, required: false },
-  required: { formEnabled: true, required: true },
-  noform: { formEnabled: false, required: false },
-  "required-noform": { formEnabled: false, required: true },
+  default: { formEnabled: true, required: false, social: false },
+  required: { formEnabled: true, required: true, social: false },
+  social: { formEnabled: true, required: false, social: true },
+  noform: { formEnabled: false, required: false, social: false },
+  "required-noform": { formEnabled: false, required: true, social: false },
 } as const satisfies Record<string, MockLinkSettings>;
 type LinkMode = keyof typeof LINK_MODES;
 const LINK_MODE_KEY = "openplace:mock:linking";
@@ -321,7 +324,37 @@ export function mockMeLinkFields(world: LinkWorld, user: LinkUser): Required<MeL
     linkMethods: methods,
     linkForm: { enabled: settings.formEnabled, status: settings.formEnabled || methods.form ? statusOf(latestOf(world, user.id), methods.form) : "none" },
     paintRequiresLink: settings.required,
+    socialRequiresLink: settings.social,
+    heldDroplets: settings.social && !(methods.email || methods.discord || methods.form) ? MOCK_HELD_DROPLETS : 0,
   };
+}
+
+/** What waits for an account that is not linked, with the social rule on. */
+const MOCK_HELD_DROPLETS = 1250;
+const SOCIAL_LINK_MESSAGE = "Link your account to do this.";
+const SOCIAL_ACTIONS = [
+  "createAlliance", "donateToAllianceTreasury", "postAllianceChat", "giveKudos", "setShowcase",
+  "requestFriend", "voteEventPoll", "publishGalleryTemplate", "uploadProfilePicture",
+] as const satisfies readonly (keyof OpenplaceApi)[];
+
+/** Server middleware/linked.ts: these actions answer 403 "link_required" while the social rule holds the account back. */
+export function lockSocialActions(api: OpenplaceApi, world: LinkWorld): OpenplaceApi {
+  const locked: Partial<Record<keyof OpenplaceApi, unknown>> = {};
+  for (const name of SOCIAL_ACTIONS) {
+    const run = api[name] as (...args: unknown[]) => Promise<unknown>;
+    locked[name] = async (...args: unknown[]) => {
+      if (settings.social) {
+        const user = world.me();
+        const methods = methodsOf(world, user);
+        if (!isStaff(user.role) && !methods.email && !methods.discord && !methods.form) {
+          await world.delay();
+          throw new ApiError(403, SOCIAL_LINK_MESSAGE, { error: SOCIAL_LINK_MESSAGE, code: LINK_REQUIRED_CODE, status: 403 });
+        }
+      }
+      return run(...args);
+    };
+  }
+  return { ...api, ...(locked as Partial<OpenplaceApi>) };
 }
 
 /** The paint 403 of an account that must link first, or null (server routes/pixel.ts). */

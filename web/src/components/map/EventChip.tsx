@@ -30,6 +30,7 @@ import { NATIVE_ZOOM } from "@/game/coords";
 import { EVENTS_CHANGED } from "@/map/EventOutlineLayer";
 import { eventGhostShown, useEventGhost } from "@/map/event-ghost";
 import { useAuthStore } from "@/stores/auth";
+import { LinkNotice, useSocialNeedsLink } from "@/components/account/social-link";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -389,6 +390,7 @@ export function EventChips() {
   const setChipShown = useEventChipHidden((state) => state.setShown);
   const [events, setEvents] = useState<TypedEvent[]>([]);
   const [mine, setMine] = useState<MyGameEvent[]>([]);
+  const needsLink = useSocialNeedsLink();
   const [openId, setOpenId] = useState<number | null>(null);
   /** The first answer came (or failed): the poll chip may join the row. */
   const [loaded, setLoaded] = useState(false);
@@ -471,6 +473,7 @@ export function EventChips() {
               {event.type === "clash" || event.type === "hill" ? (
                 <p className="rounded-md border border-border bg-surface-sunken px-2 py-1.5 text-xs text-text-muted">{t("event.paintOver")}</p>
               ) : null}
+              {needsLink ? <LinkNotice text="linking.social.event" /> : null}
               {event.paintColors && event.paintColors.length > 0 ? <EventColorsRow colors={event.paintColors} /> : null}
               {event.type === "mosaic" ? <MosaicBody play={event.play as MosaicPlay} /> : null}
               {event.type === "tour" || event.type === "tilebuild" ? (

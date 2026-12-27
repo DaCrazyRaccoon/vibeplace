@@ -21,6 +21,10 @@ export interface MeLinkFields {
   linkForm?: { enabled: boolean; status: LinkFormStatus };
   /** True when this server lets only linked accounts (and staff) paint. */
   paintRequiresLink?: boolean;
+  /** True when chat, friends, votes, pictures and event droplets need a linked account (staff exempt). */
+  socialRequiresLink?: boolean;
+  /** Event droplets that wait until this account is linked. */
+  heldDroplets?: number;
 }
 
 export interface LinkAnswer {

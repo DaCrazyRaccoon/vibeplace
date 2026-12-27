@@ -2,6 +2,7 @@ import { App } from "@tinyhttp/app";
 import bcrypt from "bcryptjs";
 import multer from "multer";
 import { authMiddleware } from "../middleware/auth.js";
+import { linkedForSocial } from "../middleware/linked.js";
 import { handleServiceError, singleUpload } from "../middleware/errorHandler.js";
 import { MAX_PICTURE_FILE_BYTES, SuspendedProfileChangeError, UserService } from "../services/user.js";
 import * as security from "../services/account-security.js";
@@ -452,7 +453,7 @@ export default function (app: App) {
 		}
 	});
 
-	app.post("/me/profile-picture", authMiddleware, pictureUpload, async (req: AuthenticatedRequest, res) => {
+	app.post("/me/profile-picture", authMiddleware, linkedForSocial, pictureUpload, async (req: AuthenticatedRequest, res) => {
 		try {
 			// Check user droplets before processing
 			const user = await prisma.user.findUnique({

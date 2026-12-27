@@ -71,7 +71,7 @@ import type { PaletteColorPatch, PaletteEntry } from "./types";
 import type { ActivityHeatmap, BotFlag, HeatmapWindow } from "./types";
 import type { OpenplaceApi } from "./interface";
 import { createSocialMock, mockMeSocialFields, playerMessages, seedSocialState, type MockSocialState, type SocialWorld } from "./mock-social";
-import { createLinkFormMock, mockFormLinked, mockLinkRequiredError, mockMeLinkFields, seedLinkState, type LinkWorld, type MockLinkState } from "./mock-link-form";
+import { createLinkFormMock, lockSocialActions, mockFormLinked, mockLinkRequiredError, mockMeLinkFields, seedLinkState, type LinkWorld, type MockLinkState } from "./mock-link-form";
 import {
   advanceMockEvents,
   initialMockState,
@@ -2043,6 +2043,10 @@ function suspensionError(user: MockUser): ApiError | null {
 /* ------------------------------------------------------------------ */
 
 export function createMockClient(): OpenplaceApi {
+  return lockSocialActions(createUnlockedClient(), linkWorld());
+}
+
+function createUnlockedClient(): OpenplaceApi {
   return {
     /* ---------------- Auth ---------------- */
     login: async ({ username, password }) => {

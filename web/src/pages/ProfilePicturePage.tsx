@@ -10,6 +10,7 @@ import { ImagePlus, Paintbrush, Trash2 } from "lucide-react";
 import { api, ApiError } from "@/api";
 import type { ProfilePictureEntry } from "@/api/types";
 import { useAuthStore } from "@/stores/auth";
+import { LinkNotice, showedLinkRefusal, useSocialNeedsLink } from "@/components/account/social-link";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,6 +25,7 @@ export default function ProfilePicturePage() {
   const t = useT();
   const user = useAuthStore((s) => s.user);
   const refresh = useAuthStore((s) => s.refresh);
+  const needsLink = useSocialNeedsLink();
   const fileInput = useRef<HTMLInputElement>(null);
   const [pictures, setPictures] = useState<ProfilePictureEntry[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -80,7 +82,7 @@ export default function ProfilePicturePage() {
         await refresh();
       })
       .catch((e: unknown) => {
-        toast.error(e instanceof ApiError ? e.message : t("profilePicture.upload.error"));
+        if (!showedLinkRefusal(e)) toast.error(e instanceof ApiError ? e.message : t("profilePicture.upload.error"));
       })
       .finally(() => {
         uploadingRef.current = false;
@@ -151,24 +153,28 @@ export default function ProfilePicturePage() {
                 e.target.value = "";
               }}
             />
-            <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={busy || !canAfford}
-                onClick={() => fileInput.current?.click()}
-              >
-                <ImagePlus className="mr-2 size-4" aria-hidden />
-                {t("profilePicture.upload", { price })}
-              </Button>
-              <Button
-                variant="outline"
-                disabled={busy || !canAfford}
-                onClick={() => openEditor(null)}
-              >
-                <Paintbrush className="mr-2 size-4" aria-hidden />
-                {t("pfp.drawNew")}
-              </Button>
-            </div>
-            {!canAfford ? (
+            {needsLink ? (
+              <LinkNotice text="linking.social.picture" />
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  disabled={busy || !canAfford}
+                  onClick={() => fileInput.current?.click()}
+                >
+                  <ImagePlus className="mr-2 size-4" aria-hidden />
+                  {t("profilePicture.upload", { price })}
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={busy || !canAfford}
+                  onClick={() => openEditor(null)}
+                >
+                  <Paintbrush className="mr-2 size-4" aria-hidden />
+                  {t("pfp.drawNew")}
+                </Button>
+              </div>
+            )}
+            {!canAfford && !needsLink ? (
               <p className="text-xs text-text-muted">{t("profilePicture.notEnough", { price })}</p>
             ) : null}
           </div>

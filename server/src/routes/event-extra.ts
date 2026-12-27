@@ -2,6 +2,7 @@ import { SESSION_COOKIE } from "../config/session-cookie.js";
 import { App, Request, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { linkedForSocial } from "../middleware/linked.js";
 import { adminMiddleware } from "./admin.js";
 import {
 	HISTORY_DEFAULT_LIMIT,
@@ -277,7 +278,7 @@ export default function (app: App) {
 		}
 	});
 
-	app.post("/event/polls/:pollId/vote", authMiddleware, async (req: AuthenticatedRequest, res) => {
+	app.post("/event/polls/:pollId/vote", authMiddleware, linkedForSocial, async (req: AuthenticatedRequest, res) => {
 		try {
 			const pollId = idParam(req.params["pollId"]);
 			if (pollId === null) return notFound(res, "Poll not found");

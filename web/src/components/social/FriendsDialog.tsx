@@ -7,6 +7,7 @@ import { Link } from "react-router";
 import { toast } from "sonner";
 import { MapPin, UserPlus, Users, UserX } from "lucide-react";
 import { api, ApiError, type FriendCard, type FriendEntry, type FriendsResponse } from "@/api";
+import { showedLinkRefusal } from "@/components/account/social-link";
 import { PlayerLink } from "@/components/social/PlayerLink";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -133,7 +134,7 @@ function FriendsBody({ onClose }: { onClose: () => void }) {
         setAddId("");
         load();
       })
-      .catch((e: unknown) => toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
+      .catch((e: unknown) => showedLinkRefusal(e) || toast.error(e instanceof ApiError ? e.message : t("common.error.title")))
       .finally(() => setAdding(false));
   };
 

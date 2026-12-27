@@ -198,6 +198,9 @@ export default function AccountPage() {
         </p>
       ) : null}
 
+      {/* Not linked yet: what linking gives comes first, right above the email and Discord cards that do it. */}
+      {user.linked === false ? <LinkAccountCard user={user} /> : null}
+
       {/* Email — chosen once, verified by clicking the emailed link;
           changes afterwards go through staff. */}
       <Card>
@@ -349,8 +352,7 @@ export default function AccountPage() {
         </CardContent>
       </Card>
 
-      {/* Group F: whether the account is linked, and the link form where the server has one */}
-      <LinkAccountCard user={user} />
+      {user.linked === false ? null : <LinkAccountCard user={user} />}
 
       <AccountSettings key={user.id} user={user} />
 

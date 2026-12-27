@@ -1,6 +1,7 @@
 import { App, NextFunction, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { linkedForSocial } from "../middleware/linked.js";
 import { handleServiceError } from "../middleware/errorHandler.js";
 import { evaluateAchievementsLater } from "../services/achievements.js";
 import { acceptFriend, declineFriend, friendsView, removeFriend, requestFriend } from "../services/friends.js";
@@ -85,7 +86,7 @@ export default function (app: App) {
 	});
 
 	// Thanks another player: a count and an achievement (services/kudos.ts).
-	app.post("/users/:id/kudos", authMiddleware, refuseSuspended, writeLimit, async (req: AuthenticatedRequest, res) => {
+	app.post("/users/:id/kudos", authMiddleware, linkedForSocial, refuseSuspended, writeLimit, async (req: AuthenticatedRequest, res) => {
 		try {
 			const userId = pathUserId(req.params["id"]);
 			if (userId === null) return notFound(res);
@@ -111,7 +112,7 @@ export default function (app: App) {
 		}
 	});
 
-	app.put("/me/showcase/:slot", authMiddleware, refuseSuspended, writeLimit, async (req: AuthenticatedRequest, res) => {
+	app.put("/me/showcase/:slot", authMiddleware, linkedForSocial, refuseSuspended, writeLimit, async (req: AuthenticatedRequest, res) => {
 		try {
 			return res.json(await setShowcase(prisma, req.user!.id, slotOf(req.params["slot"]), req.body));
 		} catch (error) {
@@ -135,7 +136,7 @@ export default function (app: App) {
 		}
 	});
 
-	app.post("/friends/request", authMiddleware, refuseSuspended, writeLimit, async (req: AuthenticatedRequest, res) => {
+	app.post("/friends/request", authMiddleware, linkedForSocial, refuseSuspended, writeLimit, async (req: AuthenticatedRequest, res) => {
 		try {
 			return res.json(await requestFriend(prisma, req.user!.id, req.body?.userId));
 		} catch (error) {

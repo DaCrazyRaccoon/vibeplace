@@ -4,6 +4,8 @@
     "added": [
       "Pop-up when a notification arrives or an event changes",
       "Delete all your notifications at once",
+      "Chat, friends, votes and pictures need a linked account",
+      "Event droplets wait for you until your account is linked",
       "Blue noise dithering in the image editor",
       "Clean up slider for stray pixels in the image editor",
       "Highlight missing pixels: your colour in pink, the rest dark"

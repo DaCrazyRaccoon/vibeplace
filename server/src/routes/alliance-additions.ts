@@ -1,6 +1,7 @@
 import { App, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { linkedForSocial } from "../middleware/linked.js";
 import { handleServiceError } from "../middleware/errorHandler.js";
 import {
 	AllianceActionError,
@@ -37,7 +38,7 @@ export function handleAllianceError(error: unknown, res: Response) {
 }
 
 export default function (app: App) {
-	app.post("/alliance/treasury/donate", authMiddleware, async (req: AuthenticatedRequest, res) => {
+	app.post("/alliance/treasury/donate", authMiddleware, linkedForSocial, async (req: AuthenticatedRequest, res) => {
 		try {
 			return res.json(await donateToTreasury(prisma, req.user!.id, req.body?.amount));
 		} catch (error) {

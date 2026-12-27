@@ -10,6 +10,7 @@ import { createApp } from "./app.js";
 import { leaderboardService } from "./services/leaderboard.js";
 import { PIXEL_APPEAL_DAYS, purgeExpiredDeletions, resumeInterruptedBanOps } from "./services/pixel-moderation.js";
 import { advanceEvents, settleDueEvents } from "./services/game-event.js";
+import { releaseHeldDroplets } from "./services/held-droplets.js";
 import { runBootChecks } from "./services/boot-checks.js";
 import { warnIfNobodyCanLink } from "./services/link.js";
 import { purgeExpiredSessions } from "./services/session-cleanup.js";
@@ -86,6 +87,8 @@ const server = app.listen(port, async () => {
 		advanceEvents(prisma)
 			.catch(error => console.error("Event progress error:", error))
 			.then(() => settleDueEvents(prisma))
+			// Droplets held for accounts that have linked since (services/held-droplets.ts).
+			.then(() => releaseHeldDroplets(prisma))
 			.catch(error => console.error("Event settlement error:", error));
 	}, 30 * 1000));
 

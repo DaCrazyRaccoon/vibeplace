@@ -1,6 +1,7 @@
 import { App, Response } from "@tinyhttp/app";
 import { prisma } from "../config/database.js";
 import { authMiddleware } from "../middleware/auth.js";
+import { linkedForSocial } from "../middleware/linked.js";
 import { logModAction } from "../services/moderation-log.js";
 import { NotificationService } from "../services/notification.js";
 import { rateLimiter } from "../services/rate-limiter.js";
@@ -145,7 +146,7 @@ export default function (app: App) {
 		});
 	}
 
-	app.post("/gallery", authMiddleware, async (req: AuthenticatedRequest, res) => {
+	app.post("/gallery", authMiddleware, linkedForSocial, async (req: AuthenticatedRequest, res) => {
 		try {
 			if (!notSuspended(req, res) || !writeAllowed(req, res, "gallery-publish", GALLERY_PUBLISH_LIMIT, GALLERY_PUBLISH_WINDOW_MS)) {
 				return;

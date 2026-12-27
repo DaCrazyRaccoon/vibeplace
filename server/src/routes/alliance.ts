@@ -1,5 +1,6 @@
 import { App, Response } from "@tinyhttp/app";
 import { authMiddleware } from "../middleware/auth.js";
+import { linkedForSocial } from "../middleware/linked.js";
 import { handleServiceError } from "../middleware/errorHandler.js";
 import { AllianceConflictError, AllianceService } from "../services/alliance.js";
 import { parsePositiveInt, validatePaginationPage } from "../validators/common.js";
@@ -27,7 +28,7 @@ export default function (app: App) {
 		}
 	});
 
-	app.post("/alliance", authMiddleware, async (req: AuthenticatedRequest, res) => {
+	app.post("/alliance", authMiddleware, linkedForSocial, async (req: AuthenticatedRequest, res) => {
 		try {
 			const { name } = req.body ?? {};
 			if (typeof name !== "string") {
