@@ -2,6 +2,8 @@
   {
     "date": "2026-12-26",
     "added": [
+      "Pop-up when a notification arrives or an event changes",
+      "Delete all your notifications at once",
       "Blue noise dithering in the image editor",
       "Clean up slider for stray pixels in the image editor",
       "Highlight missing pixels: your colour in pink, the rest dark"

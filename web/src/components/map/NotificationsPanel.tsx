@@ -30,6 +30,7 @@ import { onLive } from "@/lib/live";
 import { Button } from "@/components/ui/button";
 import { CopyValue } from "@/components/ui/copy-value";
 import { NotificationLinks } from "@/components/social/NotificationLinks";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -57,35 +58,9 @@ import { useT } from "@/i18n";
 import { useMapUi } from "./map-ui-store";
 import { useEventChipHidden } from "@/map/event-chip-hidden";
 import { NotificationBody } from "./NotificationBody";
+import { htmlToText, noticeTitle } from "@/lib/notice-text";
 import { localTimes } from "@/lib/notice-time";
 import { useStableNavigate } from "@/lib/use-stable-navigate";
-
-/**
- * Strip markup from server-rendered notification HTML (no HTML injection).
- * Parsed once per distinct message (audit F3-18): the panel re-renders on
- * every live signal and used to run DOMParser for every row each time.
- */
-const textCache = new Map<string, string>();
-const TEXT_CACHE_LIMIT = 500;
-function htmlToText(html: string): string {
-  const cached = textCache.get(html);
-  if (cached !== undefined) return cached;
-  let text: string;
-  try {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    // Paragraphs and line breaks end in a space, so sentences do not run together.
-    for (const block of doc.body.querySelectorAll("p, br, li, div")) block.after(" ");
-    text = (doc.body.textContent ?? "").replace(/\s+/g, " ").trim();
-  } catch {
-    text = html;
-  }
-  if (textCache.size >= TEXT_CACHE_LIMIT) {
-    const oldest = textCache.keys().next().value;
-    if (oldest !== undefined) textCache.delete(oldest);
-  }
-  textCache.set(html, text);
-  return text;
-}
 
 /**
  * True while the game event a notification announced is still running. A
@@ -284,6 +259,7 @@ export function NotificationsPanel() {
   const [error, setError] = useState(false);
   const [selected, setSelected] = useState<NotificationItem | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
 
   // A stale check mark must not carry over to another notification's code:
   // the mark remembers which notification it belongs to.
@@ -387,6 +363,20 @@ export function NotificationsPanel() {
   };
 
   const unreadCount = shown?.filter((n) => !n.read).length ?? 0;
+  const deletable = shown?.filter((n) => !announcesRunningEvent(n, runningEvents)) ?? [];
+
+  const deleteAll = () => {
+    setBusy(true);
+    // With a filter on, only what the list shows goes.
+    (hidden.length > 0 ? api.deleteNotifications(deletable.map((n) => n.id)) : api.deleteAllNotifications())
+      .then(() => toast.success(t("notif.deletedAll")))
+      .catch(() => toast.error(t("notif.deleteAllError")))
+      .finally(() => {
+        setBusy(false);
+        setConfirmDeleteAll(false);
+        load();
+      });
+  };
 
   return (
     <Sheet
@@ -416,7 +406,7 @@ export function NotificationsPanel() {
               <Bell className="size-4" aria-hidden />
             )}
             {/* An event title may be one unbroken word of 120 letters. */}
-            <span className="min-w-0 [overflow-wrap:anywhere]">{selected ? selected.title : t("notif.title")}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{selected ? noticeTitle(selected) : t("notif.title")}</span>
           </SheetTitle>
           <SheetDescription className="sr-only">
             {t("notif.title")}
@@ -439,11 +429,31 @@ export function NotificationsPanel() {
                   <CheckCheck className="size-4" aria-hidden />
                 )}
               </button>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteAll(true)}
+                disabled={busy || deletable.length === 0}
+                aria-label={t("notif.deleteAll")}
+                title={t("notif.deleteAll")}
+                className="relative flex size-7 shrink-0 touch-manipulation items-center justify-center rounded-md text-text-muted outline-none transition-colors before:absolute before:-inset-2 before:content-[''] hover:bg-danger-bg hover:text-danger focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-muted"
+              >
+                <Trash2 className="size-4" aria-hidden />
+              </button>
               {userId ? <CategoryFilter userId={userId} hidden={hidden} /> : null}
             </div>
           ) : null}
         </SheetHeader>
 
+        <ConfirmDialog
+          open={confirmDeleteAll}
+          onOpenChange={setConfirmDeleteAll}
+          title={t(hidden.length > 0 ? "notif.deleteAll.title.filtered" : "notif.deleteAll.title")}
+          description={t(hidden.length > 0 ? "notif.deleteAll.body.filtered" : "notif.deleteAll.body")}
+          confirmLabel={t("notif.deleteAll")}
+          destructive
+          busy={busy}
+          onConfirm={deleteAll}
+        />
         <div className="flex-1 overflow-y-auto px-4 pb-4">
           {error ? (
             <ErrorState
@@ -469,6 +479,9 @@ export function NotificationsPanel() {
                 </span>
                 <RelativeTime iso={selected.createdAt} />
               </div>
+              {selected.updateNote ? (
+                <p className="rounded-md bg-info-bg px-3 py-2 text-sm font-medium">{selected.updateNote}</p>
+              ) : null}
               <NotificationBody html={selected.message} />
               <NotificationLinks key={selected.id} icon={selected.icon} sender={selected.sendingUser} onLeave={() => setOpen(false)} />
               {selected.location || selected.templateCode ? (
@@ -603,8 +616,13 @@ export function NotificationsPanel() {
                               !item.read && "font-semibold",
                             )}
                           >
-                            {item.title}
+                            {noticeTitle(item)}
                           </span>
+                          {item.updateNote ? (
+                            <span className="shrink-0 rounded bg-primary px-1.5 text-xs font-medium text-primary-foreground">
+                              {t("notif.updated")}
+                            </span>
+                          ) : null}
                           {!item.read ? (
                             <span className="sr-only">{t("notif.unread")}</span>
                           ) : null}
@@ -615,7 +633,7 @@ export function NotificationsPanel() {
                         />
                       </span>
                       <span className="mt-0.5 line-clamp-2 text-xs text-text-muted [overflow-wrap:anywhere]">
-                        {localTimes(htmlToText(item.message))}
+                        {item.updateNote ?? localTimes(htmlToText(item.message))}
                       </span>
                       {hasNamedSender(item) ? (
                         <span className="mt-1 block truncate text-xs text-text-muted">

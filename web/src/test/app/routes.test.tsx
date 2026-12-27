@@ -110,6 +110,8 @@ beforeEach(() => {
   resetLive();
   // The app-wide maintenance banner reads its state at boot: off.
   mockApi.getMaintenance.mockResolvedValue({ on: false, message: null, endsAt: null, updatedAt: null });
+  // The app-wide pop-ups read the inbox: empty.
+  mockApi.getNotificationPage.mockResolvedValue({ notifications: [] });
   stubControl.throwIn = null;
   stubControl.error = null;
 });

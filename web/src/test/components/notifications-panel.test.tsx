@@ -522,6 +522,36 @@ describe("NotificationsPanel delete", () => {
     expect(toastMock.error).not.toHaveBeenCalled();
   });
 
+  it("deletes everything at once after a confirmation", async () => {
+    const user = userEvent.setup();
+    apiMock.getNotificationPage
+      .mockResolvedValueOnce(page(makeNotification({ id: 31, title: "One" }), makeNotification({ id: 32, title: "Two" })))
+      .mockResolvedValue(page());
+    apiMock.deleteAllNotifications.mockResolvedValueOnce({ success: true });
+    open();
+    renderPanel();
+    await screen.findByText("One");
+    await user.click(screen.getByRole("button", { name: "Delete all" }));
+    expect(apiMock.deleteAllNotifications).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog", { name: "Delete all notifications?" });
+    await user.click(within(dialog).getByRole("button", { name: "Delete all" }));
+    await screen.findByText("No notifications");
+    expect(apiMock.deleteAllNotifications).toHaveBeenCalledTimes(1);
+    expect(toastMock.success).toHaveBeenCalledWith("Notifications deleted.");
+    expect(screen.getByRole("button", { name: "Delete all" })).toBeDisabled();
+  });
+
+  it("shows what changed on an edited notice, under the event's name", async () => {
+    apiMock.getNotificationPage.mockResolvedValueOnce(
+      page(makeNotification({ id: -33, title: "Event started: Harbour", updateNote: "Tile 2 of 5 is open" })),
+    );
+    open();
+    renderPanel();
+    expect(await screen.findByText("Harbour")).toBeInTheDocument();
+    expect(screen.getByText("Updated")).toBeInTheDocument();
+    expect(screen.getByText("Tile 2 of 5 is open")).toBeInTheDocument();
+  });
+
   it("toasts and reloads when the server refuses the deletion", async () => {
     const user = userEvent.setup();
     apiMock.getNotificationPage

@@ -3437,6 +3437,17 @@ export function createMockClient(): OpenplaceApi {
       return { success: true };
     },
 
+    deleteAllNotifications: async () => {
+      await delay();
+      const user = currentUser();
+      db.notifications = db.notifications.filter((n) => n.isSystem || n.userId !== user.id);
+      for (const n of db.notifications) {
+        if (n.eventId == null) n.hiddenFor = [...new Set([...(n.hiddenFor ?? []), user.id])];
+      }
+      saveDB();
+      return { success: true };
+    },
+
     deleteNotifications: async (notificationIds) => {
       await delay();
       const user = currentUser();

@@ -364,6 +364,8 @@ export interface OpenplaceApi {
   markAllNotificationsRead(): Promise<SuccessResponse>;
   /** Delete for this user (broadcasts are hidden; active events refuse). */
   deleteNotifications(notificationIds: number[]): Promise<SuccessResponse>;
+  /** Everything in the inbox but the notices of running events. */
+  deleteAllNotifications(): Promise<SuccessResponse>;
 
   /* ---------------- Reports ---------------- */
   reportUser(req: ReportUserRequest): Promise<Record<string, never>>;

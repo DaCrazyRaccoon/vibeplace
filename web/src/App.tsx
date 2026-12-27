@@ -11,6 +11,7 @@ import Layout from "@/components/Layout";
 import { MaintenanceBanner } from "@/components/MaintenanceBanner";
 import { MAINTENANCE_CLEAR_VAR } from "@/lib/maintenance";
 import { Toaster } from "@/components/ui/sonner";
+import { NoticeToasts } from "@/components/NoticeToasts";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { TOAST_CLEAR_VAR } from "@/hooks/use-toast-clearance";
 import { RequireAuth, RequireRole } from "@/components/guards";
@@ -359,6 +360,7 @@ export default function App() {
         <Route path="*" element={page(NotFoundPage)} />
       </Route>
     </Routes>
+    <NoticeToasts />
     {/* One app-wide toaster — pages must never lack toast feedback. */}
     <Toaster
       // On a phone the bottom holds the paint buttons: toasts show under the top bar instead.

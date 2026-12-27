@@ -206,6 +206,7 @@ const rows: Row[] = [
   { name: "getNotificationPage", call: (a) => a.getNotificationPage(), method: "GET", path: "/notification/page" },
   { name: "markNotificationsRead", call: (a) => a.markNotificationsRead([1, 2]), method: "POST", path: "/notification/mark-read", body: { notificationIds: [1, 2] } },
   { name: "markAllNotificationsRead", call: (a) => a.markAllNotificationsRead(), method: "POST", path: "/notification/mark-read/all" },
+  { name: "deleteAllNotifications", call: (a) => a.deleteAllNotifications(), method: "POST", path: "/notification/delete/all" },
   { name: "deleteNotifications", call: (a) => a.deleteNotifications([-1]), method: "POST", path: "/notification/delete", body: { notificationIds: [-1] } },
 
   /* Moderator */

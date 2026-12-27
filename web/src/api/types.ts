@@ -868,6 +868,8 @@ export interface NotificationItem {
   templateCode?: string | null;
   /** The game event this notice announces. */
   eventId?: number | null;
+  /** What changed, on a notice edited after it was sent ("Tile 2 of 5 is open"). */
+  updateNote?: string | null;
 }
 
 export interface EventLocation {

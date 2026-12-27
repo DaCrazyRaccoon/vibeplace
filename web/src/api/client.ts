@@ -446,6 +446,7 @@ export function createRealClient(): OpenplaceApi {
     markNotificationsRead: (notificationIds) =>
       post("/notification/mark-read", { notificationIds }),
     markAllNotificationsRead: () => post("/notification/mark-read/all"),
+    deleteAllNotifications: () => post("/notification/delete/all"),
     deleteNotifications: (notificationIds) => post("/notification/delete", { notificationIds }),
 
     /* Reports */
