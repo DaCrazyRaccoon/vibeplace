@@ -21,6 +21,8 @@ interface NotificationItem {
 	templateCode?: string | null;
 	/** The game event this broadcast announces. */
 	eventId?: number | null;
+	/** What changed, on a broadcast edited after it was sent. */
+	updateNote?: string | null;
 }
 
 export interface EventAttachments {
@@ -261,7 +263,8 @@ export class NotificationService {
 				// (the panel renders a map button + template preview from them).
 				location: readLocation(item),
 				templateCode: item.templateCode,
-				eventId: item.eventId
+				eventId: item.eventId,
+				updateNote: item.updateNote
 			}))
 		];
 
@@ -396,5 +399,25 @@ export class NotificationService {
 				});
 			}
 		}
+	}
+
+	/**
+	 * Empty the inbox of one user: every personal notification goes, and every
+	 * broadcast is hidden except those of an event that has not ended (their
+	 * notice is the way back to the event's place and template).
+	 */
+	async deleteAll(userId: number): Promise<void> {
+		const running = (await this.prisma.gameEvent.findMany({ where: { endedAt: null }, select: { id: true } })).map(event => event.id);
+		const broadcasts = await this.prisma.systemNotification.findMany({
+			where: { hiddenBy: { none: { userId } }, OR: [{ eventId: null }, { eventId: { notIn: running } }] },
+			select: { id: true }
+		});
+		await this.prisma.$transaction([
+			this.prisma.notification.deleteMany({ where: { userId } }),
+			this.prisma.systemNotificationHidden.createMany({
+				data: broadcasts.map(({ id }) => ({ systemNotificationId: id, userId })),
+				skipDuplicates: true
+			})
+		]);
 	}
 }

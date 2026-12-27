@@ -466,6 +466,13 @@ describe("event types", () => {
 			expect(moved[0]!.message.endsWith("\n\n**Open now** Tile 2 of 2"))
 				.toBe(true);
 			expect(moved[0]!.message).not.toContain("Tile 1 of 2");
+			// It counts as new, back for whoever dismissed it, and says what changed.
+			expect(moved[0]!.updateNote)
+				.toBe("Tile 2 of 2 is open");
+			expect(Date.now() - moved[0]!.createdAt.getTime())
+				.toBeLessThan(60_000);
+			expect(await prisma.systemNotificationHidden.count({ where: { systemNotificationId: moved[0]!.id } }))
+				.toBe(0);
 			const second = (await eventRow(id)).config.stops[1];
 			expect({ lat: moved[0]!.locationLat, lng: moved[0]!.locationLng })
 				.toEqual({ lat: second.lat, lng: second.lng });

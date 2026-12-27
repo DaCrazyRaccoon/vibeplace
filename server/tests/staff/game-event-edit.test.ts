@@ -47,6 +47,11 @@ describe("editing a running event", () => {
 		expect(notice.message).toContain("New words");
 		expect(notice.message).toContain("**Reward pool** 250 droplets");
 		expect(notice.templateCode).toBe("ABC123XYZ0");
+		expect(notice.updateNote).toBe("Changed: name, description, end time, rewards, boost, template");
+		// Saving the same values again bothers nobody.
+		await prisma.systemNotificationRead.create({ data: { systemNotificationId: notice.id, userId: (await createUser()).id } });
+		await admin.post(`/admin/game-events/${id}/edit`).send({ title: "After", rewardDroplets: 250 });
+		expect(await prisma.systemNotificationRead.count({ where: { systemNotificationId: notice.id } })).toBe(1);
 		// Players see it at once.
 		const active = (await (await agent()).get("/event/active")).body.events.find((e: { id: number }) => e.id === id);
 		expect(active).toMatchObject({ title: "After", rewardDroplets: 250, lowerCooldown: true, cooldownMs: 2000 });

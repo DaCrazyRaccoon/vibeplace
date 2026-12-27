@@ -26,6 +26,7 @@ import {
 	MAX_TARGET_UPLOAD_BYTES,
 	PLAY_TX,
 	renderTargetPng,
+	renewStartNotice,
 	serialize,
 	targetsCenter,
 	validateEventTiles,
@@ -626,17 +627,31 @@ export default function (app: App) {
 				edit[key] = body[key] as number;
 			}
 			if (Object.keys(edit).length === 0) return bad("Nothing to change");
-			if (!await prisma.gameEvent.findUnique({ where: { id }, select: { id: true } })) return bad("Event not found", 404);
+			const before = await prisma.gameEvent.findUnique({ where: { id } });
+			if (!before) return bad("Event not found", 404);
 
 			const result = await editRunningEvent(prisma, id, edit);
 			if ("error" in result) return bad(result.error);
 			const event = result.event;
-			// The start notice players still hold says the new things.
+			// The start notice says the new things, and comes back as new when a player would notice the change.
 			try {
-				await prisma.systemNotification.updateMany({
-					where: { eventId: id, title: { startsWith: "Event started: " } },
-					data: { title: `Event started: ${event.title}`, message: startNotice(event), ...(event.type === "tour" || event.type === "tilebuild" ? {} : { templateCode: event.templateCode }) }
-				});
+				const changed = [
+					before.title === event.title ? null : "name",
+					before.message === event.message ? null : "description",
+					before.endsAt.getTime() === event.endsAt.getTime() ? null : "end time",
+					before.rewardDroplets === event.rewardDroplets && before.config === (event.config ? JSON.stringify(event.config) : null) ? null : "rewards",
+					before.lowerCooldown === event.lowerCooldown && (!event.lowerCooldown || (before.cooldownMs ?? 2000) === event.cooldownMs) ? null : "boost",
+					before.templateCode === event.templateCode ? null : "template"
+				].filter(Boolean);
+				const notice = await prisma.systemNotification.findFirst({ where: { eventId: id, title: { startsWith: "Event started: " } }, select: { id: true } });
+				if (notice && changed.length > 0) {
+					await renewStartNotice(
+						prisma,
+						notice.id,
+						{ title: `Event started: ${event.title}`, message: startNotice(event), ...(event.type === "tour" || event.type === "tilebuild" ? {} : { templateCode: event.templateCode }) },
+						`Changed: ${changed.join(", ")}`
+					);
+				}
 			} catch (notifyError) {
 				console.error("[GameEvent] start notice update failed:", notifyError);
 			}

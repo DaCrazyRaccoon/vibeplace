@@ -558,23 +558,32 @@ export async function firstOpenStop(db: Db, eventId: number, config: StopsConfig
 }
 
 /**
- * A tile build keeps ONE notice: its start notice moves to the tile that
- * just opened (place, share code, last line) and counts as unread again.
+ * Edits the start notice of an event and sends it again: it counts as new
+ * (top of the list, unread, back for those who dismissed it) and says what
+ * changed in `updateNote`.
  */
+export async function renewStartNotice(prisma: PrismaClient, id: number, data: Prisma.SystemNotificationUpdateInput, updateNote: string): Promise<void> {
+	await prisma.$transaction([
+		prisma.systemNotification.update({ where: { id }, data: { ...data, updateNote, createdAt: new Date() } }),
+		prisma.systemNotificationRead.deleteMany({ where: { systemNotificationId: id } }),
+		prisma.systemNotificationHidden.deleteMany({ where: { systemNotificationId: id } })
+	]);
+	emitToAll("notification");
+}
+
+/** A tile build keeps ONE notice: its start notice moves to the tile that just opened (place, share code, last line). */
 async function moveStartNotice(prisma: PrismaClient, eventId: number, stop: number, config: StopsConfig): Promise<void> {
 	const notice = await prisma.systemNotification.findFirst({ where: { eventId, title: { startsWith: "Event started: " } }, select: { id: true, message: true } });
 	if (!notice) return;
 	const next = config.stops[stop]!;
 	// The last line in both its forms: a notice written before the labelled blocks keeps moving.
 	const base = notice.message.replace(/\n\n(?:Tile \d+ of \d+ is open now\.|\*\*Open now\*\* Tile \d+ of \d+)$/, "");
-	await prisma.$transaction([
-		prisma.systemNotification.update({
-			where: { id: notice.id },
-			data: { message: `${base}\n\n${openTileLine(stop, config.stops.length)}`, locationLat: next.lat, locationLng: next.lng, templateCode: next.templateCode }
-		}),
-		prisma.systemNotificationRead.deleteMany({ where: { systemNotificationId: notice.id } })
-	]);
-	emitToAll("notification");
+	await renewStartNotice(
+		prisma,
+		notice.id,
+		{ message: `${base}\n\n${openTileLine(stop, config.stops.length)}`, locationLat: next.lat, locationLng: next.lng, templateCode: next.templateCode },
+		`Tile ${stop + 1} of ${config.stops.length} is open`
+	);
 }
 
 /** Takes the broadcasts of an event out of every inbox: it is over. */

@@ -80,6 +80,15 @@ export default function (app: App) {
 		}
 	});
 
+	app.post("/notification/delete/all", authMiddleware, async (req: AuthenticatedRequest, res) => {
+		try {
+			await notificationService.deleteAll(req.user!.id);
+			return res.json({ success: true });
+		} catch (error) {
+			return handleServiceError(error as Error, res);
+		}
+	});
+
 	app.post("/notification/mark-read/all", authMiddleware, async (req: AuthenticatedRequest, res) => {
 		try {
 			await notificationService.markAllAsRead(req.user!.id);

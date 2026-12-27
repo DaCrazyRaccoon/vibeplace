@@ -649,6 +649,8 @@ model SystemNotification {
   templateCode String?
   /** The game event this broadcast announces (its notice stays while the event runs). */
   eventId      Int?
+  /** What changed when the notice was edited after it was sent; null for one that never was. */
+  updateNote   String? @db.VarChar(160)
   readBy    SystemNotificationRead[]
   hiddenBy  SystemNotificationHidden[]
 

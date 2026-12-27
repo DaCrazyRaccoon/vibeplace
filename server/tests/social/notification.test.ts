@@ -173,7 +173,8 @@ describe("GET /notification/page", () => {
 			isSystem: true,
 			location: null,
 			templateCode: null,
-			eventId: null
+			eventId: null,
+			updateNote: null
 		}]);
 	});
 
@@ -349,6 +350,28 @@ describe("POST /notification/delete", () => {
 		expect((await a.get("/notification/count")).body).toEqual({ count: 0 });
 	});
 
+});
+
+describe("POST /notification/delete/all", () => {
+	it("empties one inbox past the first page, and keeps the notices of running events", async () => {
+		expect((await (await agent()).post("/notification/delete/all")).status).toBe(401);
+		const { user, agent: a } = await fresh();
+		const other = await createUser();
+		for (let i = 0; i < 12; i++) await personal(user.id, `Mine ${i}`);
+		const theirs = await personal(other.id, "Theirs");
+		const event = (over: object) => prisma.gameEvent.create({ data: { title: "E", tiles: "[]", locationLat: 0, locationLng: 0, endsAt: new Date(Date.now() + 60_000), createdBy: user.id, ...over } });
+		const running = await event({});
+		const over = await event({ endedAt: new Date() });
+		const shared = await broadcast("Shared");
+		const kept = await service.createSystemNotification("event", "Running", "m", { eventId: running.id });
+		const past = await service.createSystemNotification("event", "Over", "m", { eventId: over.id });
+		expect((await a.post("/notification/delete/all")).body).toEqual({ success: true });
+		expect((await a.get("/notification/page")).body.notifications.map((n: { id: number }) => n.id)).toEqual([-kept.id]);
+		expect(await prisma.notification.count({ where: { id: theirs.id } })).toBe(1);
+		expect(await prisma.systemNotification.count({ where: { id: { in: [shared.id, past.id] } } })).toBe(2);
+		await prisma.systemNotification.deleteMany({ where: { id: { in: [kept.id] } } });
+		await prisma.gameEvent.deleteMany({ where: { id: { in: [running.id, over.id] } } });
+	});
 });
 
 describe("NotificationService.create — both users must exist", () => {

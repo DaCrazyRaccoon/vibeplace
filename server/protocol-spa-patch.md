@@ -149,6 +149,7 @@ the pixels that staff painted there (`keptStaffPixels` in the answer).
 | Route | Auth | Body | Purpose |
 |---|---|---|---|
 | `POST /notification/delete` | session | `{ notificationIds }` | At most 100 ids. Personal rows are deleted; broadcasts (negative ids) are hidden for this account only, because the row is shared. |
+| `POST /notification/delete/all` | session | none | Every personal row is deleted and every broadcast hidden for this account, except the notices of events that have not ended. |
 | `POST /favorite-location/rename` | session | `{ id, name }` | Rename a favourite (the name is cut to 64 characters). |
 
 ## Link previews
