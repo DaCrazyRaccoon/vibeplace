@@ -453,7 +453,8 @@ export default function (app: App) {
 		}
 	});
 
-	app.post("/me/profile-picture", authMiddleware, linkedForSocial, pictureUpload, async (req: AuthenticatedRequest, res) => {
+	// The lock comes after the upload: an answer before the file is read can drop the connection.
+	app.post("/me/profile-picture", authMiddleware, pictureUpload, linkedForSocial, async (req: AuthenticatedRequest, res) => {
 		try {
 			// Check user droplets before processing
 			const user = await prisma.user.findUnique({
