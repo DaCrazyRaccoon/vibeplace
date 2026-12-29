@@ -327,6 +327,47 @@ export async function closeFlagsOfBanned(prisma: PrismaClient, now = Date.now())
 	}
 }
 
+const FLAG_KIND_NAMES: Record<string, string> = { cadence: "machine rhythm", probe: "probe then paint", ring: "account ring", farm: "signup farm" };
+
+/** The other account ids that a ring or farm flag names. */
+export function flagPartnerIds(details: unknown): number[] {
+	const parsed = details as { partners?: unknown; accounts?: unknown } | null;
+	const list = parsed?.partners ?? parsed?.accounts;
+	return Array.isArray(list) ? list.filter((id): id is number => Number.isInteger(id)) : [];
+}
+
+/** The automatic staff note of a reviewed flag, for the account's history. */
+export function flagNote(kind: string, partners: { id: number; name: string }[], outcome: "cleared" | "timeout", note: string): string {
+	const together = partners.length > 0
+		? ` together with ${partners.map(partner => `${partner.name} (#${partner.id})`)
+			.join(", ")}`
+		: "";
+	const end = outcome === "cleared" ? "Dismissed, not confirmed as a bot." : "Timed out for 3 days.";
+	return `Triggered the anti-bot system${together}: ${FLAG_KIND_NAMES[kind] ?? kind}. ${end}${note ? ` ${note}` : ""}`.slice(0, 2000);
+}
+
+const REVIEWED_QUIET_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * True when staff dismissed (or timed out) the same finding in the last 24
+ * hours. The detectors look back a day, so without this the flag came back
+ * minutes after the decision. A new linked account is a new finding.
+ */
+async function alreadyReviewed(prisma: PrismaClient, userId: number, kind: FlagKind, details: Record<string, unknown>, now: number): Promise<boolean> {
+	const reviewed = await prisma.botFlag.findFirst({
+		where: { userId, kind, status: { in: ["cleared", "timeout"] }, resolvedAt: { gte: new Date(now - REVIEWED_QUIET_MS) } },
+		orderBy: { id: "desc" },
+		select: { details: true }
+	});
+	if (!reviewed) return false;
+	let known: number[] = [];
+	try {
+		known = flagPartnerIds(JSON.parse(reviewed.details ?? "null"));
+	} catch { /* cut-off evidence names nobody */ }
+	return flagPartnerIds(details)
+		.every(id => known.includes(id));
+}
+
 /** userId:kind -> last write; a detector writes one hit per minute at most. */
 const lastFlagWrite = new Map<string, number>();
 
@@ -351,6 +392,7 @@ export async function raiseFlag(prisma: PrismaClient, userId: number, kind: Flag
 			await prisma.botFlag.update({ where: { id: open.id }, data: { hits: { increment: 1 }, details: text } });
 			return;
 		}
+		if (await alreadyReviewed(prisma, userId, kind, details, now)) return;
 		await prisma.botFlag.create({ data: { userId, kind, details: text } });
 		openFlagCache.set(userId, { open: true, at: now });
 		console.log(`[antibot] flagged user ${userId}: ${kind}`);

@@ -4,6 +4,8 @@ import { authMiddleware, requireRole } from "../middleware/auth.js";
 import {
 	antibotEnabled,
 	flagListeners,
+	flagNote,
+	flagPartnerIds,
 	forgetFlagCache,
 	HUMAN_CHECK_FAILED,
 	issuePaintTicket,
@@ -23,7 +25,7 @@ import { isAdminRole, isStaffRole, mayActOn } from "../utils/roles.js";
 
 const staffMiddleware = requireRole(isStaffRole);
 const userService = new UserService(prisma);
-const FLAG_STATUSES = new Set(["open", "cleared", "actioned"]);
+const FLAG_STATUSES = new Set(["open", "cleared", "timeout", "actioned"]);
 
 // A new flag reaches the staff pages live (the review queue badge).
 flagListeners.push(({ userId, kind }) => {
@@ -150,12 +152,14 @@ export default function (app: App) {
 	});
 
 	/**
-	 * Staff decision on a flag: "cleared" (not a bot; the step-up stops) or
-	 * "actioned" (a bot). A confirmed bot gets the regular staff ban, reason
+	 * Staff decision on a flag: "cleared" (dismissed; the step-up stops; with
+	 * `record: true` a staff note about it goes on the account), "timeout"
+	 * (the regular 3-day timeout, always with that staff note) or "actioned"
+	 * (a bot). A confirmed bot gets the regular staff ban, reason
 	 * "bot": the ban moves the account's pixels to the recycle bin, and an
 	 * unban brings back what has not expired or been painted over. Its other
-	 * open flags close with this one. Only a staff decision bans; a detector
-	 * never does.
+	 * open flags close with this one, also after a timeout. Only a staff
+	 * decision punishes; a detector never does.
 	 */
 	app.post("/moderator/bot-flags/:id/resolve", authMiddleware, staffMiddleware, async (req: AuthenticatedRequest, res) => {
 		const id = Number.parseInt(req.params["id"] as string);
@@ -164,11 +168,12 @@ export default function (app: App) {
 			? req.body.note.trim()
 				.slice(0, 500)
 			: "";
-		if (!Number.isInteger(id) || id <= 0 || (status !== "cleared" && status !== "actioned")) {
+		if (!Number.isInteger(id) || id <= 0 || (status !== "cleared" && status !== "timeout" && status !== "actioned")) {
 			return res.status(400)
 				.json({ error: "Bad Request" });
 		}
-		if (status === "actioned") {
+		const punish = status !== "cleared";
+		if (punish) {
 			const flag = await prisma.botFlag.findUnique({ where: { id }, select: { userId: true, status: true } });
 			if (!flag) {
 				return res.status(404)
@@ -187,7 +192,9 @@ export default function (app: App) {
 				return res.status(403)
 					.json({ error: "Only admins can punish staff" });
 			}
-			if (target) {
+			if (target && status === "timeout") {
+				await userService.timeout(flag.userId, true);
+			} else if (target) {
 				await userService.ban(flag.userId, true, BanReason.Bot, false, req.user!.id);
 			}
 		}
@@ -200,21 +207,32 @@ export default function (app: App) {
 			return res.status(exists ? 409 : 404)
 				.json({ error: exists ? "This flag was already resolved" : "Not Found" });
 		}
-		const row = await prisma.botFlag.findUnique({ where: { id }, select: { userId: true, kind: true } });
+		const row = await prisma.botFlag.findUnique({ where: { id }, select: { userId: true, kind: true, details: true } });
 		if (row) {
-			if (status === "actioned") {
-				// The account is banned: its other open flags are settled too.
+			if (punish) {
+				// The account is punished: its other open flags are settled too.
 				await prisma.botFlag.updateMany({
 					where: { userId: row.userId, status: "open" },
 					data: { status, resolvedById: req.user!.id, resolvedAt: new Date(), note: note || null }
 				});
 			}
+			const record = status === "timeout" || (status === "cleared" && req.body?.record === true);
+			if (record) {
+				const partners = await prisma.user.findMany({ where: { id: { in: partnerIds(row.details) } }, select: { id: true, name: true, nickname: true } });
+				await prisma.userNote.create({
+					data: {
+						userId: req.user!.id,
+						reportedUserId: row.userId,
+						content: flagNote(row.kind, partners.map(user => ({ id: user.id, name: user.nickname || user.name })), status, note)
+					}
+				});
+			}
 			forgetFlagCache(row.userId);
 			await logModAction(prisma, {
 				actorId: req.user!.id,
-				action: status === "cleared" ? "botflag-clear" : "botflag-action",
+				action: status === "cleared" ? "botflag-clear" : (status === "timeout" ? "timeout" : "botflag-action"),
 				targetUserId: row.userId,
-				details: { flagId: id, kind: row.kind, ...(note ? { note } : {}) }
+				details: { ...(status === "timeout" ? { reason: BanReason.Bot, days: 3 } : {}), flagId: id, kind: row.kind, ...(record ? { recorded: true } : {}), ...(note ? { note } : {}) }
 			});
 		}
 		void emitToStaff("botflag", { id, status });
@@ -224,7 +242,5 @@ export default function (app: App) {
 
 /** The partner account ids that a ring or farm flag names. */
 function partnerIds(details: string | null): number[] {
-	const parsed = parseDetails(details) as { partners?: unknown; accounts?: unknown } | null;
-	const list = parsed?.partners ?? parsed?.accounts;
-	return Array.isArray(list) ? list.filter((id): id is number => Number.isInteger(id)) : [];
+	return flagPartnerIds(parseDetails(details));
 }

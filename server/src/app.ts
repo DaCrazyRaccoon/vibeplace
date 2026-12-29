@@ -21,6 +21,7 @@ import botStaff from "./routes/bot-staff.js";
 import maintenance from "./routes/maintenance.js";
 import challenge from "./routes/challenge.js";
 import checkrobots from "./routes/checkrobots.js";
+import deck from "./routes/deck.js";
 import discord from "./routes/discord.js";
 import favoriteLocation from "./routes/favorite-location.js";
 import health from "./routes/health.js";
@@ -335,6 +336,7 @@ export async function createApp(options: CreateAppOptions = {}): Promise<App> {
 	maintenance(app);
 	challenge(app);
 	checkrobots(app);
+	deck(app);
 	discord(app);
 	favoriteLocation(app);
 	health(app);

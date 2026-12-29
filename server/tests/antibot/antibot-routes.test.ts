@@ -394,6 +394,92 @@ describe("anti-bot layer (enabled)", () => {
 		});
 	});
 
+	describe("dismissing and timing out", () => {
+		const later = (minutes: number) => Date.now() + minutes * 60_000;
+
+		it("dismisses with a staff note, and the same finding stays closed for a day", async () => {
+			const [a, b, c] = [await createUser(), await createUser(), await createUser()];
+			await raiseFlag(prisma, a.id, "ring", { partners: [b.id], handoffs: 10 });
+			const flag = await prisma.botFlag.findFirstOrThrow({ where: { userId: a.id } });
+			const { agent: mod, user: moderator } = await signedIn({ role: UserRole.Moderator });
+			expect((await mod.post(`/moderator/bot-flags/${flag.id}/resolve`)
+				.send({ status: "cleared", record: true, note: "Siblings" })).status)
+				.toBe(200);
+			const notes = await prisma.userNote.findMany({ where: { reportedUserId: a.id } });
+			expect(notes)
+				.toHaveLength(1);
+			expect(notes[0])
+				.toMatchObject({ userId: moderator.id, content: `Triggered the anti-bot system together with ${b.name} (#${b.id}): account ring. Dismissed, not confirmed as a bot. Siblings` });
+			expect((await prisma.user.findUniqueOrThrow({ where: { id: a.id } })).timeoutUntil.getTime())
+				.toBeLessThanOrEqual(Date.now());
+
+			// The next detector pass sees the same day of paints.
+			const open = () => prisma.botFlag.count({ where: { userId: a.id, status: "open" } });
+			await raiseFlag(prisma, a.id, "ring", { partners: [b.id], handoffs: 11 }, later(10));
+			expect(await open())
+				.toBe(0);
+			// Another kind of finding, a new linked account, or a day later: worth a new look.
+			await raiseFlag(prisma, a.id, "cadence", { requests: 64 }, later(10));
+			expect(await open())
+				.toBe(1);
+			await raiseFlag(prisma, a.id, "ring", { partners: [b.id, c.id], handoffs: 12 }, later(20));
+			expect(await open())
+				.toBe(2);
+			await prisma.botFlag.deleteMany({ where: { userId: a.id, status: "open" } });
+			await raiseFlag(prisma, a.id, "ring", { partners: [b.id], handoffs: 10 }, later(25 * 60));
+			expect(await open())
+				.toBe(1);
+		});
+
+		it("dismisses without a note unless asked", async () => {
+			const user = await createUser();
+			await raiseFlag(prisma, user.id, "probe", { probesToday: 7 });
+			const flag = await prisma.botFlag.findFirstOrThrow({ where: { userId: user.id } });
+			const { agent: mod } = await signedIn({ role: UserRole.Moderator });
+			await mod.post(`/moderator/bot-flags/${flag.id}/resolve`)
+				.send({ status: "cleared" });
+			expect(await prisma.userNote.count({ where: { reportedUserId: user.id } }))
+				.toBe(0);
+		});
+
+		it("times out for three days with a staff note and closes the account's other flags", async () => {
+			const user = await createUser();
+			await raiseFlag(prisma, user.id, "cadence", { requests: 64 });
+			await raiseFlag(prisma, user.id, "probe", { probesToday: 7 });
+			const flag = await prisma.botFlag.findFirstOrThrow({ where: { userId: user.id } });
+			const { agent: mod, user: moderator } = await signedIn({ role: UserRole.Moderator });
+			const resolved = await mod.post(`/moderator/bot-flags/${flag.id}/resolve`)
+				.send({ status: "timeout" });
+			expect(resolved.body)
+				.toMatchObject({ success: true, banned: false });
+			const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+			expect(after.banned)
+				.toBe(false);
+			expect(after.timeoutUntil.getTime())
+				.toBeGreaterThan(Date.now() + 2.9 * 86_400_000);
+			expect((await prisma.botFlag.findMany({ where: { userId: user.id } })).map(row => row.status))
+				.toEqual(["timeout", "timeout"]);
+			expect((await prisma.userNote.findFirst({ where: { reportedUserId: user.id } }))?.content)
+				.toBe("Triggered the anti-bot system: machine rhythm. Timed out for 3 days.");
+			expect((await prisma.moderationLog.findFirst({ where: { action: "timeout", targetUserId: user.id } }))?.actorId)
+				.toBe(moderator.id);
+			expect((await mod.get("/moderator/bot-flags?status=timeout")).body.flags.some((row: { user: { id: number } }) => row.user.id === user.id))
+				.toBe(true);
+		});
+
+		it("never times out staff", async () => {
+			const { user: admin } = await signedIn({ role: UserRole.Admin });
+			await raiseFlag(prisma, admin.id, "cadence", { requests: 64 });
+			const flag = await prisma.botFlag.findFirstOrThrow({ where: { userId: admin.id } });
+			const { agent: mod } = await signedIn({ role: UserRole.Moderator });
+			expect((await mod.post(`/moderator/bot-flags/${flag.id}/resolve`)
+				.send({ status: "timeout" })).status)
+				.toBe(403);
+			expect((await prisma.botFlag.findUniqueOrThrow({ where: { id: flag.id } })).status)
+				.toBe("open");
+		});
+	});
+
 	describe("confirming a bot", () => {
 		it("bans the account, bins its pixels and closes its other flags", async () => {
 			const bot = await createUser();

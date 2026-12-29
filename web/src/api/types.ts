@@ -321,7 +321,7 @@ export interface PaintRequestOptions {
 }
 
 export type BotFlagKind = "cadence" | "probe" | "ring" | "farm";
-export type BotFlagStatus = "open" | "cleared" | "actioned";
+export type BotFlagStatus = "open" | "cleared" | "timeout" | "actioned";
 
 /** One row of the staff bot review queue (GET /moderator/bot-flags). */
 export interface BotFlag {

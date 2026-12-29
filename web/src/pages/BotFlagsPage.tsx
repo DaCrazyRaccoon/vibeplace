@@ -12,7 +12,6 @@ import { toast } from "sonner";
 import {
   
   Bot,
-  Check,
   MapPin,
   MessageSquare,
   ShieldX,
@@ -49,6 +48,7 @@ type Filter = BotFlagStatus | "all";
 const STATUS_KIND: Record<BotFlagStatus, StatusKind> = {
   open: "pending",
   cleared: "success",
+  timeout: "timeout",
   actioned: "danger",
 };
 
@@ -156,16 +156,29 @@ export default function BotFlagsPage() {
     };
   }, [load]);
 
-  const resolve = (flag: BotFlag, status: "cleared" | "actioned") => {
+  const resolve = (
+    flag: BotFlag,
+    status: Exclude<BotFlagStatus, "open">,
+    record = false,
+  ) => {
     setBusyId(flag.id);
     api
-      .resolveBotFlag(flag.id, status, notes[flag.id]?.trim() || undefined)
+      .resolveBotFlag(
+        flag.id,
+        status,
+        notes[flag.id]?.trim() || undefined,
+        record,
+      )
       .then(() => {
         toast.success(
           t(
-            status === "cleared"
-              ? "antibot.flags.cleared"
-              : "antibot.flags.actioned",
+            status === "actioned"
+              ? "antibot.flags.actioned"
+              : status === "timeout"
+                ? "antibot.flags.timedOut"
+                : record
+                  ? "antibot.flags.clearedRecord"
+                  : "antibot.flags.cleared",
           ),
         );
         load();
@@ -180,6 +193,9 @@ export default function BotFlagsPage() {
 
   /** The flag whose "Confirm bot" waits for a yes: it bans the account. */
   const [confirming, setConfirming] = useState<BotFlag | null>(null);
+  /** The flag whose "Time out" waits for a yes. */
+  const [timing, setTiming] = useState<BotFlag | null>(null);
+  const [timeoutOpen, setTimeoutOpen] = useState(false);
   /** "Ban all" of a group waits for a yes: one open flag per account of the group. */
   const [confirmingAll, setConfirmingAll] = useState<BotFlag[] | null>(null);
   const [banAllOpen, setBanAllOpen] = useState(false);
@@ -239,7 +255,7 @@ export default function BotFlagsPage() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(["open", "cleared", "actioned", "all"] as const).map(
+                {(["open", "cleared", "timeout", "actioned", "all"] as const).map(
                   (status) => (
                     <SelectItem key={status} value={status}>
                       {t(`antibot.flags.status.${status}`)}
@@ -400,7 +416,7 @@ export default function BotFlagsPage() {
                             >
                               <MessageSquare className="size-4" aria-hidden />
                             </Button>
-                            <div className="flex gap-1.5 max-sm:w-full">
+                            <div className="flex flex-wrap gap-1.5 max-sm:grid max-sm:w-full max-sm:grid-cols-2">
                               <Button
                                 size="sm"
                                 variant="outline"
@@ -408,8 +424,29 @@ export default function BotFlagsPage() {
                                 disabled={busyId === flag.id}
                                 onClick={() => resolve(flag, "cleared")}
                               >
-                                <Check className="mr-1.5 size-4" aria-hidden />
                                 {t("antibot.flags.clear")}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="max-sm:h-11 max-sm:flex-1"
+                                title={t("antibot.flags.clearRecord.hint")}
+                                disabled={busyId === flag.id}
+                                onClick={() => resolve(flag, "cleared", true)}
+                              >
+                                {t("antibot.flags.clearRecord")}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                className="max-sm:h-11 max-sm:flex-1"
+                                disabled={busyId === flag.id}
+                                onClick={() => {
+                                  setTiming(flag);
+                                  setTimeoutOpen(true);
+                                }}
+                              >
+                                {t("antibot.flags.timeout")}
                               </Button>
                               <Button
                                 size="sm"
@@ -421,10 +458,6 @@ export default function BotFlagsPage() {
                                   setConfirmOpen(true);
                                 }}
                               >
-                                <ShieldX
-                                  className="mr-1.5 size-4"
-                                  aria-hidden
-                                />
                                 {t("antibot.flags.action")}
                               </Button>
                             </div>
@@ -487,6 +520,20 @@ export default function BotFlagsPage() {
         onConfirm={() => {
           if (confirming) resolve(confirming, "actioned");
           setConfirmOpen(false);
+        }}
+      />
+      <ConfirmDialog
+        open={timeoutOpen}
+        onOpenChange={setTimeoutOpen}
+        title={t("antibot.flags.timeout.title", {
+          name: timing?.user.name ?? "",
+        })}
+        description={t("antibot.flags.timeout.body")}
+        confirmLabel={t("antibot.flags.timeout")}
+        destructive
+        onConfirm={() => {
+          if (timing) resolve(timing, "timeout");
+          setTimeoutOpen(false);
         }}
       />
       <ConfirmDialog

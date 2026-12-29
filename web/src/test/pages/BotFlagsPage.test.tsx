@@ -128,9 +128,31 @@ describe("BotFlagsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: t("antibot.flags.note") }));
     await userEvent.type(screen.getByRole("textbox", { name: t("antibot.flags.note") }), "  school network  ");
     await userEvent.click(screen.getByRole("button", { name: t("antibot.flags.clear") }));
-    await waitFor(() => expect(mockApi.resolveBotFlag).toHaveBeenCalledWith(11, "cleared", "school network"));
+    await waitFor(() => expect(mockApi.resolveBotFlag).toHaveBeenCalledWith(11, "cleared", "school network", false));
     expect(await screen.findByText(t("antibot.flags.empty"))).toBeInTheDocument();
     expect(toast.success).toHaveBeenCalledWith(t("antibot.flags.cleared"));
+  });
+
+  it("dismisses with an automatic staff note", async () => {
+    mockApi.getBotFlags.mockResolvedValue(list([flag()]));
+    mockApi.resolveBotFlag.mockResolvedValue({ success: true });
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    await userEvent.click(await screen.findByRole("button", { name: t("antibot.flags.clearRecord") }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("antibot.flags.clearedRecord")));
+    expect(mockApi.resolveBotFlag).toHaveBeenCalledWith(11, "cleared", undefined, true);
+  });
+
+  it("times the account out after a yes", async () => {
+    mockApi.getBotFlags.mockResolvedValue(list([flag()]));
+    mockApi.resolveBotFlag.mockResolvedValue({ success: true });
+    renderAt(<BotFlagsPage />, "/moderation/bot-flags");
+    await userEvent.click(await screen.findByRole("button", { name: t("antibot.flags.timeout") }));
+    expect(mockApi.resolveBotFlag).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(t("antibot.flags.timeout.title", { name: "rowscanner" }));
+    await userEvent.click(within(dialog).getByRole("button", { name: t("antibot.flags.timeout") }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(t("antibot.flags.timedOut")));
+    expect(mockApi.resolveBotFlag).toHaveBeenCalledWith(11, "timeout", undefined, false);
   });
 
   it("marks a flag handled without a note and shows the server's error when it fails", async () => {
@@ -145,7 +167,7 @@ describe("BotFlagsPage", () => {
     expect(dialog).toHaveTextContent(t("antibot.flags.confirm.body"));
     await userEvent.click(within(dialog).getByRole("button", { name: t("antibot.flags.confirm.yes") }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("This flag is already resolved."));
-    expect(mockApi.resolveBotFlag).toHaveBeenCalledWith(11, "actioned", undefined);
+    expect(mockApi.resolveBotFlag).toHaveBeenCalledWith(11, "actioned", undefined, false);
     expect(screen.getByRole("button", { name: t("antibot.flags.action") })).toBeEnabled();
   });
 
@@ -155,7 +177,7 @@ describe("BotFlagsPage", () => {
     );
     renderAt(<BotFlagsPage />, "/moderation/bot-flags");
     const card = await screen.findByTestId("bot-flag");
-    expect(card).toHaveTextContent("Cleared by modbot");
+    expect(card).toHaveTextContent("Dismissed by modbot");
     expect(card).toHaveTextContent("“human”");
     expect(within(card).queryByRole("button", { name: t("antibot.flags.clear") })).not.toBeInTheDocument();
   });

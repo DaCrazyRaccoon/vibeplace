@@ -324,6 +324,13 @@ teams with the best score when it is above 0; `teams`, added with team palettes,
 colour and every colour of its palette). `play.teams` carries the same `colors` and `name`. `winnerUserIds`: for a colour clash the players who
 were paid the prize, else `[]`.
 
+`GET /deck/counts` is for a Stream Deck and has its own key: `Authorization: Bearer <DECK_KEY>` (32
+or more characters; unset = the route does not exist). Unlike `/bot/*` it also answers through
+Cloudflare. Read only: `{ now, discordTickets, appeals, restoreRequests, reports, botFlags, raids,
+bot: { lastSeen }, nextEvent: { title, startsAt } | null }`, each count as `{ open, newest }`. `raids`
+counts the raid alerts of the last 24 hours. `bot.lastSeen` is null until the bot called once after
+the server started.
+
 Player routes (session):
 
 | Route | Answer |

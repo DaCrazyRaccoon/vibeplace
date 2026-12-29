@@ -29,16 +29,38 @@ function sha256(value: string): Buffer {
 }
 
 /**
- * True when `authorization` is `Bearer <BOT_API_KEY>`. Both sides are hashed
+ * True when `authorization` is `Bearer <key>`. Both sides are hashed
  * first, so the comparison takes the same time for every length and content.
  */
-export function isBotAuthorization(authorization: string | undefined): boolean {
-	const key = botApiKey();
+function isBearer(key: string | null, authorization: string | undefined): boolean {
 	if (key === null || typeof authorization !== "string") return false;
 	const match = /^Bearer (.+)$/.exec(authorization);
 	const given = match?.[1] ?? "";
 	const same = crypto.timingSafeEqual(sha256(given), sha256(key));
 	return same && match !== null;
+}
+
+/** When the bot last called with the right key; null since the start of the server. */
+let seenAt: Date | null = null;
+
+export function botSeenAt(): Date | null {
+	return seenAt;
+}
+
+export function isBotAuthorization(authorization: string | undefined): boolean {
+	const ok = isBearer(botApiKey(), authorization);
+	if (ok) seenAt = new Date();
+	return ok;
+}
+
+/** The key of `GET /deck/counts` (routes/deck.ts), or null when that route is off. Read per call, never logged. */
+export function deckKey(): string | null {
+	const key = process.env["DECK_KEY"] ?? "";
+	return key.length >= BOT_API_KEY_MIN_LENGTH ? key : null;
+}
+
+export function isDeckAuthorization(authorization: string | undefined): boolean {
+	return isBearer(deckKey(), authorization);
 }
 
 /** No 0/O, 1/I: the code is typed by hand into Discord. */

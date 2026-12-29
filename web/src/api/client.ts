@@ -239,7 +239,8 @@ export function createRealClient(): OpenplaceApi {
     verifyHuman: (token) => post("/antibot/verify", { token }),
     getBotFlags: (status, page) => get(withQuery("/moderator/bot-flags", { status, page })),
     getBotFlagCount: () => get("/moderator/bot-flags/count"),
-    resolveBotFlag: (id, status, note) => post(`/moderator/bot-flags/${id}/resolve`, { status, note }),
+    resolveBotFlag: (id, status, note, record) =>
+      post(`/moderator/bot-flags/${id}/resolve`, { status, note, ...(record ? { record } : {}) }),
     requestPasswordReset: (req) => post("/auth/request-password-reset", req),
     resetPassword: (req) => post("/auth/reset-password", req),
 

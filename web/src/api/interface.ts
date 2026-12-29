@@ -141,7 +141,7 @@ export interface OpenplaceApi {
   getBotFlags(status: BotFlagStatus | "all", page?: number): Promise<BotFlagList>;
   getBotFlagCount(): Promise<{ open: number; enabled: boolean }>;
   /** Staff: "cleared" = not a bot; "actioned" = punished with the usual tools. */
-  resolveBotFlag(id: number, status: "cleared" | "actioned", note?: string): Promise<SuccessResponse>;
+  resolveBotFlag(id: number, status: Exclude<BotFlagStatus, "open">, note?: string, record?: boolean): Promise<SuccessResponse>;
   /** Admin: check a player-supplied recovery code against the stored hash. */
   verifyRecoveryCode(userId: number, code: string): Promise<{ match: boolean; hasCode: boolean }>;
   logout(): Promise<SuccessResponse>;

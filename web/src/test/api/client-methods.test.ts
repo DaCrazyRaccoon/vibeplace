@@ -50,6 +50,7 @@ const rows: Row[] = [
   { name: "getBotFlagCount", call: (a) => a.getBotFlagCount(), method: "GET", path: "/moderator/bot-flags/count" },
   { name: "resolveBotFlag with note", call: (a) => a.resolveBotFlag(7, "actioned", "bot"), method: "POST", path: "/moderator/bot-flags/7/resolve", body: { status: "actioned", note: "bot" } },
   { name: "resolveBotFlag without note", call: (a) => a.resolveBotFlag(7, "cleared"), method: "POST", path: "/moderator/bot-flags/7/resolve", body: { status: "cleared" } },
+  { name: "resolveBotFlag with a staff note", call: (a) => a.resolveBotFlag(7, "cleared", undefined, true), method: "POST", path: "/moderator/bot-flags/7/resolve", body: { status: "cleared", record: true } },
   { name: "verifyRecoveryCode", call: (a) => a.verifyRecoveryCode(7, "abcd"), method: "POST", path: "/admin/users/verify-recovery-code", body: { userId: 7, code: "abcd" } },
   { name: "logout", call: (a) => a.logout(), method: "POST", path: "/auth/logout" },
   { name: "requestPasswordReset", call: (a) => a.requestPasswordReset({ email: "e@x.test" }), method: "POST", path: "/auth/request-password-reset", body: { email: "e@x.test" } },
